@@ -118,6 +118,11 @@ def evaluate_schedule_slots(
         first_slot -= timedelta(minutes=(first_slot.minute - 13) % 30)
         window_start = max(window_start, first_slot)
     missing, pending, confirmed, safe_skips, held_slots = [], [], [], [], []
+    # A scheduled event can be delivered slightly before its nominal cron minute
+    # (for example after GitHub schedule registration changes). Match by nearest
+    # slot within the grace window on both sides, and never reuse one run for two
+    # adjacent slots.
+    assigned_scheduler_run_ids: set[str] = set()
     allowed = {
         "DISPATCHED", "SKIPPED_ACTIVE_LOOP", "SKIPPED_KILL_SWITCH",
         "SKIPPED_BILLING_GUARD", "SKIPPED_GLOBAL_HOLD_ACTIVE",
@@ -133,8 +138,9 @@ def evaluate_schedule_slots(
             matches = [
                 r for r in schedulers
                 if r.get("event") == "schedule"
+                and str(r.get("id", "")) not in assigned_scheduler_run_ids
                 and (created := parse_utc(r.get("created_at"))) is not None
-                and cursor <= created <= deadline
+                and abs((created - cursor).total_seconds()) <= grace_minutes * 60
             ]
             if not matches:
                 missing.append({"slot": cursor.isoformat(), "status": "SCHEDULER_MISSING"})
@@ -144,6 +150,8 @@ def evaluate_schedule_slots(
                     key=lambda r: abs((parse_utc(r["created_at"]) - cursor).total_seconds()),
                 )
                 scheduler_run_id = str(scheduler.get("id", ""))
+                if scheduler_run_id:
+                    assigned_scheduler_run_ids.add(scheduler_run_id)
                 envelope = decisions.get(scheduler_run_id)
                 if not isinstance(envelope, dict) or envelope.get("artifact_status") != "available":
                     missing.append({
