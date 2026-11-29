@@ -137,7 +137,7 @@ def test_frozen_v2_scheduler_cannot_start_repeated_loops():
     assert "workflow_call:" in scheduler
     assert "schedule:" not in scheduler.split("permissions:", 1)[0]
     assert "workflow_dispatch:" not in scheduler.split("permissions:", 1)[0]
-    assert "if: false" in scheduler
+    assert "if: github.run_id == '0'" in scheduler
     assert "gh workflow run distributed-autonomous-loop.yml" not in postrun
     assert "actions/workflows/distributed-autonomous-loop.yml/dispatches" not in distributed
     assert "Dispatch next bounded job when verified work remains" not in distributed
@@ -154,7 +154,7 @@ def test_distributed_loop_v2_entrypoint_is_frozen():
     assert "workflow_call:" in event_block
     assert "schedule:" not in event_block
     assert "workflow_dispatch:" not in event_block
-    assert "if: false" in scheduler
+    assert "if: github.run_id == '0'" in scheduler
     assert "timezone: 'Asia/Tokyo'" not in scheduler
     assert "default: '1'" in loop
     assert "          - '4'" in loop
