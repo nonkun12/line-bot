@@ -51,3 +51,12 @@ def test_recovery_ai_readback_ignores_only_freshness_timestamp_and_validates_it(
     assert "datetime.fromisoformat(timestamp.replace('Z', '+00:00'))" in text
     assert "if durable_compare != expected_compare:" in text
     assert "Recovery AI durable read-back mismatch" in text
+
+
+def test_scheduler_skips_tasks_waiting_for_auto_repair_review():
+    scheduler = (ROOT / ".github" / "workflows" / "distributed-loop-30m-scheduler-v2.yml").read_text(encoding="utf-8")
+    assert "Respect durable Recovery AI repair-review barrier" in scheduler
+    assert "SKIPPED_RECOVERY_REVIEW_REQUIRED" in scheduler
+    assert "SKIPPED_RECOVERY_STATE_UNREADABLE" in scheduler
+    assert "steps.recovery_review.outputs.dispatch == 'true'" in scheduler
+    assert "RECOVERY_REVIEW_DECISION" in scheduler
