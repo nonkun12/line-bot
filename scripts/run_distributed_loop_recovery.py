@@ -88,14 +88,21 @@ def run_recovery(
     task = matches[0]
     patch = task.get("repair_patch")
     patch_sha = task.get("repair_patch_sha256")
+    allowed_paths = task.get("allowed_paths")
     if (
         task.get("execution_approved") is not True
         or task.get("repair_approved") is not True
+        or not isinstance(allowed_paths, list)
+        or not allowed_paths
+        or not all(
+            isinstance(path, str) and path.startswith("tests/") and path.endswith(".py")
+            for path in allowed_paths
+        )
         or not isinstance(patch, str)
         or not isinstance(patch_sha, str)
         or hashlib.sha256(patch.encode("utf-8")).hexdigest() != patch_sha
     ):
-        return {"status": "SKIPPED", "reason_code": "separate_catalog_repair_approval_missing"}
+        return {"status": "SKIPPED", "reason_code": "separate_catalog_repair_approval_missing_or_scope_unsafe"}
 
     if repair_runner is None:
         from scripts.loop_self_heal_dispatch import maybe_run_repair
