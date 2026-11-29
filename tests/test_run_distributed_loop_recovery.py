@@ -82,7 +82,7 @@ def test_skips_without_separate_repair_approval(tmp_path):
         repair_runner=lambda *a, **k: calls.append(True),
     )
     assert result["status"] == "SKIPPED"
-    assert result["reason_code"] == "separate_catalog_repair_approval_missing"
+    assert result["reason_code"] == "separate_catalog_repair_approval_missing_or_scope_unsafe"
     assert calls == []
 
 
