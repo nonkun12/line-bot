@@ -75,3 +75,11 @@ def test_loop_v3_scheduler_is_the_only_active_30_minute_dispatcher():
     assert "GLOBAL_HOLD_CONTROL_ISSUE" in text
     assert "Respect durable Recovery AI repair-review barrier" in text
     assert "scheduler-decision-${{ github.run_id }}" in text
+
+
+def test_read_only_monitor_collects_v3_scheduler_runs():
+    monitor = ROOT / ".github" / "workflows" / "distributed-loop-monitor.yml"
+    text = monitor.read_text(encoding="utf-8")
+    assert "distributed-loop-v3-30m-scheduler.yml" in text
+    script = (ROOT / "scripts" / "distributed_loop_monitor.py").read_text(encoding="utf-8")
+    assert '".github/workflows/distributed-loop-v3-30m-scheduler.yml"' in script
