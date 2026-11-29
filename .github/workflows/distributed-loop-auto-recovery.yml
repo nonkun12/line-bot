@@ -41,6 +41,8 @@ jobs:
           persist-credentials: true
 
       - name: Download source Loop evidence
+        id: evidence
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: minimal-autonomous-loop-${{ github.event.workflow_run.id }}
@@ -109,7 +111,7 @@ jobs:
 
       - name: Run one catalog-approved recovery attempt
         id: recovery
-        if: steps.safety.outputs.proceed == 'true'
+        if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success'
         run: |
           set -euo pipefail
           test -s recovery-evidence/minimal-autonomous-loop.jsonl
