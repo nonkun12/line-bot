@@ -85,8 +85,11 @@ jobs:
             echo "next_depth=$((depth + 1))" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Dispatch the next bounded loop
-        if: steps.gate.outputs.continue == 'true' && steps.active.outputs.dispatch == 'true'
+      # The 30-minute scheduler is the sole owner of new Loop starts.
+      # Chain Job AI remains evidence-only; it must not independently dispatch
+      # a second workflow outside the scheduler's HOLD/STOP/duplicate gates.
+      - name: Dispatch the next bounded loop (disabled; scheduler-owned)
+        if: false
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
