@@ -53,6 +53,11 @@ on:
         required: false
         default: ''
         type: string
+      selected_task_id:
+        description: 'Optional exact catalog task ID selected by the trusted 30-minute scheduler'
+        required: false
+        default: ''
+        type: string
       continuation_depth:
         description: 'Internal continuation counter; the loop continues only while every cycle passes safety gates and tasks remain'
         required: false
@@ -417,14 +422,21 @@ jobs:
 
       - name: Prepare bounded runtime task refill
         if: success() && env.TRIGGER_MODE == 'normal'
+        env:
+          SELECTED_TASK_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.selected_task_id || '' }}
         run: |
           set -euo pipefail
+          refill_args=()
+          if [ -n "$SELECTED_TASK_ID" ]; then
+            refill_args+=(--task-id "$SELECTED_TASK_ID")
+          fi
           python -m scripts.autonomous_task_refill \
             --queue .github/autonomous-loop-tasks.json \
             --catalog .github/autonomous-loop-task-catalog.json \
             --completed-state /tmp/autonomous-loop-state.json \
             --output /tmp/autonomous-loop-runtime-queue.json \
             --history /tmp/line-bot-self-improvement.jsonl \
+            "${refill_args[@]}" \
             | tee /tmp/autonomous-loop-refill-report.json
           echo "AUTONOMOUS_LOOP_TASK_QUEUE=/tmp/autonomous-loop-runtime-queue.json" >> "$GITHUB_ENV"
 
