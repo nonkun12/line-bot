@@ -13,7 +13,7 @@ def test_loop_v2_scheduler_is_frozen_and_retained_for_audit():
     assert "schedule:" not in event_block
     assert "workflow_dispatch:" not in event_block
     assert "FROZEN" in text
-    assert "if: false" in text
+    assert "if: github.run_id == '0'" in text
     # Preserve the former implementation for audit, but never execute it.
     assert "gh workflow run distributed-autonomous-loop.yml" in text
     assert "Write machine-readable scheduler decision" in text
