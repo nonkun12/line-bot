@@ -1,0 +1,301 @@
+name: Distributed Loop v3 30-Minute Scheduler
+run-name: Distributed Loop v3 Scheduler (scheduler_run_id=${{ github.run_id }})
+
+# Loop v3 scheduler: sole 30-minute owner for bounded production Loop starts.
+on:
+  schedule:
+    - cron: "13,43 * * * *"
+
+permissions:
+  actions: write
+  contents: read
+  issues: read
+
+# Never accumulate a backlog of scheduled dispatchers.
+concurrency:
+  group: distributed-loop-v3-30m-scheduler
+  cancel-in-progress: false
+
+jobs:
+  dispatch-one-bounded-cycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      CONTROL_TOWER_KILL_SWITCH: ${{ vars.CONTROL_TOWER_KILL_SWITCH || 'false' }}
+      GLOBAL_HOLD_CONTROL_ISSUE: '1786'
+    steps:
+      - name: Checkout trusted main for stop-file check
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Stop when Control Tower or repository kill switch is active
+        id: kill
+        run: |
+          set -euo pipefail
+          if [ "${CONTROL_TOWER_KILL_SWITCH,,}" = "true" ] || [ -f .autonomous-loop.stop ]; then
+            echo "dispatch=false" >> "$GITHUB_OUTPUT"
+            echo "decision=SKIPPED_KILL_SWITCH" >> "$GITHUB_OUTPUT"
+            echo "kill_switch_active=true" >> "$GITHUB_OUTPUT"
+            if [ "${CONTROL_TOWER_KILL_SWITCH,,}" = "true" ]; then
+              echo "skip_reason=CONTROL_TOWER_KILL_SWITCH" >> "$GITHUB_OUTPUT"
+            else
+              echo "skip_reason=STOP_FILE" >> "$GITHUB_OUTPUT"
+            fi
+            echo "Scheduler stopped: kill switch is active." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "dispatch=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Read authoritative Global HOLD control issue
+        id: global_hold
+        if: steps.kill.outputs.dispatch == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          issue_file=/tmp/global-hold-control-issue.json
+          if ! gh api "repos/$REPOSITORY/issues/$GLOBAL_HOLD_CONTROL_ISSUE" > "$issue_file"; then
+            echo "dispatch=false" >> "$GITHUB_OUTPUT"
+            echo "decision=SKIPPED_GLOBAL_HOLD_UNREADABLE" >> "$GITHUB_OUTPUT"
+            echo "global_hold_state=UNKNOWN_BLOCKED" >> "$GITHUB_OUTPUT"
+            echo "::warning::Global HOLD control issue could not be read; refusing dispatch."
+            exit 0
+          fi
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from scripts.global_hold_control import evaluate_global_hold_issue
+
+          payload = json.loads(Path("/tmp/global-hold-control-issue.json").read_text(encoding="utf-8"))
+          decision = evaluate_global_hold_issue(
+              payload,
+              issue_number=int(os.environ["GLOBAL_HOLD_CONTROL_ISSUE"]),
+              owner="nonkun12",
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"dispatch={decision['dispatch']}\n")
+              output.write(f"decision={decision['decision']}\n")
+              output.write(f"global_hold_state={decision['state']}\n")
+          if decision["dispatch"] != "true":
+              print("::warning::Global HOLD is active or unverified; refusing dispatch.")
+          print(f"Global HOLD decision: {decision['decision']} ({decision['state']})")
+          PY
+          echo "Global HOLD control: issue #$GLOBAL_HOLD_CONTROL_ISSUE; only owner-closed completed issue permits dispatch." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify public repository and standard-runner billing scope
+        id: budget
+        if: steps.kill.outputs.dispatch == 'true' && steps.global_hold.outputs.dispatch == 'true'
+        run: |
+          set -euo pipefail
+          visibility="$(gh api "repos/$REPOSITORY" --jq '.visibility')"
+          if [ "$visibility" = "public" ]; then
+            echo "dispatch=true" >> "$GITHUB_OUTPUT"
+            echo "Public repository + ubuntu-latest standard runner: no included Actions-minute budget is consumed; skipped expensive history scan." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "dispatch=false" >> "$GITHUB_OUTPUT"
+            echo "decision=SKIPPED_BILLING_GUARD" >> "$GITHUB_OUTPUT"
+            echo "repository_visibility=$visibility" >> "$GITHUB_OUTPUT"
+            echo "::warning::Repository is not public; refusing scheduled dispatch until a billing-scope-accurate guard is configured."
+            echo "Private repository detected; no development run dispatched because repository-local job history is not an account-wide billing meter." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Avoid duplicate active distributed loops
+        id: active
+        if: steps.kill.outputs.dispatch == 'true' && steps.global_hold.outputs.dispatch == 'true' && steps.budget.outputs.dispatch == 'true'
+        run: |
+          set -euo pipefail
+          active_record="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-autonomous-loop.yml/runs?per_page=100" | jq -s '[.[] | .workflow_runs[]? | select(.status == "queued" or .status == "in_progress")] | sort_by(.created_at) | first // {}')"
+          active_id="$(jq -r '.id // empty' <<< "$active_record")"
+          if [ -n "$active_id" ]; then
+            active_status="$(jq -r '.status // empty' <<< "$active_record")"
+            echo "dispatch=false" >> "$GITHUB_OUTPUT"
+            echo "decision=SKIPPED_ACTIVE_LOOP" >> "$GITHUB_OUTPUT"
+            echo "active_loop_run_id=$active_id" >> "$GITHUB_OUTPUT"
+            active_workflow_id="$(jq -r '.workflow_id // empty' <<< "$active_record")"
+            active_created_at="$(jq -r '.created_at // empty' <<< "$active_record")"
+            active_observed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "active_loop_status_at_decision=$active_status" >> "$GITHUB_OUTPUT"
+            echo "active_loop_workflow_id=$active_workflow_id" >> "$GITHUB_OUTPUT"
+            echo "active_loop_created_at=$active_created_at" >> "$GITHUB_OUTPUT"
+            echo "active_loop_observed_at=$active_observed_at" >> "$GITHUB_OUTPUT"
+            echo "Existing distributed loop is queued/running; skipping this slot." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "dispatch=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Respect durable Recovery AI repair-review barrier
+        id: recovery_review
+        if: steps.kill.outputs.dispatch == 'true' && steps.global_hold.outputs.dispatch == 'true' && steps.budget.outputs.dispatch == 'true' && steps.active.outputs.dispatch == 'true'
+        run: |
+          set -euo pipefail
+          state_file=/tmp/loop-recovery-review-state.json
+          if ! gh api "repos/$REPOSITORY/contents/.autonomous-loop-state.json?ref=autonomous-loop-state" > "$state_file"; then
+            echo "dispatch=false" >> "$GITHUB_OUTPUT"
+            echo "decision=SKIPPED_RECOVERY_STATE_UNREADABLE" >> "$GITHUB_OUTPUT"
+            echo "::warning::Durable Recovery AI state could not be read; refusing task dispatch."
+            exit 0
+          fi
+          python - <<'PY'
+          import base64
+          import json
+          import os
+          from pathlib import Path
+
+          payload = json.loads(Path("/tmp/loop-recovery-review-state.json").read_text(encoding="utf-8"))
+          encoded = payload.get("content") if isinstance(payload, dict) else None
+          if not isinstance(encoded, str):
+              decision, dispatch = "SKIPPED_RECOVERY_STATE_INVALID", "false"
+          else:
+              try:
+                  durable = json.loads(base64.b64decode(encoded.replace("\n", ""), validate=True).decode("utf-8"))
+                  recovery = durable.get("recovery_ai") if isinstance(durable, dict) else None
+                  records = recovery.get("tasks") if isinstance(recovery, dict) else None
+                  if not isinstance(records, dict):
+                      raise ValueError("recovery_tasks_missing")
+                  task_id = "chain-job-ai-rejects-more-than-max-results-20261127"
+                  record = records.get(task_id)
+                  if record is None:
+                      decision, dispatch = "RECOVERY_REVIEW_CLEAR_NO_RECORD", "true"
+                  elif not isinstance(record, dict) or type(record.get("held")) is not bool:
+                      decision, dispatch = "SKIPPED_RECOVERY_TASK_STATE_INVALID", "false"
+                  elif record.get("held") is True or record.get("resume_requires_review", False) is True:
+                      decision, dispatch = "SKIPPED_RECOVERY_REVIEW_REQUIRED", "false"
+                  elif record.get("resume_requires_review", False) is not False:
+                      decision, dispatch = "SKIPPED_RECOVERY_TASK_STATE_INVALID", "false"
+                  else:
+                      decision, dispatch = "RECOVERY_REVIEW_CLEAR", "true"
+              except Exception:
+                  decision, dispatch = "SKIPPED_RECOVERY_STATE_INVALID", "false"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"dispatch={dispatch}\n")
+              output.write(f"decision={decision}\n")
+          if dispatch != "true":
+              print(f"Recovery AI review barrier: {decision}; refusing dispatch.")
+          else:
+              print(f"Recovery AI review barrier: {decision}; dispatch may proceed.")
+          PY
+
+      - name: Dispatch one-task distributed development cycle
+        id: dispatch
+        if: steps.kill.outputs.dispatch == 'true' && steps.global_hold.outputs.dispatch == 'true' && steps.budget.outputs.dispatch == 'true' && steps.active.outputs.dispatch == 'true' && steps.recovery_review.outputs.dispatch == 'true'
+        run: |
+          set -euo pipefail
+          request_id="$GITHUB_RUN_ID"
+          gh workflow run distributed-autonomous-loop.yml \
+            --repo "$REPOSITORY" --ref main \
+            -f max_tasks=1 -f execution_approval=DENY \
+            -f policy_dispatch=30m_scheduler \
+            -f selected_task_id=chain-job-ai-rejects-more-than-max-results-20261127 \
+            -f request_id="$request_id"
+          child_run_id=""
+          for attempt in $(seq 1 12); do
+            child_run_id="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-autonomous-loop.yml/runs?per_page=100" | jq -sr --arg request_id "$request_id" '[.[] | .workflow_runs[]? | select((.display_title // .name // "") | contains("request_id=" + $request_id)) | .id][0] // empty' | head -n 1 || true)"
+            if [ -n "$child_run_id" ]; then break; fi
+            sleep 5
+          done
+          if [ -z "$child_run_id" ]; then
+            echo "::error::Dispatch was accepted but the child Loop Run ID could not be confirmed."
+            echo "DISPATCH_UNCONFIRMED request_id=$request_id" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "child_loop_run_id=$child_run_id" >> "$GITHUB_OUTPUT"
+          {
+            echo "- Scheduler Run ID: $GITHUB_RUN_ID"
+            echo "- Request correlation ID: $request_id"
+            echo "- Child Loop Run ID: $child_run_id"
+            echo "- Child Loop URL: https://github.com/$REPOSITORY/actions/runs/$child_run_id"
+            echo "- Execution approval: DENY"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write machine-readable scheduler decision
+        if: always()
+        env:
+          KILL_DECISION: ${{ steps.kill.outputs.decision }}
+          GLOBAL_HOLD_DECISION: ${{ steps.global_hold.outputs.decision }}
+          GLOBAL_HOLD_STATE: ${{ steps.global_hold.outputs.global_hold_state }}
+          KILL_REASON: ${{ steps.kill.outputs.skip_reason }}
+          BILLING_DECISION: ${{ steps.budget.outputs.decision }}
+          REPOSITORY_VISIBILITY: ${{ steps.budget.outputs.repository_visibility }}
+          ACTIVE_DECISION: ${{ steps.active.outputs.decision }}
+          RECOVERY_REVIEW_DECISION: ${{ steps.recovery_review.outputs.decision }}
+          ACTIVE_LOOP_RUN_ID: ${{ steps.active.outputs.active_loop_run_id }}
+          ACTIVE_LOOP_STATUS: ${{ steps.active.outputs.active_loop_status_at_decision }}
+          ACTIVE_LOOP_WORKFLOW_ID: ${{ steps.active.outputs.active_loop_workflow_id }}
+          ACTIVE_LOOP_CREATED_AT: ${{ steps.active.outputs.active_loop_created_at }}
+          ACTIVE_LOOP_OBSERVED_AT: ${{ steps.active.outputs.active_loop_observed_at }}
+          KILL_SWITCH_ACTIVE: ${{ steps.kill.outputs.kill_switch_active }}
+          DISPATCH_OUTCOME: ${{ steps.dispatch.outcome }}
+          CHILD_LOOP_RUN_ID: ${{ steps.dispatch.outputs.child_loop_run_id }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from datetime import datetime, timezone
+
+          decisions = (
+              os.environ.get("KILL_DECISION"),
+              os.environ.get("GLOBAL_HOLD_DECISION"),
+              os.environ.get("BILLING_DECISION"),
+              os.environ.get("ACTIVE_DECISION"),
+              os.environ.get("RECOVERY_REVIEW_DECISION"),
+          )
+          decision = next(
+              (item for item in decisions if item and item.startswith("SKIPPED_")),
+              "",
+          )
+          if not decision:
+              decision = "DISPATCHED" if (
+                  os.environ.get("DISPATCH_OUTCOME") == "success"
+                  and os.environ.get("CHILD_LOOP_RUN_ID")
+              ) else "DISPATCH_UNCONFIRMED"
+          record = {
+              "schema_version": 1,
+              "scheduler_run_id": os.environ["GITHUB_RUN_ID"],
+              "run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
+              "decision": decision,
+              "request_id": os.environ["GITHUB_RUN_ID"],
+              "active_loop_run_id": os.environ.get("ACTIVE_LOOP_RUN_ID") or None,
+              "active_loop_status_at_decision": os.environ.get("ACTIVE_LOOP_STATUS") or None,
+              "active_loop_workflow_id": int(os.environ["ACTIVE_LOOP_WORKFLOW_ID"]) if os.environ.get("ACTIVE_LOOP_WORKFLOW_ID") else None,
+              "active_loop_created_at": os.environ.get("ACTIVE_LOOP_CREATED_AT") or None,
+              "active_loop_observed_at": os.environ.get("ACTIVE_LOOP_OBSERVED_AT") or None,
+              "kill_switch_active": os.environ.get("KILL_SWITCH_ACTIVE") == "true",
+              "global_hold_state": os.environ.get("GLOBAL_HOLD_STATE") or ("CLEAR_CONFIGURED_NOT_INDEPENDENTLY_VERIFIED" if os.environ.get("GLOBAL_HOLD_DECISION") == "GLOBAL_HOLD_CLEAR" else "UNKNOWN"),
+              "child_loop_run_id": os.environ.get("CHILD_LOOP_RUN_ID") or None,
+              "skip_reason": os.environ.get("KILL_REASON") or None,
+              "repository_visibility": os.environ.get("REPOSITORY_VISIBILITY") or None,
+              "execution_approval": "DENY",
+              "policy_dispatch": "30m_scheduler",
+              "head_sha": os.environ["GITHUB_SHA"],
+              "created_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+          }
+          with open("scheduler-decision.json", "w", encoding="utf-8") as handle:
+              json.dump(record, handle, ensure_ascii=False, indent=2, sort_keys=True)
+              handle.write(chr(10))
+          print(json.dumps({"decision": decision, "scheduler_run_id": record["scheduler_run_id"]}))
+          PY
+          {
+            echo "# 30-minute Distributed LOOP v3 Scheduler"
+            echo "- Trigger: ${GITHUB_EVENT_NAME}"
+            echo "- Decision: $(python -c 'import json; print(json.load(open("scheduler-decision.json"))["decision"])')"
+            echo "- Kill switch: ${CONTROL_TOWER_KILL_SWITCH}"
+            echo "- Global HOLD: issue #${GLOBAL_HOLD_CONTROL_ISSUE}; decision=${GLOBAL_HOLD_STATE:-UNKNOWN_BLOCKED}"
+            echo "- Billing gate: public repository + standard ubuntu-latest runner required"
+            echo "- Target task limit: 1"
+            echo "- Execution approval: DENY"
+            echo "- Merge/deploy: not performed by scheduler"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Preserve scheduler decision evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scheduler-decision-${{ github.run_id }}-${{ github.run_attempt }}
+          path: scheduler-decision.json
+          if-no-files-found: error
+          retention-days: 14

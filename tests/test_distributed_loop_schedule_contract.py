@@ -59,3 +59,27 @@ def test_scheduler_skips_tasks_waiting_for_auto_repair_review():
     assert "SKIPPED_RECOVERY_STATE_UNREADABLE" in scheduler
     assert "steps.recovery_review.outputs.dispatch == 'true'" in scheduler
     assert "RECOVERY_REVIEW_DECISION" in scheduler
+
+
+def test_loop_v3_scheduler_is_the_only_active_30_minute_dispatcher():
+    scheduler = ROOT / ".github" / "workflows" / "distributed-loop-v3-30m-scheduler.yml"
+    text = scheduler.read_text(encoding="utf-8")
+    event_block = text.split("on:", 1)[1].split("permissions:", 1)[0]
+    assert '    - cron: "13,43 * * * *"' in event_block
+    assert "workflow_dispatch:" not in event_block
+    assert "if: github.run_id == '0'" not in text
+    assert "gh workflow run distributed-autonomous-loop.yml" in text
+    assert "max_tasks=1" in text or "-f max_tasks=1" in text
+    assert "-f policy_dispatch=30m_scheduler" in text
+    assert "-f execution_approval=DENY" in text
+    assert "GLOBAL_HOLD_CONTROL_ISSUE" in text
+    assert "Respect durable Recovery AI repair-review barrier" in text
+    assert "scheduler-decision-${{ github.run_id }}" in text
+
+
+def test_read_only_monitor_collects_v3_scheduler_runs():
+    monitor = ROOT / ".github" / "workflows" / "distributed-loop-monitor.yml"
+    text = monitor.read_text(encoding="utf-8")
+    assert "distributed-loop-v3-30m-scheduler.yml" in text
+    script = (ROOT / "scripts" / "distributed_loop_monitor.py").read_text(encoding="utf-8")
+    assert '".github/workflows/distributed-loop-v3-30m-scheduler.yml"' in script
