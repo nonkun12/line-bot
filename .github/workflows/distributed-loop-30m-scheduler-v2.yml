@@ -18,8 +18,8 @@ concurrency:
 
 jobs:
   dispatch-one-bounded-cycle:
-    # GitHub's Re-run operation must never create a second child dispatch.
-    if: github.run_attempt == 1
+    # FROZEN: no caller may execute the preserved v2 scheduler jobs.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
