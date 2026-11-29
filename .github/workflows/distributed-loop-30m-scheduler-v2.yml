@@ -130,9 +130,61 @@ jobs:
             echo "dispatch=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Respect durable Recovery AI repair-review barrier
+        id: recovery_review
+        if: steps.kill.outputs.dispatch == 'true' && steps.global_hold.outputs.dispatch == 'true' && steps.budget.outputs.dispatch == 'true' && steps.active.outputs.dispatch == 'true'
+        run: |
+          set -euo pipefail
+          state_file=/tmp/loop-recovery-review-state.json
+          if ! gh api "repos/$REPOSITORY/contents/.autonomous-loop-state.json?ref=autonomous-loop-state" > "$state_file"; then
+            echo "dispatch=false" >> "$GITHUB_OUTPUT"
+            echo "decision=SKIPPED_RECOVERY_STATE_UNREADABLE" >> "$GITHUB_OUTPUT"
+            echo "::warning::Durable Recovery AI state could not be read; refusing task dispatch."
+            exit 0
+          fi
+          python - <<'PY'
+          import base64
+          import json
+          import os
+          from pathlib import Path
+
+          payload = json.loads(Path("/tmp/loop-recovery-review-state.json").read_text(encoding="utf-8"))
+          encoded = payload.get("content") if isinstance(payload, dict) else None
+          if not isinstance(encoded, str):
+              decision, dispatch = "SKIPPED_RECOVERY_STATE_INVALID", "false"
+          else:
+              try:
+                  durable = json.loads(base64.b64decode(encoded.replace("\n", ""), validate=True).decode("utf-8"))
+                  recovery = durable.get("recovery_ai") if isinstance(durable, dict) else None
+                  records = recovery.get("tasks") if isinstance(recovery, dict) else None
+                  if not isinstance(records, dict):
+                      raise ValueError("recovery_tasks_missing")
+                  task_id = "chain-job-ai-rejects-more-than-max-results-20261127"
+                  record = records.get(task_id)
+                  if record is None:
+                      decision, dispatch = "RECOVERY_REVIEW_CLEAR_NO_RECORD", "true"
+                  elif not isinstance(record, dict) or type(record.get("held")) is not bool:
+                      decision, dispatch = "SKIPPED_RECOVERY_TASK_STATE_INVALID", "false"
+                  elif record.get("held") is True or record.get("resume_requires_review", False) is True:
+                      decision, dispatch = "SKIPPED_RECOVERY_REVIEW_REQUIRED", "false"
+                  elif record.get("resume_requires_review", False) is not False:
+                      decision, dispatch = "SKIPPED_RECOVERY_TASK_STATE_INVALID", "false"
+                  else:
+                      decision, dispatch = "RECOVERY_REVIEW_CLEAR", "true"
+              except Exception:
+                  decision, dispatch = "SKIPPED_RECOVERY_STATE_INVALID", "false"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"dispatch={dispatch}\n")
+              output.write(f"decision={decision}\n")
+          if dispatch != "true":
+              print(f"Recovery AI review barrier: {decision}; refusing dispatch.")
+          else:
+              print(f"Recovery AI review barrier: {decision}; dispatch may proceed.")
+          PY
+
       - name: Dispatch one-task distributed development cycle
         id: dispatch
-        if: steps.kill.outputs.dispatch == 'true' && steps.global_hold.outputs.dispatch == 'true' && steps.budget.outputs.dispatch == 'true' && steps.active.outputs.dispatch == 'true'
+        if: steps.kill.outputs.dispatch == 'true' && steps.global_hold.outputs.dispatch == 'true' && steps.budget.outputs.dispatch == 'true' && steps.active.outputs.dispatch == 'true' && steps.recovery_review.outputs.dispatch == 'true'
         run: |
           set -euo pipefail
           request_id="$GITHUB_RUN_ID"
@@ -172,6 +224,7 @@ jobs:
           BILLING_DECISION: ${{ steps.budget.outputs.decision }}
           REPOSITORY_VISIBILITY: ${{ steps.budget.outputs.repository_visibility }}
           ACTIVE_DECISION: ${{ steps.active.outputs.decision }}
+          RECOVERY_REVIEW_DECISION: ${{ steps.recovery_review.outputs.decision }}
           ACTIVE_LOOP_RUN_ID: ${{ steps.active.outputs.active_loop_run_id }}
           ACTIVE_LOOP_STATUS: ${{ steps.active.outputs.active_loop_status_at_decision }}
           ACTIVE_LOOP_WORKFLOW_ID: ${{ steps.active.outputs.active_loop_workflow_id }}
@@ -186,11 +239,16 @@ jobs:
           import os
           from datetime import datetime, timezone
 
-          decision = (
-              os.environ.get("KILL_DECISION")
-              or os.environ.get("GLOBAL_HOLD_DECISION")
-              or os.environ.get("BILLING_DECISION")
-              or os.environ.get("ACTIVE_DECISION")
+          decisions = (
+              os.environ.get("KILL_DECISION"),
+              os.environ.get("GLOBAL_HOLD_DECISION"),
+              os.environ.get("BILLING_DECISION"),
+              os.environ.get("ACTIVE_DECISION"),
+              os.environ.get("RECOVERY_REVIEW_DECISION"),
+          )
+          decision = next(
+              (item for item in decisions if item and item.startswith("SKIPPED_")),
+              "",
           )
           if not decision:
               decision = "DISPATCHED" if (

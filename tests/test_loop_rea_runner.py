@@ -80,3 +80,16 @@ def test_post_repair_rea_blocks_paths_outside_allowlist(tmp_path):
     })
     assert result["status"] == "BLOCKED"
     assert result["independent"] is False
+
+
+def test_pre_repair_rea_records_but_does_not_gate_on_failing_baseline_tests(tmp_path, monkeypatch):
+    root, _test_file, base = _repo(tmp_path)
+    monkeypatch.setattr(
+        rea, "_run_pytest",
+        lambda *_args, **_kwargs: {"status": "FAIL", "exit_code": 1},
+    )
+    result = rea.run_pre_repair_rea(
+        root, base_sha=base, allowed_paths=["tests/test_example.py"]
+    )
+    assert result["status"] == "PASS"
+    assert result["tests"] == {"status": "FAIL", "exit_code": 1, "gate": "BASELINE_ONLY"}
