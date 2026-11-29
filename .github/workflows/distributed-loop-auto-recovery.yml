@@ -140,6 +140,32 @@ jobs:
           print("AUTO_RECOVERY_DECISION=" + str(result.get("status")) + " reason=" + str(result.get("reason_code")))
           PY
 
+      - name: Preserve the verified repair on a dedicated branch
+        id: publish_branch
+        if: steps.decision.outputs.verified == 'true'
+        env:
+          TASK_ID: ${{ steps.decision.outputs.task_id }}
+          CHANGED_PATHS_JSON: ${{ steps.decision.outputs.changed_paths_json }}
+        run: |
+          set -euo pipefail
+          branch="recovery/loop-$SOURCE_RUN_ID-$TASK_ID"
+          git switch -c "$branch"
+          python - <<'PY'
+          import json, os, subprocess
+          paths = json.loads(os.environ["CHANGED_PATHS_JSON"])
+          if not paths or not all(isinstance(p, str) and p.startswith("tests/") and p.endswith(".py") for p in paths):
+              raise SystemExit("repair path set is not an approved test-only set")
+          subprocess.run(["git", "add", "--", *paths], check=True)
+          subprocess.run(["git", "diff", "--cached", "--check"], check=True)
+          if subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode == 0:
+              raise SystemExit("verified repair produced no staged diff")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "fix: apply one-shot verified recovery for $TASK_ID"
+          git push origin "$branch"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
       - name: Persist mandatory post-repair review barrier
         id: persist_review
         if: steps.decision.outputs.verified == 'true'
@@ -191,29 +217,18 @@ jobs:
           echo "Post-repair review barrier persisted; queue refill will keep this task out until reviewed." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Open a PR for the independently verified repair
-        if: steps.decision.outputs.verified == 'true' && steps.persist_review.outcome == 'success'
+        if: steps.decision.outputs.verified == 'true' && steps.persist_review.outcome == 'success' && steps.publish_branch.outcome == 'success'
         env:
           TASK_ID: ${{ steps.decision.outputs.task_id }}
-          CHANGED_PATHS_JSON: ${{ steps.decision.outputs.changed_paths_json }}
+          REPAIR_BRANCH: ${{ steps.publish_branch.outputs.branch }}
         run: |
           set -euo pipefail
-          branch="recovery/loop-$SOURCE_RUN_ID-$TASK_ID"
-          git switch -c "$branch"
-          python - <<'PY'
-          import json, os, subprocess
-          paths = json.loads(os.environ["CHANGED_PATHS_JSON"])
-          if not paths or not all(isinstance(p, str) and p.startswith("tests/") and p.endswith(".py") for p in paths):
-              raise SystemExit("repair path set is not an approved test-only set")
-          subprocess.run(["git", "add", "--", *paths], check=True)
-          subprocess.run(["git", "diff", "--cached", "--check"], check=True)
-          if not subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode:
-              raise SystemExit("verified repair produced no staged diff")
-          PY
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "fix: apply one-shot verified recovery for $TASK_ID"
-          git push origin "$branch"
-          gh pr create             --repo "$REPOSITORY"             --base main             --head "$branch"             --title "Verified auto-recovery: $TASK_ID"             --body "## Automated recovery result
+          gh pr create \
+            --repo "$REPOSITORY" \
+            --base main \
+            --head "$REPAIR_BRANCH" \
+            --title "Verified auto-recovery: $TASK_ID" \
+            --body "## Automated recovery result
 
           - Source Loop run: https://github.com/$REPOSITORY/actions/runs/$SOURCE_RUN_ID
           - Task: `$TASK_ID`
