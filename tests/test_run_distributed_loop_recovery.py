@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+import hashlib
+import json
+
+from scripts.run_distributed_loop_recovery import run_recovery
+
+
+def _fixtures(tmp_path, *, status="FAIL", category="test_regression", **changes):
+    results = tmp_path / "results.jsonl"
+    state = tmp_path / "recovery.json"
+    catalog = tmp_path / "catalog.json"
+    task_id = "task-auto-repair"
+    row = {"task_id": task_id, "status": status, "exit_code": 1, "failure_reason": "sanitized"}
+    results.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    record = {
+        "last_decision_action": "REPAIR_ONCE",
+        "last_category": category,
+        "same_fingerprint_attempts": 1,
+        "last_fingerprint": "a" * 64,
+        "held": False,
+        "resume_requires_review": False,
+    }
+    record.update(changes.pop("record_changes", {}))
+    state.write_text(json.dumps({
+        "schema_version": 1,
+        "tasks": {task_id: record},
+        "checkpoint": None,
+    }), encoding="utf-8")
+    patch = (
+        "--- a/tests/test_example.py\n"
+        "+++ b/tests/test_example.py\n"
+        "@@ -1 +1,2 @@\n"
+        "-value = 1\n"
+        "+value = 1\n"
+        "+assert value == 1\n"
+    )
+    task = {
+        "id": task_id,
+        "execution_approved": True,
+        "repair_approved": True,
+        "repair_patch": patch,
+        "repair_patch_sha256": hashlib.sha256(patch.encode()).hexdigest(),
+        "allowed_paths": ["tests/test_example.py"],
+        "instruction": "Repair the approved regression.",
+    }
+    task.update(changes.pop("task_changes", {}))
+    catalog.write_text(json.dumps({"tasks": [task]}), encoding="utf-8")
+    return results, state, catalog, task_id
+
+
+def test_runs_only_catalog_approved_repair_and_sets_review_barrier(tmp_path):
+    results, state, catalog, task_id = _fixtures(tmp_path)
+    calls = []
+
+    def repair_runner(*args, **kwargs):
+        calls.append((args, kwargs))
+        return {
+            "status": "REPAIR_VERIFIED",
+            "changed_paths": ["tests/test_example.py"],
+            "hold_clear_authorized": False,
+            "resume_authorized": False,
+        }
+
+    result = run_recovery(results, state, catalog, repair_runner=repair_runner)
+    assert result["status"] == "REPAIR_VERIFIED"
+    assert result["recovery_state_review_required"] is True
+    assert result["hold_clear_authorized"] is False
+    assert result["resume_authorized"] is False
+    assert len(calls) == 1
+    persisted = json.loads(state.read_text(encoding="utf-8"))
+    assert persisted["tasks"][task_id]["resume_requires_review"] is True
+
+
+def test_skips_without_separate_repair_approval(tmp_path):
+    results, state, catalog, _ = _fixtures(
+        tmp_path, task_changes={"repair_approved": False}
+    )
+    calls = []
+    result = run_recovery(
+        results, state, catalog,
+        repair_runner=lambda *a, **k: calls.append(True),
+    )
+    assert result["status"] == "SKIPPED"
+    assert result["reason_code"] == "separate_catalog_repair_approval_missing"
+    assert calls == []
+
+
+def test_skips_held_or_repeated_failure(tmp_path):
+    results, state, catalog, _ = _fixtures(
+        tmp_path, record_changes={"held": True}
+    )
+    result = run_recovery(results, state, catalog, repair_runner=lambda *a, **k: {})
+    assert result["status"] == "SKIPPED"
+    assert result["reason_code"] == "recovery_ai_did_not_authorize_repair"
+
+
+def test_blocks_patch_result_without_independent_verification(tmp_path):
+    results, state, catalog, _ = _fixtures(tmp_path)
+    result = run_recovery(
+        results, state, catalog,
+        repair_runner=lambda *a, **k: {"status": "BLOCKED", "reason_code": "rea_failed"},
+    )
+    assert result["status"] == "BLOCKED"
+    assert result["hold_clear_authorized"] is False
+    assert result["resume_authorized"] is False
+
+
+def test_skips_queue_and_control_outcomes(tmp_path):
+    results, state, catalog, _ = _fixtures(tmp_path, status="BLOCKED")
+    result = run_recovery(results, state, catalog, repair_runner=lambda *a, **k: {})
+    assert result["status"] == "SKIPPED"
+    assert result["reason_code"] == "task_failure_not_repairable"
+
+
+def test_patch_hash_mismatch_never_calls_repair(tmp_path):
+    results, state, catalog, _ = _fixtures(tmp_path, task_changes={"repair_patch_sha256": "0" * 64})
+    calls = []
+    result = run_recovery(results, state, catalog, repair_runner=lambda *a, **k: calls.append(True))
+    assert result["status"] == "SKIPPED"
+    assert calls == []
