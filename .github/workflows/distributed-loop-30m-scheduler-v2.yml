@@ -1,10 +1,9 @@
 name: Distributed Loop 30-Minute Scheduler
 run-name: Distributed Loop Scheduler (scheduler_run_id=${{ github.run_id }})
 
-on:
-  schedule:
-    - cron: "13,43 * * * *"
-  workflow_dispatch:
+# FROZEN: Loop v2 scheduler intentionally has no automatic or manual triggers.
+# Retained for audit/history; do not re-enable as part of Loop v3.
+on: {}
 
 permissions:
   actions: write
