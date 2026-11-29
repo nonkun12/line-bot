@@ -125,41 +125,21 @@ def test_chain_job_ai_is_the_workflow_continuation_decision_owner():
     assert "python - <<'PY'" not in source
 
 
-def test_continuation_depth_is_passed_from_chain_job_ai_and_incremented():
-    source = WORKFLOW.read_text(encoding="utf-8")
-    assert "GATE_DEPTH: ${{ steps.gate.outputs.depth }}" in source
-    assert 'depth="$GATE_DEPTH"' in source
-    assert '-f continuation_depth="${{ steps.active.outputs.next_depth }}"' in source
-    assert "continuation_depth:" in (
-        Path(__file__).resolve().parents[1] / ".github" / "workflows" / "distributed-autonomous-loop.yml"
-    ).read_text(encoding="utf-8")
+def test_scheduler_owns_repeated_loop_starts_without_continuation_dispatch():
+    root = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+    continuous = WORKFLOW.read_text(encoding="utf-8")
+    scheduler = (root / "distributed-loop-30m-scheduler-v2.yml").read_text(encoding="utf-8")
+    postrun = (root / "distributed-loop-postrun.yml").read_text(encoding="utf-8")
+    distributed = (root / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
 
-
-def test_continuation_depth_zero_dispatches_depth_one(tmp_path):
-    result, output = _run_active_check(tmp_path, 0)
-    assert result.returncode == 0, result.stderr
-    assert output.splitlines() == ["dispatch=true", "next_depth=1"]
-
-
-def test_continuation_depth_eleven_dispatches_depth_twelve(tmp_path):
-    result, output = _run_active_check(tmp_path, 11)
-    assert result.returncode == 0, result.stderr
-    assert output.splitlines() == ["dispatch=true", "next_depth=12"]
-
-
-def test_continuation_depth_missing_fails_closed(tmp_path):
-    result, output = _run_active_check(tmp_path, "")
-    assert result.returncode != 0
-    assert output == ""
-    assert "fail closed" in result.stderr
-
-
-def test_continuation_stops_when_another_loop_is_queued_or_running(tmp_path):
-    result, output = _run_active_check(tmp_path, 0, active_count=1)
-    assert result.returncode == 0, result.stderr
-    assert output.splitlines() == ["dispatch=false"]
-    assert "CONTINUATION_STOP=another_loop_is_active" in result.stdout
-    assert "next_depth=" not in output
+    # The scheduler is the only automatic Loop starter. Chain Job AI remains
+    # an evidence-based continuation decision/reporting step, not a dispatcher.
+    assert "python scripts/chain_job_ai.py" in continuous
+    assert "gh workflow run distributed-autonomous-loop.yml" not in continuous
+    assert "gh workflow run distributed-autonomous-loop.yml" in scheduler
+    assert "gh workflow run distributed-autonomous-loop.yml" not in postrun
+    assert "actions/workflows/distributed-autonomous-loop.yml/dispatches" not in distributed
+    assert "Dispatch next bounded job when verified work remains" not in distributed
 
 
 def test_distributed_loop_uses_the_dedicated_bounded_30_minute_scheduler():
@@ -177,17 +157,6 @@ def test_distributed_loop_uses_the_dedicated_bounded_30_minute_scheduler():
     assert "timezone: 'Asia/Tokyo'" not in scheduler
     assert "default: '1'" in loop
     assert "          - '4'" in loop
-
-
-def test_only_continuous_workflow_owns_automatic_dispatch():
-    root = Path(__file__).resolve().parents[1] / ".github" / "workflows"
-    continuous = (root / "continuous-distributed-loop.yml").read_text(encoding="utf-8")
-    postrun = (root / "distributed-loop-postrun.yml").read_text(encoding="utf-8")
-    distributed = (root / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
-    assert "gh workflow run distributed-autonomous-loop.yml" in continuous
-    assert "gh workflow run distributed-autonomous-loop.yml" not in postrun
-    assert "actions/workflows/distributed-autonomous-loop.yml/dispatches" not in distributed
-    assert "Dispatch next bounded job when verified work remains" not in distributed
 
 
 def test_postrun_verification_does_not_send_a_second_line_report():
