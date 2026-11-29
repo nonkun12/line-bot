@@ -879,3 +879,49 @@ def test_refill_fails_closed_on_malformed_goal_autopilot_state(tmp_path: Path, g
         build_queue(queue, catalog, state, output)
 
     assert not output.exists()
+
+
+def test_refill_selected_task_id_emits_only_the_exact_approved_target(tmp_path: Path):
+    first = _task("task-first-ready")
+    selected = _task("task-selected-ready")
+    queue, catalog, completed = _inputs(
+        tmp_path,
+        candidates=[first, selected],
+    )
+    output = tmp_path / "runtime.json"
+
+    report = build_queue(
+        queue, catalog, completed, output,
+        selected_task_id="task-selected-ready",
+    )
+    runtime = json.loads(output.read_text(encoding="utf-8"))
+
+    assert report["selected_task_id"] == "task-selected-ready"
+    assert report["added_ids"] == ["task-selected-ready"]
+    assert [task["id"] for task in runtime["tasks"]] == ["task-selected-ready"]
+
+
+def test_refill_selected_task_id_fails_closed_when_not_eligible(tmp_path: Path):
+    selected = _task("task-selected-held")
+    queue, catalog, completed = _inputs(tmp_path, candidates=[selected])
+    state = _write(
+        tmp_path / "state.json",
+        {
+            "version": 1,
+            "completed": [],
+            "recovery_ai": {
+                "schema_version": 1,
+                "tasks": {"task-selected-held": {"held": True}},
+                "checkpoint": None,
+            },
+        },
+    )
+    output = tmp_path / "runtime.json"
+
+    with pytest.raises(ValueError, match="selected task is blocked"):
+        build_queue(
+            queue, catalog, state, output,
+            selected_task_id="task-selected-held",
+        )
+
+    assert not output.exists()
