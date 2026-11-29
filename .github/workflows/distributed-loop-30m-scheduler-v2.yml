@@ -174,8 +174,8 @@ jobs:
               except Exception:
                   decision, dispatch = "SKIPPED_RECOVERY_STATE_INVALID", "false"
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"dispatch={dispatch}\\n")
-              output.write(f"decision={decision}\\n")
+              output.write(f"dispatch={dispatch}\n")
+              output.write(f"decision={decision}\n")
           if dispatch != "true":
               print(f"Recovery AI review barrier: {decision}; refusing dispatch.")
           else:
