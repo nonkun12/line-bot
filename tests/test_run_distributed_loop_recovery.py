@@ -136,3 +136,21 @@ def test_skips_malformed_repair_counter_and_non_test_scope(tmp_path):
     result = run_recovery(results, state, catalog, repair_runner=lambda *a, **k: {})
     assert result["status"] == "SKIPPED"
     assert result["reason_code"] == "separate_catalog_repair_approval_missing_or_scope_unsafe"
+
+
+def test_workflow_is_main_only_and_keeps_all_control_gates():
+    from pathlib import Path
+
+    workflow = (
+        Path(__file__).resolve().parents[1]
+        / ".github" / "workflows" / "distributed-loop-auto-recovery.yml"
+    ).read_text(encoding="utf-8")
+    assert "workflow_run:" in workflow
+    assert "head_branch == 'main'" in workflow
+    assert "head_repository.full_name == github.repository" in workflow
+    assert "evaluate_global_hold_issue" in workflow
+    assert "get_status(" in workflow
+    assert "local_stop_active(" in workflow
+    assert "Persist mandatory post-repair review barrier" in workflow
+    assert "Open a PR for the independently verified repair" in workflow
+    assert "auto-merge/deploy: not performed" in workflow
