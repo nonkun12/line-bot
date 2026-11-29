@@ -252,7 +252,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
 
     def test_schedule_slot_checker_correlates_child_run_by_scheduler_id(self):
         runs = [
-            {"path": ".github/workflows/distributed-loop-30m-scheduler-v2.yml", "workflow_id": 419124193, "id": 111, "run_attempt": 1, "head_sha": "a" * 40,
+            {"path": ".github/workflows/distributed-loop-v3-30m-scheduler.yml", "workflow_id": 419124193, "id": 111, "run_attempt": 1, "head_sha": "a" * 40,
              "event": "schedule", "status": "completed", "created_at": "2026-11-26T10:50:00Z"},
             {"workflow_id": 369890295, "id": 222, "display_title": "Distributed Loop (request_id=111)",
              "status": "completed", "conclusion": "failure"},
