@@ -116,7 +116,12 @@ jobs:
           set -euo pipefail
           test -s recovery-evidence/minimal-autonomous-loop.jsonl
           test -s recovery-evidence/recovery-ai-state.json
-          python scripts/run_distributed_loop_recovery.py             --results recovery-evidence/minimal-autonomous-loop.jsonl             --recovery-state recovery-evidence/recovery-ai-state.json             --catalog .github/autonomous-loop-task-catalog.json             --repo-root "$GITHUB_WORKSPACE"             --output recovery-evidence/auto-recovery-result.json
+          python scripts/run_distributed_loop_recovery.py \
+            --results recovery-evidence/minimal-autonomous-loop.jsonl \
+            --recovery-state recovery-evidence/recovery-ai-state.json \
+            --catalog .github/autonomous-loop-task-catalog.json \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --output recovery-evidence/auto-recovery-result.json
 
       - name: Publish recovery decision outputs
         id: decision
@@ -237,7 +242,7 @@ jobs:
           - Repair: one catalog-preapproved patch
           - Independent post-repair REA and allowlisted tests: PASS
           - Recovery AI: task is blocked from queue refill pending explicit post-repair review
-          - Auto-merge/deploy: not performed
+          - auto-merge/deploy: not performed
 
           Review this patch and its checks before merging. The task will not resume automatically."
 
