@@ -154,7 +154,7 @@ jobs:
               decision, dispatch = "SKIPPED_RECOVERY_STATE_INVALID", "false"
           else:
               try:
-                  durable = json.loads(base64.b64decode(encoded, validate=True).decode("utf-8"))
+                  durable = json.loads(base64.b64decode(encoded.replace("\\n", ""), validate=True).decode("utf-8"))
                   recovery = durable.get("recovery_ai") if isinstance(durable, dict) else None
                   records = recovery.get("tasks") if isinstance(recovery, dict) else None
                   if not isinstance(records, dict):
