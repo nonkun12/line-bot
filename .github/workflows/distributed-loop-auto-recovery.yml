@@ -192,7 +192,9 @@ jobs:
           if not isinstance(artifact_record, dict) or not isinstance(durable_record, dict):
               raise SystemExit("repair task state missing from durable ledger")
           if (
-              artifact_record.get("last_decision_action") != "REPAIR_ONCE"
+              not isinstance(artifact.get("state_updated_at"), str)
+              or not artifact.get("state_updated_at")
+              or artifact_record.get("last_decision_action") != "REPAIR_ONCE"
               or artifact_record.get("resume_requires_review") is not True
               or durable_record.get("last_fingerprint") != artifact_record.get("last_fingerprint")
               or durable_record.get("same_fingerprint_attempts") != 1
