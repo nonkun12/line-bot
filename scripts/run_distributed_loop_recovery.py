@@ -60,7 +60,9 @@ def run_recovery(
     ):
         return {"status": "SKIPPED", "reason_code": "task_failure_not_repairable"}
 
-    recovery = state.get("recovery_ai")
+    # The run artifact contains the Recovery AI document itself; accept the
+    # outer durable-state envelope too for local/manual invocations.
+    recovery = state.get("recovery_ai", state)
     records = recovery.get("tasks") if isinstance(recovery, dict) else None
     record = records.get(task_id) if isinstance(records, dict) else None
     if (
