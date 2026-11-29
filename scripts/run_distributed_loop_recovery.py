@@ -70,8 +70,9 @@ def run_recovery(
         or record.get("last_decision_action") != "REPAIR_ONCE"
         or record.get("held") is not False
         or record.get("last_category") not in REPAIRABLE
+        or type(record.get("same_fingerprint_attempts")) is not int
         or record.get("same_fingerprint_attempts") != 1
-        or record.get("resume_requires_review") is True
+        or record.get("resume_requires_review", False) is not False
         or not isinstance(record.get("last_fingerprint"), str)
         or not re.fullmatch(r"[0-9a-f]{64}", record["last_fingerprint"])
     ):
