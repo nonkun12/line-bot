@@ -119,3 +119,20 @@ def test_patch_hash_mismatch_never_calls_repair(tmp_path):
     result = run_recovery(results, state, catalog, repair_runner=lambda *a, **k: calls.append(True))
     assert result["status"] == "SKIPPED"
     assert calls == []
+
+
+
+def test_skips_malformed_repair_counter_and_non_test_scope(tmp_path):
+    results, state, catalog, _ = _fixtures(
+        tmp_path, record_changes={"same_fingerprint_attempts": True}
+    )
+    result = run_recovery(results, state, catalog, repair_runner=lambda *a, **k: {})
+    assert result["status"] == "SKIPPED"
+    assert result["reason_code"] == "recovery_ai_did_not_authorize_repair"
+
+    results, state, catalog, _ = _fixtures(
+        tmp_path, task_changes={"allowed_paths": ["core/runtime.py"]}
+    )
+    result = run_recovery(results, state, catalog, repair_runner=lambda *a, **k: {})
+    assert result["status"] == "SKIPPED"
+    assert result["reason_code"] == "separate_catalog_repair_approval_missing_or_scope_unsafe"
