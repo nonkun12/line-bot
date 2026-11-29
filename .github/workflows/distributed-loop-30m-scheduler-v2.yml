@@ -1,10 +1,10 @@
 name: Distributed Loop 30-Minute Scheduler
 run-name: Distributed Loop Scheduler (scheduler_run_id=${{ github.run_id }})
 
+# FROZEN: Loop v2 scheduler intentionally has no automatic or manual triggers.
+# Retained for audit/history; do not re-enable as part of Loop v3.
 on:
-  schedule:
-    - cron: "13,43 * * * *"
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   actions: write
@@ -18,8 +18,8 @@ concurrency:
 
 jobs:
   dispatch-one-bounded-cycle:
-    # GitHub's Re-run operation must never create a second child dispatch.
-    if: github.run_attempt == 1
+    # FROZEN: GitHub run IDs are positive; this guard can never match.
+    if: github.run_id == '0'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:

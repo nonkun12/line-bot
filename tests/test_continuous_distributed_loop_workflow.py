@@ -125,35 +125,36 @@ def test_chain_job_ai_is_the_workflow_continuation_decision_owner():
     assert "python - <<'PY'" not in source
 
 
-def test_scheduler_owns_repeated_loop_starts_without_continuation_dispatch():
+def test_frozen_v2_scheduler_cannot_start_repeated_loops():
     root = Path(__file__).resolve().parents[1] / ".github" / "workflows"
     continuous = WORKFLOW.read_text(encoding="utf-8")
     scheduler = (root / "distributed-loop-30m-scheduler-v2.yml").read_text(encoding="utf-8")
     postrun = (root / "distributed-loop-postrun.yml").read_text(encoding="utf-8")
     distributed = (root / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
 
-    # The scheduler is the only automatic Loop starter. Chain Job AI remains
-    # an evidence-based continuation decision/reporting step, not a dispatcher.
     assert "python scripts/chain_job_ai.py" in continuous
     assert "gh workflow run distributed-autonomous-loop.yml" not in continuous
-    assert "gh workflow run distributed-autonomous-loop.yml" in scheduler
+    assert "workflow_call:" in scheduler
+    assert "schedule:" not in scheduler.split("permissions:", 1)[0]
+    assert "workflow_dispatch:" not in scheduler.split("permissions:", 1)[0]
+    assert "if: github.run_id == '0'" in scheduler
     assert "gh workflow run distributed-autonomous-loop.yml" not in postrun
     assert "actions/workflows/distributed-autonomous-loop.yml/dispatches" not in distributed
     assert "Dispatch next bounded job when verified work remains" not in distributed
 
 
-def test_distributed_loop_uses_the_dedicated_bounded_30_minute_scheduler():
+def test_distributed_loop_v2_entrypoint_is_frozen():
     root = Path(__file__).resolve().parents[1] / ".github" / "workflows"
     loop = (root / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
     scheduler = (root / "distributed-loop-30m-scheduler-v2.yml").read_text(encoding="utf-8")
     assert "workflow_dispatch:" in loop
     assert "issue_comment:" in loop
     assert "schedule:" not in loop.split("permissions:", 1)[0]
-    assert "schedule:" in scheduler
-    assert 'cron: "13,43 * * * *"' in scheduler
-    assert "workflow_dispatch:" in scheduler
-    assert "gh workflow run distributed-autonomous-loop.yml" in scheduler
-    assert "-f max_tasks=1" in scheduler
+    event_block = scheduler.split("on:", 1)[1].split("permissions:", 1)[0]
+    assert "workflow_call:" in event_block
+    assert "schedule:" not in event_block
+    assert "workflow_dispatch:" not in event_block
+    assert "if: github.run_id == '0'" in scheduler
     assert "timezone: 'Asia/Tokyo'" not in scheduler
     assert "default: '1'" in loop
     assert "          - '4'" in loop
