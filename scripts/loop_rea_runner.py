@@ -137,14 +137,18 @@ def run_pre_repair_rea(
         if _git(root, "rev-parse", "HEAD") != base_sha or _git(root, "status", "--porcelain", "--untracked-files=all"):
             raise RuntimeError("rea_pre_repair_repository_not_clean")
         report = _run_scanner(root, stage="PRE_REPAIR", base_sha=base_sha)
+        # A failed task may be a test regression: requiring its baseline tests
+        # to pass here would make automatic repair impossible. Record the baseline
+        # test outcome for comparison, but let the independent scanner validate
+        # the untouched base. POST_REPAIR still requires the exact allowlisted
+        # tests to pass before a patch can be marked verified.
         tests = _run_pytest(root, allowed_paths)
-        if tests["status"] != "PASS":
-            raise RuntimeError("rea_pre_repair_tests_not_pass")
         return {
             "status": "PASS", "stage": "PRE_REPAIR", "base_sha": base_sha,
             "evaluated_paths": [], "independent": True,
             "scanner": "separate_read_only_subprocess",
-            "tests": tests, "findings_count": report.get("findings_count", 0),
+            "tests": {**tests, "gate": "BASELINE_ONLY"},
+            "findings_count": report.get("findings_count", 0),
         }
     except Exception as exc:
         return {
