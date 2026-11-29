@@ -233,7 +233,7 @@ jobs:
             --body "## Automated recovery result
 
           - Source Loop run: https://github.com/$REPOSITORY/actions/runs/$SOURCE_RUN_ID
-          - Task: `$TASK_ID`
+          - Task: $TASK_ID
           - Repair: one catalog-preapproved patch
           - Independent post-repair REA and allowlisted tests: PASS
           - Recovery AI: task is blocked from queue refill pending explicit post-repair review
