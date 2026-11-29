@@ -50,6 +50,26 @@ def run_recovery(
     if len(rows) != 1 or not isinstance(rows[0], dict):
         return {"status": "SKIPPED", "reason_code": "single_task_failure_required"}
     row = rows[0]
+    if repo_root is not None:
+        import subprocess
+        try:
+            observed_head = subprocess.run(
+                ["git", "-C", str(Path(repo_root).resolve()), "rev-parse", "HEAD"],
+                check=True, capture_output=True, text=True, timeout=15,
+            ).stdout.strip()
+            observed_status = subprocess.run(
+                ["git", "-C", str(Path(repo_root).resolve()), "status", "--porcelain", "--untracked-files=all"],
+                check=True, capture_output=True, text=True, timeout=15,
+            ).stdout.strip()
+        except Exception:
+            return {"status": "BLOCKED", "reason_code": "source_repository_state_unverified"}
+        if (
+            not isinstance(row.get("base_sha"), str)
+            or not re.fullmatch(r"[0-9a-f]{40}", row["base_sha"])
+            or row["base_sha"] != observed_head
+            or observed_status
+        ):
+            return {"status": "SKIPPED", "reason_code": "source_run_base_or_worktree_mismatch"}
     task_id = row.get("task_id")
     if (
         not isinstance(task_id, str)
