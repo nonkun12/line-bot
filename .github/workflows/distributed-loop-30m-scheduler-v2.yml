@@ -18,8 +18,8 @@ concurrency:
 
 jobs:
   dispatch-one-bounded-cycle:
-    # FROZEN: no caller may execute the preserved v2 scheduler jobs.
-    if: false
+    # FROZEN: GitHub run IDs are positive; this guard can never match.
+    if: github.run_id == '0'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
