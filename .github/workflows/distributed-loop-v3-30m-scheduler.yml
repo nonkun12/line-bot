@@ -4,7 +4,7 @@ run-name: Distributed Loop v3 Scheduler (scheduler_run_id=${{ github.run_id }})
 # Loop v3 scheduler: sole 30-minute owner for bounded production Loop starts.
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "13,43 * * * *"
 
 permissions:
   actions: write
