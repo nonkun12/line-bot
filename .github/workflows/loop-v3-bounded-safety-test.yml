@@ -65,7 +65,7 @@ jobs:
 
           evidence["finished_at_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
           pathlib.Path("loop-v3-test-evidence.json").write_text(
-              json.dumps(evidence, indent=2) + "\\n", encoding="utf-8"
+              json.dumps(evidence, indent=2) + "\n", encoding="utf-8"
           )
           print(json.dumps(evidence, indent=2))
           if evidence["result"] not in {"PASS", "HELD"}:
