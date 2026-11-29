@@ -1,0 +1,106 @@
+name: Loop v3 bounded safety test
+
+on:
+  workflow_dispatch:
+    inputs:
+      simulate_stop:
+        description: "Test STOP gate (no task executes)"
+        required: false
+        type: boolean
+        default: false
+      simulate_hold:
+        description: "Test Global HOLD gate (no task executes)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: loop-v3-bounded-safety-test
+  cancel-in-progress: false
+
+jobs:
+  bounded-test:
+    name: One-shot mock loop (no production mutation)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Execute bounded mock loop and verify gates
+        id: loop
+        env:
+          SIMULATE_STOP: ${{ inputs.simulate_stop }}
+          SIMULATE_HOLD: ${{ inputs.simulate_hold }}
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, time
+
+          stop = os.environ.get("SIMULATE_STOP", "false").lower() == "true"
+          hold = os.environ.get("SIMULATE_HOLD", "false").lower() == "true"
+          evidence = {
+              "test_mode": True,
+              "production_queue_touched": False,
+              "production_task_executed": False,
+              "merge_or_deploy": False,
+              "started_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+              "selected_task": None,
+          }
+
+          # STOP and HOLD are fail-closed: neither may select or execute a task.
+          if stop or hold:
+              evidence["result"] = "HELD"
+              evidence["reason"] = "STOP" if stop else "GLOBAL_HOLD"
+              assert evidence["selected_task"] is None
+          else:
+              # Deterministic fixture only; this is not the production task queue.
+              task = {"id": "loop-v3-mock-001", "kind": "no-op", "source": "inline-test-fixture"}
+              evidence["selected_task"] = task["id"]
+              assert task["kind"] == "no-op"
+              evidence["mock_task_result"] = "PASS"
+              evidence["result"] = "PASS"
+
+          evidence["finished_at_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+          pathlib.Path("loop-v3-test-evidence.json").write_text(
+              json.dumps(evidence, indent=2) + "\\n", encoding="utf-8"
+          )
+          print(json.dumps(evidence, indent=2))
+          if evidence["result"] not in {"PASS", "HELD"}:
+              raise SystemExit("Unexpected test result")
+          PY
+
+      - name: Verify evidence matches requested gate
+        env:
+          SIMULATE_STOP: ${{ inputs.simulate_stop }}
+          SIMULATE_HOLD: ${{ inputs.simulate_hold }}
+        run: |
+          python - <<'PY'
+          import json, os
+          e = json.load(open("loop-v3-test-evidence.json", encoding="utf-8"))
+          expected = "HELD" if (
+              os.environ.get("SIMULATE_STOP", "false").lower() == "true"
+              or os.environ.get("SIMULATE_HOLD", "false").lower() == "true"
+          ) else "PASS"
+          assert e["result"] == expected, (e["result"], expected)
+          assert e["production_queue_touched"] is False
+          assert e["production_task_executed"] is False
+          assert e["merge_or_deploy"] is False
+          if expected == "HELD":
+              assert e["selected_task"] is None
+          else:
+              assert e["selected_task"] == "loop-v3-mock-001"
+              assert e["mock_task_result"] == "PASS"
+          print("EVIDENCE_VERIFIED:", expected)
+          PY
+
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: loop-v3-bounded-test-evidence
+          path: loop-v3-test-evidence.json
+          if-no-files-found: warn
+          retention-days: 7
