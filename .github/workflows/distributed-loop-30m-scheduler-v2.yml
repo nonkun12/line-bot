@@ -18,6 +18,8 @@ concurrency:
 
 jobs:
   dispatch-one-bounded-cycle:
+    # GitHub's Re-run operation must never create a second child dispatch.
+    if: github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
@@ -137,7 +139,9 @@ jobs:
           gh workflow run distributed-autonomous-loop.yml \
             --repo "$REPOSITORY" --ref main \
             -f max_tasks=1 -f execution_approval=DENY \
-            -f policy_dispatch=30m_scheduler -f request_id="$request_id"
+            -f policy_dispatch=30m_scheduler \
+            -f selected_task_id=chain-job-ai-rejects-more-than-max-results-20261127 \
+            -f request_id="$request_id"
           child_run_id=""
           for attempt in $(seq 1 12); do
             child_run_id="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-autonomous-loop.yml/runs?per_page=100" | jq -sr --arg request_id "$request_id" '[.[] | .workflow_runs[]? | select((.display_title // .name // "") | contains("request_id=" + $request_id)) | .id][0] // empty' | head -n 1 || true)"
