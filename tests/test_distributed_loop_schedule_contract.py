@@ -5,20 +5,19 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "distributed-autonomous-loop.yml"
 
 
-def test_dedicated_scheduler_dispatches_every_30_minutes():
+def test_loop_v2_scheduler_is_frozen_and_retained_for_audit():
     scheduler = ROOT / ".github" / "workflows" / "distributed-loop-30m-scheduler-v2.yml"
     text = scheduler.read_text(encoding="utf-8")
     event_block = text.split("on:", 1)[1].split("permissions:", 1)[0]
-    assert "schedule:" in event_block
-    assert 'cron: "13,43 * * * *"' in event_block
-    assert "workflow_dispatch:" in event_block
+    assert "workflow_call:" in event_block
+    assert "schedule:" not in event_block
+    assert "workflow_dispatch:" not in event_block
+    assert "FROZEN" in text
+    assert "if: false" in text
+    # Preserve the former implementation for audit, but never execute it.
     assert "gh workflow run distributed-autonomous-loop.yml" in text
-    assert "-f max_tasks=1" in text
     assert "Write machine-readable scheduler decision" in text
     assert "scheduler-decision-${{ github.run_id }}" in text
-    assert "retention-days: 14" in text
-    assert "execution_approval" in text
-    assert "DISPATCH_UNCONFIRMED" in text
 
 
 def test_distributed_loop_is_not_a_second_scheduled_entrypoint():
