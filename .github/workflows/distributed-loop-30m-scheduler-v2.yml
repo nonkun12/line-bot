@@ -3,7 +3,8 @@ run-name: Distributed Loop Scheduler (scheduler_run_id=${{ github.run_id }})
 
 # FROZEN: Loop v2 scheduler intentionally has no automatic or manual triggers.
 # Retained for audit/history; do not re-enable as part of Loop v3.
-on: {}
+on:
+  workflow_call:
 
 permissions:
   actions: write
