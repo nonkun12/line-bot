@@ -239,12 +239,16 @@ jobs:
           import os
           from datetime import datetime, timezone
 
-          decision = (
-              os.environ.get("KILL_DECISION")
-              or os.environ.get("GLOBAL_HOLD_DECISION")
-              or os.environ.get("BILLING_DECISION")
-              or os.environ.get("ACTIVE_DECISION")
-              or os.environ.get("RECOVERY_REVIEW_DECISION")
+          decisions = (
+              os.environ.get("KILL_DECISION"),
+              os.environ.get("GLOBAL_HOLD_DECISION"),
+              os.environ.get("BILLING_DECISION"),
+              os.environ.get("ACTIVE_DECISION"),
+              os.environ.get("RECOVERY_REVIEW_DECISION"),
+          )
+          decision = next(
+              (item for item in decisions if item and item.startswith("SKIPPED_")),
+              "",
           )
           if not decision:
               decision = "DISPATCHED" if (
