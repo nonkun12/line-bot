@@ -545,7 +545,10 @@
       "allowed_paths": [
         "tests/test_chain_job_ai.py"
       ],
-      "execution_approved": true
+      "execution_approved": true,
+      "repair_approved": true,
+      "repair_patch": "diff --git a/tests/test_chain_job_ai.py b/tests/test_chain_job_ai.py\n--- a/tests/test_chain_job_ai.py\n+++ b/tests/test_chain_job_ai.py\n@@ -79,7 +79,19 @@\n def test_chain_job_ai_rejects_ambiguous_artifacts(tmp_path):\n     evidence = _evidence(tmp_path, [_row()])\n     duplicate = evidence / \"nested\"\n     duplicate.mkdir()\n     (duplicate / \"minimal-autonomous-loop.jsonl\").write_text(json.dumps(_row()) + \"\\n\")\n     result = decide(evidence, \"continuation_depth=0\", \"success\")\n     assert result[\"reason\"] == \"missing_or_ambiguous_evidence\"\n+\n+\n+def test_chain_job_ai_rejects_five_fully_verified_results_over_maximum(tmp_path):\n+    rows = [_row(f\"task-{index}\") for index in range(5)]\n+    evidence = _evidence(tmp_path, rows)\n+\n+    result = decide(evidence, \"continuation_depth=0\", \"success\")\n+\n+    assert result[\"decision\"] == \"STOP\"\n+    assert result[\"continue\"] is False\n+    assert result[\"reason\"] == \"unexpected_task_result_count\"\n",
+      "repair_patch_sha256": "17af6a10f6ecd24625772d15f7690a66bf195155da1d0a69163545af0d82f104"
     }
   ]
 }
