@@ -1670,10 +1670,12 @@ def main() -> int:
             observation = record_loop_observation(
                 args.state.parent / "control-tower-observations.jsonl", result
             )
-        except Exception:
+        except Exception as exc:
+            # Keep the loop fail-closed while exposing only the exception class.
+            # Raw exception text may contain paths or sensitive runtime details.
             observation = {
                 "recorded": False,
-                "reason": "observation_or_persistence_failed",
+                "reason": "observation_" + type(exc).__name__,
                 "proposal_executable": False,
             }
         result["control_tower"] = observation
