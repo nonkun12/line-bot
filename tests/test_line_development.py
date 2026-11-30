@@ -72,9 +72,6 @@ def test_line_e2e_command_routes_to_test_only_dispatch(monkeypatch):
     }
     assert "受け付けました" in reply
 
-def test_questions_and_non_commands_stay_in_normal_chat(message):
-    assert extract_development_instruction(message) is None
-
 @pytest.mark.parametrize(
     "message",
     [
@@ -85,6 +82,8 @@ def test_questions_and_non_commands_stay_in_normal_chat(message):
         "今日は何を追加したらよい？",
     ],
 )
+def test_questions_and_non_commands_stay_in_normal_chat(message):
+    assert extract_development_instruction(message) is None
 
 
 def test_empty_development_command_is_rejected():
