@@ -334,6 +334,9 @@ def _prepare_selector_main(monkeypatch, tmp_path, tasks, head_reader=None):
         def task_status(self, _task_id):
             return {"held": False}
 
+        def task_hold_status(self, _task_id):
+            return {"state": "CLEAR"}
+
         def aggregate_hold_status(self):
             return {"state": "CLEAR"}
 
@@ -372,10 +375,6 @@ def test_control_tower_reselects_second_task_against_new_head(monkeypatch, tmp_p
     monkeypatch.setattr(
         "scripts.recovery_ai_loop_adapter.record_loop_outcome",
         lambda _path, result, **_kwargs: {"recorded": True, "task_id": result["task_id"]},
-    )
-    monkeypatch.setattr(
-        "scripts.recovery_ai.RecoveryStore.task_hold_status",
-        lambda _self: {"state": "CLEAR"},
     )
     monkeypatch.setattr(
         "scripts.rea_artifact_runtime.evaluate_and_record_runtime_artifact",
