@@ -1590,9 +1590,12 @@ def main() -> int:
                 from scripts.rea_artifact_runtime import evaluate_and_record_runtime_artifact
                 from scripts.recovery_ai import RecoveryStore
 
+                expected_task_id = task["id"]
+                if not isinstance(expected_task_id, str) or result.get("task_id") != expected_task_id:
+                    raise ValueError("runtime task identity mismatch")
                 task_hold = RecoveryStore(
                     args.state.parent / "recovery-ai-state.json"
-                ).task_hold_status(str(result.get("task_id", "")))
+                ).task_hold_status(expected_task_id)
                 artifact_rea = evaluate_and_record_runtime_artifact(
                     result,
                     repo_root=ROOT,
