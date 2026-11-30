@@ -405,6 +405,21 @@ def run(args: argparse.Namespace) -> int:
     rea_preflight = _record_preflight_rea(rea_path, os.environ.get("GITHUB_SHA", ""))
     authorized = _authorized_queue(queue_path, args.catalog, completed)
     if not authorized:
+        # An empty refill queue must not hide an unresolved in-flight GoalAutopilot
+        # task. Preserve the reconciliation stop signal instead of reporting
+        # ordinary queue exhaustion (78).
+        existing_goal = state.get("goal_autopilot")
+        if existing_goal is not None:
+            if not isinstance(existing_goal, dict):
+                raise ValueError("durable_goal_state_invalid")
+            existing_tasks = existing_goal.get("tasks", [])
+            if not isinstance(existing_tasks, list):
+                raise ValueError("durable_goal_tasks_invalid")
+            if any(
+                isinstance(item, dict) and item.get("status") == "IN_PROGRESS"
+                for item in existing_tasks
+            ):
+                raise ValueError("in_flight_task_requires_reconciliation")
         return 78
     if rea_preflight.get("gate") != "PASS":
         reason = rea_preflight.get("reason_code")
