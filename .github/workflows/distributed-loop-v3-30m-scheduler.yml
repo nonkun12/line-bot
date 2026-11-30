@@ -26,7 +26,6 @@ jobs:
       REPOSITORY: ${{ github.repository }}
       CONTROL_TOWER_KILL_SWITCH: ${{ vars.CONTROL_TOWER_KILL_SWITCH || 'false' }}
       GLOBAL_HOLD_CONTROL_ISSUE: '1786'
-      SELECTED_TASK_ID: 'chain-job-ai-rejects-more-than-max-results-20261127'
     steps:
       - name: Checkout trusted main for stop-file check
         uses: actions/checkout@v4
@@ -130,73 +129,9 @@ jobs:
             echo "dispatch=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Respect selected task Recovery AI repair-review barrier
-        id: recovery_review
-        if: steps.kill.outputs.dispatch == 'true' && steps.global_hold.outputs.dispatch == 'true' && steps.budget.outputs.dispatch == 'true' && steps.active.outputs.dispatch == 'true'
-        env:
-          SELECTED_TASK_ID: ${{ env.SELECTED_TASK_ID }}
-        run: |
-          set -euo pipefail
-          state_file=/tmp/loop-recovery-review-state.json
-          if ! gh api "repos/$REPOSITORY/contents/.autonomous-loop-state.json?ref=autonomous-loop-state" > "$state_file"; then
-            echo "dispatch=false" >> "$GITHUB_OUTPUT"
-            echo "decision=SKIPPED_RECOVERY_STATE_UNREADABLE" >> "$GITHUB_OUTPUT"
-            echo "::warning::Durable Recovery AI state could not be read; refusing task dispatch."
-            exit 0
-          fi
-          python - <<'PY'
-          import base64
-          import json
-          import os
-          from pathlib import Path
-
-          selected_task_id = os.environ.get("SELECTED_TASK_ID", "")
-          if not selected_task_id:
-              raise SystemExit("selected task ID missing; refusing dispatch")
-          payload = json.loads(Path("/tmp/loop-recovery-review-state.json").read_text(encoding="utf-8"))
-          encoded = payload.get("content") if isinstance(payload, dict) else None
-          try:
-              if not isinstance(encoded, str):
-                  raise ValueError("durable_state_content_missing")
-              durable = json.loads(base64.b64decode(encoded.replace("\n", ""), validate=True).decode("utf-8"))
-              recovery = durable.get("recovery_ai") if isinstance(durable, dict) else None
-              records = recovery.get("tasks") if isinstance(recovery, dict) else None
-              if not isinstance(records, dict):
-                  raise ValueError("recovery_tasks_missing")
-
-              catalog = json.loads(Path(".github/autonomous-loop-task-catalog.json").read_text(encoding="utf-8"))
-              tasks = catalog.get("tasks") if isinstance(catalog, dict) else None
-              matches = [item for item in tasks if isinstance(item, dict) and item.get("id") == selected_task_id] if isinstance(tasks, list) else []
-              if len(matches) != 1 or matches[0].get("execution_approved") is not True:
-                  raise ValueError("selected_task_not_uniquely_approved_in_catalog")
-
-              record = records.get(selected_task_id)
-              if record is None:
-                  decision, dispatch = "SELECTED_TASK_REVIEW_CLEAR", "true"
-              elif not isinstance(record, dict):
-                  raise ValueError("selected_task_recovery_record_invalid")
-              else:
-                  held = record.get("held")
-                  review = record.get("resume_requires_review", False)
-                  if type(held) is not bool or type(review) is not bool:
-                      raise ValueError("selected_task_hold_state_invalid")
-                  if held or review:
-                      decision, dispatch = "SKIPPED_SELECTED_TASK_REVIEW_REQUIRED", "false"
-                  else:
-                      decision, dispatch = "SELECTED_TASK_REVIEW_CLEAR", "true"
-          except Exception as exc:
-              decision, dispatch = "SKIPPED_RECOVERY_STATE_INVALID", "false"
-              print(f"Recovery AI selected-task gate failed closed: {type(exc).__name__}: {exc}")
-
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"dispatch={dispatch}\n")
-              output.write(f"decision={decision}\n")
-          print(f"Recovery AI selected-task barrier: {decision}; dispatch={dispatch}.")
-          PY
-
       - name: Dispatch one-task distributed development cycle
         id: dispatch
-        if: steps.kill.outputs.dispatch == 'true' && steps.global_hold.outputs.dispatch == 'true' && steps.budget.outputs.dispatch == 'true' && steps.active.outputs.dispatch == 'true' && steps.recovery_review.outputs.dispatch == 'true'
+        if: steps.kill.outputs.dispatch == 'true' && steps.global_hold.outputs.dispatch == 'true' && steps.budget.outputs.dispatch == 'true' && steps.active.outputs.dispatch == 'true'
         run: |
           set -euo pipefail
           request_id="$GITHUB_RUN_ID"
@@ -204,7 +139,6 @@ jobs:
             --repo "$REPOSITORY" --ref main \
             -f max_tasks=1 -f execution_approval=DENY \
             -f policy_dispatch=30m_scheduler \
-            -f selected_task_id="$SELECTED_TASK_ID" \
             -f request_id="$request_id"
           child_run_id=""
           for attempt in $(seq 1 12); do
@@ -236,7 +170,6 @@ jobs:
           BILLING_DECISION: ${{ steps.budget.outputs.decision }}
           REPOSITORY_VISIBILITY: ${{ steps.budget.outputs.repository_visibility }}
           ACTIVE_DECISION: ${{ steps.active.outputs.decision }}
-          RECOVERY_REVIEW_DECISION: ${{ steps.recovery_review.outputs.decision }}
           ACTIVE_LOOP_RUN_ID: ${{ steps.active.outputs.active_loop_run_id }}
           ACTIVE_LOOP_STATUS: ${{ steps.active.outputs.active_loop_status_at_decision }}
           ACTIVE_LOOP_WORKFLOW_ID: ${{ steps.active.outputs.active_loop_workflow_id }}
@@ -256,7 +189,6 @@ jobs:
               os.environ.get("GLOBAL_HOLD_DECISION"),
               os.environ.get("BILLING_DECISION"),
               os.environ.get("ACTIVE_DECISION"),
-              os.environ.get("RECOVERY_REVIEW_DECISION"),
           )
           decision = next(
               (item for item in decisions if item and item.startswith("SKIPPED_")),

@@ -73,10 +73,16 @@ def test_loop_v3_scheduler_is_the_only_active_30_minute_dispatcher():
     assert "-f policy_dispatch=30m_scheduler" in text
     assert "-f execution_approval=DENY" in text
     assert "GLOBAL_HOLD_CONTROL_ISSUE" in text
-    assert "Respect selected task Recovery AI repair-review barrier" in text
-    assert "SELECTED_TASK_ID" in text
-    assert "SELECTED_TASK_REVIEW_CLEAR" in text
-    assert "SKIPPED_RECOVERY_STATE_INVALID" in text
+    # V3 must not pin a task ID or bypass the shared fail-closed refill logic.
+    assert "SELECTED_TASK_ID" not in text
+    assert "selected_task_id" not in text
+    assert "recovery_review" not in text
+    refill = WORKFLOW.read_text(encoding="utf-8")
+    assert "python -m scripts.autonomous_task_refill" in refill
+    assert "--catalog .github/autonomous-loop-task-catalog.json" in refill
+    assert "--completed-state /tmp/autonomous-loop-state.json" in refill
+    assert "--output /tmp/autonomous-loop-runtime-queue.json" in refill
+    assert "execution_approval=DENY" in text
     assert "scheduler-decision-${{ github.run_id }}" in text
 
 
