@@ -815,6 +815,7 @@ jobs:
             /tmp/autonomous-test-postrun-guard.json
             /tmp/minimal-autonomous-loop.jsonl
             /tmp/autonomous-loop-refill-report.json
+            /tmp/rea-preflight-evaluations.jsonl
           if-no-files-found: warn
           retention-days: 30
 
