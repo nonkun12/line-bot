@@ -1,8 +1,7 @@
 name: Hourly Self-Improvement Sidecar
 
 on:
-  workflow_dispatch:
-
+  workflow_call:
 permissions:
   contents: read
 
