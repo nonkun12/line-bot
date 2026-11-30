@@ -73,7 +73,10 @@ def test_loop_v3_scheduler_is_the_only_active_30_minute_dispatcher():
     assert "-f policy_dispatch=30m_scheduler" in text
     assert "-f execution_approval=DENY" in text
     assert "GLOBAL_HOLD_CONTROL_ISSUE" in text
-    assert "Respect durable Recovery AI repair-review barrier" in text
+    assert "Respect selected task Recovery AI repair-review barrier" in text
+    assert "SELECTED_TASK_ID" in text
+    assert "SELECTED_TASK_REVIEW_CLEAR" in text
+    assert "SKIPPED_RECOVERY_STATE_INVALID" in text
     assert "scheduler-decision-${{ github.run_id }}" in text
 
 
