@@ -45,7 +45,7 @@ jobs:
               ok=false
             fi
           done
-          jq -s '{workflow_runs: [ .[][] | .workflow_runs[]? ]}' /tmp/distributed-loop-30m-scheduler-v2.yml.json /tmp/distributed-autonomous-loop.yml.json > /tmp/monitor-runs.json
+          jq -s '{workflow_runs: [ .[][] | .workflow_runs[]? ]}' /tmp/distributed-loop-30m-scheduler-v2.yml.json /tmp/distributed-loop-v3-30m-scheduler.yml.json /tmp/distributed-autonomous-loop.yml.json > /tmp/monitor-runs.json
           # Download one immutable decision artifact for every scheduler run in the 24h audit window.
           decisions=/tmp/scheduler-decisions.json
           printf "{}" > "$decisions"
