@@ -57,6 +57,16 @@ jobs:
           test "$actual" = "$EXPECTED_SHA"
           if [ "$EVENT_NAME" = "pull_request" ]; then
             base_sha="$PR_BASE_SHA"
+          elif [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            # Manual verification is permitted only on the same isolated
+            # development/candidate branches as push verification. Bind the
+            # receipt to the exact commit's parent rather than an empty
+            # workflow_dispatch event.before value.
+            if [[ ! "$HEAD_BRANCH" == line-dev/* && ! "$HEAD_BRANCH" == rea-candidate/* ]]; then
+              echo "::error::Manual REA verification is restricted to line-dev/* and rea-candidate/*."
+              exit 1
+            fi
+            base_sha="$(git rev-parse "$actual^")"
           elif [[ "$HEAD_BRANCH" == rea-candidate/* ]]; then
             # Candidate publication creates a single isolated commit on top of
             # the approved base. github.event.before is the all-zero SHA for a
