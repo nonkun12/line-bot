@@ -330,3 +330,52 @@ def test_ensure_initialized_rejects_symlink(tmp_path):
 
     with pytest.raises(RecoveryStateError, match="not a regular file"):
         store.ensure_initialized()
+
+
+def test_task_hold_status_is_scoped_to_selected_task(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    store._write({
+        "schema_version": 1,
+        "tasks": {
+            "unrelated-held-task": {
+                "held": True,
+                "consecutive_failures": 1,
+                "fingerprints": [],
+            }
+        },
+        "checkpoint": None,
+    })
+
+    assert store.aggregate_hold_status()["state"] == "ACTIVE"
+    status = store.task_hold_status("selected-task")
+    assert status["state"] == "CLEAR"
+    assert status["blocked"] is False
+    assert store.task_status("unrelated-held-task")["held"] is True
+
+
+def test_task_hold_status_preserves_selected_task_hold_and_resume_review(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    store._write({
+        "schema_version": 1,
+        "tasks": {
+            "held-task": {"held": True, "consecutive_failures": 1, "fingerprints": []},
+            "review-task": {"held": False, "resume_requires_review": True},
+        },
+        "checkpoint": None,
+    })
+
+    assert store.task_hold_status("held-task")["state"] == "ACTIVE"
+    assert store.task_hold_status("review-task")["state"] == "ACTIVE"
+    assert store.task_status("held-task")["held"] is True
+
+
+def test_task_hold_status_fails_closed_on_ambiguous_target_record(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    store._write({
+        "schema_version": 1,
+        "tasks": {"ambiguous-task": {"consecutive_failures": 1}},
+        "checkpoint": None,
+    })
+
+    with pytest.raises(RecoveryStateError, match="task recovery hold state ambiguous"):
+        store.task_hold_status("ambiguous-task")
