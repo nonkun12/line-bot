@@ -1,39 +1,7 @@
 name: GitHub-hosted Creator-Critic discussion
 
 on:
-  push:
-    branches:
-      - "feat/local-bonsai-creator-critic-20261024"
-    paths:
-      - ".github/workflows/creator-critic-github.yml"
-      - "scripts/run_creator_critic_github.py"
-      - "scripts/creator_critic_loop_advisory.py"
-      - "scripts/run_creator_critic_loop_advisory.py"
-      - "tests/test_creator_critic_github_runner.py"
-      - "tests/test_creator_critic_loop_advisory.py"
-      - "tests/test_creator_critic_loop_workflow_integration.py"
-  pull_request:
-    paths:
-      - ".github/workflows/creator-critic-github.yml"
-      - "scripts/run_creator_critic_github.py"
-      - "scripts/creator_critic_loop_advisory.py"
-      - "scripts/run_creator_critic_loop_advisory.py"
-      - "tests/test_creator_critic_github_runner.py"
-      - "tests/test_creator_critic_loop_advisory.py"
-      - "tests/test_creator_critic_loop_workflow_integration.py"
-  workflow_dispatch:
-    inputs:
-      rounds:
-        description: "Creator/Critic rounds (1-3)"
-        required: false
-        default: "2"
-        type: choice
-        options: ["1", "2", "3"]
-  schedule:
-    # Hourly independent Creator-Critic review; offset from the main loop.
-    - cron: "37 * * * *"
-      timezone: "Asia/Tokyo"
-
+  workflow_call:
 permissions:
   contents: read
 
