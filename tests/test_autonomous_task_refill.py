@@ -925,3 +925,55 @@ def test_refill_selected_task_id_fails_closed_when_not_eligible(tmp_path: Path):
         )
 
     assert not output.exists()
+
+
+
+@pytest.mark.parametrize("status", ["COMPLETED"])
+def test_refill_skips_goal_autopilot_completed_without_top_level_completed_entry(tmp_path: Path, status: str):
+    task = _task("goal-completed-task")
+    queue, catalog, completed = _inputs(tmp_path, candidates=[task])
+    state = _write(
+        tmp_path / "state.json",
+        {
+            "version": 1,
+            "completed": [],
+            "recovery_ai": {"schema_version": 1, "tasks": {}, "checkpoint": None},
+            "goal_autopilot": {"tasks": [{"task_id": task["id"], "status": status}]},
+        },
+    )
+    output = tmp_path / "runtime.json"
+
+    report = build_queue(queue, catalog, state, output)
+
+    assert report["added_ids"] == []
+    assert report["eligible_catalog_ids"] == []
+    assert json.loads(output.read_text(encoding="utf-8"))["tasks"] == []
+
+
+@pytest.mark.parametrize(
+    "statuses",
+    [
+        ["PENDING", "PENDING"],
+        ["HELD", "PENDING"],
+        ["COMPLETED", "PENDING"],
+    ],
+)
+def test_refill_rejects_duplicate_goal_autopilot_task_ids_without_writing_output(tmp_path: Path, statuses):
+    task = _task("goal-duplicate-task")
+    queue, catalog, completed = _inputs(tmp_path, candidates=[task])
+    state = _write(
+        tmp_path / "state.json",
+        {
+            "version": 1,
+            "completed": [],
+            "recovery_ai": {"schema_version": 1, "tasks": {}, "checkpoint": None},
+            "goal_autopilot": {"tasks": [
+                {"task_id": task["id"], "status": statuses[0]},
+                {"task_id": task["id"], "status": statuses[1]},
+            ]},
+        },
+    )
+    output = tmp_path / "runtime.json"
+    with pytest.raises(ValueError, match="duplicate GoalAutopilot task ID"):
+        build_queue(queue, catalog, state, output)
+    assert not output.exists()
