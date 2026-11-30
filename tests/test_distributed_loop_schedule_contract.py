@@ -66,7 +66,7 @@ def test_loop_v3_scheduler_is_the_only_active_30_minute_dispatcher():
     text = scheduler.read_text(encoding="utf-8")
     event_block = text.split("on:", 1)[1].split("permissions:", 1)[0]
     assert '    - cron: "13,43 * * * *"' in event_block
-    assert "workflow_dispatch:" not in event_block
+    assert "workflow_dispatch:" in event_block
     assert "if: github.run_id == '0'" not in text
     assert "gh workflow run distributed-autonomous-loop.yml" in text
     assert "max_tasks=1" in text or "-f max_tasks=1" in text
