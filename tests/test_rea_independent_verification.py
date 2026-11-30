@@ -94,6 +94,17 @@ def test_line_dev_and_candidate_push_runs_are_accepted_only_for_exact_sha():
     assert evaluate_independent_verification_receipt(receipt(), push, expected_sha=SHA)["tests"] == "UNKNOWN"
 
 
+def test_workflow_dispatch_is_accepted_only_on_isolated_branches_and_exact_sha():
+    manual = run(event="workflow_dispatch", head_branch="line-dev/123", pull_requests=[])
+    assert evaluate_independent_verification_receipt(receipt(), manual, expected_sha=SHA)["tests"] == "PASS"
+    manual["head_branch"] = "rea-candidate/123"
+    assert evaluate_independent_verification_receipt(receipt(), manual, expected_sha=SHA)["tests"] == "PASS"
+    manual["head_branch"] = "main"
+    assert evaluate_independent_verification_receipt(receipt(), manual, expected_sha=SHA)["tests"] == "UNKNOWN"
+    manual["head_branch"] = "feature/untrusted"
+    assert evaluate_independent_verification_receipt(receipt(), manual, expected_sha=SHA)["tests"] == "UNKNOWN"
+
+
 def test_receipt_run_id_and_pr_base_sha_are_bound_to_trusted_run():
     assert evaluate_independent_verification_receipt(
         receipt(run_id=999), run(), expected_sha=SHA
