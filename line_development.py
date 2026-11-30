@@ -19,12 +19,12 @@ _DEV_PREFIX = re.compile(r"^(?:開発|dev)\s*:\s*(.*?)\s*$", re.IGNORECASE | re.
 # Natural-language execution is limited to clear imperative requests that name
 # a software target. Questions and exploratory wording remain ordinary chat.
 _NATURAL_DEV_TARGET = re.compile(
-    r"(?:アプリ|システム|機能|コード|リポジトリ|プログラム|ワークフロー|"
+    r"(?:本線E2E|E2Eテスト|アプリ|システム|機能|コード|リポジトリ|プログラム|ワークフロー|"
     r"LINE\s*AI\s*Secretary|line-bot|\.py|STAR[- ]?NIGHT|タスク枯渇対策|分散Loop|分散ループ|自己改善(?:AI)?|映像・音楽AI|映像AI|音楽AI|LINE全指示化)",
     re.IGNORECASE,
 )
 _NATURAL_DEV_ACTION = re.compile(
-    r"(?:改善して|改善してください|改良して|改良してください|修正して|修正してください|"
+    r"(?:本線E2Eテストを実行して|E2Eテストを実行して|改善して|改善してください|改良して|改良してください|修正して|修正してください|"
     r"直して|直してください|追加して|追加してください|実装して|実装してください|"
     r"開発して|開発してください|構築して|構築してください|保守して|テストして|"
     r"テストを実行して|調査して|進めて|続けて|実行して|更新して|ブラッシュアップして)",
