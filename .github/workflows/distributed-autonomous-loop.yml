@@ -416,7 +416,7 @@ jobs:
         if: success()
         run: |
           set -euo pipefail
-          python scripts/self_improvement_state.py import \
+          PYTHONPATH=. python scripts/self_improvement_state.py import \
             --state /tmp/autonomous-loop-state.json \
             --history /tmp/line-bot-self-improvement.jsonl
 
