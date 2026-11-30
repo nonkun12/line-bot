@@ -1689,6 +1689,11 @@ def main() -> int:
                 "exception_frames": frame_summary,
                 "proposal_executable": False,
             }
+            print(
+                "[CONTROL-TOWER] exception_frames="
+                + json.dumps(frame_summary, sort_keys=True),
+                flush=True,
+            )
         result["control_tower"] = observation
         observation_error = not (isinstance(observation, dict) and observation.get("recorded") is True)
 
