@@ -5,6 +5,7 @@ run-name: Distributed Loop v3 Scheduler (scheduler_run_id=${{ github.run_id }})
 on:
   schedule:
     - cron: "13,43 * * * *"
+  workflow_dispatch:
 
 permissions:
   actions: write
