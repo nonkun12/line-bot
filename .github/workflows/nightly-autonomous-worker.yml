@@ -1,33 +1,7 @@
 name: Autonomous Development Loop (legacy manual)
 
 on:
-  workflow_dispatch:
-    inputs:
-      execution_approval:
-        description: 'Explicitly approve one task-bound execution'
-        required: false
-        default: 'DENY'
-        type: choice
-        options:
-          - 'DENY'
-          - 'APPROVE_EXECUTION'
-      approval_task_id:
-        description: 'Exact task ID shown by the prior BLOCKED run'
-        required: false
-        type: string
-      approval_allowed_paths_sha256:
-        description: 'SHA-256 of the canonical sorted allowed_paths list'
-        required: false
-        type: string
-      approval_instruction_sha256:
-        description: 'SHA-256 of the exact development instruction'
-        required: false
-        type: string
-      approval_base_sha:
-        description: 'Exact base commit SHA shown by the prior BLOCKED run'
-        required: false
-        type: string
-
+  workflow_call:
 # Scheduled runs are intentionally on the default branch.
 # Autonomous changes are pushed to a dedicated branch and reviewed via PR.
 permissions:
