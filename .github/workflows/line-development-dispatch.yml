@@ -168,6 +168,15 @@ jobs:
           clean_env = os.environ.copy()
           for name in tuple(clean_env):
               upper = name.upper()
+              # Test subprocesses must not inherit GitHub Actions command files:
+              # simulated workflow tests can otherwise append AUTONOMOUS_*
+              # values to the live runner's GITHUB_ENV and contaminate later steps.
+              if upper in {
+                  "GITHUB_ENV", "GITHUB_OUTPUT", "GITHUB_PATH",
+                  "GITHUB_STEP_SUMMARY", "GITHUB_STATE",
+              } or upper.startswith(("RUNNER_", "ACTIONS_")):
+                  clean_env.pop(name, None)
+                  continue
               if upper.startswith(("AUTONOMOUS_", "DEV_")):
                   clean_env.pop(name, None)
                   continue
