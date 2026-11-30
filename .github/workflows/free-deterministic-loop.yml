@@ -1,22 +1,7 @@
 name: Free Deterministic LOOP Pilot
 
 on:
-  workflow_dispatch:
-    inputs:
-      execute_task:
-        description: "Explicitly authorize one allowlisted task on main"
-        type: boolean
-        required: true
-        default: false
-      task_id:
-        description: "Exact task ID to authorize"
-        type: string
-        required: false
-        default: ""
-  pull_request:
-    branches:
-      - main
-
+  workflow_call:
 permissions:
   actions: read
   contents: read
