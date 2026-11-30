@@ -184,7 +184,7 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
             if task_id in goal_task_ids:
                 raise ValueError("duplicate GoalAutopilot task ID")
             goal_task_ids.add(task_id)
-            if status in {"COMPLETED", "FAILED", "HELD"}:
+            if status in {"IN_PROGRESS", "COMPLETED", "FAILED", "HELD"}:
                 goal_blocked_ids.add(task_id)
 
     completed_ids = set(completed)
