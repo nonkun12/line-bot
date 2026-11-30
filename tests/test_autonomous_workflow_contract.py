@@ -3,10 +3,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "overnight-development.yml"
 
-def test_autonomous_workflow_is_manual_only():
+def test_autonomous_workflow_is_frozen_as_reusable_only():
     text = WORKFLOW.read_text(encoding="utf-8")
     event_block = text.split("on:", 1)[1].split("permissions:", 1)[0]
-    assert "workflow_dispatch:" in event_block
+    assert "workflow_call:" in event_block
+    assert "workflow_dispatch:" not in event_block
     assert "schedule:" not in event_block
     assert "push:" not in event_block
 
@@ -52,11 +53,12 @@ def test_autonomous_workflow_reuses_the_worker_pushed_branch_for_pr_creation():
     assert 'git ls-remote --exit-code origin "refs/heads/${BRANCH}"' not in guard
 
 
-def test_nightly_autonomous_worker_is_manual_only():
+def test_nightly_autonomous_worker_is_frozen_as_reusable_only():
     worker = ROOT / ".github" / "workflows" / "nightly-autonomous-worker.yml"
     text = worker.read_text(encoding="utf-8")
     event_block = text.split("on:", 1)[1].split("permissions:", 1)[0]
-    assert "workflow_dispatch:" in event_block
+    assert "workflow_call:" in event_block
+    assert "workflow_dispatch:" not in event_block
     assert "schedule:" not in event_block
 
 
@@ -97,9 +99,10 @@ def test_autonomous_workflow_persists_self_improvement_history_between_runs():
     assert "branch: main" not in restore
 
 
-def test_autonomous_workflow_is_not_triggered_by_push_or_schedule():
+def test_autonomous_workflow_is_not_triggered_directly():
     text = WORKFLOW.read_text(encoding="utf-8")
     event_block = text.split("on:", 1)[1].split("permissions:", 1)[0]
-    assert "workflow_dispatch:" in event_block
+    assert "workflow_call:" in event_block
+    assert "workflow_dispatch:" not in event_block
     assert "push:" not in event_block
     assert "schedule:" not in event_block
