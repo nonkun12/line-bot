@@ -63,10 +63,10 @@ def evaluate_independent_verification_receipt(
         if not isinstance(base, dict) or base.get("ref") != "main":
             return _unknown("verification_pull_request_base_mismatch")
         expected_base_sha = base.get("sha")
-    elif event == "push":
+    elif event in {"push", "workflow_dispatch"}:
         branch = run_metadata.get("head_branch")
         if not isinstance(branch, str) or not branch.startswith(("line-dev/", "rea-candidate/")):
-            return _unknown("verification_push_branch_not_allowed")
+            return _unknown("verification_branch_not_allowed")
     else:
         return _unknown("verification_event_not_allowed")
 
