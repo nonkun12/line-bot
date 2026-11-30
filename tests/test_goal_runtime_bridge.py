@@ -4,6 +4,24 @@ from types import SimpleNamespace
 import pytest
 import scripts.goal_runtime_bridge as bridge
 
+@pytest.fixture(autouse=True)
+def _pass_rea_preflight_for_unrelated_bridge_tests(request, monkeypatch):
+    # Keep task-orchestration tests focused; REA-specific tests exercise the
+    # real preflight recorder and enforcement path explicitly.
+    rea_tests = {
+        "test_preflight_rea_is_recorded_even_when_goal_claim_is_held",
+        "test_preflight_rea_scan_exception_is_recorded_as_blocked",
+        "test_blocked_preflight_rea_prevents_child_execution",
+        "test_preflight_evidence_write_failure_blocks_execution",
+    }
+    if request.node.name not in rea_tests:
+        monkeypatch.setattr(
+            bridge,
+            "_record_preflight_rea",
+            lambda path, expected_sha: {"gate": "PASS", "reason_code": None},
+        )
+
+
 def _inputs(tmp_path: Path):
     task = {"id":"approved-test-task","instruction":"Run one bounded test-only task",
             "allowed_paths":["tests/test_example.py"]}
@@ -103,6 +121,75 @@ def test_preflight_rea_scan_exception_is_recorded_as_blocked(tmp_path, monkeypat
     assert record["merge_deploy_authorized"] is False
     assert "private detail" not in evidence_path.read_text(encoding="utf-8")
     assert len(record["evidence_sha256"]) == 64
+
+
+def test_blocked_preflight_rea_prevents_child_execution(tmp_path, monkeypatch):
+    queue, catalog, state, results, stop = _inputs(tmp_path)
+    monkeypatch.setattr(bridge, "ROOT", tmp_path)
+    monkeypatch.setenv("GITHUB_SHA", "a" * 40)
+    monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_QUEUE", str(queue))
+    evidence_path = tmp_path / "rea-preflight-evaluations.jsonl"
+    monkeypatch.setenv("REA_PREFLIGHT_EVIDENCE_PATH", str(evidence_path))
+    import scripts.rea_control_tower_adapter as rea_adapter
+    monkeypatch.setattr(
+        rea_adapter,
+        "prepare_rea_evidence",
+        lambda root, expected_sha: {
+            "gate": "BLOCKED",
+            "reason_code": "rea_high_or_critical_finding",
+            "target_sha": expected_sha,
+            "scanner_status": "FINDINGS",
+            "finding_count": 1,
+            "blocking_count": 1,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "merge_deploy_authorized": False,
+        },
+    )
+    def unexpected_child(*args, **kwargs):
+        raise AssertionError("REA BLOCKED must prevent child execution")
+    monkeypatch.setattr(bridge.subprocess, "run", unexpected_child)
+    args = SimpleNamespace(
+        catalog=catalog, state=state, results=results, stop_file=stop,
+        goal_state_output=tmp_path / "goal-pending.json", max_tasks=1,
+    )
+
+    assert bridge.run(args) == 0
+    row = json.loads(results.read_text(encoding="utf-8").splitlines()[0])
+    assert row["status"] == "BLOCKED"
+    assert row["failure_reason"] == "control_tower_rea:rea_high_or_critical_finding"
+    assert row["rea_preflight"]["gate"] == "BLOCKED"
+    assert row["rea_preflight"]["target_sha"] == "a" * 40
+    assert row["rea_preflight"]["execution_authorized"] is False
+
+
+def test_preflight_evidence_write_failure_blocks_execution(tmp_path, monkeypatch):
+    import scripts.rea_control_tower_adapter as rea_adapter
+
+    monkeypatch.setattr(bridge, "ROOT", tmp_path)
+    monkeypatch.setattr(
+        rea_adapter,
+        "prepare_rea_evidence",
+        lambda root, expected_sha: {
+            "gate": "PASS", "target_sha": "c" * 40, "scanner_status": "PASS",
+            "finding_count": 0, "blocking_count": 0,
+            "execution_authorized": False, "patch_authorized": False,
+            "hold_clear_authorized": False, "merge_deploy_authorized": False,
+        },
+    )
+    original_open = Path.open
+    def failing_open(self, *args, **kwargs):
+        if self == tmp_path / "rea.jsonl":
+            raise PermissionError("private path detail")
+        return original_open(self, *args, **kwargs)
+    monkeypatch.setattr(Path, "open", failing_open)
+
+    row = bridge._record_preflight_rea(tmp_path / "rea.jsonl", "c" * 40)
+    assert row["gate"] == "BLOCKED"
+    assert row["reason_code"] == "rea_preflight_record_failed"
+    assert row["execution_authorized"] is False
+    assert len(row["evidence_sha256"]) == 64
 
 
 def test_only_exact_approved_catalog_tasks_enter_goal(tmp_path):
