@@ -1,17 +1,7 @@
 name: LOOP30 Minimal
 
 on:
-  workflow_dispatch:
-    inputs:
-      resume_approval:
-        description: "Explicitly approve one run to clear a previous LOOP30 HOLD"
-        required: true
-        default: "DENY"
-        type: choice
-        options:
-          - "DENY"
-          - "APPROVE_RESUME"
-
+  workflow_call:
 concurrency:
   group: loop30-minimal
   cancel-in-progress: false
