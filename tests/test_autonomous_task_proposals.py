@@ -25,8 +25,18 @@ def issue(task_id="fresh-task", labels=("autonomous-task-candidate",), path="tes
             "body": f"{SPEC_MARKER}\n{json.dumps(spec)}\n{SPEC_MARKER}"}
 
 
-def registered(task_id, instruction="Add a focused regression test.", path="tests/test_example.py"):
-    return {"id": task_id, "instruction": instruction, "allowed_paths": [path]}
+def registered(
+    task_id,
+    instruction="Add a focused regression test.",
+    path="tests/test_example.py",
+    execution_approved=True,
+):
+    return {
+        "id": task_id,
+        "instruction": instruction,
+        "allowed_paths": [path],
+        "execution_approved": execution_approved,
+    }
 
 
 def run(tmp_path, issues, durable, registered_tasks=(), queue_data=None):
@@ -149,6 +159,47 @@ def test_approved_but_unregistered_issue_is_rejected_before_dispatch(tmp_path):
         "reason": "not_in_registered_catalog_or_spec_mismatch",
     }]
     assert json.loads(qp.read_text(encoding="utf-8"))["tasks"] == []
+
+
+def test_execution_label_cannot_override_catalog_execution_approval_false(tmp_path):
+    result, qp = run(
+        tmp_path,
+        [issue("catalog-not-approved", labels=("autonomous-task-candidate", "autonomous-task-execution-approved"))],
+        state(),
+        registered_tasks=[registered("catalog-not-approved", execution_approved=False)],
+    )
+
+    assert result["approved_count"] == 0
+    assert result["rejected_approved_tasks"] == [{
+        "id": "catalog-not-approved",
+        "source_issue": 17,
+        "reason": "catalog_execution_not_approved",
+    }]
+    assert json.loads(qp.read_text(encoding="utf-8"))["tasks"] == []
+
+
+@pytest.mark.parametrize("approval", [None, 1, "true"])
+def test_catalog_execution_approval_must_be_a_boolean(tmp_path, approval):
+    with pytest.raises(ValueError, match="registered task execution approval"):
+        run(
+            tmp_path,
+            [issue("malformed-catalog-approval", labels=("autonomous-task-candidate", "autonomous-task-execution-approved"))],
+            state(),
+            registered_tasks=[registered("malformed-catalog-approval", execution_approved=approval)],
+        )
+
+
+def test_conflicting_duplicate_catalog_execution_approval_fails_closed(tmp_path):
+    with pytest.raises(ValueError, match="conflicting registered task definitions"):
+        run(
+            tmp_path,
+            [],
+            state(),
+            registered_tasks=[
+                registered("conflicting-approval", execution_approved=True),
+                registered("conflicting-approval", execution_approved=False),
+            ],
+        )
 
 
 def test_approved_issue_spec_must_exactly_match_registered_definition(tmp_path):
