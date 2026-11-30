@@ -244,10 +244,11 @@ class RecoveryStore:
         if not isinstance(evidence.get("run_nonce"), str) or not re.fullmatch(r"[0-9a-f]{32}", evidence["run_nonce"]):
             raise ValueError("verified success nonce invalid")
         data = self._read()
-        record = data["tasks"].get(task_id)
-        if record is None:
+        if task_id not in data["tasks"]:
             record = {"consecutive_failures": 0, "same_fingerprint_attempts": 0, "held": False}
             data["tasks"][task_id] = record
+        else:
+            record = data["tasks"][task_id]
         if not isinstance(record, dict):
             raise RecoveryStateError("task recovery record invalid")
         if record.get("held") is True:
@@ -356,26 +357,42 @@ class RecoveryStore:
         }
 
     def task_hold_status(self, task_id: str) -> dict:
-        """Return the HOLD barrier for one task without inheriting unrelated task holds."""
+        """Return a task-scoped HOLD while preserving global security stops.
+
+        Every persisted task record is structurally validated. Ordinary task
+        holds remain isolated, but a security_violation remains a global brake.
+        """
         task_id = _safe_id(task_id)
         data = self._read()
         updated_at = data.get("state_updated_at")
         if not isinstance(updated_at, str) or not updated_at.strip():
             raise RecoveryStateError("recovery state freshness marker missing")
-        record = data["tasks"].get(task_id)
-        if record is None:
-            return {"state": "CLEAR", "blocked_task_ids": [], "state_updated_at": updated_at}
-        if not isinstance(record, dict):
-            raise RecoveryStateError("task recovery record invalid")
-        if "held" not in record or not isinstance(record.get("held"), bool):
-            raise RecoveryStateError("recovery hold state ambiguous")
-        review = record.get("resume_requires_review", False)
-        if not isinstance(review, bool):
-            raise RecoveryStateError("recovery resume-review state ambiguous")
-        blocked = record["held"] or review
+
+        tasks = data["tasks"]
+        blocked_task_ids = []
+        for stored_task_id, record in tasks.items():
+            if not isinstance(stored_task_id, str) or not stored_task_id.strip():
+                raise RecoveryStateError("recovery task state invalid")
+            _safe_id(stored_task_id)
+            if not isinstance(record, dict):
+                raise RecoveryStateError("task recovery record invalid")
+            if "held" not in record or not isinstance(record.get("held"), bool):
+                raise RecoveryStateError("recovery hold state ambiguous")
+            review = record.get("resume_requires_review", False)
+            if not isinstance(review, bool):
+                raise RecoveryStateError("recovery resume-review state ambiguous")
+            if stored_task_id == task_id and (record["held"] or review):
+                blocked_task_ids.append(stored_task_id)
+            # Security violations remain global even when another task is evaluated.
+            if record.get("hold_category") == "security_violation" or (
+                record["held"] and record.get("last_category") == "security_violation"
+            ):
+                blocked_task_ids.append(stored_task_id)
+
+        blocked_task_ids = sorted(set(blocked_task_ids))
         return {
-            "state": "ACTIVE" if blocked else "CLEAR",
-            "blocked_task_ids": [task_id] if blocked else [],
+            "state": "ACTIVE" if blocked_task_ids else "CLEAR",
+            "blocked_task_ids": blocked_task_ids,
             "state_updated_at": updated_at,
         }
 
