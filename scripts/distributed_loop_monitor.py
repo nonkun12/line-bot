@@ -204,9 +204,26 @@ def evaluate_schedule_slots(
                             "slot": cursor.isoformat(), "status": "DISPATCH_UNCONFIRMED",
                             "scheduler_run_id": scheduler.get("id"),
                         })
-                    else:
+                    elif child.get("status") in {"queued", "in_progress"}:
+                        pending.append({
+                            "slot": cursor.isoformat(),
+                            "scheduler_run_id": scheduler.get("id"),
+                            "loop_run_id": child.get("id"),
+                            "loop_status": child.get("status"),
+                            "detail": "Child Loop is still running; task outcome is not yet confirmed",
+                        })
+                    elif child.get("status") == "completed" and child.get("conclusion") == "success":
                         confirmed.append({
                             "slot": cursor.isoformat(),
+                            "scheduler_run_id": scheduler.get("id"),
+                            "loop_run_id": child.get("id"),
+                            "loop_status": child.get("status"),
+                            "loop_conclusion": child.get("conclusion"),
+                        })
+                    else:
+                        missing.append({
+                            "slot": cursor.isoformat(),
+                            "status": "CHILD_LOOP_FAILED" if child.get("conclusion") == "failure" else "CHILD_LOOP_NOT_SUCCESSFUL",
                             "scheduler_run_id": scheduler.get("id"),
                             "loop_run_id": child.get("id"),
                             "loop_status": child.get("status"),
