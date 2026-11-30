@@ -1689,7 +1689,6 @@ def main() -> int:
                 "exception_frames": frame_summary,
                 "proposal_executable": False,
             }
-            import json
             print(
                 "[CONTROL-TOWER] exception_frames="
                 + json.dumps(frame_summary, sort_keys=True),
