@@ -4,6 +4,24 @@ from types import SimpleNamespace
 import pytest
 import scripts.goal_runtime_bridge as bridge
 
+@pytest.fixture(autouse=True)
+def _pass_rea_preflight_for_unrelated_bridge_tests(request, monkeypatch):
+    # Keep task-orchestration tests focused; REA-specific tests exercise the
+    # real preflight recorder and enforcement path explicitly.
+    rea_tests = {
+        "test_preflight_rea_is_recorded_even_when_goal_claim_is_held",
+        "test_preflight_rea_scan_exception_is_recorded_as_blocked",
+        "test_blocked_preflight_rea_prevents_child_execution",
+        "test_preflight_evidence_write_failure_blocks_execution",
+    }
+    if request.node.name not in rea_tests:
+        monkeypatch.setattr(
+            bridge,
+            "_record_preflight_rea",
+            lambda path, expected_sha: {"gate": "PASS", "reason_code": None},
+        )
+
+
 def _inputs(tmp_path: Path):
     task = {"id":"approved-test-task","instruction":"Run one bounded test-only task",
             "allowed_paths":["tests/test_example.py"]}
