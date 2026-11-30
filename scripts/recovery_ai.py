@@ -355,6 +355,30 @@ class RecoveryStore:
             "state_updated_at": data.get("state_updated_at"),
         }
 
+    def task_hold_status(self, task_id: str) -> dict:
+        """Return the HOLD barrier for one task without inheriting unrelated task holds."""
+        task_id = _safe_id(task_id)
+        data = self._read()
+        updated_at = data.get("state_updated_at")
+        if not isinstance(updated_at, str) or not updated_at.strip():
+            raise RecoveryStateError("recovery state freshness marker missing")
+        record = data["tasks"].get(task_id)
+        if record is None:
+            return {"state": "CLEAR", "blocked_task_ids": [], "state_updated_at": updated_at}
+        if not isinstance(record, dict):
+            raise RecoveryStateError("task recovery record invalid")
+        if "held" not in record or not isinstance(record.get("held"), bool):
+            raise RecoveryStateError("recovery hold state ambiguous")
+        review = record.get("resume_requires_review", False)
+        if not isinstance(review, bool):
+            raise RecoveryStateError("recovery resume-review state ambiguous")
+        blocked = record["held"] or review
+        return {
+            "state": "ACTIVE" if blocked else "CLEAR",
+            "blocked_task_ids": [task_id] if blocked else [],
+            "state_updated_at": updated_at,
+        }
+
     def task_status(self, task_id: str) -> dict:
         task_id = _safe_id(task_id)
         record = self._read()["tasks"].get(task_id, {})
