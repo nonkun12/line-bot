@@ -149,3 +149,23 @@ def test_approval_summary_is_sanitized():
     assert "secret" not in result
     assert "token" not in result["consumption"]
     assert result["consumption"]["marker_sha"] == BASE
+
+
+def test_catalog_preapproved_scheduler_task_can_publish_isolated_candidate():
+    rows, queue, catalog = valid_inputs()
+    approval = rows[0]["execution_approval"]
+    approval["scope"] = "catalog_preapproved_execution"
+    approval["actor"] = "catalog-preapproved"
+
+    result = validate(rows=rows, queue=queue, catalog=catalog)
+    assert result["allowed"] is True
+    assert result["merge_deploy_authorized"] is False
+
+
+def test_candidate_rejects_unrecognized_approval_scope_or_actor():
+    rows, queue, catalog = valid_inputs()
+    rows[0]["execution_approval"]["scope"] = "catalog_preapproved_execution"
+    rows[0]["execution_approval"]["actor"] = "untrusted-actor"
+
+    result = validate(rows=rows, queue=queue, catalog=catalog)
+    assert result["reason_code"] == "candidate_execution_approval_invalid"
