@@ -172,6 +172,7 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
     if goal is not None:
         if not isinstance(goal, dict) or not isinstance(goal.get("tasks"), list):
             raise ValueError("GoalAutopilot state is invalid")
+        goal_task_ids: set[str] = set()
         for goal_task in goal["tasks"]:
             if not isinstance(goal_task, dict):
                 raise ValueError("invalid GoalAutopilot task state")
@@ -180,7 +181,10 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
                 raise ValueError("invalid GoalAutopilot task ID")
             if status not in {"PENDING", "IN_PROGRESS", "COMPLETED", "FAILED", "HELD"}:
                 raise ValueError("invalid GoalAutopilot task status")
-            if status in {"FAILED", "HELD"}:
+            if task_id in goal_task_ids:
+                raise ValueError("duplicate GoalAutopilot task ID")
+            goal_task_ids.add(task_id)
+            if status in {"COMPLETED", "FAILED", "HELD"}:
                 goal_blocked_ids.add(task_id)
 
     completed_ids = set(completed)
