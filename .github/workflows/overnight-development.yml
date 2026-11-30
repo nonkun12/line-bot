@@ -1,8 +1,7 @@
 name: Autonomous Development Loop
 
 on:
-  workflow_dispatch:
-
+  workflow_call:
 permissions:
   actions: read
   contents: write
