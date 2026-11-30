@@ -1009,3 +1009,28 @@ def test_refill_skips_goal_autopilot_in_progress_task_to_prevent_duplicate_execu
     assert report["skipped_catalog_goal_blocked_ids"] == [active["id"]]
     assert report["eligible_catalog_ids"] == [independent["id"]]
     assert [task["id"] for task in runtime["tasks"]] == [independent["id"]]
+
+def test_refill_reports_catalog_exhaustion_when_only_goal_task_is_in_progress(tmp_path: Path):
+    active = _task("goal-only-in-progress")
+    queue, catalog, _ = _inputs(tmp_path, candidates=[active])
+    state = _write(
+        tmp_path / "state.json",
+        {
+            "version": 1,
+            "completed": [],
+            "recovery_ai": {"schema_version": 1, "tasks": {}, "checkpoint": None},
+            "goal_autopilot": {
+                "tasks": [{"task_id": active["id"], "status": "IN_PROGRESS"}],
+            },
+        },
+    )
+    output = tmp_path / "runtime.json"
+
+    report = build_queue(queue, catalog, state, output)
+
+    assert report["added"] == 0
+    assert report["eligible_catalog_count"] == 0
+    assert report["eligible_catalog_ids"] == []
+    assert report["skipped_catalog_goal_blocked_ids"] == [active["id"]]
+    assert report["exhaustion_reason"] == "no_eligible_catalog_tasks"
+    assert json.loads(output.read_text(encoding="utf-8"))["tasks"] == []
