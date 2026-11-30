@@ -281,6 +281,101 @@ def test_task_hold_status_blocks_same_task_pending_review(tmp_path):
     assert store.task_hold_status("task-b")["state"] == "CLEAR"
 
 
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        None,
+        [],
+        {"consecutive_failures": 1},
+        {"held": "false"},
+        {"held": False, "resume_requires_review": "false"},
+    ],
+)
+def test_task_hold_status_rejects_malformed_records_fail_closed(tmp_path, record):
+    path = tmp_path / "state.json"
+    store = RecoveryStore(path)
+    store._write({
+        "schema_version": 1,
+        "tasks": {"task-a": record},
+        "checkpoint": None,
+    })
+
+    with pytest.raises(RecoveryStateError):
+        store.task_hold_status("task-a")
+
+
+def test_task_hold_status_rejects_malformed_unrelated_record(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    store._write({
+        "schema_version": 1,
+        "tasks": {
+            "task-current": {"held": False},
+            "task-corrupt": None,
+        },
+        "checkpoint": None,
+    })
+
+    with pytest.raises(RecoveryStateError, match="record invalid"):
+        store.task_hold_status("task-current")
+
+
+def test_task_hold_status_rejects_missing_freshness_marker(tmp_path):
+    path = tmp_path / "state.json"
+    store = RecoveryStore(path)
+    store._write({"schema_version": 1, "tasks": {}, "checkpoint": None})
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.pop("state_updated_at")
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(RecoveryStateError, match="freshness marker missing"):
+        store.task_hold_status("task-a")
+
+
+def test_task_hold_status_preserves_global_security_violation_brake(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    store._write({
+        "schema_version": 1,
+        "tasks": {
+            "task-security": {
+                "held": True,
+                "resume_requires_review": False,
+                "hold_category": "security_violation",
+            },
+            "task-current": {
+                "held": False,
+                "resume_requires_review": False,
+            },
+        },
+        "checkpoint": None,
+    })
+
+    status = store.task_hold_status("task-current")
+    assert status["state"] == "ACTIVE"
+    assert status["blocked_task_ids"] == ["task-security"]
+
+
+def test_record_success_does_not_overwrite_null_task_record(tmp_path):
+    path = tmp_path / "state.json"
+    store = RecoveryStore(path)
+    store._write({
+        "schema_version": 1,
+        "tasks": {"task-a": None},
+        "checkpoint": None,
+    })
+    before = path.read_text(encoding="utf-8")
+    evidence = {
+        "task_id": "task-a",
+        "base_sha": "a" * 40,
+        "produced_sha": "b" * 40,
+        "run_nonce": "c" * 32,
+    }
+
+    with pytest.raises(RecoveryStateError, match="record invalid"):
+        store.record_success("task-a", verified=True, evidence=evidence)
+    assert path.read_text(encoding="utf-8") == before
+
+
 def test_aggregate_hold_status_blocks_resume_pending_review(tmp_path):
     store = RecoveryStore(tmp_path / "state.json")
     store.record_failure("task-a", "test_regression", ["test.one"])
