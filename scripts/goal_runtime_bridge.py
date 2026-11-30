@@ -139,13 +139,16 @@ def _valid_success(row: dict[str, Any], task_id: str) -> bool:
     except Exception:
         return False
 
-def _append_blocked(path: Path, task_id: str, reason: str) -> None:
+def _append_blocked(path: Path, task_id: str, reason: str, *, rea: dict[str, Any] | None = None) -> None:
     row = {"timestamp": datetime.now(timezone.utc).isoformat(), "task_id": task_id,
            "status": "BLOCKED", "exit_code": 80, "failure_reason": reason}
+    if isinstance(rea, dict):
+        row["rea_preflight"] = rea
+    path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as stream:
         stream.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
 
-def _record_preflight_rea(path: Path, expected_sha: str) -> None:
+def _record_preflight_rea(path: Path, expected_sha: str) -> dict[str, Any]:
     """Persist bounded, read-only REA evidence before GoalAutopilot can return HOLD."""
     valid_sha = (
         isinstance(expected_sha, str)
@@ -217,8 +220,17 @@ def _record_preflight_rea(path: Path, expected_sha: str) -> None:
             stream.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
         print(f"REA_PREFLIGHT={gate} reason={row['reason_code'] or 'none'}", flush=True)
     except Exception:
-        # A failed persistence attempt cannot grant permission or clear HOLD.
+        # Evidence that cannot be durably recorded must never permit execution.
+        row["gate"] = "BLOCKED"
+        row["reason_code"] = "rea_preflight_record_failed"
+        row["scanner_status"] = "BLOCKED"
+        canonical = json.dumps(
+            {key: value for key, value in row.items() if key != "evidence_sha256"},
+            ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        )
+        row["evidence_sha256"] = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
         print("REA_PREFLIGHT=BLOCKED reason=rea_preflight_record_failed", flush=True)
+    return row
 
 
 def _valid_no_execution_block(row: dict[str, Any] | None, task_id: str, child_returncode: int) -> bool:
@@ -390,10 +402,22 @@ def run(args: argparse.Namespace) -> int:
         "REA_PREFLIGHT_EVIDENCE_PATH",
         str(results_path.with_name("rea-preflight-evaluations.jsonl")),
     ))
-    _record_preflight_rea(rea_path, os.environ.get("GITHUB_SHA", ""))
+    rea_preflight = _record_preflight_rea(rea_path, os.environ.get("GITHUB_SHA", ""))
     authorized = _authorized_queue(queue_path, args.catalog, completed)
     if not authorized:
         return 78
+    if rea_preflight.get("gate") != "PASS":
+        reason = rea_preflight.get("reason_code")
+        if not isinstance(reason, str) or not reason:
+            reason = "rea_preflight_blocked"
+        _append_blocked(
+            results_path,
+            authorized[0]["task_id"],
+            "control_tower_rea:" + reason,
+            rea=rea_preflight,
+        )
+        print("GOAL_AUTOPILOT=BLOCKED reason=rea_preflight_" + reason, flush=True)
+        return 0
     with tempfile.TemporaryDirectory(prefix="goal-autopilot-") as tmp:
         store = GoalStateStore(Path(tmp) / "goal.sqlite3")
         claimed_this_run: set[str] = set()
