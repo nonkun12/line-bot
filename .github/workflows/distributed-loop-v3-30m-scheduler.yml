@@ -158,7 +158,7 @@ jobs:
           try:
               if not isinstance(encoded, str):
                   raise ValueError("durable_state_content_missing")
-              durable = json.loads(base64.b64decode(encoded.replace("\\n", ""), validate=True).decode("utf-8"))
+              durable = json.loads(base64.b64decode(encoded.replace("\n", ""), validate=True).decode("utf-8"))
               recovery = durable.get("recovery_ai") if isinstance(durable, dict) else None
               records = recovery.get("tasks") if isinstance(recovery, dict) else None
               if not isinstance(records, dict):
@@ -189,8 +189,8 @@ jobs:
               print(f"Recovery AI selected-task gate failed closed: {type(exc).__name__}: {exc}")
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"dispatch={dispatch}\\n")
-              output.write(f"decision={decision}\\n")
+              output.write(f"dispatch={dispatch}\n")
+              output.write(f"decision={decision}\n")
           print(f"Recovery AI selected-task barrier: {decision}; dispatch={dispatch}.")
           PY
 
