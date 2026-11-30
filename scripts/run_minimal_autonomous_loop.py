@@ -1671,11 +1671,22 @@ def main() -> int:
                 args.state.parent / "control-tower-observations.jsonl", result
             )
         except Exception as exc:
-            # Keep the loop fail-closed while exposing only the exception class.
-            # Raw exception text may contain paths or sensitive runtime details.
+            # Keep the loop fail-closed; expose only bounded source locations.
+            # Never persist raw exception text, locals, or full filesystem paths.
+            import traceback
+            frames = traceback.extract_tb(exc.__traceback__)[-5:]
+            frame_summary = [
+                {
+                    "file": Path(frame.filename).name[:80],
+                    "line": int(frame.lineno),
+                    "function": str(frame.name)[:80],
+                }
+                for frame in frames
+            ]
             observation = {
                 "recorded": False,
                 "reason": "observation_" + type(exc).__name__,
+                "exception_frames": frame_summary,
                 "proposal_executable": False,
             }
         result["control_tower"] = observation
