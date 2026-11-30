@@ -96,11 +96,19 @@ def validate_candidate_publication(
     if not isinstance(approval, dict):
         return _blocked("candidate_execution_approval_missing")
     consumption = approval.get("consumption")
+    approval_scope = approval.get("scope")
+    approval_actor = approval.get("actor")
+    approval_identity_valid = (
+        (approval_scope == "execution" and approval_actor == "nonkun12")
+        or (
+            approval_scope == "catalog_preapproved_execution"
+            and approval_actor == "catalog-preapproved"
+        )
+    )
     if (
         approval.get("gate") != "PASS"
         or approval.get("execution_authorized") is not True
-        or approval.get("scope") != "execution"
-        or approval.get("actor") != "nonkun12"
+        or not approval_identity_valid
         or approval.get("task_id") != task_id
         or approval.get("base_sha") != expected_base_sha
         or not isinstance(approval.get("instruction_sha256"), str)
