@@ -83,3 +83,14 @@ def test_chain_job_ai_rejects_ambiguous_artifacts(tmp_path):
     (duplicate / "minimal-autonomous-loop.jsonl").write_text(json.dumps(_row()) + "\n")
     result = decide(evidence, "continuation_depth=0", "success")
     assert result["reason"] == "missing_or_ambiguous_evidence"
+
+
+def test_chain_job_ai_rejects_five_fully_verified_results_over_maximum(tmp_path):
+    rows = [_row(f"task-{index}") for index in range(5)]
+    evidence = _evidence(tmp_path, rows)
+
+    result = decide(evidence, "continuation_depth=0", "success")
+
+    assert result["decision"] == "STOP"
+    assert result["continue"] is False
+    assert result["reason"] == "unexpected_task_result_count"
