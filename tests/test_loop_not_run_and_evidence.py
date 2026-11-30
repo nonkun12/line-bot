@@ -374,8 +374,8 @@ def test_control_tower_reselects_second_task_against_new_head(monkeypatch, tmp_p
         lambda _path, result, **_kwargs: {"recorded": True, "task_id": result["task_id"]},
     )
     monkeypatch.setattr(
-        "scripts.recovery_ai.RecoveryStore.aggregate_hold_status",
-        lambda _self: {"state": "CLEAR"},
+        "scripts.recovery_ai.RecoveryStore.task_hold_status",
+        lambda _self, _task_id: {"state": "CLEAR"},
     )
     monkeypatch.setattr(
         "scripts.rea_artifact_runtime.evaluate_and_record_runtime_artifact",

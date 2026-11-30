@@ -1590,15 +1590,15 @@ def main() -> int:
                 from scripts.rea_artifact_runtime import evaluate_and_record_runtime_artifact
                 from scripts.recovery_ai import RecoveryStore
 
-                aggregate_hold = RecoveryStore(
+                task_hold = RecoveryStore(
                     args.state.parent / "recovery-ai-state.json"
-                ).aggregate_hold_status()
+                ).task_hold_status(str(result.get("task_id") or ""))
                 artifact_rea = evaluate_and_record_runtime_artifact(
                     result,
                     repo_root=ROOT,
                     output_path=args.state.parent / "rea-artifact-evaluations.jsonl",
                     stop_state=artifact_stop_state(args.stop_file),
-                    hold_state=aggregate_hold.get("state", "UNKNOWN"),
+                    hold_state=task_hold.get("state", "UNKNOWN"),
                 )
                 result["rea_artifact"] = artifact_rea
                 if artifact_rea.get("status") not in {"PASS", "NO_CHANGE"}:

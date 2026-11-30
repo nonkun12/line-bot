@@ -327,6 +327,40 @@ class RecoveryStore:
         record["resume_reviewed_at"] = utc_now()
         self._write(data)
 
+    def task_hold_status(self, task_id: str) -> dict:
+        """Return the fail-closed HOLD state for one task only.
+
+        A different task's HOLD remains intact and continues to exclude that
+        task, but does not poison evidence evaluation for an independently
+        selected task. The state document must still be fresh and the target
+        record must be unambiguous.
+        """
+        task_id = _safe_id(task_id)
+        data = self._read()
+        updated_at = data.get("state_updated_at")
+        if not isinstance(updated_at, str) or not updated_at.strip():
+            raise RecoveryStateError("recovery state freshness marker missing")
+        record = data["tasks"].get(task_id)
+        if record is None:
+            return {
+                "state": "CLEAR",
+                "task_id": task_id,
+                "blocked": False,
+                "state_updated_at": updated_at,
+            }
+        if not isinstance(record, dict) or "held" not in record or not isinstance(record.get("held"), bool):
+            raise RecoveryStateError("task recovery hold state ambiguous")
+        review = record.get("resume_requires_review", False)
+        if not isinstance(review, bool):
+            raise RecoveryStateError("task recovery resume-review state ambiguous")
+        blocked = record["held"] or review
+        return {
+            "state": "ACTIVE" if blocked else "CLEAR",
+            "task_id": task_id,
+            "blocked": blocked,
+            "state_updated_at": updated_at,
+        }
+
     def aggregate_hold_status(self) -> dict:
         """Return the aggregate durable HOLD state across all Recovery AI tasks.
 
