@@ -259,6 +259,28 @@ def test_aggregate_hold_status_reports_clear_then_active(tmp_path):
     assert status["blocked_task_ids"] == ["task-a"]
 
 
+def test_task_hold_status_ignores_unrelated_held_tasks(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    store.record_failure("task-held", "test_regression", ["test.one"])
+    store.record_failure("task-held", "test_regression", ["test.two"])
+    store.record_failure("task-held", "test_regression", ["test.three"])
+
+    assert store.aggregate_hold_status()["state"] == "ACTIVE"
+    assert store.task_hold_status("task-next")["state"] == "CLEAR"
+    assert store.task_hold_status("task-held")["state"] == "ACTIVE"
+
+
+def test_task_hold_status_blocks_same_task_pending_review(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    store.record_failure("task-a", "test_regression", ["test.one"])
+    store.record_failure("task-a", "test_regression", ["test.two"])
+    store.record_failure("task-a", "test_regression", ["test.three"])
+    store.resume_held_task("task-a", cause_fixed=True)
+
+    assert store.task_hold_status("task-a")["state"] == "ACTIVE"
+    assert store.task_hold_status("task-b")["state"] == "CLEAR"
+
+
 def test_aggregate_hold_status_blocks_resume_pending_review(tmp_path):
     store = RecoveryStore(tmp_path / "state.json")
     store.record_failure("task-a", "test_regression", ["test.one"])
