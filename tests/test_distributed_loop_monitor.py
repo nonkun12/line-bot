@@ -268,9 +268,12 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             runs, "2026-11-26T11:10:00Z",
             scheduler_decisions={"111": {"artifact_status": "available", "record": decision}},
         )
-        match = next(item for item in report["confirmed_slots"] if item["scheduler_run_id"] == 111)
-        self.assertEqual(match["loop_run_id"], 222)
-        self.assertEqual(match["loop_conclusion"], "failure")
+        self.assertEqual(report["status"], "BLOCKED")
+        self.assertEqual(report["confirmed_slots"], [])
+        failure = next(item for item in report["missing_slots"] if item["scheduler_run_id"] == 111)
+        self.assertEqual(failure["status"], "CHILD_LOOP_FAILED")
+        self.assertEqual(failure["loop_run_id"], 222)
+        self.assertEqual(failure["loop_conclusion"], "failure")
 
     def test_active_loop_skip_is_verified_and_not_counted_as_work(self):
         runs = [
