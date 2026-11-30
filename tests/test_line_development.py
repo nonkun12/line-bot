@@ -34,6 +34,8 @@ def test_explicit_english_development_command():
         "LINE AI Secretaryの通知機能を追加して",
         "line-botのコードを修正してください",
         "このシステムのテストを実行して",
+        "本線E2Eテストを実行して",
+        "E2Eテストを実行して",
     ],
 )
 def test_clear_natural_language_development_commands_are_dispatched(message):
@@ -50,6 +52,37 @@ def test_clear_natural_language_development_commands_are_dispatched(message):
         "今日は何を追加したらよい？",
     ],
 )
+
+def test_line_e2e_command_routes_to_test_only_dispatch(monkeypatch):
+    monkeypatch.setenv("DEV_ALLOWED_USER_IDS", "U123")
+    captured = {}
+
+    def fake_post(url, **kwargs):
+        captured["url"] = url
+        captured["json"] = kwargs["json"]
+        return FakeResponse()
+
+    monkeypatch.setattr("line_development.httpx.post", fake_post)
+    message = "本線E2Eテストを実行して"
+    instruction = extract_development_instruction(message)
+    assert instruction == message
+
+    reply = dispatch_development_workflow(
+        instruction,
+        user_id="U123",
+        token="secret",
+        repository="nonkun12/line-bot",
+    )
+
+    assert captured["url"].endswith(
+        "/actions/workflows/line-development-dispatch.yml/dispatches"
+    )
+    assert captured["json"] == {
+        "ref": "main",
+        "inputs": {"instruction": message, "user_id": "U123"},
+    }
+    assert "受け付けました" in reply
+
 def test_questions_and_non_commands_stay_in_normal_chat(message):
     assert extract_development_instruction(message) is None
 
