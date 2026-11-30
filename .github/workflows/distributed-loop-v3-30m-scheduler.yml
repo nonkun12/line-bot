@@ -158,16 +158,21 @@ jobs:
                   records = recovery.get("tasks") if isinstance(recovery, dict) else None
                   if not isinstance(records, dict):
                       raise ValueError("recovery_tasks_missing")
-                  task_id = "chain-job-ai-rejects-more-than-max-results-20261127"
-                  record = records.get(task_id)
-                  if record is None:
-                      decision, dispatch = "RECOVERY_REVIEW_CLEAR_NO_RECORD", "true"
-                  elif not isinstance(record, dict) or type(record.get("held")) is not bool:
-                      decision, dispatch = "SKIPPED_RECOVERY_TASK_STATE_INVALID", "false"
-                  elif record.get("held") is True or record.get("resume_requires_review", False) is True:
+                  blocked_task_ids = []
+                  for task_id, record in records.items():
+                      if not isinstance(task_id, str) or not task_id.strip() or not isinstance(record, dict):
+                          raise ValueError("recovery_task_record_invalid")
+                      held = record.get("held")
+                      review = record.get("resume_requires_review", False)
+                      if type(held) is not bool or type(review) is not bool:
+                          raise ValueError("recovery_task_hold_state_invalid")
+                      if held or review:
+                          blocked_task_ids.append(task_id)
+                  if blocked_task_ids:
+                      blocked_task_ids.sort()
                       decision, dispatch = "SKIPPED_RECOVERY_REVIEW_REQUIRED", "false"
-                  elif record.get("resume_requires_review", False) is not False:
-                      decision, dispatch = "SKIPPED_RECOVERY_TASK_STATE_INVALID", "false"
+                      print("Recovery AI blocked task count: " + str(len(blocked_task_ids)))
+                      print("Recovery AI blocked task IDs: " + ",".join(blocked_task_ids))
                   else:
                       decision, dispatch = "RECOVERY_REVIEW_CLEAR", "true"
               except Exception:
