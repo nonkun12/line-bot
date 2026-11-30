@@ -2,6 +2,17 @@ name: Free Deterministic LOOP Pilot
 
 on:
   workflow_call:
+    inputs:
+      execute_task:
+        description: Explicitly authorize the bounded pilot task
+        required: false
+        type: boolean
+        default: false
+      task_id:
+        description: Exact task identifier when execution is authorized
+        required: false
+        type: string
+        default: ''
 permissions:
   actions: read
   contents: read
