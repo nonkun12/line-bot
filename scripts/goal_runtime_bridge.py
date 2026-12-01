@@ -469,6 +469,10 @@ def run(args: argparse.Namespace) -> int:
                 child_queue = Path(queue_tmp) / "queue.json"
                 child_queue.write_text(json.dumps(one_queue, ensure_ascii=False) + "\n", encoding="utf-8")
                 env = os.environ.copy()
+                # Resume identity is orchestration-only. Do not leak it into the
+                # child runtime or its pytest suite, where it can alter unrelated
+                # Goal bridge tests and task selection.
+                env.pop("GOAL_RESUME_TASK_ID", None)
                 env["AUTONOMOUS_LOOP_TASK_QUEUE"] = str(child_queue)
                 before = len(results_path.read_text(encoding="utf-8").splitlines()) if results_path.exists() else 0
                 command = [sys.executable, "scripts/run_minimal_autonomous_loop.py",
