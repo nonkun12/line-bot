@@ -127,7 +127,7 @@ jobs:
               "merge_deploy_authorized": False,
           }
           Path("recovery-evidence/auto-recovery-result.json").write_text(
-              json.dumps(result, ensure_ascii=False, indent=2) + "\\n",
+              json.dumps(result, ensure_ascii=False, indent=2) + "\n",
               encoding="utf-8",
           )
           print("AUTO_RECOVERY=SKIPPED reason=source_loop_has_no_task_result_evidence")
