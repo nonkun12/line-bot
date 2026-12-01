@@ -114,8 +114,31 @@ jobs:
         if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success'
         run: |
           set -euo pipefail
-          test -s recovery-evidence/minimal-autonomous-loop.jsonl
-          test -s recovery-evidence/recovery-ai-state.json
+          if [ ! -s recovery-evidence/minimal-autonomous-loop.jsonl ]; then
+            python - <<'PY'
+          import json
+          from pathlib import Path
+          result = {
+              "status": "SKIPPED",
+              "reason_code": "source_loop_has_no_task_result_evidence",
+              "repair_executed": False,
+              "hold_clear_authorized": False,
+              "resume_authorized": False,
+              "merge_deploy_authorized": False,
+          }
+          Path("recovery-evidence/auto-recovery-result.json").write_text(
+              json.dumps(result, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          print("AUTO_RECOVERY=SKIPPED reason=source_loop_has_no_task_result_evidence")
+          PY
+            echo "No task-result JSONL was produced; no failed task exists for one-shot recovery."
+            exit 0
+          fi
+          if [ ! -s recovery-evidence/recovery-ai-state.json ]; then
+            echo "Recovery AI state evidence is missing; refusing automatic repair."
+            exit 1
+          fi
           python scripts/run_distributed_loop_recovery.py \
             --results recovery-evidence/minimal-autonomous-loop.jsonl \
             --recovery-state recovery-evidence/recovery-ai-state.json \
