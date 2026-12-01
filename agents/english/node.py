@@ -8,6 +8,7 @@ from agents.english.intents import classify_english_mode, is_english_learning_in
 from core.agents import AgentRequest, AgentResponse
 from agents.english.progress import profile_prompt, record_observation
 from agents.english.core_vocabulary import run_core_vocabulary
+from agents.english.quiz_state import select_daily_words
 
 
 _MAX_AI_INPUT_CHARS = 2000
@@ -118,8 +119,8 @@ class EnglishLearningAgent:
             try:
                 text = run_core_vocabulary(request.user_id, "answer", answer=_quiz_answer(original) or original).text
             except ValueError:
-                text = "有効なクイズがありません。「クイズ」と送って新しい問題を始めてください。"
-                mode = "quiz_answer_unavailable"
+                text = "先に「クイズ」と送って問題を出してください。"
+
         elif mode == "ai_tutor":
             text = _ai_tutor_reply(original, user_id=request.user_id, mode="tutor") or (
                 "🇬🇧 AI英語コーチが一時的に使えません。\n"
@@ -127,7 +128,7 @@ class EnglishLearningAgent:
             )
             mode = "ai_tutor"
         elif mode == "vocabulary":
-            text = run_core_vocabulary(request.user_id, "daily").text
+            text = run_core_vocabulary(request.user_id, "daily", word_selector=select_daily_words).text
         elif mode == "quiz":
             text = run_core_vocabulary(request.user_id, "quiz").text
         elif mode == "grammar":
@@ -157,7 +158,7 @@ class EnglishLearningAgent:
                     "送ってくれた英文を、自然さ・文法・より良い表現の3点で添削します。"
                 )
         elif mode == "review":
-            text = run_core_vocabulary(request.user_id, "review").text
+            text = run_core_vocabulary(request.user_id, "review", word_selector=select_daily_words).text
         elif _english_sentence(original):
             ai_text = _ai_tutor_reply(original, user_id=request.user_id, mode="correction")
             if ai_text:
