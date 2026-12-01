@@ -1123,7 +1123,7 @@ jobs:
           PY
 
       - name: Archive isolated candidate evidence
-        if: steps.publish_rea_candidate.outputs.published == 'true'
+        if: always() && steps.publish_rea_candidate.outputs.published == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: rea-candidate-evidence-${{ github.run_id }}
@@ -1132,7 +1132,7 @@ jobs:
           retention-days: 30
 
       - name: Dispatch independent verification for isolated candidate
-        if: steps.publish_rea_candidate.outputs.published == 'true'
+        if: always() && steps.publish_rea_candidate.outputs.published == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
