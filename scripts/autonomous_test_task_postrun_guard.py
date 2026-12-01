@@ -128,8 +128,11 @@ def verify_policy_run(
 ) -> dict[str, Any]:
     if not isinstance(policy, dict):
         raise ValueError("policy_report_invalid")
-    if policy.get("status") != "POLICY_ADMITTED":
+    policy_status = policy.get("status")
+    if policy_status == "POLICY_SKIPPED":
         return {"status": "POLICY_GUARD_SKIPPED", "reason": "no_policy_admission"}
+    if policy_status != "POLICY_ADMITTED":
+        raise ValueError("policy_report_status_invalid")
     task_id = policy.get("admitted_task_id")
     target = policy.get("admitted_allowed_path")
     if not isinstance(task_id, str) or not task_id:
@@ -137,20 +140,12 @@ def verify_policy_run(
     if not isinstance(target, str) or target not in ALLOWED_TEST_PATHS:
         raise ValueError("admitted_test_path_not_allowlisted")
     if not rows:
-        return {
-            "status": "POLICY_GUARD_SKIPPED",
-            "task_id": task_id,
-            "reason": "policy_task_not_executed",
-        }
+        raise ValueError("policy_task_execution_evidence_missing_or_ambiguous")
     matching = [row for row in rows if row.get("task_id") == task_id]
     if len(matching) == 1 and len(rows) == 1:
         row = matching[0]
         if row.get("status") not in {"PASS", "NO_CHANGE"} or row.get("exit_code") != 0:
-            return {
-                "status": "POLICY_GUARD_SKIPPED",
-                "task_id": task_id,
-                "reason": "policy_task_did_not_complete_successfully",
-            }
+            raise ValueError("policy_task_did_not_complete_successfully")
     else:
         raise ValueError("policy_task_execution_evidence_missing_or_ambiguous")
     base_sha = row.get("base_sha")
@@ -219,13 +214,14 @@ def main() -> int:
     try:
         policy = json.loads(args.policy_report.read_text(encoding="utf-8"))
         rows = []
-        # A missing results JSONL is expected when no test task was admitted:
-        # the runner deliberately creates no result file for a queue-empty run.
-        # Read result evidence only for an admitted policy. In that case, a
-        # missing file is an evidence failure and must remain fail-closed.
-        if isinstance(policy, dict) and policy.get("status") != "POLICY_ADMITTED":
+        # Only an explicit POLICY_SKIPPED report permits absent execution evidence.
+        # Unknown and POLICY_BLOCKED statuses fail closed.
+        if not isinstance(policy, dict):
+            raise ValueError("policy_report_invalid")
+        policy_status = policy.get("status")
+        if policy_status == "POLICY_SKIPPED":
             pass
-        else:
+        elif policy_status == "POLICY_ADMITTED":
             if not args.results.is_file():
                 raise ValueError("policy_admitted_results_file_missing")
             for line in args.results.read_text(encoding="utf-8").splitlines():
@@ -234,6 +230,8 @@ def main() -> int:
                     if not isinstance(item, dict):
                         raise ValueError("task_result_row_invalid")
                     rows.append(item)
+        else:
+            raise ValueError("policy_report_status_invalid")
         result = verify_policy_run(policy, rows, args.repo_root, args.base_sha)
     except (OSError, UnicodeError, json.JSONDecodeError, subprocess.CalledProcessError, ValueError) as exc:
         print("AUTONOMOUS_TEST_POSTRUN_BLOCKED: " + str(exc))
