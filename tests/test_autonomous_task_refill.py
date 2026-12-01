@@ -1034,3 +1034,29 @@ def test_refill_reports_catalog_exhaustion_when_only_goal_task_is_in_progress(tm
     assert report["skipped_catalog_goal_blocked_ids"] == [active["id"]]
     assert report["exhaustion_reason"] == "no_eligible_catalog_tasks"
     assert json.loads(output.read_text(encoding="utf-8"))["tasks"] == []
+
+
+def test_refill_allows_only_exact_review_gap_deterministic_target(tmp_path: Path, monkeypatch):
+    reviewed = _task("review-coverage-gap-4d4b38db3b")
+    unrelated = _task("review-coverage-gap-not-approved")
+    queue, catalog, completed = _inputs(
+        tmp_path,
+        candidates=[reviewed, unrelated],
+    )
+    monkeypatch.setattr(
+        refill,
+        "_deterministic_targets",
+        lambda: {"review-coverage-gap-4d4b38db3b": "tests/test_example.py"},
+    )
+    output = tmp_path / "runtime.json"
+
+    report = build_queue(queue, catalog, completed, output)
+    runtime = json.loads(output.read_text(encoding="utf-8"))
+
+    assert report["added_ids"] == ["review-coverage-gap-4d4b38db3b"]
+    assert report["skipped_catalog_model_required_ids"] == [
+        "review-coverage-gap-not-approved"
+    ]
+    assert [task["id"] for task in runtime["tasks"]] == [
+        "review-coverage-gap-4d4b38db3b"
+    ]

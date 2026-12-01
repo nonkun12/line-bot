@@ -96,7 +96,7 @@ def _deterministic_targets() -> dict[str, str] | None:
 def _is_model_free_task(task: dict, deterministic_targets: dict[str, str] | None) -> bool:
     """Only exact runtime allowlist ID/target matches can enter a no-model queue."""
     task_id = task["id"]
-    if deterministic_targets is None or task_id.startswith("review-coverage-gap-"):
+    if deterministic_targets is None:
         return False
     paths = task["allowed_paths"]
     return len(paths) == 1 and deterministic_targets.get(task_id) == paths[0]
