@@ -21,7 +21,7 @@ import agents.english.node as english_node
 def test_line_english_vocabulary_actions_use_core_worker(monkeypatch, message, expected_action):
     calls = []
 
-    def fake_worker(user_id, action, answer=""):
+    def fake_worker(user_id, action, answer="", word_selector=None):
         calls.append((user_id, action, answer))
         return SimpleNamespace(text=f"worker:{action}")
 
@@ -45,5 +45,5 @@ def test_line_english_answer_without_active_quiz_is_safe(monkeypatch):
         AgentRequest(user_id="learner-1", message="A", channel="line")
     )
 
-    assert "有効なクイズがありません" in response.text
-    assert response.metadata["mode"] == "quiz_answer_unavailable"
+    assert "先に「クイズ」" in response.text
+    assert response.metadata["mode"] == "quiz_answer"
