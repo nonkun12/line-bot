@@ -141,11 +141,10 @@ def _policy_git_repo(tmp_path: Path):
     return repo, target, base, produced, policy, rows
 
 
-def test_policy_run_skips_when_policy_task_was_not_executed(tmp_path):
+def test_policy_run_blocks_when_admitted_policy_has_no_execution_evidence(tmp_path):
     repo, target, base, produced, policy, _ = _policy_git_repo(tmp_path)
-    result = verify_policy_run(policy, [], repo, base)
-    assert result["status"] == "POLICY_GUARD_SKIPPED"
-    assert result["reason"] == "policy_task_not_executed"
+    with pytest.raises(ValueError, match="policy_task_execution_evidence_missing_or_ambiguous"):
+        verify_policy_run(policy, [], repo, base)
 
 
 def test_policy_run_skips_when_policy_task_failed_before_commit(tmp_path):
