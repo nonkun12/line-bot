@@ -169,6 +169,19 @@ def build_proposals(
         if not approved and not candidate:
             continue
         labeled_open_issue_count += 1
+        body = issue.get("body", "")
+        explicitly_review_only = (
+            isinstance(body, str)
+            and (
+                "Queue admission: not authorized" in body
+                or "実行承認ではありません" in body
+            )
+        )
+        # Fail closed on contradictory metadata: a human execution label must
+        # never override an issue body that explicitly says it is review-only.
+        if approved and explicitly_review_only:
+            excluded_task_count += 1
+            continue
         spec = _spec(issue.get("body", ""))
         if spec is None:
             invalid_spec_count += 1
