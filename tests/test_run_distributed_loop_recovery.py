@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
+import sys
 
 from scripts.run_distributed_loop_recovery import run_recovery
 
@@ -154,3 +156,36 @@ def test_workflow_is_main_only_and_keeps_all_control_gates():
     assert "Persist mandatory post-repair review barrier" in workflow
     assert "Open a PR for the independently verified repair" in workflow
     assert "auto-merge/deploy: not performed" in workflow
+
+
+def test_cli_entrypoint_resolves_scripts_package_when_executed_by_path(tmp_path):
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[1]
+    results = tmp_path / "results.jsonl"
+    state = tmp_path / "recovery.json"
+    catalog = tmp_path / "catalog.json"
+    results.write_text("", encoding="utf-8")
+    state.write_text(json.dumps({"tasks": {}}), encoding="utf-8")
+    catalog.write_text(json.dumps({"tasks": []}), encoding="utf-8")
+
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(repo_root / "scripts" / "run_distributed_loop_recovery.py"),
+            "--results", str(results),
+            "--recovery-state", str(state),
+            "--catalog", str(catalog),
+            "--repo-root", str(repo_root),
+            "--output", str(tmp_path / "result.json"),
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+
+    assert completed.returncode == 0, completed.stderr + completed.stdout
+    assert "ModuleNotFoundError" not in completed.stderr
+    assert '"reason_code": "single_task_failure_required"' in completed.stdout
