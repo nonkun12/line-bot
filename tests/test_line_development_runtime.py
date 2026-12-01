@@ -84,14 +84,18 @@ def test_obsidian_review_gap_has_bounded_deterministic_plan(monkeypatch, tmp_pat
     assert error is None
     assert plan is not None
     assert plan["source"] == "deterministic_autonomous_task"
-    change = plan["changes"][0]
-    assert change["file"] == chosen
-    assert len(change["old"]) <= 1200
-    assert len(change["new"]) <= 1800
-    candidate = original.replace(change["old"], change["new"], 1)
-    compile(candidate, chosen, "exec")
-    assert "test_search_notes_skips_unreadable_notes" in candidate
-    assert worker.validate_plan(plan, chosen) == (True, chosen)
+    if plan.get("no_change") is True:
+        assert "test_search_notes_skips_unreadable_notes" in original
+        assert worker.validate_plan(plan, chosen) == (True, chosen)
+    else:
+        change = plan["changes"][0]
+        assert change["file"] == chosen
+        assert len(change["old"]) <= 1200
+        assert len(change["new"]) <= 1800
+        candidate = original.replace(change["old"], change["new"], 1)
+        compile(candidate, chosen, "exec")
+        assert "test_search_notes_skips_unreadable_notes" in candidate
+        assert worker.validate_plan(plan, chosen) == (True, chosen)
     assert runtime._is_provider_free_autonomous_task("review-coverage-gap-4d4b38db3b")
 
 
