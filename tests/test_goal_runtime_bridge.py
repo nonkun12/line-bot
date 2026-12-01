@@ -203,11 +203,13 @@ def test_only_exact_approved_catalog_tasks_enter_goal(tmp_path):
 def test_bridge_runs_one_guarded_task_and_persists_verified_goal(tmp_path,monkeypatch):
     queue,catalog,state,results,stop = _inputs(tmp_path)
     monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_QUEUE",str(queue))
+    monkeypatch.setenv("GOAL_RESUME_TASK_ID", "approved-test-task")
     monkeypatch.setattr(bridge,"ROOT",tmp_path)
     monkeypatch.setattr(bridge,"_valid_success",lambda row,task_id: row.get("task_id")==task_id)
     produced="b"*40
     def fake_run(command,*,cwd,env,check):
         assert env["AUTONOMOUS_LOOP_TASK_QUEUE"] != str(queue)
+        assert "GOAL_RESUME_TASK_ID" not in env
         assert command[command.index("--max-tasks")+1] == "1"
         with results.open("a") as stream:
             stream.write(json.dumps({"task_id":"approved-test-task","status":"PASS","exit_code":0,
