@@ -74,6 +74,19 @@ def test_search_notes_rejects_invalid_keyword_and_limit(
     with pytest.raises(ObsidianError):
         vault.search_notes(keyword, limit=limit)
 
+def test_search_notes_skips_unreadable_notes(tmp_path: Path, monkeypatch) -> None:
+    vault = ObsidianVault(tmp_path)
+    vault.write_note("unreadable.md", "needle")
+    vault.write_note("readable.md", "needle")
+    original_read_text = Path.read_text
+    def read_text(path, *args, **kwargs):
+        if path.name == "unreadable.md":
+            raise OSError("unreadable note")
+        return original_read_text(path, *args, **kwargs)
+    monkeypatch.setattr(Path, "read_text", read_text)
+    assert vault.search_notes("needle") == ["readable.md"]
+
+
 def test_search_notes_uses_unicode_casefold_for_matching(tmp_path: Path) -> None:
     vault = ObsidianVault(tmp_path)
     vault.write_note("unicode.md", "The German word is Straße.")
