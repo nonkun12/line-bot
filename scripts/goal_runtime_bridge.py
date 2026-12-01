@@ -405,6 +405,17 @@ def run(args: argparse.Namespace) -> int:
     rea_preflight = _record_preflight_rea(rea_path, os.environ.get("GITHUB_SHA", ""))
     authorized = _authorized_queue(queue_path, args.catalog, completed)
     if not authorized:
+        goal_state = state.get("goal_autopilot")
+        goal_tasks = goal_state.get("tasks") if isinstance(goal_state, dict) else None
+        if isinstance(goal_tasks, list) and any(
+            isinstance(task, dict) and task.get("status") == "IN_PROGRESS"
+            for task in goal_tasks
+        ):
+            print(
+                "GOAL_AUTOPILOT=BLOCKED reason=in_flight_task_requires_reconciliation",
+                flush=True,
+            )
+            return 80
         return 78
     if rea_preflight.get("gate") != "PASS":
         reason = rea_preflight.get("reason_code")

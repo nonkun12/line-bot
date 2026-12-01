@@ -518,3 +518,31 @@ def test_validated_model_provider_block_is_not_turned_into_goal_hold():
     assert bridge._valid_no_execution_block(row, "task-provider", 1) is False
     forged = dict(row, gate_evidence=dict(row["gate_evidence"], patch_authorized=True))
     assert bridge._valid_no_execution_block(forged, "task-provider", 83) is False
+
+
+
+def test_inflight_goal_blocks_empty_authorized_queue_for_reconciliation(tmp_path, monkeypatch):
+    queue, catalog, state_path, results, stop = _inputs(tmp_path)
+    queue.write_text(json.dumps({"version": 1, "max_tasks_per_run": 1, "tasks": []}))
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state["goal_autopilot"] = _durable_goal("unfinished-task", "IN_PROGRESS")
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_QUEUE", str(queue))
+    monkeypatch.setattr(bridge, "ROOT", tmp_path)
+
+    def unexpected_child(*args, **kwargs):
+        raise AssertionError("in-flight work must stop before child execution")
+
+    monkeypatch.setattr(bridge.subprocess, "run", unexpected_child)
+    args = SimpleNamespace(
+        catalog=catalog,
+        state=state_path,
+        results=results,
+        stop_file=stop,
+        goal_state_output=tmp_path / "goal-pending.json",
+        max_tasks=1,
+    )
+
+    assert bridge.run(args) == 80
+    assert not results.exists()
+    assert not args.goal_state_output.exists()
