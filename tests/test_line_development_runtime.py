@@ -86,7 +86,7 @@ def test_obsidian_review_gap_has_bounded_deterministic_plan(monkeypatch, tmp_pat
     assert plan["source"] == "deterministic_autonomous_task"
     if plan.get("no_change") is True:
         assert "test_search_notes_skips_unreadable_notes" in original
-        assert worker.validate_plan(plan, chosen) == (True, chosen)
+        assert worker.validate_plan(plan, chosen) == (True, "no_change")
     else:
         change = plan["changes"][0]
         assert change["file"] == chosen
