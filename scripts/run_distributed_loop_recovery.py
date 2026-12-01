@@ -10,8 +10,16 @@ import argparse
 import hashlib
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
+
+# Direct execution (python scripts/<entrypoint>.py) puts scripts/ rather than
+# the repository root on sys.path. Add the trusted checkout root so absolute
+# package imports such as `from scripts...` work in GitHub-hosted runners.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 REPAIRABLE = {"test_regression", "timeout", "process_crash"}
 
