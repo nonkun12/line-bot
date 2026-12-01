@@ -116,7 +116,7 @@ class EnglishLearningAgent:
 
         if mode == "quiz_answer":
             try:
-                text = run_core_vocabulary(request.user_id, "answer", answer=original).text
+                text = run_core_vocabulary(request.user_id, "answer", answer=_quiz_answer(original) or original).text
             except ValueError:
                 text = "有効なクイズがありません。「クイズ」と送って新しい問題を始めてください。"
                 mode = "quiz_answer_unavailable"
