@@ -1046,7 +1046,7 @@ def test_refill_allows_only_exact_review_gap_deterministic_target(tmp_path: Path
     monkeypatch.setattr(
         refill,
         "_deterministic_targets",
-        {"review-coverage-gap-4d4b38db3b": "tests/test_example.py"},
+        lambda: {"review-coverage-gap-4d4b38db3b": "tests/test_example.py"},
     )
     output = tmp_path / "runtime.json"
 
