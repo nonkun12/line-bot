@@ -776,6 +776,88 @@ jobs:
           fi
           exit "$loop_rc"
 
+      - name: Diagnose held tasks with REA (read-only)
+        if: ${{ always() && env.TRIGGER_MODE == 'normal' }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from scripts.rea_hold_diagnostics import normalize_hold_diagnostic, assess_hold_diagnostics
+          from scripts.recovery_hold_diagnostics import analyze_recovery_holds
+
+          out = {
+              "schema_version": 1,
+              "mode": "READ_ONLY",
+              "status": "BLOCKED",
+              "reason": "diagnostic_inputs_unavailable",
+              "execution_authorized": False,
+              "patch_authorized": False,
+              "hold_clear_authorized": False,
+              "task_resume_authorized": False,
+              "merge_deploy_authorized": False,
+          }
+          try:
+              state = json.loads(Path("/tmp/autonomous-loop-state.json").read_text(encoding="utf-8"))
+              catalog = json.loads(Path(".github/autonomous-loop-task-catalog.json").read_text(encoding="utf-8"))
+              recovery = analyze_recovery_holds(state, catalog)
+              evidence_path = Path("/tmp/goal-autopilot-hold-evaluations.jsonl")
+              records = []
+              if evidence_path.is_file():
+                  for line in evidence_path.read_text(encoding="utf-8").splitlines()[:100]:
+                      if not line.strip():
+                          continue
+                      try:
+                          raw = json.loads(line)
+                      except json.JSONDecodeError:
+                          continue
+                      records.append(normalize_hold_diagnostic(raw))
+              rea = assess_hold_diagnostics(records)
+              out = {
+                  "schema_version": 1,
+                  "mode": "READ_ONLY",
+                  "status": "REVIEW_REQUIRED" if recovery["status"] == "REVIEW_REQUIRED" else "CLEAR",
+                  "recovery_ai": recovery,
+                  "rea": rea,
+                  "hold_clear_authorized": False,
+                  "task_resume_authorized": False,
+                  "execution_authorized": False,
+                  "patch_authorized": False,
+                  "merge_deploy_authorized": False,
+                  "automatic_remediation_authorized": False,
+              }
+          except Exception as exc:
+              # Keep diagnostics fail-closed without masking the loop's own result.
+              out["reason"] = "diagnostic_failed:" + type(exc).__name__
+          Path("/tmp/rea-hold-diagnostics.json").write_text(
+              json.dumps(out, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          summary = [
+              "## REA / Recovery AI HOLD diagnostics",
+              "",
+              "- Mode: READ_ONLY",
+              "- Status: " + str(out.get("status", "BLOCKED")),
+              "- HOLD clear / resume / execution / patch: **not authorized**",
+          ]
+          if "recovery_ai" in out:
+              r = out["recovery_ai"]
+              summary += [
+                  "- Recovery AI held: " + str(r["held_count"]),
+                  "- Post-resume review pending: " + str(r["resume_review_pending_count"]),
+                  "- Approved but held: " + str(r["approved_held_count"]),
+                  "- Eligible approved tasks: " + str(r["eligible_approved_task_count"]),
+                  "- HOLD provenance: " + json.dumps(r["hold_provenance_counts"], sort_keys=True),
+                  "- HOLD reasons: " + json.dumps(r["hold_reason_counts"], sort_keys=True),
+                  "- REA evidence records: " + str(out["rea"]["assessment_count"]),
+                  "- REA classifications: " + json.dumps(out["rea"]["category_counts"], sort_keys=True),
+              ]
+          else:
+              summary += ["- Diagnostic: " + str(out.get("reason", "unavailable"))]
+          with Path(__import__("os").environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as handle:
+              handle.write("\n".join(summary) + "\n")
+          PY
+
       - name: Export sanitized Recovery RAG history
         if: ${{ !cancelled() && steps.run_task.conclusion != 'skipped' }}
         env:
@@ -816,6 +898,7 @@ jobs:
             /tmp/minimal-autonomous-loop.jsonl
             /tmp/autonomous-loop-refill-report.json
             /tmp/rea-preflight-evaluations.jsonl
+            /tmp/rea-hold-diagnostics.json
           if-no-files-found: warn
           retention-days: 30
 
