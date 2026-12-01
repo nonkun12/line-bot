@@ -1060,3 +1060,74 @@ def test_refill_allows_only_exact_review_gap_deterministic_target(tmp_path: Path
     assert [task["id"] for task in runtime["tasks"]] == [
         "review-coverage-gap-4d4b38db3b"
     ]
+
+
+def test_refill_allows_only_exact_reviewed_goal_held_resume(tmp_path: Path):
+    task = _task("review-coverage-gap-4d4b38db3b")
+    queue, catalog, _ = _inputs(tmp_path, candidates=[task])
+    state = _write(
+        tmp_path / "state.json",
+        {
+            "version": 1,
+            "completed": [],
+            "recovery_ai": {
+                "schema_version": 1,
+                "tasks": {
+                    task["id"]: {
+                        "held": False,
+                        "resume_requires_review": False,
+                        "resume_reviewed_at": "2026-12-01T05:00:00Z",
+                    },
+                },
+                "checkpoint": None,
+            },
+            "goal_autopilot": {
+                "goal_id": "distributed-loop-main-goal-v1",
+                "tasks": [{
+                    "task_id": task["id"],
+                    "status": "HELD",
+                    "execution_authorized": True,
+                    "instruction": task["instruction"],
+                    "allowed_paths": task["allowed_paths"],
+                }],
+            },
+        },
+    )
+    output = tmp_path / "runtime.json"
+
+    report = build_queue(queue, catalog, state, output, resume_task_id=task["id"])
+
+    assert report["resume_task_id"] == task["id"]
+    assert [item["id"] for item in json.loads(output.read_text(encoding="utf-8"))["tasks"]] == [task["id"]]
+
+
+def test_refill_blocks_goal_held_resume_without_completed_review(tmp_path: Path):
+    task = _task("review-coverage-gap-4d4b38db3b")
+    queue, catalog, _ = _inputs(tmp_path, candidates=[task])
+    state = _write(
+        tmp_path / "state.json",
+        {
+            "version": 1,
+            "completed": [],
+            "recovery_ai": {
+                "schema_version": 1,
+                "tasks": {task["id"]: {"held": False, "resume_requires_review": True}},
+                "checkpoint": None,
+            },
+            "goal_autopilot": {
+                "goal_id": "distributed-loop-main-goal-v1",
+                "tasks": [{
+                    "task_id": task["id"],
+                    "status": "HELD",
+                    "execution_authorized": True,
+                    "instruction": task["instruction"],
+                    "allowed_paths": task["allowed_paths"],
+                }],
+            },
+        },
+    )
+    output = tmp_path / "runtime.json"
+
+    with pytest.raises(ValueError, match="completed Recovery AI review"):
+        build_queue(queue, catalog, state, output, resume_task_id=task["id"])
+    assert not output.exists()
