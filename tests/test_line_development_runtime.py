@@ -58,15 +58,62 @@ def test_validate_plan_rejects_oversized_change():
 
 
 
-def test_review_coverage_gap_task_skips_idea_handoff_but_is_not_deterministic(monkeypatch):
+def test_review_coverage_gap_task_with_deterministic_plan_is_provider_free(monkeypatch):
     task_id = "review-coverage-gap-703fa3c06b"
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "minimal-mvp-loop")
     assert runtime._is_review_coverage_gap_task_id(task_id)
     assert task_id in runtime._DETERMINISTIC_AUTONOMOUS_TASK_TARGETS
-    assert not runtime._is_provider_free_autonomous_task(task_id)
+    assert runtime._is_provider_free_autonomous_task(task_id)
     assert runtime._is_provider_free_autonomous_task("uhip-confidence-out-of-range-rejection")
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "manual")
     assert not runtime._is_review_coverage_gap_task_id(task_id)
+
+
+def test_obsidian_review_gap_has_bounded_deterministic_plan(monkeypatch, tmp_path):
+    chosen = "tests/test_obsidian.py"
+    target = tmp_path / chosen
+    target.parent.mkdir(parents=True, exist_ok=True)
+    original = (worker.ROOT / chosen).read_text(encoding="utf-8")
+    target.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(worker, "ROOT", tmp_path)
+
+    plan, error = runtime._deterministic_autonomous_test_plan(
+        chosen, "review-coverage-gap-4d4b38db3b"
+    )
+
+    assert error is None
+    assert plan is not None
+    assert plan["source"] == "deterministic_autonomous_task"
+    change = plan["changes"][0]
+    assert change["file"] == chosen
+    assert len(change["old"]) <= 1200
+    assert len(change["new"]) <= 1800
+    candidate = original.replace(change["old"], change["new"], 1)
+    compile(candidate, chosen, "exec")
+    assert "test_search_notes_skips_unreadable_notes" in candidate
+    assert worker.validate_plan(plan, chosen) == (True, chosen)
+    assert runtime._is_provider_free_autonomous_task("review-coverage-gap-4d4b38db3b")
+
+
+def test_obsidian_review_gap_plan_is_idempotent_and_target_bound(monkeypatch, tmp_path):
+    chosen = "tests/test_obsidian.py"
+    target = tmp_path / chosen
+    target.parent.mkdir(parents=True, exist_ok=True)
+    source = (worker.ROOT / chosen).read_text(encoding="utf-8")
+    target.write_text(source + "\n\ndef test_search_notes_skips_unreadable_notes():\n    pass\n", encoding="utf-8")
+    monkeypatch.setattr(worker, "ROOT", tmp_path)
+
+    plan, error = runtime._deterministic_autonomous_test_plan(
+        chosen, "review-coverage-gap-4d4b38db3b"
+    )
+    assert error is None
+    assert plan == {"no_change": True, "source": "deterministic_autonomous_task"}
+
+    wrong_target, wrong_error = runtime._deterministic_autonomous_test_plan(
+        "tests/test_stocks.py", "review-coverage-gap-4d4b38db3b"
+    )
+    assert wrong_target is None
+    assert wrong_error == "deterministic_target_mismatch"
 
 
 def test_review_coverage_gap_task_requires_exact_single_test_path(monkeypatch):
@@ -1508,7 +1555,7 @@ def test_provider_block_reason_allows_only_declared_provider_free_task(monkeypat
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "minimal-mvp-loop")
     task_id = "uhip-confidence-out-of-range-rejection"
     assert runtime._provider_block_reason(task_id) is None
-    assert runtime._provider_block_reason("review-coverage-gap-703fa3c06b") == "external_model_provider_disabled_local_adapter_unavailable"
+    assert runtime._provider_block_reason("review-coverage-gap-703fa3c06b") is None
 
 
 
