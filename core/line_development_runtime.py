@@ -163,10 +163,8 @@ def _is_review_coverage_gap_task_id(task_id: str) -> bool:
 
 def _is_provider_free_autonomous_task(task_id: str) -> bool:
     """Only tasks with fully deterministic plans may run without a model client."""
-    return (
-        task_id in _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS
-        and not _is_review_coverage_gap_task_id(task_id)
-    )
+    # Review-gap tasks are model-free only when their exact ID has a deterministic plan.
+    return task_id in _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS
 
 
 def _provider_block_reason(task_id: str) -> str | None:
@@ -312,6 +310,7 @@ _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS = {
     "safe-continuation-depth-four-regression-20261026": "tests/test_continuous_distributed_loop_workflow.py",
     "catalog-exhaustion-adapter-deduplicates-duplicate-findings-20261031": "tests/test_catalog_exhaustion_candidate_adapter.py",
     "review-coverage-gap-703fa3c06b": "tests/test_project_registry.py",
+    "review-coverage-gap-4d4b38db3b": "tests/test_obsidian.py",
     "catalog-exhaustion-analyzer-main-fail-closed-20261105": "tests/test_catalog_exhaustion_analyzer.py",
     "proposal-generator-unknown-goal-status-exclusion-regression-20261125": "tests/test_autonomous_task_proposals.py",
     "scheduler-dispatch-missing-event-file-fail-closed-20261127": "tests/test_run_guarded_runtime.py",
@@ -377,6 +376,43 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
     expected_target = _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS.get(task_id)
     if expected_target is not None and chosen != expected_target:
         return None, "deterministic_target_mismatch"
+
+    if task_id == "review-coverage-gap-4d4b38db3b" and chosen == "tests/test_obsidian.py":
+        target = worker.ROOT / chosen
+        source = target.read_text(encoding="utf-8")
+        name = "test_search_notes_skips_unreadable_notes"
+        if f"def {name}(" in source:
+            return {"no_change": True, "source": "deterministic_autonomous_task"}, None
+        anchor = "def test_search_notes_uses_unicode_casefold_for_matching(tmp_path: Path) -> None:\n"
+        if source.count(anchor) != 1:
+            return None, "deterministic_anchor_not_unique:obsidian_unreadable_notes"
+        addition = (
+            "def test_search_notes_skips_unreadable_notes(tmp_path: Path, monkeypatch) -> None:\n"
+            "    vault = ObsidianVault(tmp_path)\n"
+            '    vault.write_note("unreadable.md", "needle")\n'
+            '    vault.write_note("readable.md", "needle")\n'
+            "    original_read_text = Path.read_text\n"
+            "    def read_text(path, *args, **kwargs):\n"
+            '        if path.name == "unreadable.md":\n'
+            '            raise OSError("unreadable note")\n'
+            "        return original_read_text(path, *args, **kwargs)\n"
+            '    monkeypatch.setattr(Path, "read_text", read_text)\n'
+            '    assert vault.search_notes("needle") == ["readable.md"]\n'
+            "\n\n"
+        )
+        replacement = addition + anchor
+        if len(anchor) > 1200 or len(replacement) > 1800:
+            return None, "deterministic_plan_too_large:obsidian_unreadable_notes"
+        candidate = source.replace(anchor, replacement, 1)
+        try:
+            compile(candidate, chosen, "exec")
+        except (SyntaxError, IndentationError) as exc:
+            return None, f"deterministic_plan_invalid:{type(exc).__name__}:{exc.msg}"
+        return {
+            "no_change": False,
+            "source": "deterministic_autonomous_task",
+            "changes": [{"file": chosen, "old": anchor, "new": replacement}],
+        }, None
 
     if task_id == "chain-job-ai-rejects-more-than-max-results-20261127" and chosen == "tests/test_chain_job_ai.py":
         target = worker.ROOT / chosen
