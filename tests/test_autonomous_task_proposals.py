@@ -430,7 +430,6 @@ def test_explicitly_review_only_issue_cannot_enter_queue_despite_execution_label
 
     assert result["approved_count"] == 0
     assert result["proposal_count"] == 0
-    assert result["excluded_task_count"] if "excluded_task_count" in result else result["diagnostics"]["excluded_task_count"] == 1
     assert result["diagnostics"]["excluded_task_count"] == 1
     assert result["reason"] == "all_candidates_excluded"
     assert json.loads(queue_path.read_text(encoding="utf-8"))["tasks"] == []
