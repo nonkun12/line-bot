@@ -219,12 +219,21 @@ def main() -> int:
     try:
         policy = json.loads(args.policy_report.read_text(encoding="utf-8"))
         rows = []
-        for line in args.results.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                item = json.loads(line)
-                if not isinstance(item, dict):
-                    raise ValueError("task_result_row_invalid")
-                rows.append(item)
+        # A missing results JSONL is expected when no test task was admitted:
+        # the runner deliberately creates no result file for a queue-empty run.
+        # Read result evidence only for an admitted policy. In that case, a
+        # missing file is an evidence failure and must remain fail-closed.
+        if isinstance(policy, dict) and policy.get("status") != "POLICY_ADMITTED":
+            pass
+        else:
+            if not args.results.is_file():
+                raise ValueError("policy_admitted_results_file_missing")
+            for line in args.results.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    item = json.loads(line)
+                    if not isinstance(item, dict):
+                        raise ValueError("task_result_row_invalid")
+                    rows.append(item)
         result = verify_policy_run(policy, rows, args.repo_root, args.base_sha)
     except (OSError, UnicodeError, json.JSONDecodeError, subprocess.CalledProcessError, ValueError) as exc:
         print("AUTONOMOUS_TEST_POSTRUN_BLOCKED: " + str(exc))
