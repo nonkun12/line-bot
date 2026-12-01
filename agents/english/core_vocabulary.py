@@ -9,8 +9,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from agents.english.core_image import _ENTRIES
-from agents.english.quiz import grade_quiz, start_quiz
-from agents.english.quiz_state import select_daily_words
+from agents.english.quiz_state import (
+    create_quiz,
+    grade_pending_quiz,
+    select_daily_words,
+)
 
 SIDE_ID = "side_5_english_core_vocabulary"
 TARGET_WORDS = 1000
@@ -52,11 +55,12 @@ def run_core_vocabulary(
 
     selector = word_selector or select_daily_words
     if selected_action == "quiz":
-        message = start_quiz(learner)
+        # Use the same per-learner rotation history populated by daily/review.
+        message = create_quiz(learner)
     elif selected_action == "answer":
-        message = grade_quiz(learner, answer)
+        message = grade_pending_quiz(learner, answer)
         if message is None:
-            raise ValueError("answer must be A, B, or C")
+            raise ValueError("answer must be A, B, or C and an active quiz is required")
     elif selected_action in {"daily", "review"}:
         selected = selector(learner, 3)
         if selected_action == "daily":
