@@ -401,3 +401,35 @@ def test_fails_closed_on_invalid_goal_autopilot_state(tmp_path, goal):
             tmp_path, [approved], state(goal_autopilot=goal),
             registered_tasks=[registered("new-approved-task")],
         )
+
+
+@pytest.mark.parametrize(
+    "review_only_marker",
+    ["Queue admission: not authorized", "実行承認ではありません"],
+)
+def test_explicitly_review_only_issue_cannot_enter_queue_despite_execution_label(
+    tmp_path, review_only_marker
+):
+    candidate = issue(
+        "review-only-with-approval-label",
+        labels=("autonomous-task-candidate", "autonomous-task-execution-approved"),
+    )
+    candidate["body"] = (
+        "このIssueは候補の記録です。"
+        + review_only_marker
+        + "\\n"
+        + candidate["body"]
+    )
+
+    result, queue_path = run(
+        tmp_path,
+        [candidate],
+        state(),
+        registered_tasks=[registered("review-only-with-approval-label")],
+    )
+
+    assert result["approved_count"] == 0
+    assert result["proposal_count"] == 0
+    assert result["diagnostics"]["excluded_task_count"] == 1
+    assert result["reason"] == "all_candidates_excluded"
+    assert json.loads(queue_path.read_text(encoding="utf-8"))["tasks"] == []
