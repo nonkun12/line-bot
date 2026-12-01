@@ -103,9 +103,13 @@ def _is_model_free_task(task: dict, deterministic_targets: dict[str, str] | None
 
 
 
-def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, output_path: Path, history_path: Path | None = None, selected_task_id: str | None = None) -> dict:
+def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, output_path: Path, history_path: Path | None = None, selected_task_id: str | None = None, resume_task_id: str | None = None) -> dict:
     if selected_task_id is not None and (not isinstance(selected_task_id, str) or not TASK_ID.fullmatch(selected_task_id)):
         raise ValueError("invalid selected task ID")
+    if resume_task_id is not None and (not isinstance(resume_task_id, str) or not TASK_ID.fullmatch(resume_task_id)):
+        raise ValueError("invalid resume task ID")
+    if selected_task_id and resume_task_id:
+        raise ValueError("selected task and resume task cannot be combined")
     queue = read_json(queue_path)
     catalog = read_json(catalog_path)
     state = read_json(completed_path)
@@ -188,10 +192,33 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
                 goal_blocked_ids.add(task_id)
 
     completed_ids = set(completed)
+    if resume_task_id:
+        goal_matches = [
+            item for item in (goal.get("tasks", []) if isinstance(goal, dict) else [])
+            if isinstance(item, dict) and item.get("task_id") == resume_task_id
+        ]
+        recovery_item = recovery_tasks.get(resume_task_id)
+        registered_item = next((item for item in normalized_catalog if item["id"] == resume_task_id), None)
+        if (len(goal_matches) != 1 or registered_item is None
+                or registered_item.get("execution_approved") is not True
+                or goal_matches[0].get("status") != "HELD"
+                or goal_matches[0].get("execution_authorized") is not True
+                or goal_matches[0].get("instruction") != registered_item.get("instruction")
+                or goal_matches[0].get("allowed_paths") != registered_item.get("allowed_paths")
+                or not isinstance(recovery_item, dict)
+                or recovery_item.get("held") is not False
+                or recovery_item.get("resume_requires_review") is not False
+                or not isinstance(recovery_item.get("resume_reviewed_at"), str)
+                or not recovery_item.get("resume_reviewed_at")):
+            raise ValueError("resume task lacks exact approved Goal HOLD and completed Recovery AI review")
+        # This exception is scoped to one explicitly reviewed task only.
+        goal_blocked_ids.discard(resume_task_id)
     # Recovery AI and GoalAutopilot maintain separate durable safety state.
     # Respect both: a task held by either system must never be reintroduced
     # from the catalog until an explicit, reviewed recovery changes that state.
     ineligible_ids = held_ids | review_required_ids | completed_ids | goal_blocked_ids
+    if resume_task_id:
+        ineligible_ids.discard(resume_task_id)
     # The version-controlled catalog is the sole approval authority. Runtime
     # queue files intentionally omit approval metadata, so reconcile each
     # existing entry by ID and exact definition against the catalog on every run.
@@ -241,6 +268,14 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
     catalog_order = {task["id"]: index for index, task in enumerate(normalized_catalog)}
     eligible_additions.sort(key=lambda task: (-priority_scores.get(task["id"], 0), catalog_order[task["id"]]))
     additions = eligible_additions[:cap]
+    if resume_task_id is not None:
+        selected = catalog_by_id.get(resume_task_id)
+        if selected is None or selected.get("execution_approved") is not True:
+            raise ValueError("resume task is not explicitly approved in the catalog")
+        eligible_existing = [task for task in eligible_existing if task["id"] == resume_task_id]
+        additions = [task for task in eligible_additions if task["id"] == resume_task_id]
+        if len(eligible_existing) + len(additions) != 1:
+            raise ValueError("resume task is blocked, completed, ineligible, or unavailable")
     if selected_task_id is not None:
         selected = catalog_by_id.get(selected_task_id)
         if selected is None or selected.get("execution_approved") is not True:
@@ -311,6 +346,7 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
         "feedback_signal_counts": {task["id"]: history_counts.get(task["id"], {}) for task in additions},
         "feedback_policy": "failure*3+repair-success; registered catalog IDs only",
         "selected_task_id": selected_task_id,
+        "resume_task_id": resume_task_id,
     }
 
 
@@ -322,9 +358,10 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--history", type=Path, default=None)
     parser.add_argument("--task-id", default=None)
+    parser.add_argument("--resume-task-id", default=None)
     args = parser.parse_args()
     try:
-        result = build_queue(args.queue, args.catalog, args.completed_state, args.output, args.history, args.task_id)
+        result = build_queue(args.queue, args.catalog, args.completed_state, args.output, args.history, args.task_id, args.resume_task_id)
     except (ValueError, OSError) as exc:
         print(f"REFILL_BLOCKED: {type(exc).__name__}")
         return 2
