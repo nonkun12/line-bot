@@ -223,7 +223,7 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
                 or registered_item.get("execution_approved") is not True
                 or not recovery_resume_valid
                 or not goal_resume_valid):
-            raise ValueError("resume task lacks exact catalog approval and completed recovery review")
+            raise ValueError("resume task lacks exact catalog approval and completed Recovery AI review")
         # This exception is scoped to one explicitly reviewed task only.
         goal_blocked_ids.discard(resume_task_id)
     # Recovery AI and GoalAutopilot maintain separate durable safety state.
