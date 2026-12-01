@@ -236,3 +236,47 @@ def test_cli_fails_closed_when_admitted_policy_results_file_is_missing(tmp_path,
 
     assert main() == 2
     assert "policy_admitted_results_file_missing" in capsys.readouterr().out
+
+
+def test_cli_blocks_when_admitted_policy_results_file_is_empty(tmp_path, monkeypatch, capsys):
+    policy_path = tmp_path / "policy.json"
+    policy_path.write_text(
+        json.dumps({
+            "status": "POLICY_ADMITTED",
+            "admitted_task_id": "task-1",
+            "admitted_allowed_path": TARGETS[0][1],
+        }),
+        encoding="utf-8",
+    )
+    results_path = tmp_path / "empty-results.jsonl"
+    results_path.write_text("", encoding="utf-8")
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "autonomous_test_task_postrun_guard",
+            "--policy-report", str(policy_path),
+            "--results", str(results_path),
+            "--base-sha", "0" * 40,
+        ],
+    )
+
+    assert main() == 2
+    assert "policy_task_execution_evidence_missing_or_ambiguous" in capsys.readouterr().out
+
+
+def test_cli_blocks_unknown_policy_status(tmp_path, monkeypatch, capsys):
+    policy_path = tmp_path / "policy.json"
+    policy_path.write_text(json.dumps({"status": "UNKNOWN_STATUS"}), encoding="utf-8")
+    results_path = tmp_path / "results.jsonl"
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "autonomous_test_task_postrun_guard",
+            "--policy-report", str(policy_path),
+            "--results", str(results_path),
+            "--base-sha", "0" * 40,
+        ],
+    )
+
+    assert main() == 2
+    assert "policy_report_status_invalid" in capsys.readouterr().out
