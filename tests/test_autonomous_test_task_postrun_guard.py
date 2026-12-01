@@ -190,7 +190,7 @@ def test_policy_run_allows_only_known_workflow_diagnostic_artifacts(tmp_path):
 
 def test_cli_skips_missing_results_when_policy_was_not_admitted(tmp_path, monkeypatch, capsys):
     policy_path = tmp_path / "policy.json"
-    policy_path.write_text(json.dumps({"status": "NOT_ADMITTED"}), encoding="utf-8")
+    policy_path.write_text(json.dumps({"status": "POLICY_SKIPPED"}), encoding="utf-8")
     results_path = tmp_path / "missing-results.jsonl"
     monkeypatch.setattr(
         "sys.argv",
@@ -205,6 +205,13 @@ def test_cli_skips_missing_results_when_policy_was_not_admitted(tmp_path, monkey
     assert main() == 0
     output = json.loads(capsys.readouterr().out)
     assert output == {"status": "POLICY_GUARD_SKIPPED", "reason": "no_policy_admission"}
+
+
+def test_policy_run_rejects_unknown_policy_status(tmp_path):
+    repo, target, base, produced, policy, _ = _policy_git_repo(tmp_path)
+    policy["status"] = "UNKNOWN_STATUS"
+    with pytest.raises(ValueError, match="policy_report_status_invalid"):
+        verify_policy_run(policy, [], repo, base)
 
 
 def test_cli_fails_closed_when_admitted_policy_results_file_is_missing(tmp_path, monkeypatch, capsys):
