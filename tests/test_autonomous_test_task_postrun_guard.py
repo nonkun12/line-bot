@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import pytest
 from scripts.autonomous_task_target_allowlist import TARGETS
 from scripts.autonomous_test_task_postrun_guard import (
     verify_append_only_test_change,
+    main,
     verify_policy_run,
 )
 
@@ -183,3 +185,48 @@ def test_policy_run_allows_only_known_workflow_diagnostic_artifacts(tmp_path):
     diagnostic.write_text("{}\\n", encoding="utf-8")
     result = verify_policy_run(policy, rows, repo, base)
     assert result["status"] == "POLICY_GUARD_PASS"
+
+
+
+def test_cli_skips_missing_results_when_policy_was_not_admitted(tmp_path, monkeypatch, capsys):
+    policy_path = tmp_path / "policy.json"
+    policy_path.write_text(json.dumps({"status": "NOT_ADMITTED"}), encoding="utf-8")
+    results_path = tmp_path / "missing-results.jsonl"
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "autonomous_test_task_postrun_guard",
+            "--policy-report", str(policy_path),
+            "--results", str(results_path),
+            "--base-sha", "0" * 40,
+        ],
+    )
+
+    assert main() == 0
+    output = json.loads(capsys.readouterr().out)
+    assert output == {"status": "POLICY_GUARD_SKIPPED", "reason": "no_policy_admission"}
+
+
+def test_cli_fails_closed_when_admitted_policy_results_file_is_missing(tmp_path, monkeypatch, capsys):
+    policy_path = tmp_path / "policy.json"
+    policy_path.write_text(
+        json.dumps({
+            "status": "POLICY_ADMITTED",
+            "admitted_task_id": "task-1",
+            "admitted_allowed_path": TARGETS[0][1],
+        }),
+        encoding="utf-8",
+    )
+    results_path = tmp_path / "missing-results.jsonl"
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "autonomous_test_task_postrun_guard",
+            "--policy-report", str(policy_path),
+            "--results", str(results_path),
+            "--base-sha", "0" * 40,
+        ],
+    )
+
+    assert main() == 2
+    assert "policy_admitted_results_file_missing" in capsys.readouterr().out
