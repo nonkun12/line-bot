@@ -1076,6 +1076,7 @@ def test_refill_allows_only_exact_reviewed_goal_held_resume(tmp_path: Path):
                     task["id"]: {
                         "held": False,
                         "resume_requires_review": False,
+                        "resumed_at": "2026-12-01T04:59:00Z",
                         "resume_reviewed_at": "2026-12-01T05:00:00Z",
                     },
                 },
@@ -1129,5 +1130,64 @@ def test_refill_blocks_goal_held_resume_without_completed_review(tmp_path: Path)
     output = tmp_path / "runtime.json"
 
     with pytest.raises(ValueError, match="completed Recovery AI review"):
+        build_queue(queue, catalog, state, output, resume_task_id=task["id"])
+    assert not output.exists()
+
+
+
+def test_refill_allows_exact_reviewed_recovery_ai_resume_without_goal_ledger(tmp_path: Path):
+    task = _task("review-coverage-gap-4d4b38db3b")
+    queue, catalog, _ = _inputs(tmp_path, candidates=[task])
+    state = _write(
+        tmp_path / "state.json",
+        {
+            "version": 1,
+            "completed": [],
+            "recovery_ai": {
+                "schema_version": 1,
+                "tasks": {
+                    task["id"]: {
+                        "held": False,
+                        "resume_requires_review": False,
+                        "resumed_at": "2026-12-01T05:00:00Z",
+                        "resume_reviewed_at": "2026-12-01T05:01:00Z",
+                    },
+                },
+                "checkpoint": None,
+            },
+        },
+    )
+    output = tmp_path / "runtime.json"
+
+    report = build_queue(queue, catalog, state, output, resume_task_id=task["id"])
+
+    assert report["resume_task_id"] == task["id"]
+    assert [item["id"] for item in json.loads(output.read_text(encoding="utf-8"))["tasks"]] == [task["id"]]
+
+
+def test_refill_blocks_recovery_ai_resume_without_resume_timestamp(tmp_path: Path):
+    task = _task("review-coverage-gap-4d4b38db3b")
+    queue, catalog, _ = _inputs(tmp_path, candidates=[task])
+    state = _write(
+        tmp_path / "state.json",
+        {
+            "version": 1,
+            "completed": [],
+            "recovery_ai": {
+                "schema_version": 1,
+                "tasks": {
+                    task["id"]: {
+                        "held": False,
+                        "resume_requires_review": False,
+                        "resume_reviewed_at": "2026-12-01T05:01:00Z",
+                    },
+                },
+                "checkpoint": None,
+            },
+        },
+    )
+    output = tmp_path / "runtime.json"
+
+    with pytest.raises(ValueError, match="completed recovery review"):
         build_queue(queue, catalog, state, output, resume_task_id=task["id"])
     assert not output.exists()
