@@ -140,11 +140,7 @@ def verify_policy_run(
     if not isinstance(target, str) or target not in ALLOWED_TEST_PATHS:
         raise ValueError("admitted_test_path_not_allowlisted")
     if not rows:
-        return {
-            "status": "POLICY_GUARD_SKIPPED",
-            "task_id": task_id,
-            "reason": "policy_task_not_executed",
-        }
+        raise ValueError("policy_task_execution_evidence_missing_or_ambiguous")
     matching = [row for row in rows if row.get("task_id") == task_id]
     if len(matching) == 1 and len(rows) == 1:
         row = matching[0]
