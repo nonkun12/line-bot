@@ -15,7 +15,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-ALLOWED_ROOTS = (".github/workflows/", "core/", "scripts/", "tests/", "docs/rea/")
+ALLOWED_ROOTS = (".github/workflows/", "core/", "scripts/", "tests/", "docs/rea/", "agents/english/")
 ALLOWED_ROOT_FILES = frozenset({
     "line_development.py",
     "dev_notes/schema.py",
