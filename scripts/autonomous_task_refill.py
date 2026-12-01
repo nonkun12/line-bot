@@ -199,18 +199,31 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
         ]
         recovery_item = recovery_tasks.get(resume_task_id)
         registered_item = next((item for item in normalized_catalog if item["id"] == resume_task_id), None)
-        if (len(goal_matches) != 1 or registered_item is None
+        recovery_resume_valid = (
+            isinstance(recovery_item, dict)
+            and recovery_item.get("held") is False
+            and recovery_item.get("resume_requires_review") is False
+            and isinstance(recovery_item.get("resumed_at"), str)
+            and bool(recovery_item.get("resumed_at"))
+            and isinstance(recovery_item.get("resume_reviewed_at"), str)
+            and bool(recovery_item.get("resume_reviewed_at"))
+        )
+        # Some durable states have no GoalAutopilot ledger at all. In that
+        # schema, a reviewed Recovery-AI-held task may resume from the exact
+        # approved catalog entry. If a GoalAutopilot ledger exists, require its
+        # exact HELD/authorized task record; never infer a missing record.
+        goal_resume_valid = goal is None or (
+            len(goal_matches) == 1
+            and goal_matches[0].get("status") == "HELD"
+            and goal_matches[0].get("execution_authorized") is True
+            and goal_matches[0].get("instruction") == registered_item.get("instruction")
+            and goal_matches[0].get("allowed_paths") == registered_item.get("allowed_paths")
+        ) if registered_item is not None else False
+        if (registered_item is None
                 or registered_item.get("execution_approved") is not True
-                or goal_matches[0].get("status") != "HELD"
-                or goal_matches[0].get("execution_authorized") is not True
-                or goal_matches[0].get("instruction") != registered_item.get("instruction")
-                or goal_matches[0].get("allowed_paths") != registered_item.get("allowed_paths")
-                or not isinstance(recovery_item, dict)
-                or recovery_item.get("held") is not False
-                or recovery_item.get("resume_requires_review") is not False
-                or not isinstance(recovery_item.get("resume_reviewed_at"), str)
-                or not recovery_item.get("resume_reviewed_at")):
-            raise ValueError("resume task lacks exact approved Goal HOLD and completed Recovery AI review")
+                or not recovery_resume_valid
+                or not goal_resume_valid):
+            raise ValueError("resume task lacks exact catalog approval and completed recovery review")
         # This exception is scoped to one explicitly reviewed task only.
         goal_blocked_ids.discard(resume_task_id)
     # Recovery AI and GoalAutopilot maintain separate durable safety state.
