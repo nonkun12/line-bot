@@ -7,15 +7,19 @@ import sqlite3
 from datetime import datetime, timezone
 
 from agents.english.core_image import _ENTRIES
+from agents.english import progress
 
 DB_PATH = os.environ.get(
     "CHAT_DB_PATH",
     os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "chat.db"),
 )
+_DEFAULT_DB_PATH = DB_PATH
 
 
 def _connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH, timeout=10)
+    # Honor the shared learner DB path while retaining explicit test overrides.
+    db_path = DB_PATH if DB_PATH != _DEFAULT_DB_PATH else progress.DB_PATH
+    conn = sqlite3.connect(db_path, timeout=10)
     conn.execute(
         """CREATE TABLE IF NOT EXISTS english_word_history (
             user_id TEXT NOT NULL,
@@ -87,7 +91,7 @@ def create_quiz(user_id: str) -> str:
             row[0]
             for row in conn.execute(
                 """SELECT word FROM english_word_history
-                   WHERE user_id=? ORDER BY shown_at DESC, word ASC LIMIT 3""",
+                   WHERE user_id=? ORDER BY shown_at ASC, word ASC LIMIT 3""",
                 (key,),
             )
         ]
@@ -99,6 +103,15 @@ def create_quiz(user_id: str) -> str:
     if not words:
         return "現在、出題できる確認済み単語がありません。"
     target = words[0]
+    # Advance the selected word's recency so the next quiz chooses a different
+    # least-recently-quizzed word instead of repeating the same first entry.
+    with _connect() as conn:
+        conn.execute(
+            """INSERT INTO english_word_history(user_id, word, shown_at)
+               VALUES (?, ?, ?)
+               ON CONFLICT(user_id, word) DO UPDATE SET shown_at=excluded.shown_at""",
+            (key, target[0], datetime.now(timezone.utc).isoformat()),
+        )
     distractors = [item for item in words[1:] if item[0] != target[0]]
     if len(distractors) < 2:
         pool = [item for item in lexicon if item[0] != target[0] and item[0] not in {d[0] for d in distractors}]
@@ -120,7 +133,7 @@ def create_quiz(user_id: str) -> str:
             (key, target[0], json.dumps([item[0] for item in options]),
              correct, datetime.now(timezone.utc).isoformat()),
         )
-    lines = ["📝 英単語クイズ", "", f"「{target[1]}」に最も近い単語は？", ""]
+    lines = ["📝 英単語コアイメージクイズ", "", "次のコアイメージに合う英単語は？", target[1], ""]
     lines.extend(f"{label.upper()}. {item[0]}" for label, item in zip(labels, options))
     lines.extend(["", "答えは A / B / C で送ってください。"])
     return "\n".join(lines)
@@ -150,5 +163,5 @@ def grade_pending_quiz(user_id: str, answer: str) -> str | None:
     entry = _ENTRIES.get(word)
     explanation = entry.core_image if entry else word
     if value == correct:
-        return f"✅ 正解！\n\n{word}\nコアイメージ: {explanation}\n\n次は「クイズ」または「単語」と送ってください。"
+        return f"✅ 正解！\n\n{word}\nコアイメージ：{explanation}\n\n次は「クイズ」または「単語」と送ってください。"
     return f"❌ 惜しい！正解は {correct.upper()}. {word} です。\n\nコアイメージ: {explanation}\n\n「クイズ」で再挑戦できます。"
