@@ -10,6 +10,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path, PurePosixPath
 from urllib import request as urlrequest
@@ -30,8 +31,27 @@ ALLOWED_SUFFIXES = {".py", ".md", ".html", ".css", ".js", ".json", ".txt"}
 FORBIDDEN_NAMES = {".env", ".env.local", ".env.production", "Dockerfile", "render.yaml"}
 
 
-def run(cmd: list[str], cwd: Path, *, timeout: int = 900) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, cwd=cwd, text=True, capture_output=True, timeout=timeout)
+def run(
+    cmd: list[str],
+    cwd: Path,
+    *,
+    timeout: int = 900,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(cmd, cwd=cwd, text=True, capture_output=True, timeout=timeout, env=env)
+
+
+def isolated_test_environment() -> dict[str, str]:
+    """Keep credentials and CI control variables away from generated code."""
+    allowed = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT", "WINDIR")
+    env = {key: os.environ[key] for key in allowed if os.environ.get(key)}
+    env.update({
+        "PYTHONNOUSERSITE": "1",
+        "PIP_CONFIG_FILE": os.devnull,
+        "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+        "PIP_NO_INPUT": "1",
+    })
+    return env
 
 
 def github_api(path: str, token: str, *, method: str = "GET", payload: dict | None = None) -> dict:
@@ -255,12 +275,82 @@ def clear_generated_files(workspace: Path, paths: set[str]) -> None:
             target.unlink()
 
 
+ALLOWED_PROJECT_PACKAGES = {"flask", "flask-sqlalchemy", "sqlalchemy", "pytest"}
+
+
+def parse_project_requirements(contents: str) -> tuple[list[str] | None, str]:
+    """Accept only a small allowlist of ordinary PyPI packages and exact pins."""
+    packages: list[str] = []
+    seen: set[str] = set()
+    for raw_line in contents.splitlines():
+        line = raw_line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        match = re.fullmatch(r"([A-Za-z0-9][A-Za-z0-9._-]*)(?:==([0-9][A-Za-z0-9.!+_-]*))?", line)
+        if not match:
+            return None, f"unsupported requirement syntax: {line[:120]}"
+        name = re.sub(r"[-_.]+", "-", match.group(1)).lower()
+        if name not in ALLOWED_PROJECT_PACKAGES:
+            return None, f"package is not allowlisted: {name}"
+        if name in seen:
+            return None, f"duplicate package requirement: {name}"
+        seen.add(name)
+        packages.append(f"{name}=={match.group(2)}" if match.group(2) else name)
+    if "pytest" not in seen:
+        packages.append("pytest")
+    return packages, "ok"
+
+
 def run_tests(workspace: Path) -> tuple[bool, str]:
-    compile_result = run(["python", "-m", "compileall", "-q", "."], workspace, timeout=180)
-    if compile_result.returncode != 0:
-        return False, compile_result.stderr[-8000:]
-    result = run(["python", "-m", "pytest", "-q"], workspace, timeout=900)
-    return result.returncode == 0, (result.stdout + "\n" + result.stderr)[-12000:]
+    requirements = workspace / "requirements.txt"
+    if not requirements.is_file():
+        return False, "Project dependency installation failed: requirements.txt is missing"
+    try:
+        raw_requirements = requirements.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        return False, f"Could not read requirements.txt: {type(exc).__name__}"
+    if len(raw_requirements) > MAX_REQUIREMENT_LENGTH:
+        return False, "Project dependency installation failed: requirements.txt is too large"
+    packages, detail = parse_project_requirements(raw_requirements)
+    if packages is None:
+        return False, f"Project dependency installation rejected: {detail}"
+
+    # Generated package build hooks and tests run in a fresh venv with a
+    # deliberately minimal environment; GitHub/Groq credentials are excluded.
+    safe_env = isolated_test_environment()
+    with tempfile.TemporaryDirectory(prefix="ai-app-test-venv-") as venv_dir:
+        venv_python = Path(venv_dir) / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        create_venv = run(
+            [sys.executable, "-m", "venv", venv_dir],
+            workspace,
+            timeout=180,
+            env=safe_env,
+        )
+        if create_venv.returncode != 0:
+            return False, f"Could not create isolated test environment:\n{create_venv.stderr[-6000:]}"
+        install = run(
+            [str(venv_python), "-m", "pip", "install", "--disable-pip-version-check", "--no-input", *packages],
+            workspace,
+            timeout=300,
+            env=safe_env,
+        )
+        if install.returncode != 0:
+            return False, f"Project dependency installation failed:\n{(install.stdout + install.stderr)[-8000:]}"
+        compile_result = run(
+            [str(venv_python), "-m", "compileall", "-q", "."],
+            workspace,
+            timeout=180,
+            env=safe_env,
+        )
+        if compile_result.returncode != 0:
+            return False, f"Compile failed:\n{compile_result.stderr[-8000:]}"
+        result = run(
+            [str(venv_python), "-m", "pytest", "-q"],
+            workspace,
+            timeout=900,
+            env=safe_env,
+        )
+        return result.returncode == 0, (result.stdout + "\n" + result.stderr)[-12000:]
 
 
 def create_pull_request(repo: str, token: str, branch: str, requirement: str, summary: str) -> str:
@@ -327,8 +417,17 @@ def main() -> int:
                         return 1
                 valid, detail, files = validate_files(current_plan.get("files"))
                 if not valid:
-                    print(f"Rejected model plan: {detail}")
-                    return 1
+                    last_failure = (
+                        "The previous model response was rejected during plan validation: "
+                        f"{detail}. Return a COMPLETE replacement JSON object with a non-empty "
+                        "files list containing README.md, requirements.txt, run.py, an application "
+                        "Python file, and at least one tests/*.py file. Include full file contents."
+                    )
+                    print(f"Rejected model plan (attempt {attempt + 1}/{MAX_REPAIR_ATTEMPTS + 1}): {detail}", flush=True)
+                    if attempt >= MAX_REPAIR_ATTEMPTS:
+                        print("App plan validation failed after bounded repair attempts")
+                        return 1
+                    continue
                 clear_generated_files(workspace, generated_paths)
                 try:
                     written = write_files(workspace, files, replace_existing=False)
