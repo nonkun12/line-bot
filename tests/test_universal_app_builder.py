@@ -1,4 +1,4 @@
-from scripts.universal_app_builder import normalize_repo_name, parse_json, parse_project_requirements, safe_relative_path, slugify, validate_files
+from scripts.universal_app_builder import normalize_repo_name, parse_json, isolated_test_environment, parse_project_requirements, safe_relative_path, slugify, validate_files
 
 
 def test_parse_json_scans_embedded_objects_without_looping():
@@ -91,3 +91,15 @@ def test_project_requirements_add_pytest_when_omitted():
     packages, detail = parse_project_requirements("Flask-SQLAlchemy")
     assert detail == "ok"
     assert packages == ["flask-sqlalchemy", "pytest"]
+
+
+
+def test_isolated_test_environment_excludes_ci_credentials(monkeypatch):
+    monkeypatch.setenv("APP_GITHUB_TOKEN", "secret")
+    monkeypatch.setenv("GROQ_API_KEY", "secret")
+    monkeypatch.setenv("GITHUB_TOKEN", "secret")
+    env = isolated_test_environment()
+    assert "APP_GITHUB_TOKEN" not in env
+    assert "GROQ_API_KEY" not in env
+    assert "GITHUB_TOKEN" not in env
+    assert env["PYTHONNOUSERSITE"] == "1"
