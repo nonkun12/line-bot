@@ -51,6 +51,23 @@ def test_control_tower_approved_task_is_exposed_only_after_pass() -> None:
     assert decision.approved_task == decision.proposal.task
 
 
+def test_control_tower_isolates_invalid_improvement_proposal() -> None:
+    class BrokenProposalEngine(SelfImprovementEngine):
+        def propose(self):
+            raise ValueError("invalid proposal metadata")
+
+    tower = ControlTower(feedback_engine=BrokenProposalEngine())
+    decision = tower.observe(
+        RuntimeReport((), failed_task_id="task-1", error="loop_task_failed", rounds=1)
+    )
+
+    assert len(decision.signals) == 1
+    assert decision.proposal is None
+    assert decision.review_error == "ValueError"
+    assert decision.approved_for_pipeline is False
+    assert decision.approved_task is None
+
+
 def test_control_tower_does_not_run_creator_critic_without_proposal() -> None:
     called = False
 

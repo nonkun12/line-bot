@@ -45,6 +45,24 @@ def test_observer_records_failed_loop_without_raw_error(tmp_path: Path) -> None:
     assert all("raw exception" not in signal["detail"] for signal in record["signals"])
 
 
+def test_observer_records_rea_blocked_task_without_crashing(tmp_path: Path) -> None:
+    history = tmp_path / "observations.jsonl"
+    result = record_loop_observation(
+        history,
+        {
+            **outcome("BLOCKED", 1),
+            "task_id": "review-coverage-gap-4d4b38db3b",
+            "failure_reason": "rea_artifact_hold",
+        },
+    )
+
+    assert result["recorded"] is True
+    record = json.loads(history.read_text(encoding="utf-8").splitlines()[-1])
+    assert record["task_id"] == "review-coverage-gap-4d4b38db3b"
+    assert record["status"] == "BLOCKED"
+    assert result["proposal_executable"] is False
+
+
 def test_malformed_history_fails_closed_and_preserves_original(tmp_path: Path) -> None:
     history = tmp_path / "observations.jsonl"
     history.write_text("{not-json}\n", encoding="utf-8")

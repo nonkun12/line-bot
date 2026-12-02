@@ -1132,6 +1132,7 @@ jobs:
           retention-days: 30
 
       - name: Dispatch independent verification for isolated candidate
+        id: dispatch_rea_verification
         if: always() && steps.publish_rea_candidate.outputs.published == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1144,11 +1145,13 @@ jobs:
           import os
           import urllib.error
           import urllib.request
+          from datetime import datetime, timezone
 
           repo = os.environ["REPOSITORY"]
           branch = os.environ["CANDIDATE_BRANCH"]
-          if not branch.startswith("rea-candidate/"):
-              raise SystemExit("candidate branch rejected")
+          if repo != "nonkun12/line-bot" or not branch.startswith("rea-candidate/"):
+              raise SystemExit("candidate identity rejected")
+          dispatched_after = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
           request = urllib.request.Request(
               f"https://api.github.com/repos/{repo}/actions/workflows/rea-independent-verification.yml/dispatches",
               data=json.dumps({"ref": branch}).encode("utf-8"),
@@ -1166,8 +1169,45 @@ jobs:
                       raise SystemExit("independent verification dispatch not accepted")
           except urllib.error.HTTPError as exc:
               raise SystemExit(f"independent verification dispatch failed: HTTP {exc.code}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("dispatched_after=" + dispatched_after + "\n")
           print("REA_INDEPENDENT_VERIFICATION=DISPATCHED")
+          print("REA_INDEPENDENT_VERIFICATION_DISPATCHED_AFTER=" + dispatched_after)
           PY
+
+      - name: Wait for exact independent verification and reconcile evidence
+        id: wait_rea_verification
+        if: always() && steps.dispatch_rea_verification.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_BRANCH: ${{ steps.publish_rea_candidate.outputs.branch }}
+          CANDIDATE_SHA: ${{ steps.publish_rea_candidate.outputs.candidate_sha }}
+          DISPATCHED_AFTER: ${{ steps.dispatch_rea_verification.outputs.dispatched_after }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CANDIDATE_SHA:-}" ] || [ -z "${CANDIDATE_BRANCH:-}" ] || [ -z "${DISPATCHED_AFTER:-}" ]; then
+            echo "::error::REA verifier dispatch identity is incomplete"
+            exit 1
+          fi
+          PYTHONPATH="$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}" python scripts/rea_verification_wait.py \
+            --sha "$CANDIDATE_SHA" \
+            --branch "$CANDIDATE_BRANCH" \
+            --dispatched-after "$DISPATCHED_AFTER" \
+            --timeout-seconds 600 \
+            --output /tmp/rea-verification-reconciliation.json
+          python -m json.tool /tmp/rea-verification-reconciliation.json >/dev/null
+          cat /tmp/rea-verification-reconciliation.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Reconcile provisional task after independent REA verification
+        id: reconcile_rea_task
+        if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success'
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. python scripts/rea_completion_reconciliation.py \
+            --provisional /tmp/minimal-autonomous-loop.jsonl \
+            --verification /tmp/rea-verification-reconciliation.json \
+            --output /tmp/rea-task-completion-reconciliation.json
+          cat /tmp/rea-task-completion-reconciliation.json >> "$GITHUB_STEP_SUMMARY"
 
       - name: Persist completed task state
         id: persist_state
@@ -1176,6 +1216,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # Independent REA verification advances evidence only. Keep the original
+          # provisional BLOCKED row and Recovery AI HOLD; never add it to completed IDs.
+          if [ -s /tmp/rea-task-completion-reconciliation.json ]; then
+            reconciliation_status="$(python -c 'import json; from pathlib import Path; print(json.loads(Path("/tmp/rea-task-completion-reconciliation.json").read_text(encoding="utf-8")).get("status", "BLOCKED"))')"
+            if [ "$reconciliation_status" = "VERIFIED_PENDING_REVIEW" ]; then
+              echo "Human review pending: durable completed-task state unchanged; Recovery AI HOLD preserved."
+              exit 0
+            fi
+          fi
           if [ -f /tmp/autonomous-loop-not-run ] || [ -f /tmp/autonomous-loop-held-tasks ]; then
             echo "No task completed: durable completion state unchanged."
             exit 0
@@ -1794,6 +1843,15 @@ jobs:
             echo "- State: ${STATE_OUTCOME:-not_run}"
             echo "- Recovery AI state: ${RECOVERY_OUTCOME:-not_run}"
             echo "- Sheets: ${SHEETS_OUTCOME:-not_run}"
+            if [ -s /tmp/rea-verification-reconciliation.json ]; then
+              verification_status="$(python -c 'import json; from pathlib import Path; print(json.loads(Path("/tmp/rea-verification-reconciliation.json").read_text()).get("status", "UNKNOWN"))')"
+              verification_reason="$(python -c 'import json; from pathlib import Path; print(json.loads(Path("/tmp/rea-verification-reconciliation.json").read_text()).get("reason_code", "unknown"))')"
+              echo "- REA独立検証: ${verification_status} (${verification_reason})"
+            elif [ "${{ steps.publish_rea_candidate.outputs.published }}" = "true" ]; then
+              echo "- REA独立検証: BLOCKED (verification_result_missing)"
+            else
+              echo "- REA独立検証: NOT_RUN (candidate_not_published)"
+            fi
             echo "- Job: ${JOB_STATUS:-unknown}"
             echo "- Run: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
             echo
@@ -1913,6 +1971,8 @@ jobs:
             /tmp/rea-artifact-evaluations.jsonl
             /tmp/goal-autopilot-hold-evaluations.jsonl
             /tmp/rea-preflight-evaluations.jsonl
+            /tmp/rea-verification-reconciliation.json
+            /tmp/rea-task-completion-reconciliation.json
             /tmp/autonomous-*.json
             /tmp/distributed-sheets-log-result.json
             /tmp/distributed-final-report.txt

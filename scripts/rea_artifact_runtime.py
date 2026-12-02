@@ -52,12 +52,22 @@ def evaluate_and_record_runtime_artifact(
         risk = classify_changed_paths(verification["changed_files"])
         verification["risk"] = risk["risk"] if verification["diff_scan"] == "PASS" else "UNKNOWN"
         verification["risk_reason_code"] = risk["reason_code"]
-        # When running in GitHub Actions, discover the newest exact-SHA
-        # verifier run and download only its run-bound artifact. Local runs and
-        # API failures remain fail-closed with no independent test evidence.
+        # A receipt is usable only when the caller supplies the exact run ID
+        # returned by this candidate's verifier dispatch. SHA-only discovery is
+        # intentionally disabled to prevent stale same-SHA runs being reused.
         if independent_receipt is None and independent_run_metadata is None:
+            expected_run_id_raw = os.environ.get("REA_VERIFICATION_EXPECTED_RUN_ID", "")
+            try:
+                expected_run_id = int(expected_run_id_raw)
+            except (TypeError, ValueError):
+                expected_run_id = None
             independent_receipt, independent_run_metadata = (
-                load_independent_verification_for_sha(head_sha)
+                load_independent_verification_for_sha(
+                    head_sha,
+                    expected_run_id=expected_run_id,
+                    expected_branch=os.environ.get("REA_VERIFICATION_EXPECTED_BRANCH") or None,
+                    dispatched_after=os.environ.get("REA_VERIFICATION_DISPATCHED_AFTER") or None,
+                )
             )
 
         # Child-written summary fields are untrusted. Only a receipt paired with

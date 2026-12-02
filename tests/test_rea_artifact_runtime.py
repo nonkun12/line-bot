@@ -188,14 +188,14 @@ def test_runtime_rejects_receipt_without_trusted_run_metadata(tmp_path, monkeypa
     assert result["execution_authorized"] is False
 
 
-def test_runtime_discovers_exact_sha_receipt_automatically_and_passes_medium_risk(tmp_path, monkeypatch):
+def test_runtime_does_not_accept_sha_only_verifier_discovery(tmp_path, monkeypatch):
     _scan(monkeypatch)
-    receipt, run_metadata = _trusted_receipt_and_run()
     observed = {}
 
-    def load(expected_sha):
+    def load(expected_sha, **kwargs):
         observed["expected_sha"] = expected_sha
-        return receipt, run_metadata
+        observed.update(kwargs)
+        return None, None
 
     monkeypatch.setattr(rea_artifact_runtime, "load_independent_verification_for_sha", load)
     result = rea_artifact_runtime.evaluate_and_record_runtime_artifact(
@@ -207,7 +207,7 @@ def test_runtime_discovers_exact_sha_receipt_automatically_and_passes_medium_ris
     )
 
     assert observed["expected_sha"] == HEAD
-    assert result["tests"] == "PASS"
-    assert result["risk"] == "MEDIUM"
-    assert result["status"] == "PASS"
-    assert result["independent_verification"]["verification_run_id"] == 987
+    assert observed["expected_run_id"] is None
+    assert result["tests"] == "UNKNOWN"
+    assert result["status"] == "HOLD"
+    assert result["independent_verification"]["reason_code"] == "trusted_run_metadata_missing"
