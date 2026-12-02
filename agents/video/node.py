@@ -7,7 +7,7 @@ from agents.video.intents import is_video_intent
 
 class VideoAgent:
     name = "video"
-    description = "Video planning, scripting, storyboarding, shot design, and editing plans."
+    description = "Video planning plus local FFmpeg trimming and subtitle rendering."
     priority = 84
     enabled = True
 
@@ -32,15 +32,16 @@ class VideoAgent:
             mode = "editing"
             reply = (
                 "🎬 映像AIを起動しました。\n\n"
-                "カット、字幕、BGM、トランジションなどの編集設計を支援します。\n"
-                "動画ファイルの実編集・書き出し・配信連携はまだ接続していません。"
+                "FFmpegによる動画のトリミング、SRT字幕の焼き込み、MP4書き出しに対応しました。"
+                "ローカル実行は agents.video.cli を使用します。\n"
+                "LINEからの動画ファイル受け渡し、BGM・トランジション、配信連携は未接続です。"
             )
         else:
             mode = "video_planning"
             reply = (
                 "🎬 映像AIを起動しました。\n\n"
                 "動画企画、構成、台本、絵コンテ、編集方針を支援します。\n"
-                "動画の実生成・書き出し連携は後段で接続します。"
+                "ローカル動画のカット・SRT字幕・MP4書き出しはFFmpegで実行できます。"
             )
 
         return AgentResponse(
