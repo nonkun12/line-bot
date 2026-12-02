@@ -30,7 +30,7 @@ def render_video(
     """Trim one input video and optionally burn an SRT subtitle file into an MP4.
 
     This function never invokes a shell. It does not upload, publish, or delete
-    source media. The output is explicitly overwritten only at output_path.
+    source media. Existing output files are never overwritten.
     """
     source = Path(input_path).expanduser()
     output = Path(output_path).expanduser()
@@ -40,6 +40,8 @@ def render_video(
         raise RenderError(f"Input video not found: {source}")
     if source.resolve() == output.resolve():
         raise RenderError("Output path must differ from the input video")
+    if output.exists():
+        raise RenderError(f"Output file already exists: {output}")
     if output.suffix.lower() != ".mp4":
         raise RenderError("Output file must use the .mp4 extension")
     if start < 0:
@@ -54,7 +56,7 @@ def render_video(
         raise RenderError("FFmpeg is not installed or is not on PATH")
 
     output.parent.mkdir(parents=True, exist_ok=True)
-    command = [executable, "-hide_banner", "-y"]
+    command = [executable, "-hide_banner", "-n"]
     if start:
         command.extend(["-ss", str(start)])
     command.extend(["-i", str(source)])
