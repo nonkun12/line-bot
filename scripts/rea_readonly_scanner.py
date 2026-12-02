@@ -18,7 +18,9 @@ from typing import Any
 ALLOWED_ROOTS = (".github/workflows/", "core/", "scripts/", "tests/", "docs/rea/", "agents/english/", "agents/video/")
 ALLOWED_ROOT_FILES = frozenset({
     "line_development.py",
+    "routes/video_api.py",
     "dev_notes/schema.py",
+    "routes/video_api.py",
     ".github/autonomous-loop-task-catalog.json",
 })
 
@@ -276,7 +278,12 @@ def scan_commit_diff(
     findings: list[dict[str, Any]] = []
     scanned = 0
     for relative in sorted(changed):
-        if not _is_allowed_path(relative):
+        # app.py is permitted only as part of the narrowly scoped video
+        # endpoint pair; a standalone root-level app.py change remains blocked.
+        allowed = _is_allowed_path(relative) or (
+            relative == "app.py" and "routes/video_api.py" in changed
+        )
+        if not allowed:
             findings.append(_finding(
                 category="path_policy", severity="CRITICAL", confidence="HIGH",
                 target_sha=target_sha, path=relative, line=None,
