@@ -100,3 +100,45 @@ def test_wait_rejects_wrong_candidate_branch():
         assert str(exc) == "candidate_branch_not_allowed"
     else:
         raise AssertionError("non-candidate branch must be rejected")
+
+
+
+def test_wait_revalidates_event_from_exact_run_metadata(monkeypatch):
+    def api_get(url, token):
+        if "/workflows/rea-independent-verification.yml/runs?" in url:
+            return {"workflow_runs": [_run()]}
+        return {**_run(), "event": "push"}
+
+    monkeypatch.setattr(wait, "_api_get", api_get)
+    result = wait.wait_for_verifier(
+        expected_sha=SHA, expected_branch=BRANCH,
+        dispatched_after=DISPATCHED, token="test-token",
+    )
+    assert result == {
+        "status": "BLOCKED",
+        "reason_code": "verifier_run_identity_mismatch",
+    }
+
+
+def test_main_writes_blocked_evidence_when_wait_raises(monkeypatch, tmp_path):
+    import json
+    import sys
+
+    output = tmp_path / "rea-result.json"
+    monkeypatch.setattr(
+        sys, "argv",
+        ["rea_verification_wait.py", "--sha", SHA, "--branch", BRANCH,
+         "--dispatched-after", DISPATCHED, "--output", str(output)],
+    )
+    monkeypatch.setenv("GH_TOKEN", "test-token")
+
+    def fail_wait(**kwargs):
+        raise OSError("temporary API failure")
+
+    monkeypatch.setattr(wait, "wait_for_verifier", fail_wait)
+    assert wait.main() == 1
+    result = json.loads(output.read_text(encoding="utf-8"))
+    assert result["status"] == "BLOCKED"
+    assert result["reason_code"] == "verifier_wait_error"
+    assert result["error_type"] == "OSError"
+    assert result["recovery_ai_resume_authorized"] is False
