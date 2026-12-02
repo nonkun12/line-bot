@@ -193,7 +193,7 @@ def test_runtime_discovers_exact_sha_receipt_automatically_and_passes_medium_ris
     receipt, run_metadata = _trusted_receipt_and_run()
     observed = {}
 
-    def load(expected_sha):
+    def load(expected_sha, **kwargs):
         observed["expected_sha"] = expected_sha
         return receipt, run_metadata
 
