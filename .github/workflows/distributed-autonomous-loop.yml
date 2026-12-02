@@ -1198,6 +1198,17 @@ jobs:
           python -m json.tool /tmp/rea-verification-reconciliation.json >/dev/null
           cat /tmp/rea-verification-reconciliation.json >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Reconcile provisional task after independent REA verification
+        id: reconcile_rea_task
+        if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success'
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. python scripts/rea_completion_reconciliation.py \
+            --provisional /tmp/minimal-autonomous-loop.jsonl \
+            --verification /tmp/rea-verification-reconciliation.json \
+            --output /tmp/rea-task-completion-reconciliation.json
+          cat /tmp/rea-task-completion-reconciliation.json >> "$GITHUB_STEP_SUMMARY"
+
       - name: Persist completed task state
         id: persist_state
         if: success()
@@ -1952,6 +1963,7 @@ jobs:
             /tmp/goal-autopilot-hold-evaluations.jsonl
             /tmp/rea-preflight-evaluations.jsonl
             /tmp/rea-verification-reconciliation.json
+            /tmp/rea-task-completion-reconciliation.json
             /tmp/autonomous-*.json
             /tmp/distributed-sheets-log-result.json
             /tmp/distributed-final-report.txt
