@@ -1216,6 +1216,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # Independent REA verification advances evidence only. Keep the original
+          # provisional BLOCKED row and Recovery AI HOLD; never add it to completed IDs.
+          if [ -s /tmp/rea-task-completion-reconciliation.json ]; then
+            reconciliation_status="$(python -c 'import json; from pathlib import Path; print(json.loads(Path("/tmp/rea-task-completion-reconciliation.json").read_text(encoding="utf-8")).get("status", "BLOCKED"))')"
+            if [ "$reconciliation_status" = "VERIFIED_PENDING_REVIEW" ]; then
+              echo "Human review pending: durable completed-task state unchanged; Recovery AI HOLD preserved."
+              exit 0
+            fi
+          fi
           if [ -f /tmp/autonomous-loop-not-run ] || [ -f /tmp/autonomous-loop-held-tasks ]; then
             echo "No task completed: durable completion state unchanged."
             exit 0
