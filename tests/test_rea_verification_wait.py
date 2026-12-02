@@ -16,6 +16,8 @@ def _run(status="in_progress", conclusion=None):
         "head_sha": SHA,
         "head_branch": BRANCH,
         "created_at": "2026-12-02T00:00:05Z",
+        "repository": {"full_name": "nonkun12/line-bot"},
+        "event": "workflow_dispatch",
         "status": status,
         "conclusion": conclusion,
     }
@@ -36,6 +38,7 @@ def test_wait_records_pass_as_pending_review_without_authority(monkeypatch):
                 "schema_version": 1,
                 "run_id": RUN_ID,
                 "verified_sha": SHA,
+                "base_sha": "b" * 40,
                 "test_outcome": "SUCCESS",
                 "identity_outcome": "SUCCESS",
                 "execution_authorized": False,
