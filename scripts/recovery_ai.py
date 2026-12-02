@@ -259,6 +259,54 @@ class RecoveryStore:
         record["last_success_evidence"] = dict(evidence)
         self._write(data)
 
+    def record_independent_verification_pending_review(
+        self, task_id: str, *, evidence: dict
+    ) -> dict:
+        """Attach exact-SHA REA evidence while preserving an existing Recovery HOLD."""
+        task_id = _safe_id(task_id)
+        if not isinstance(evidence, dict):
+            raise ValueError("independent verification evidence must be an object")
+        candidate_sha = evidence.get("candidate_sha")
+        candidate_branch = evidence.get("candidate_branch")
+        run_id = evidence.get("verification_run_id")
+        if (
+            evidence.get("status") != "VERIFIED_PENDING_REVIEW"
+            or not isinstance(candidate_sha, str)
+            or not re.fullmatch(r"[0-9a-f]{40}", candidate_sha)
+            or not isinstance(candidate_branch, str)
+            or not re.fullmatch(r"rea-candidate/[0-9]{1,20}", candidate_branch)
+            or type(run_id) is not int or run_id <= 0
+            or any(evidence.get(key) is not False for key in (
+                "execution_authorized", "patch_authorized", "hold_clear_authorized",
+                "recovery_ai_resume_authorized", "merge_deploy_authorized",
+            ))
+        ):
+            raise ValueError("independent verification evidence is invalid")
+        normalized = {
+            "status": "VERIFIED_PENDING_REVIEW",
+            "candidate_sha": candidate_sha,
+            "candidate_branch": candidate_branch,
+            "verification_run_id": run_id,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "recovery_ai_resume_authorized": False,
+            "merge_deploy_authorized": False,
+        }
+        data = self._read()
+        record = data["tasks"].get(task_id)
+        if not isinstance(record, dict) or record.get("held") is not True:
+            raise RecoveryStateError("independent verification requires an existing Recovery HOLD")
+        previous = record.get("independent_verification")
+        if previous is not None and previous != normalized:
+            raise RecoveryStateError("conflicting independent verification evidence")
+        record["independent_verification"] = normalized
+        record["review_state"] = "HUMAN_REVIEW_REQUIRED"
+        record["updated_at"] = utc_now()
+        # Deliberately leave held, failure counters, and resume-review fields unchanged.
+        self._write(data)
+        return dict(normalized)
+
     def save_checkpoint(self, task_id: str, checkpoint_id: str, *, verified: bool) -> None:
         task_id = _safe_id(task_id)
         checkpoint_id = _safe_id(checkpoint_id)
