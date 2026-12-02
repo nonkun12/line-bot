@@ -136,6 +136,15 @@ app.logger.info(
 )
 app.register_blueprint(voice_api_bp)
 
+from routes.video_api import video_api_bp
+app.register_blueprint(video_api_bp)
+
+from agents.video.line import register_video_handler
+register_video_handler(handler, configuration, os.environ.get(
+    "VOICE_PUBLIC_BASE_URL", "https://line-bot-yvea.onrender.com"
+).rstrip("/"))
+
+
 @app.route("/health", methods=["GET"])
 def health():
     return jsonify({"ok": True}), 200
