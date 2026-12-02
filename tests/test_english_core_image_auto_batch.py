@@ -220,3 +220,15 @@ def test_validate_entry_rejects_related_with_fewer_than_two_items():
 
     with pytest.raises(ValueError, match="related must contain at least two non-empty strings"):
         builder.validate_entry(entry)
+
+
+
+def test_validate_entry_rejects_blank_related_items():
+    import pytest
+
+    builder = _load_builder()
+    entry = _candidate("boundary")
+    entry["related"] = ["understand（理解する）", "   "]
+
+    with pytest.raises(ValueError, match="related must contain at least two non-empty strings"):
+        builder.validate_entry(entry)
