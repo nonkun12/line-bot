@@ -68,3 +68,24 @@ def test_main_reports_invalid_candidate_json_as_blocked(tmp_path, monkeypatch, c
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "BLOCKED"
     assert result["reason_code"] == "catalog_invalid"
+
+
+
+def test_main_emits_review_plan_for_valid_candidates(tmp_path, monkeypatch, capsys):
+    import json
+    import scripts.english_core_image_refill as refill
+
+    candidates_path = tmp_path / "candidates.json"
+    candidates_path.write_text(json.dumps([candidate("apple")]), encoding="utf-8")
+    monkeypatch.setattr(refill, "DEFAULT_CANDIDATES", candidates_path)
+    monkeypatch.setattr("agents.english.core_image._ENTRIES", set())
+    monkeypatch.setattr("sys.argv", ["english_core_image_refill", "--limit", "1", "--target", "2"])
+
+    assert refill.main() == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["target_reviewed_words"] == 2
+    assert result["pending_review_candidates"] == 1
+    assert result["tasks"][0]["word"] == "apple"
+    assert result["tasks"][0]["status"] == "PENDING_REVIEW"
+    assert result["auto_approval"] is False
+    assert result["runtime_lexicon_mutation_authorized"] is False
