@@ -75,6 +75,7 @@ def wait_for_verifier(
             and item.get("path") == WORKFLOW_PATH
             and item.get("head_sha") == expected_sha
             and item.get("head_branch") == expected_branch
+            and item.get("event") == "workflow_dispatch"
             and isinstance(item.get("created_at"), str)
             and item["created_at"] >= dispatched_after
             and type(item.get("id")) is int
@@ -97,6 +98,7 @@ def wait_for_verifier(
             or metadata.get("path") != WORKFLOW_PATH
             or metadata.get("head_sha") != expected_sha
             or metadata.get("head_branch") != expected_branch
+            or metadata.get("event") != "workflow_dispatch"
             or not isinstance(metadata.get("created_at"), str)
             or metadata["created_at"] < dispatched_after
         ):
@@ -164,13 +166,27 @@ def main() -> int:
     parser.add_argument("--output", required=True)
     parser.add_argument("--timeout-seconds", type=int, default=600)
     args = parser.parse_args()
-    result = wait_for_verifier(
-        expected_sha=args.sha,
-        expected_branch=args.branch,
-        dispatched_after=args.dispatched_after,
-        token=os.environ.get("GH_TOKEN", ""),
-        timeout_seconds=args.timeout_seconds,
-    )
+    try:
+        result = wait_for_verifier(
+            expected_sha=args.sha,
+            expected_branch=args.branch,
+            dispatched_after=args.dispatched_after,
+            token=os.environ.get("GH_TOKEN", ""),
+            timeout_seconds=args.timeout_seconds,
+        )
+    except Exception as exc:
+        # Preserve a machine-readable fail-closed record even when GitHub API,
+        # receipt retrieval, or response parsing raises unexpectedly.
+        result = {
+            "status": "BLOCKED",
+            "reason_code": "verifier_wait_error",
+            "error_type": type(exc).__name__,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "merge_deploy_authorized": False,
+            "recovery_ai_resume_authorized": False,
+        }
     destination = Path(args.output)
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(json.dumps(result, sort_keys=True) + "\n", encoding="utf-8")
