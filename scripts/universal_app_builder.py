@@ -417,8 +417,17 @@ def main() -> int:
                         return 1
                 valid, detail, files = validate_files(current_plan.get("files"))
                 if not valid:
-                    print(f"Rejected model plan: {detail}")
-                    return 1
+                    last_failure = (
+                        "The previous model response was rejected during plan validation: "
+                        f"{detail}. Return a COMPLETE replacement JSON object with a non-empty "
+                        "files list containing README.md, requirements.txt, run.py, an application "
+                        "Python file, and at least one tests/*.py file. Include full file contents."
+                    )
+                    print(f"Rejected model plan (attempt {attempt + 1}/{MAX_REPAIR_ATTEMPTS + 1}): {detail}", flush=True)
+                    if attempt >= MAX_REPAIR_ATTEMPTS:
+                        print("App plan validation failed after bounded repair attempts")
+                        return 1
+                    continue
                 clear_generated_files(workspace, generated_paths)
                 try:
                     written = write_files(workspace, files, replace_existing=False)
