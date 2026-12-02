@@ -16,16 +16,19 @@ from pathlib import Path
 from typing import Any
 
 ALLOWED_ROOTS = (".github/workflows/", "core/", "scripts/", "tests/", "docs/rea/", "agents/english/")
-ALLOWED_ROOT_FILES = frozenset({
+ALLOWED_EXACT_PATHS = frozenset({
     "line_development.py",
     "dev_notes/schema.py",
     ".github/autonomous-loop-task-catalog.json",
+    # Reviewed video agent entrypoints; do not allow the agents/video subtree.
+    "agents/video/english_short.py",
+    "agents/video/node.py",
 })
 
 
 def _is_allowed_path(path: str) -> bool:
-    """Allow reviewed root entrypoints explicitly; keep other root files blocked."""
-    return path in ALLOWED_ROOT_FILES or path.startswith(ALLOWED_ROOTS)
+    """Allow reviewed subtrees and exact exceptions; keep other paths blocked."""
+    return path in ALLOWED_EXACT_PATHS or path.startswith(ALLOWED_ROOTS)
 ALLOWED_SUFFIXES = frozenset({".py", ".json", ".yml", ".yaml", ".md", ".txt"})
 MAX_FILE_BYTES = 512 * 1024
 MAX_FILES = 5000
