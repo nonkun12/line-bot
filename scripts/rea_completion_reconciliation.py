@@ -160,7 +160,7 @@ def persist_pending_review(
     result["recovery_ai_verification_recorded"] = True
 
     # Preserve the provisional BLOCKED status and exit code; only attach evidence.
-    payload = json.dumps(task_evidence, ensure_ascii=False, sort_keys=True) + "\\n"
+    payload = json.dumps(task_evidence, ensure_ascii=False, sort_keys=True) + "\n"
     temporary = source.with_name(source.name + ".verified.tmp")
     temporary.write_text(payload, encoding="utf-8")
     temporary.replace(source)
@@ -175,11 +175,6 @@ def main() -> int:
     parser.add_argument("--recovery-state", required=True)
     args = parser.parse_args()
     try:
-        rows = [
-            json.loads(line)
-            for line in Path(args.provisional).read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
         verification = json.loads(Path(args.verification).read_text(encoding="utf-8"))
         result = persist_pending_review(args.provisional, verification, args.recovery_state)
     except Exception as exc:
