@@ -26,7 +26,8 @@ def test_render_builds_safe_ffmpeg_command_with_trim_and_subtitles(tmp_path, mon
 
     assert result == output
     command, kwargs = calls[0]
-    assert command[:5] == ["/usr/bin/ffmpeg", "-hide_banner", "-y", "-ss", "2.5"]
+    assert command[:5] == ["/usr/bin/ffmpeg", "-hide_banner", "-n", "-ss", "2.5"]
+    assert "-y" not in command
     assert command[command.index("-t") + 1] == "5.5"
     assert any(arg.startswith("subtitles=filename=") for arg in command)
     assert "-map" in command and "0:a?" in command
@@ -70,3 +71,18 @@ def test_render_reports_ffmpeg_failure(tmp_path, monkeypatch):
     )
     with pytest.raises(RenderError, match="codec unavailable"):
         render_video(source, tmp_path / "out.mp4", ffmpeg_bin="ffmpeg")
+
+
+def test_render_refuses_to_overwrite_existing_output(tmp_path, monkeypatch):
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    output = tmp_path / "existing.mp4"
+    output.write_bytes(b"keep-me")
+    called = []
+    monkeypatch.setattr("agents.video.renderer.subprocess.run", lambda *a, **k: called.append(a))
+
+    with pytest.raises(RenderError, match="already exists"):
+        render_video(source, output, ffmpeg_bin="ffmpeg")
+
+    assert output.read_bytes() == b"keep-me"
+    assert called == []
