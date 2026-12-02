@@ -6,6 +6,7 @@ checks out its own workspace, runs tests, pushes a branch, and opens a PR.
 """
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -194,11 +195,26 @@ def compact_failure_context(output: str, *, max_chars: int = 3200) -> str:
     return "\n".join(selected[-35:])[-max_chars:]
 
 
+def find_flask3_incompatibilities(workspace: Path) -> list[str]:
+    """Reject removed Flask lifecycle hooks before executing generated code."""
+    findings: list[str] = []
+    deprecated = {"before_first_request", "before_app_first_request"}
+    for source in sorted(workspace.rglob("*.py")):
+        try:
+            tree = ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
+        except (OSError, UnicodeError, SyntaxError):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and node.attr in deprecated:
+                findings.append(f"{source.relative_to(workspace)}:{node.lineno}: {node.attr}")
+    return findings
+
+
 def ask(client: Groq, requirement: str, repair: str = "") -> dict:
     system = (
         "Generate a small production-quality Python web application. Return JSON only. "
-        "Schema: {\\"project_slug\\":\\"safe-repository-name\\",\\"summary\\":\\"short summary\\","
-        "\\"files\\":[{\\"path\\":\\"relative/file.py\\",\\"content\\":\\"full file content\\"}]}. "
+        'Schema: {"project_slug":"safe-repository-name","summary":"short summary",'
+        '"files":[{"path":"relative/file.py","content":"full file content"}]}. '
         "Include pytest tests, README.md, requirements.txt, and run.py. "
         "For Flask, target Flask 3.x: NEVER use before_first_request or before_app_first_request. "
         "Initialize SQLite/schema inside create_app with app.app_context() and explicit init_db(). "
@@ -319,6 +335,13 @@ def parse_project_requirements(contents: str) -> tuple[list[str] | None, str]:
 
 
 def run_tests(workspace: Path) -> tuple[bool, str]:
+    incompatible = find_flask3_incompatibilities(workspace)
+    if incompatible:
+        return False, (
+            "Flask 3 compatibility check failed: removed lifecycle hooks detected. "
+            "Replace with create_app initialization and explicit init_db():\n"
+            + "\n".join(incompatible[:20])
+        )
     requirements = workspace / "requirements.txt"
     if not requirements.is_file():
         return False, "Project dependency installation failed: requirements.txt is missing"
