@@ -108,7 +108,7 @@ def test_isolated_test_environment_excludes_ci_credentials(monkeypatch):
 def test_compact_failure_context_keeps_actionable_flask_error_only():
     from scripts.universal_app_builder import compact_failure_context
 
-    raw = ("noise\\n" * 500) + "E AttributeError: 'Flask' object has no attribute 'before_first_request'\\n"
+    raw = ("noise\n" * 500) + "E AttributeError: 'Flask' object has no attribute 'before_first_request'\n"
     compact = compact_failure_context(raw)
     assert "before_first_request" in compact
     assert len(compact) <= 3200
@@ -119,7 +119,7 @@ def test_flask3_compatibility_check_detects_removed_lifecycle_hooks(tmp_path):
     from scripts.universal_app_builder import find_flask3_incompatibilities
 
     (tmp_path / "app.py").write_text(
-        "def create_app(app):\\n    app.before_first_request(init_db)\\n",
+        "def create_app(app):\n    app.before_first_request(init_db)\n",
         encoding="utf-8",
     )
     findings = find_flask3_incompatibilities(tmp_path)
@@ -131,7 +131,7 @@ def test_flask3_compatibility_check_allows_current_initialization(tmp_path):
     from scripts.universal_app_builder import find_flask3_incompatibilities
 
     (tmp_path / "app.py").write_text(
-        "def create_app(app):\\n    with app.app_context():\\n        init_db()\\n",
+        "def create_app(app):\n    with app.app_context():\n        init_db()\n",
         encoding="utf-8",
     )
     assert find_flask3_incompatibilities(tmp_path) == []
