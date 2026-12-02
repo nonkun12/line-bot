@@ -1,0 +1,136 @@
+"""Reconcile provisional REA HOLD evidence after exact independent verification.
+
+A successful verifier is not task completion: it only advances the evidence phase
+to VERIFIED_PENDING_REVIEW. Recovery AI HOLD and all authority flags remain intact.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+
+def reconcile(provisional_rows: object, verification: object) -> dict[str, Any]:
+    """Validate one provisional task and return a non-authoritative review state."""
+    blocked = {
+        "status": "BLOCKED",
+        "reason_code": "provisional_or_verification_evidence_invalid",
+        "task_completed": False,
+        "completion_authorized": False,
+        "human_review_required": True,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+    if not isinstance(provisional_rows, list) or len(provisional_rows) != 1:
+        return {**blocked, "reason_code": "exactly_one_provisional_task_required"}
+    row = provisional_rows[0]
+    if not isinstance(row, dict):
+        return blocked
+    task_id = row.get("task_id")
+    base_sha, produced_sha = row.get("base_sha"), row.get("produced_sha")
+    rea = row.get("rea_artifact")
+    recovery = row.get("recovery_ai")
+    control_tower = row.get("control_tower")
+    orchestration = control_tower.get("orchestration") if isinstance(control_tower, dict) else None
+    if (
+        not isinstance(task_id, str) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{2,99}", task_id)
+        or row.get("status") != "BLOCKED"
+        or row.get("failure_reason") != "rea_artifact_hold"
+        or type(row.get("exit_code")) is not int or row.get("exit_code") != 1
+        or not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha)
+        or not isinstance(produced_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", produced_sha)
+        or base_sha == produced_sha
+        or not isinstance(rea, dict) or rea.get("status") != "HOLD"
+        or rea.get("reason_code") != "verification_incomplete"
+        or not isinstance(recovery, dict) or recovery.get("recorded") is not True
+        or recovery.get("status") != "BLOCKED"
+        or not isinstance(control_tower, dict) or control_tower.get("recorded") is not True
+        or not isinstance(orchestration, dict) or orchestration.get("phase") != "STOP"
+        or orchestration.get("allow_continue") is not False
+    ):
+        return blocked
+
+    if any(row.get("rea_artifact", {}).get(key) is not False for key in (
+        "execution_authorized", "patch_authorized", "hold_clear_authorized", "merge_deploy_authorized"
+    )):
+        return {**blocked, "reason_code": "provisional_authority_violation"}
+    if not isinstance(verification, dict):
+        return {**blocked, "reason_code": "verification_evidence_missing"}
+    if (
+        verification.get("status") != "VERIFIED_PENDING_REVIEW"
+        or verification.get("candidate_sha") != produced_sha
+        or not isinstance(verification.get("candidate_branch"), str)
+        or not verification["candidate_branch"].startswith("rea-candidate/")
+        or type(verification.get("verification_run_id")) is not int
+        or verification["verification_run_id"] <= 0
+        or any(verification.get(key) is not False for key in (
+            "execution_authorized", "patch_authorized", "hold_clear_authorized",
+            "merge_deploy_authorized", "recovery_ai_resume_authorized"
+        ))
+    ):
+        return {**blocked, "reason_code": "independent_verification_not_reviewable"}
+
+    return {
+        "schema_version": 1,
+        "status": "VERIFIED_PENDING_REVIEW",
+        "reason_code": "independent_verification_passed_human_review_required",
+        "task_id": task_id,
+        "base_sha": base_sha,
+        "produced_sha": produced_sha,
+        "verification_run_id": verification["verification_run_id"],
+        "candidate_branch": verification["candidate_branch"],
+        "task_completed": False,
+        "completion_authorized": False,
+        "human_review_required": True,
+        "recovery_ai_hold_preserved": True,
+        "recovery_ai_resume_authorized": False,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--provisional", required=True)
+    parser.add_argument("--verification", required=True)
+    parser.add_argument("--output", required=True)
+    args = parser.parse_args()
+    try:
+        rows = [
+            json.loads(line)
+            for line in Path(args.provisional).read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        verification = json.loads(Path(args.verification).read_text(encoding="utf-8"))
+        result = reconcile(rows, verification)
+    except Exception as exc:
+        result = {
+            "status": "BLOCKED",
+            "reason_code": "reconciliation_input_error",
+            "error_type": type(exc).__name__,
+            "task_completed": False,
+            "completion_authorized": False,
+            "human_review_required": True,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "recovery_ai_resume_authorized": False,
+            "merge_deploy_authorized": False,
+        }
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(result, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+    print("REA_TASK_RECONCILIATION=" + result["status"])
+    print("REA_TASK_RECONCILIATION_REASON=" + result["reason_code"])
+    return 0 if result["status"] == "VERIFIED_PENDING_REVIEW" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
