@@ -1194,7 +1194,7 @@ jobs:
             --branch "$CANDIDATE_BRANCH" \\
             --dispatched-after "$DISPATCHED_AFTER" \\
             --timeout-seconds 600 \\
-            --output /tmp/rea-verification-reconciliation.json
+            --output /tmp/rea-verification-reconciliation.json \
           python -m json.tool /tmp/rea-verification-reconciliation.json >/dev/null
           cat /tmp/rea-verification-reconciliation.json >> "$GITHUB_STEP_SUMMARY"
 
