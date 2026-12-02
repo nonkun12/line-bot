@@ -103,3 +103,12 @@ def test_isolated_test_environment_excludes_ci_credentials(monkeypatch):
     assert "GROQ_API_KEY" not in env
     assert "GITHUB_TOKEN" not in env
     assert env["PYTHONNOUSERSITE"] == "1"
+
+
+def test_compact_failure_context_keeps_actionable_flask_error_only():
+    from scripts.universal_app_builder import compact_failure_context
+
+    raw = ("noise\\n" * 500) + "E AttributeError: 'Flask' object has no attribute 'before_first_request'\\n"
+    compact = compact_failure_context(raw)
+    assert "before_first_request" in compact
+    assert len(compact) <= 3200
