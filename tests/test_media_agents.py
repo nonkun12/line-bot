@@ -31,7 +31,8 @@ def test_video_agent_handles_video_requests() -> None:
     assert "映像AI" in response.text
 
 
-def test_video_agent_editing_mode_is_explicit_about_rendering_limit() -> None:
+def test_video_agent_editing_mode_reports_local_renderer_boundary() -> None:
     response = VideoAgent().handle(AgentRequest("u1", "動画を編集したい"))
     assert response.metadata["mode"] == "editing"
-    assert "実編集・書き出し・配信連携はまだ接続していません" in response.text
+    assert "FFmpegによる動画のトリミング" in response.text
+    assert "LINEからの動画ファイル受け渡し" in response.text
