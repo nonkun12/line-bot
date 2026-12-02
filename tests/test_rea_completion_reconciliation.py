@@ -55,6 +55,22 @@ def test_successful_verification_only_advances_to_pending_review():
     assert result["merge_deploy_authorized"] is False
 
 
+def test_verifier_is_joined_to_same_run_task_and_recovery_evidence():
+    row = _row()
+    result = reconcile([row], _verification())
+    evidence = result["task_evidence"]
+    assert evidence["task_id"] == row["task_id"]
+    assert evidence["status"] == "BLOCKED"
+    assert evidence["failure_reason"] == "rea_artifact_hold"
+    assert evidence["independent_verification"]["candidate_sha"] == SHA_HEAD
+    assert evidence["independent_verification"]["verification_run_id"] == 123
+    assert evidence["review_state"] == "HUMAN_REVIEW_REQUIRED"
+    assert result["recovery_ai_status"] == "BLOCKED"
+    assert result["recovery_ai_evidence"] == row["recovery_ai"]
+    assert result["control_tower_stop_preserved"] is True
+    assert evidence["independent_verification"]["hold_clear_authorized"] is False
+
+
 def test_wrong_candidate_sha_fails_closed():
     verification = {**_verification(), "candidate_sha": SHA_BASE}
     result = reconcile([_row()], verification)
