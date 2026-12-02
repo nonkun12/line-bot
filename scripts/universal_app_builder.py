@@ -10,6 +10,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path, PurePosixPath
 from urllib import request as urlrequest
@@ -30,8 +31,27 @@ ALLOWED_SUFFIXES = {".py", ".md", ".html", ".css", ".js", ".json", ".txt"}
 FORBIDDEN_NAMES = {".env", ".env.local", ".env.production", "Dockerfile", "render.yaml"}
 
 
-def run(cmd: list[str], cwd: Path, *, timeout: int = 900) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, cwd=cwd, text=True, capture_output=True, timeout=timeout)
+def run(
+    cmd: list[str],
+    cwd: Path,
+    *,
+    timeout: int = 900,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(cmd, cwd=cwd, text=True, capture_output=True, timeout=timeout, env=env)
+
+
+def isolated_test_environment() -> dict[str, str]:
+    """Keep credentials and CI control variables away from generated code."""
+    allowed = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT", "WINDIR")
+    env = {key: os.environ[key] for key in allowed if os.environ.get(key)}
+    env.update({
+        "PYTHONNOUSERSITE": "1",
+        "PIP_CONFIG_FILE": os.devnull,
+        "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+        "PIP_NO_INPUT": "1",
+    })
+    return env
 
 
 def github_api(path: str, token: str, *, method: str = "GET", payload: dict | None = None) -> dict:
@@ -281,32 +301,56 @@ def parse_project_requirements(contents: str) -> tuple[list[str] | None, str]:
     return packages, "ok"
 
 
-def install_project_dependencies(workspace: Path) -> tuple[bool, str]:
+def run_tests(workspace: Path) -> tuple[bool, str]:
     requirements = workspace / "requirements.txt"
     if not requirements.is_file():
-        return False, "requirements.txt is missing"
-    packages, detail = parse_project_requirements(requirements.read_text(encoding="utf-8"))
+        return False, "Project dependency installation failed: requirements.txt is missing"
+    try:
+        raw_requirements = requirements.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        return False, f"Could not read requirements.txt: {type(exc).__name__}"
+    if len(raw_requirements) > MAX_REQUIREMENT_LENGTH:
+        return False, "Project dependency installation failed: requirements.txt is too large"
+    packages, detail = parse_project_requirements(raw_requirements)
     if packages is None:
-        return False, detail
-    result = run(
-        ["python", "-m", "pip", "install", "--disable-pip-version-check", "--no-input", *packages],
-        workspace,
-        timeout=300,
-    )
-    output = (result.stdout + "\\n" + result.stderr)[-8000:]
-    return result.returncode == 0, output or detail
+        return False, f"Project dependency installation rejected: {detail}"
 
-
-def run_tests(workspace: Path) -> tuple[bool, str]:
-    dependencies_ok, dependency_output = install_project_dependencies(workspace)
-    if not dependencies_ok:
-        return False, f"Project dependency installation failed:\\n{dependency_output}"
-    print(f"Project dependencies installed: {dependency_output[-2000:]}", flush=True)
-    compile_result = run(["python", "-m", "compileall", "-q", "."], workspace, timeout=180)
-    if compile_result.returncode != 0:
-        return False, compile_result.stderr[-8000:]
-    result = run(["python", "-m", "pytest", "-q"], workspace, timeout=900)
-    return result.returncode == 0, (result.stdout + "\n" + result.stderr)[-12000:]
+    # Generated package build hooks and tests run in a fresh venv with a
+    # deliberately minimal environment; GitHub/Groq credentials are excluded.
+    safe_env = isolated_test_environment()
+    with tempfile.TemporaryDirectory(prefix="ai-app-test-venv-") as venv_dir:
+        venv_python = Path(venv_dir) / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        create_venv = run(
+            [sys.executable, "-m", "venv", venv_dir],
+            workspace,
+            timeout=180,
+            env=safe_env,
+        )
+        if create_venv.returncode != 0:
+            return False, f"Could not create isolated test environment:\\n{create_venv.stderr[-6000:]}"
+        install = run(
+            [str(venv_python), "-m", "pip", "install", "--disable-pip-version-check", "--no-input", *packages],
+            workspace,
+            timeout=300,
+            env=safe_env,
+        )
+        if install.returncode != 0:
+            return False, f"Project dependency installation failed:\\n{(install.stdout + install.stderr)[-8000:]}"
+        compile_result = run(
+            [str(venv_python), "-m", "compileall", "-q", "."],
+            workspace,
+            timeout=180,
+            env=safe_env,
+        )
+        if compile_result.returncode != 0:
+            return False, f"Compile failed:\\n{compile_result.stderr[-8000:]}"
+        result = run(
+            [str(venv_python), "-m", "pytest", "-q"],
+            workspace,
+            timeout=900,
+            env=safe_env,
+        )
+        return result.returncode == 0, (result.stdout + "\\n" + result.stderr)[-12000:]
 
 
 def create_pull_request(repo: str, token: str, branch: str, requirement: str, summary: str) -> str:
