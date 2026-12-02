@@ -24,7 +24,7 @@ def _purge(now: float) -> None:
 def _total_bytes() -> int:
     return sum(len(item.data) for item in _STORE.values())
 
-def store_video(data: bytes, mime_type: str = "video/mp4") -> str:
+def store_video(data: bytes, mime_type: str = "video/mp4", ttl: int = _TTL) -> str:
     payload = bytes(data)
     if not payload:
         raise ValueError("video data is empty")
