@@ -114,11 +114,65 @@ def reconcile(provisional_rows: object, verification: object) -> dict[str, Any]:
     }
 
 
+def persist_pending_review(
+    provisional_path: str | Path,
+    verification: object,
+    recovery_state_path: str | Path,
+) -> dict[str, Any]:
+    """Join exact verifier evidence into the same task row and held Recovery record."""
+    source = Path(provisional_path)
+    rows = [
+        json.loads(line)
+        for line in source.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    result = reconcile(rows, verification)
+    if result.get("status") != "VERIFIED_PENDING_REVIEW":
+        return result
+
+    task_evidence = result.get("task_evidence")
+    if not isinstance(task_evidence, dict):
+        raise ValueError("reconciled task evidence is missing")
+    verification_evidence = {
+        "status": "VERIFIED_PENDING_REVIEW",
+        "candidate_sha": result["produced_sha"],
+        "candidate_branch": result["candidate_branch"],
+        "verification_run_id": result["verification_run_id"],
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+    from scripts.recovery_ai import RecoveryStore
+
+    persisted = RecoveryStore(recovery_state_path).record_independent_verification_pending_review(
+        result["task_id"], evidence=verification_evidence
+    )
+    recovery_evidence = task_evidence.get("recovery_ai")
+    if not isinstance(recovery_evidence, dict):
+        raise ValueError("provisional Recovery AI evidence is missing")
+    updated_recovery = {**recovery_evidence, "independent_verification": persisted}
+    task_evidence["recovery_ai"] = updated_recovery
+    task_evidence["independent_verification"] = persisted
+    task_evidence["review_state"] = "HUMAN_REVIEW_REQUIRED"
+    result["recovery_ai_evidence"] = updated_recovery
+    result["recovery_ai_verification_recorded"] = True
+
+    # Preserve the provisional BLOCKED status and exit code; only attach evidence.
+    payload = json.dumps(task_evidence, ensure_ascii=False, sort_keys=True) + "\\n"
+    temporary = source.with_name(source.name + ".verified.tmp")
+    temporary.write_text(payload, encoding="utf-8")
+    temporary.replace(source)
+    return result
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provisional", required=True)
     parser.add_argument("--verification", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--recovery-state", required=True)
     args = parser.parse_args()
     try:
         rows = [
@@ -127,7 +181,7 @@ def main() -> int:
             if line.strip()
         ]
         verification = json.loads(Path(args.verification).read_text(encoding="utf-8"))
-        result = reconcile(rows, verification)
+        result = persist_pending_review(args.provisional, verification, args.recovery_state)
     except Exception as exc:
         result = {
             "status": "BLOCKED",
