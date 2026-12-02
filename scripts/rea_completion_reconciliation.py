@@ -55,7 +55,7 @@ def reconcile(provisional_rows: object, verification: object) -> dict[str, Any]:
     ):
         return blocked
 
-    if any(row.get("rea_artifact", {}).get(key) is not False for key in (
+    if any(rea.get(key) is not False for key in (
         "execution_authorized", "patch_authorized", "hold_clear_authorized", "merge_deploy_authorized"
     )):
         return {**blocked, "reason_code": "provisional_authority_violation"}
@@ -75,6 +75,20 @@ def reconcile(provisional_rows: object, verification: object) -> dict[str, Any]:
     ):
         return {**blocked, "reason_code": "independent_verification_not_reviewable"}
 
+    # Join verifier evidence to the same task record without rewriting BLOCKED.
+    task_evidence = dict(row)
+    task_evidence["independent_verification"] = {
+        "status": "VERIFIED_PENDING_REVIEW",
+        "candidate_sha": produced_sha,
+        "candidate_branch": verification["candidate_branch"],
+        "verification_run_id": verification["verification_run_id"],
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+    task_evidence["review_state"] = "HUMAN_REVIEW_REQUIRED"
     return {
         "schema_version": 1,
         "status": "VERIFIED_PENDING_REVIEW",
@@ -87,7 +101,11 @@ def reconcile(provisional_rows: object, verification: object) -> dict[str, Any]:
         "task_completed": False,
         "completion_authorized": False,
         "human_review_required": True,
+        "recovery_ai_status": recovery["status"],
         "recovery_ai_hold_preserved": True,
+        "recovery_ai_evidence": dict(recovery),
+        "control_tower_stop_preserved": True,
+        "task_evidence": task_evidence,
         "recovery_ai_resume_authorized": False,
         "execution_authorized": False,
         "patch_authorized": False,
