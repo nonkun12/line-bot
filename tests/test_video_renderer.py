@@ -1,4 +1,6 @@
 from pathlib import Path
+import json
+import shutil
 import subprocess
 
 import pytest
@@ -10,7 +12,7 @@ def test_render_builds_safe_ffmpeg_command_with_trim_and_subtitles(tmp_path, mon
     source = tmp_path / "source.mov"
     source.write_bytes(b"video")
     subtitles = tmp_path / "captions.srt"
-    subtitles.write_text("1\n00:00:00,000 --> 00:00:01,000\nHello\n", encoding="utf-8")
+    subtitles.write_text("1\\n00:00:00,000 --> 00:00:01,000\\nHello\\n", encoding="utf-8")
     output = tmp_path / "out" / "final.mp4"
     calls = []
 
@@ -86,3 +88,45 @@ def test_render_refuses_to_overwrite_existing_output(tmp_path, monkeypatch):
 
     assert output.read_bytes() == b"keep-me"
     assert called == []
+
+
+def test_render_creates_playable_mp4_with_trimmed_video_audio_and_subtitles(tmp_path):
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        pytest.skip("FFmpeg and ffprobe are required for the media integration test")
+
+    source = tmp_path / "fixture.mp4"
+    subtitles = tmp_path / "captions.srt"
+    output = tmp_path / "rendered.mp4"
+    subprocess.run(
+        [
+            ffmpeg, "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10",
+            "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=44100",
+            "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", str(source),
+        ],
+        check=True, capture_output=True, text=True,
+    )
+    subtitles.write_text(
+        "1\\n00:00:00,200 --> 00:00:01,400\\nE2E TEST\\n",
+        encoding="utf-8",
+    )
+
+    render_video(source, output, start=0.2, end=1.7, subtitles_path=subtitles)
+
+    assert output.is_file() and output.stat().st_size > 0
+    probe = subprocess.run(
+        [
+            ffprobe, "-v", "error", "-show_entries",
+            "format=duration:stream=codec_type,codec_name", "-of", "json",
+            str(output),
+        ],
+        check=True, capture_output=True, text=True,
+    )
+    media = json.loads(probe.stdout)
+    assert 1.3 <= float(media["format"]["duration"]) <= 1.7
+    streams = {(item["codec_type"], item["codec_name"]) for item in media["streams"]}
+    assert ("video", "h264") in streams
+    assert ("audio", "aac") in streams
