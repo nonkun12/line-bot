@@ -50,5 +50,5 @@ def test_storyboard_format_has_contiguous_timestamps():
     rendered = format_english_short_video_plan(plan)
     assert "00-04秒" in rendered
     assert "04-09秒" in rendered
-    assert "19-25秒" in rendered
+    assert "20-25秒" in rendered
     assert "MP4の生成・書き出しは未接続" in rendered
