@@ -1189,12 +1189,12 @@ jobs:
             echo "::error::REA verifier dispatch identity is incomplete"
             exit 1
           fi
-          PYTHONPATH="$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}" python scripts/rea_verification_wait.py  \
-            --sha "$CANDIDATE_SHA"  \
-            --branch "$CANDIDATE_BRANCH"  \
-            --dispatched-after "$DISPATCHED_AFTER"  \
-            --timeout-seconds 600  \
-            --output /tmp/rea-verification-reconciliation.json  \
+          PYTHONPATH="$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}" python scripts/rea_verification_wait.py \
+            --sha "$CANDIDATE_SHA" \
+            --branch "$CANDIDATE_BRANCH" \
+            --dispatched-after "$DISPATCHED_AFTER" \
+            --timeout-seconds 600 \
+            --output /tmp/rea-verification-reconciliation.json
           python -m json.tool /tmp/rea-verification-reconciliation.json >/dev/null
           cat /tmp/rea-verification-reconciliation.json >> "$GITHUB_STEP_SUMMARY"
 
