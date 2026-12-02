@@ -173,7 +173,7 @@ def main() -> int:
     )
     destination = Path(args.output)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(json.dumps(result, sort_keys=True) + "\\n", encoding="utf-8")
+    destination.write_text(json.dumps(result, sort_keys=True) + "\n", encoding="utf-8")
     print("REA_VERIFICATION_RECONCILIATION=" + result["status"])
     print("REA_VERIFICATION_REASON=" + result["reason_code"])
     return 0 if result["status"] == "VERIFIED_PENDING_REVIEW" else 1
