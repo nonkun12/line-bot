@@ -1,4 +1,5 @@
-from scripts.rea_completion_reconciliation import reconcile
+from scripts.rea_completion_reconciliation import persist_pending_review, reconcile
+from scripts.recovery_ai import RecoveryStore, RecoveryStateError
 
 
 SHA_BASE = "a" * 40
@@ -95,3 +96,40 @@ def test_non_provisional_task_cannot_be_reconciled_as_verified():
     row["status"] = "PASS"
     result = reconcile([row], _verification())
     assert result["status"] == "BLOCKED"
+
+
+def test_persist_pending_review_updates_same_task_row_and_keeps_recovery_hold(tmp_path):
+    provisional = tmp_path / "minimal-autonomous-loop.jsonl"
+    state_path = tmp_path / "recovery-ai-state.json"
+    provisional.write_text(__import__("json").dumps(_row()) + "\\n", encoding="utf-8")
+    store = RecoveryStore(state_path)
+    decision = store.record_failure("task-rea-001", "invalid_evidence")
+    assert decision.action == "HOLD"
+
+    result = persist_pending_review(provisional, _verification(), state_path)
+    row = __import__("json").loads(provisional.read_text(encoding="utf-8"))
+    recovery_record = store.task_status("task-rea-001")
+
+    assert result["status"] == "VERIFIED_PENDING_REVIEW"
+    assert result["recovery_ai_verification_recorded"] is True
+    assert row["status"] == "BLOCKED"
+    assert row["exit_code"] == 1
+    assert row["independent_verification"]["candidate_sha"] == SHA_HEAD
+    assert row["recovery_ai"]["independent_verification"]["verification_run_id"] == 123
+    assert recovery_record["held"] is True
+    assert recovery_record["independent_verification"]["status"] == "VERIFIED_PENDING_REVIEW"
+    assert recovery_record["independent_verification"]["hold_clear_authorized"] is False
+
+
+def test_persist_pending_review_requires_existing_recovery_hold(tmp_path):
+    import json
+    provisional = tmp_path / "minimal-autonomous-loop.jsonl"
+    state_path = tmp_path / "recovery-ai-state.json"
+    provisional.write_text(json.dumps(_row()) + "\\n", encoding="utf-8")
+    RecoveryStore(state_path).ensure_initialized()
+    try:
+        persist_pending_review(provisional, _verification(), state_path)
+    except RecoveryStateError as exc:
+        assert "existing Recovery HOLD" in str(exc)
+    else:
+        raise AssertionError("verification must not create or clear Recovery HOLD")
