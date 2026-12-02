@@ -18,6 +18,8 @@ from typing import Any
 ALLOWED_ROOTS = (".github/workflows/", "core/", "scripts/", "tests/", "docs/rea/", "agents/english/", "agents/video/")
 ALLOWED_ROOT_FILES = frozenset({
     "line_development.py",
+    "app.py",
+    "routes/video_api.py",
     "dev_notes/schema.py",
     ".github/autonomous-loop-task-catalog.json",
 })
