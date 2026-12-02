@@ -1206,6 +1206,7 @@ jobs:
           PYTHONPATH=. python scripts/rea_completion_reconciliation.py \
             --provisional /tmp/minimal-autonomous-loop.jsonl \
             --verification /tmp/rea-verification-reconciliation.json \
+            --recovery-state /tmp/recovery-ai-state.json \
             --output /tmp/rea-task-completion-reconciliation.json
           cat /tmp/rea-task-completion-reconciliation.json >> "$GITHUB_STEP_SUMMARY"
 
