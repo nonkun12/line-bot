@@ -101,7 +101,7 @@ def test_non_provisional_task_cannot_be_reconciled_as_verified():
 def test_persist_pending_review_updates_same_task_row_and_keeps_recovery_hold(tmp_path):
     provisional = tmp_path / "minimal-autonomous-loop.jsonl"
     state_path = tmp_path / "recovery-ai-state.json"
-    provisional.write_text(__import__("json").dumps(_row()) + "\\n", encoding="utf-8")
+    provisional.write_text(__import__("json").dumps(_row()) + "\n", encoding="utf-8")
     store = RecoveryStore(state_path)
     decision = store.record_failure("task-rea-001", "invalid_evidence")
     assert decision.action == "HOLD"
@@ -125,7 +125,7 @@ def test_persist_pending_review_requires_existing_recovery_hold(tmp_path):
     import json
     provisional = tmp_path / "minimal-autonomous-loop.jsonl"
     state_path = tmp_path / "recovery-ai-state.json"
-    provisional.write_text(json.dumps(_row()) + "\\n", encoding="utf-8")
+    provisional.write_text(json.dumps(_row()) + "\n", encoding="utf-8")
     RecoveryStore(state_path).ensure_initialized()
     try:
         persist_pending_review(provisional, _verification(), state_path)
