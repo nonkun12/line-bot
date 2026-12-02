@@ -66,16 +66,30 @@ def load_independent_verification_for_sha(
     token: str | None = None,
     repository: str = REPOSITORY,
     api_url: str | None = None,
+    expected_run_id: int | None = None,
+    expected_branch: str | None = None,
+    dispatched_after: str | None = None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-    """Return (receipt, trusted_run_metadata) for the newest exact-SHA run.
+    """Return a receipt only for the exact verifier run dispatched for this candidate.
 
-    Both returned values are None when no matching run is available. If a run
-    exists but its artifact is missing or invalid, metadata is returned with a
-    None receipt so the evaluator remains UNKNOWN rather than accepting stale data.
+    A SHA alone is not a dispatch identity: the same commit can have older or
+    unrelated verifier runs. Callers must provide the run ID returned by the
+    current dispatch. Optional branch/time constraints further bind that run.
+    Missing dispatch identity fails closed and never falls back to newest-by-SHA.
     """
     if repository != REPOSITORY:
         return None, None
     if not isinstance(expected_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", expected_sha):
+        return None, None
+    if type(expected_run_id) is not int or expected_run_id <= 0:
+        return None, None
+    if expected_branch is not None and (
+        not isinstance(expected_branch, str)
+        or not expected_branch.startswith(("line-dev/", "rea-candidate/"))
+        or expected_branch.strip() != expected_branch
+    ):
+        return None, None
+    if dispatched_after is not None and not isinstance(dispatched_after, str):
         return None, None
     auth = token or os.environ.get("GITHUB_TOKEN", "")
     if not auth:
@@ -88,15 +102,20 @@ def load_independent_verification_for_sha(
         candidates = [
             item for item in runs
             if isinstance(item, dict)
+            and item.get("id") == expected_run_id
             and item.get("path") == WORKFLOW_PATH
             and item.get("head_sha") == expected_sha
+            and (expected_branch is None or item.get("head_branch") == expected_branch)
+            and (dispatched_after is None or (
+                isinstance(item.get("created_at"), str)
+                and item.get("created_at") >= dispatched_after
+            ))
         ]
-        if not candidates:
+        if len(candidates) != 1:
             return None, None
-        candidates.sort(key=lambda item: (item.get("run_number", 0), item.get("id", 0)), reverse=True)
         listed = candidates[0]
         run_id = listed.get("id")
-        if not isinstance(run_id, int):
+        if type(run_id) is not int or run_id != expected_run_id:
             return None, None
 
         metadata = json.loads(_get(_api_url(base_url, f"/actions/runs/{run_id}"), auth))
@@ -105,6 +124,15 @@ def load_independent_verification_for_sha(
         if metadata.get("id") != run_id or metadata.get("head_sha") != expected_sha:
             return None, None
         if metadata.get("path") != WORKFLOW_PATH:
+            return None, None
+        if metadata.get("id") != expected_run_id:
+            return None, None
+        if expected_branch is not None and metadata.get("head_branch") != expected_branch:
+            return None, None
+        if dispatched_after is not None and (
+            not isinstance(metadata.get("created_at"), str)
+            or metadata.get("created_at") < dispatched_after
+        ):
             return None, None
         if metadata.get("status") != "completed" or metadata.get("conclusion") != "success":
             return {}, metadata
