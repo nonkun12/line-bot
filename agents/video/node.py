@@ -1,8 +1,20 @@
 """Video specialist agent foundation."""
 from __future__ import annotations
 
+import re
+
 from core.agents import AgentRequest, AgentResponse
 from agents.video.intents import is_video_intent
+from agents.video.english_short import (
+    build_english_short_video_plan,
+    format_english_short_video_plan,
+)
+
+
+_ENGLISH_VIDEO_COMMAND = re.compile(
+    r"(?:英単語動画|英単語の動画|english\s+word\s+video)\s+([a-z][a-z'-]{0,63})",
+    re.IGNORECASE,
+)
 
 
 class VideoAgent:
@@ -16,6 +28,30 @@ class VideoAgent:
 
     def handle(self, request: AgentRequest) -> AgentResponse:
         text = request.message.casefold()
+        word_match = _ENGLISH_VIDEO_COMMAND.search(request.message)
+        if word_match:
+            word = word_match.group(1)
+            plan = build_english_short_video_plan(word)
+            if plan is None:
+                reply = (
+                    f"「{word}」は確認済みローカル辞書にありません。"
+                    "語源や意味を推測せず、動画台本の生成を保留しました。"
+                )
+                return AgentResponse(
+                    text=reply,
+                    metadata={"feature": self.name, "status": "needs_review", "mode": "english_word_short"},
+                )
+            return AgentResponse(
+                text=format_english_short_video_plan(plan),
+                metadata={
+                    "feature": self.name,
+                    "status": "script_ready",
+                    "mode": "english_word_short",
+                    "video_plan": plan,
+                    "rendered": False,
+                },
+            )
+
         if any(k in text for k in ("台本", "script", "脚本")):
             mode = "script"
             reply = (
@@ -40,6 +76,7 @@ class VideoAgent:
             reply = (
                 "🎬 映像AIを起動しました。\n\n"
                 "動画企画、構成、台本、絵コンテ、編集方針を支援します。\n"
+                "英単語の台本は「英単語動画 inspect」の形式で作成できます。\n"
                 "動画の実生成・書き出し連携は後段で接続します。"
             )
 
