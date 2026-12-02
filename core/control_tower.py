@@ -165,8 +165,18 @@ class ControlTower:
         safety or test results. No repository mutation occurs in this method.
         """
         self._record_runtime_observation(report)
-        signals = self.feedback_engine.observe(report)
-        proposal = self.feedback_engine.propose()
+        try:
+            signals = self.feedback_engine.observe(report)
+        except Exception as exc:
+            # Observation is useful even when proposal analysis is malformed.
+            # Do not let a bounded learning failure abort the autonomous loop.
+            return ControlTowerDecision((), None, review_error=type(exc).__name__)
+        try:
+            proposal = self.feedback_engine.propose()
+        except Exception as exc:
+            # A proposal is advisory only. Preserve the measured signals while
+            # isolating invalid proposal construction from task execution.
+            return ControlTowerDecision(signals, None, review_error=type(exc).__name__)
         if proposal is None or self.creator_critic is None:
             return ControlTowerDecision(signals, proposal)
 
