@@ -74,7 +74,7 @@ def test_validate_files_requires_single_user_entrypoint():
 
 def test_project_requirements_allow_flask_sqlalchemy_and_pytest():
     packages, detail = parse_project_requirements(
-        "Flask\\nFlask-SQLAlchemy\\nSQLAlchemy==2.0.36\\npytest"
+        "Flask\nFlask-SQLAlchemy\nSQLAlchemy==2.0.36\npytest"
     )
     assert detail == "ok"
     assert packages == ["flask", "flask-sqlalchemy", "sqlalchemy==2.0.36", "pytest"]
