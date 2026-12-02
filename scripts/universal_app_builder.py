@@ -6,6 +6,7 @@ checks out its own workspace, runs tests, pushes a branch, and opens a PR.
 """
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -183,23 +184,55 @@ def validate_files(files: object) -> tuple[bool, str, list[dict[str, str]]]:
     return True, "ok", cleaned
 
 
+def compact_failure_context(output: str, *, max_chars: int = 3200) -> str:
+    """Keep actionable test diagnostics small enough for repair requests."""
+    lines = str(output or "").splitlines()
+    markers = ("ERROR", "FAILED", "E   ", "AttributeError:", "ImportError:",
+               "ModuleNotFoundError:", "AssertionError:", "Traceback", "short test summary")
+    selected = [line for line in lines if any(marker in line for marker in markers)]
+    if not selected:
+        selected = lines[-20:]
+    return "\n".join(selected[-35:])[-max_chars:]
+
+
+def find_flask3_incompatibilities(workspace: Path) -> list[str]:
+    """Reject removed Flask lifecycle hooks before executing generated code."""
+    findings: list[str] = []
+    deprecated = {"before_first_request", "before_app_first_request"}
+    for source in sorted(workspace.rglob("*.py")):
+        try:
+            tree = ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
+        except (OSError, UnicodeError, SyntaxError):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and node.attr in deprecated:
+                findings.append(f"{source.relative_to(workspace)}:{node.lineno}: {node.attr}")
+    return findings
+
+
 def ask(client: Groq, requirement: str, repair: str = "") -> dict:
     system = (
-        "You generate a small production-quality Python web application. Return JSON only. "
-        "Schema: {\"project_slug\":\"safe-repository-name\",\"summary\":\"short summary\","
-        "\"files\":[{\"path\":\"relative/file.py\",\"content\":\"full file content\"}]}. "
-        "Use standard-library or minimal Python dependencies. Include pytest tests, a README, a requirements.txt file, and a run.py entrypoint that starts the finished application. "
+        "Generate a small production-quality Python web application. Return JSON only. "
+        'Schema: {"project_slug":"safe-repository-name","summary":"short summary",'
+        '"files":[{"path":"relative/file.py","content":"full file content"}]}. '
+        "Include pytest tests, README.md, requirements.txt, and run.py. "
+        "For Flask, target Flask 3.x: NEVER use before_first_request or before_app_first_request. "
+        "Initialize SQLite/schema inside create_app with app.app_context() and explicit init_db(). "
+        "Prefer Python sqlite3 over Flask-SQLAlchemy unless ORM is essential. "
         "Never emit secrets, credentials, CI workflows, deployment config, shell scripts, subprocess, or os.system. "
-        "All paths must be relative and use only .py, .md, .html, .css, .js, .json, or .txt."
+        "Use only relative paths and .py, .md, .html, .css, .js, .json, or .txt files."
     )
     user = f"Requirement:\n{requirement}\n"
     if repair:
-        user += f"\nFix the previous test failure. Return the COMPLETE corrected file set:\n{repair[-8000:]}\n"
+        user += (
+            "\nRepair using these concise diagnostics. Return the COMPLETE corrected file set as valid JSON.\n"
+            f"{compact_failure_context(repair)}\n"
+        )
     response = client.chat.completions.create(
         model=MODEL,
         messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
         temperature=0.0,
-        max_tokens=16000,
+        max_tokens=4000,
     )
     return parse_json(response.choices[0].message.content or "")
 
@@ -302,6 +335,13 @@ def parse_project_requirements(contents: str) -> tuple[list[str] | None, str]:
 
 
 def run_tests(workspace: Path) -> tuple[bool, str]:
+    incompatible = find_flask3_incompatibilities(workspace)
+    if incompatible:
+        return False, (
+            "Flask 3 compatibility check failed: removed lifecycle hooks detected. "
+            "Replace with create_app initialization and explicit init_db():\n"
+            + "\n".join(incompatible[:20])
+        )
     requirements = workspace / "requirements.txt"
     if not requirements.is_file():
         return False, "Project dependency installation failed: requirements.txt is missing"
@@ -469,7 +509,7 @@ def main() -> int:
                     print(f"Pull request: {pr_url}")
                     print(f"Repair attempts: {attempt}")
                     return 0
-                last_failure = output
+                last_failure = compact_failure_context(output)
                 if attempt >= MAX_REPAIR_ATTEMPTS:
                     print("App tests failed after bounded repair attempts")
                     return 1
