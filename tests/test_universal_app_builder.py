@@ -1,4 +1,4 @@
-from scripts.universal_app_builder import normalize_repo_name, parse_json, safe_relative_path, slugify, validate_files
+from scripts.universal_app_builder import normalize_repo_name, parse_json, parse_project_requirements, safe_relative_path, slugify, validate_files
 
 
 def test_parse_json_scans_embedded_objects_without_looping():
@@ -69,3 +69,25 @@ def test_validate_files_requires_single_user_entrypoint():
     ])
     assert valid is False
     assert "run.py entrypoint" in reason
+
+
+
+def test_project_requirements_allow_flask_sqlalchemy_and_pytest():
+    packages, detail = parse_project_requirements(
+        "Flask\\nFlask-SQLAlchemy\\nSQLAlchemy==2.0.36\\npytest"
+    )
+    assert detail == "ok"
+    assert packages == ["flask", "flask-sqlalchemy", "sqlalchemy==2.0.36", "pytest"]
+
+
+def test_project_requirements_reject_urls_options_and_unapproved_packages():
+    for requirement in ("-r other.txt", "evil-package", "git+https://example.invalid/pkg.git"):
+        packages, detail = parse_project_requirements(requirement)
+        assert packages is None
+        assert detail != "ok"
+
+
+def test_project_requirements_add_pytest_when_omitted():
+    packages, detail = parse_project_requirements("Flask-SQLAlchemy")
+    assert detail == "ok"
+    assert packages == ["flask-sqlalchemy", "pytest"]
