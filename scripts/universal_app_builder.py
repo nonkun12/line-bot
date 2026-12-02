@@ -327,7 +327,7 @@ def run_tests(workspace: Path) -> tuple[bool, str]:
             env=safe_env,
         )
         if create_venv.returncode != 0:
-            return False, f"Could not create isolated test environment:\\n{create_venv.stderr[-6000:]}"
+            return False, f"Could not create isolated test environment:\n{create_venv.stderr[-6000:]}"
         install = run(
             [str(venv_python), "-m", "pip", "install", "--disable-pip-version-check", "--no-input", *packages],
             workspace,
@@ -335,7 +335,7 @@ def run_tests(workspace: Path) -> tuple[bool, str]:
             env=safe_env,
         )
         if install.returncode != 0:
-            return False, f"Project dependency installation failed:\\n{(install.stdout + install.stderr)[-8000:]}"
+            return False, f"Project dependency installation failed:\n{(install.stdout + install.stderr)[-8000:]}"
         compile_result = run(
             [str(venv_python), "-m", "compileall", "-q", "."],
             workspace,
@@ -343,14 +343,14 @@ def run_tests(workspace: Path) -> tuple[bool, str]:
             env=safe_env,
         )
         if compile_result.returncode != 0:
-            return False, f"Compile failed:\\n{compile_result.stderr[-8000:]}"
+            return False, f"Compile failed:\n{compile_result.stderr[-8000:]}"
         result = run(
             [str(venv_python), "-m", "pytest", "-q"],
             workspace,
             timeout=900,
             env=safe_env,
         )
-        return result.returncode == 0, (result.stdout + "\\n" + result.stderr)[-12000:]
+        return result.returncode == 0, (result.stdout + "\n" + result.stderr)[-12000:]
 
 
 def create_pull_request(repo: str, token: str, branch: str, requirement: str, summary: str) -> str:
