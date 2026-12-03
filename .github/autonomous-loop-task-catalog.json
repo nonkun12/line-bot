@@ -537,7 +537,7 @@
       "allowed_paths": [
         "tests/test_run_guarded_runtime.py"
       ],
-      "execution_approved": true
+      "execution_approved": false
     },
     {
       "id": "chain-job-ai-rejects-more-than-max-results-20261127",
