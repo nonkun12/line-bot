@@ -3,11 +3,8 @@ from __future__ import annotations
 import sys
 import threading
 import types
-from contextlib import contextmanager
 from collections import OrderedDict
 from types import SimpleNamespace
-
-import pytest
 
 
 class _Handler:
@@ -32,7 +29,7 @@ class _ApiClient:
         return False
 
 
-def test_line_video_handler_downloads_renders_and_replies_once(monkeypatch, tmp_path):
+def test_line_video_handler_downloads_renders_and_replies_once(monkeypatch):
     from agents.video import line as video_line
 
     calls = {"download": 0, "reply": [], "push": [], "steps": [], "stored": []}
@@ -142,6 +139,7 @@ def test_line_video_handler_downloads_renders_and_replies_once(monkeypatch, tmp_
         reply_token="reply-token",
     )
     handler.callback(event)
+    handler.callback(event)  # Duplicate webhook delivery must not start another render.
 
     assert calls["download"] == 1
     assert len(calls["stored"]) == 2
@@ -158,18 +156,3 @@ def test_line_video_handler_downloads_renders_and_replies_once(monkeypatch, tmp_
     }
     assert ("line_out", True) in [args for args, _kwargs in calls["steps"]]
     assert not calls["push"]
-
-
-def test_line_video_handler_does_not_retry_reply_submission(monkeypatch):
-    from agents.video.line import run_preparation_with_retries
-
-    attempts = {"count": 0}
-
-    def send_reply():
-        attempts["count"] += 1
-        raise RuntimeError("reply failed")
-
-    with pytest.raises(RuntimeError, match="reply failed"):
-        send_reply()
-
-    assert attempts["count"] == 1
