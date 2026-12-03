@@ -245,3 +245,29 @@ def test_recovery_hold_assessment_rejects_duplicate_task_ids():
     }
     with pytest.raises(ValueError, match="duplicate_recovery_hold_task_id"):
         assess_recovery_hold_diagnostics([row, row])
+
+
+def test_recovery_hold_assessment_covers_more_than_one_hundred_records():
+    from scripts.rea_hold_diagnostics import assess_recovery_hold_diagnostics
+
+    rows = [
+        {
+            "task_id": f"held-{index}",
+            "catalog_status": "APPROVED",
+            "hold_provenance_status": "COMPLETE",
+            "hold_reason": "timeout",
+            "resume_review_pending": False,
+        }
+        for index in range(125)
+    ]
+
+    result = assess_recovery_hold_diagnostics(rows)
+
+    assert result["input_count"] == 125
+    assert result["assessment_count"] == 125
+    assert result["unassessed_count"] == 0
+    assert result["complete"] is True
+    assert len(result["assessments"]) == 125
+    assert result["automatic_remediation_authorized"] is False
+    assert result["hold_clear_authorized"] is False
+    assert result["task_resume_authorized"] is False
