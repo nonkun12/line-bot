@@ -1,3 +1,4 @@
+import pytest
 
 
 def test_video_preparation_retries_transient_failure(monkeypatch):
