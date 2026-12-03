@@ -1198,9 +1198,49 @@ jobs:
           python -m json.tool /tmp/rea-verification-reconciliation.json >/dev/null
           cat /tmp/rea-verification-reconciliation.json >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Recheck emergency STOP and Global HOLD before reconciliation
+        id: rea_finalization_guard
+        if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          GLOBAL_HOLD_CONTROL_ISSUE: '1786'
+        run: |
+          set -euo pipefail
+          issue_file=/tmp/rea-global-hold-control-issue.json
+          if ! gh api "repos/$REPOSITORY/issues/$GLOBAL_HOLD_CONTROL_ISSUE" > "$issue_file"; then
+            echo "::error::Global HOLD state could not be re-read after independent verification"
+            exit 1
+          fi
+          PYTHONPATH="$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}" python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from core.emergency_stop import get_status
+          from scripts.global_hold_control import evaluate_global_hold_issue
+
+          repository = os.environ["REPOSITORY"]
+          token = os.environ.get("GH_TOKEN", "")
+          if not token:
+              raise SystemExit("emergency STOP state cannot be verified")
+          if get_status(repository, token):
+              raise SystemExit("emergency STOP became active during REA verification")
+          payload = json.loads(
+              Path("/tmp/rea-global-hold-control-issue.json").read_text(encoding="utf-8")
+          )
+          hold = evaluate_global_hold_issue(
+              payload,
+              issue_number=int(os.environ["GLOBAL_HOLD_CONTROL_ISSUE"]),
+              owner="nonkun12",
+          )
+          if hold.get("dispatch") != "true" or hold.get("state") != "CLEAR":
+              raise SystemExit("Global HOLD is active or could not be verified after REA verification")
+          print("REA_FINALIZATION_GUARD=PASS emergency_stop=INACTIVE global_hold=CLEAR")
+          PY
+
       - name: Reconcile provisional task after independent REA verification
         id: reconcile_rea_task
-        if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success'
+        if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success'
         run: |
           set -euo pipefail
           PYTHONPATH=. python scripts/rea_completion_reconciliation.py \
