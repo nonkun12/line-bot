@@ -145,15 +145,16 @@ def test_main_writes_blocked_evidence_when_wait_raises(monkeypatch, tmp_path):
 
 
 def test_wait_observes_delayed_verifier_completion(monkeypatch):
-    calls = {"list": 0, "receipt": 0}
+    calls = {"list": 0, "metadata": 0, "receipt": 0}
     ticks = iter([0, 0, 1, 2, 3, 4])
 
     def api_get(url, token):
         if "/workflows/rea-independent-verification.yml/runs?" in url:
             calls["list"] += 1
-            state = "in_progress" if calls["list"] == 1 else "completed"
-            conclusion = None if state == "in_progress" else "success"
-            return {"workflow_runs": [_run(state, conclusion)]}
+            return {"workflow_runs": [_run("in_progress")]}
+        calls["metadata"] += 1
+        if calls["metadata"] == 1:
+            return _run("in_progress")
         return _run("completed", "success")
 
     def load(*args, **kwargs):
@@ -181,12 +182,13 @@ def test_wait_observes_delayed_verifier_completion(monkeypatch):
     )
 
     assert result["status"] == "VERIFIED_PENDING_REVIEW"
-    assert calls["list"] == 2
+    assert calls["list"] == 1
+    assert calls["metadata"] == 2
     assert calls["receipt"] == 1
 
 
 def test_wait_times_out_when_dispatched_run_never_appears(monkeypatch):
-    ticks = iter([0, 0, 2])
+    ticks = iter([0, 0, 2, 2])
     monkeypatch.setattr(wait, "_api_get", lambda url, token: {"workflow_runs": []})
     monkeypatch.setattr(wait.time, "monotonic", lambda: next(ticks))
     monkeypatch.setattr(wait.time, "sleep", lambda _seconds: None)
