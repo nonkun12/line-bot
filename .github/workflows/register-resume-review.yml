@@ -1,0 +1,209 @@
+name: Register Recovery AI Resume Review
+run-name: Resume review request (task_id=${{ inputs.task_id || 'comment' }})
+
+on:
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      task_id:
+        description: Exact held task ID to register for review
+        required: true
+        type: string
+      confirm_cause_fixed:
+        description: Confirm the underlying cause is fixed
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  issues: read
+  pull-requests: read
+
+concurrency:
+  group: distributed-autonomous-loop
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  register-review-only:
+    if: >-
+      (
+        github.event_name == 'workflow_dispatch' &&
+        inputs.task_id != '' &&
+        inputs.confirm_cause_fixed == true
+      ) ||
+      (
+        github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request &&
+        startsWith(github.event.comment.body, '/distributed-loop request_resume_review ') &&
+        (
+          github.event.comment.author_association == 'OWNER' ||
+          github.event.comment.author_association == 'MEMBER' ||
+          github.event.comment.author_association == 'COLLABORATOR'
+        )
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code without persistent credentials
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Validate review-only request
+        id: request
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          COMMENT_BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || '' }}
+          TASK_ID_INPUT: ${{ inputs.task_id || '' }}
+          CAUSE_FIXED_INPUT: ${{ inputs.confirm_cause_fixed || 'false' }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          import re
+
+          event = os.environ.get("EVENT_NAME", "")
+          if event == "issue_comment":
+              match = re.fullmatch(
+                  r"/distributed-loop request_resume_review task_id=([A-Za-z0-9._-]{1,100}) confirm_cause_fixed=true",
+                  os.environ.get("COMMENT_BODY", ""),
+              )
+              if not match:
+                  raise SystemExit("invalid review-only request syntax")
+              task_id = match.group(1)
+          elif event == "workflow_dispatch":
+              task_id = os.environ.get("TASK_ID_INPUT", "")
+              if not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", task_id):
+                  raise SystemExit("invalid task ID")
+              if os.environ.get("CAUSE_FIXED_INPUT", "false").lower() != "true":
+                  raise SystemExit("explicit cause-fixed confirmation is required")
+          else:
+              raise SystemExit("unsupported event")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write("task_id=" + task_id + "\n")
+          PY
+
+      - name: Load durable state branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin autonomous-loop-state
+          git worktree add --detach /tmp/autonomous-state-worktree origin/autonomous-loop-state
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          source = Path("/tmp/autonomous-state-worktree/.autonomous-loop-state.json")
+          if not source.is_file():
+              raise SystemExit("durable state file missing; refusing review registration")
+          state = json.loads(source.read_text(encoding="utf-8"))
+          recovery = state.get("recovery_ai")
+          if (not isinstance(recovery, dict)
+                  or recovery.get("schema_version") != 1
+                  or not isinstance(recovery.get("tasks"), dict)
+                  or "checkpoint" not in recovery):
+              raise SystemExit("durable Recovery AI state invalid")
+          Path("/tmp/autonomous-loop-state.json").write_text(
+              json.dumps(state, ensure_ascii=False, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
+          Path("/tmp/recovery-ai-state.json").write_text(
+              json.dumps(recovery, ensure_ascii=False, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Register pending review only
+        env:
+          TASK_ID: ${{ steps.request.outputs.task_id }}
+        run: |
+          set -euo pipefail
+          python -m scripts.resume_held_task \
+            --state /tmp/autonomous-loop-state.json \
+            --recovery-state /tmp/recovery-ai-state.json \
+            --queue .github/autonomous-loop-task-catalog.json \
+            --task-id "$TASK_ID" \
+            --cause-fixed
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          local = json.loads(Path("/tmp/autonomous-loop-state.json").read_text(encoding="utf-8"))
+          recovery = json.loads(Path("/tmp/recovery-ai-state.json").read_text(encoding="utf-8"))
+          task_id = __import__("os").environ["TASK_ID"]
+          status = recovery.get("tasks", {}).get(task_id)
+          if (not isinstance(status, dict)
+                  or status.get("held") is not False
+                  or status.get("resume_requires_review") is not True):
+              raise SystemExit("pending review state did not verify")
+          if local.get("recovery_ai") != recovery:
+              raise SystemExit("local and Recovery AI state mismatch")
+          goal = local.get("goal_autopilot", {})
+          goal_tasks = goal.get("tasks", []) if isinstance(goal, dict) else []
+          matching = [item for item in goal_tasks if isinstance(item, dict) and item.get("task_id") == task_id]
+          if matching and (len(matching) != 1 or matching[0].get("status") != "HELD"):
+              raise SystemExit("Goal Autopilot HOLD changed unexpectedly")
+          print("REVIEW_PENDING: task remains non-executable pending separate human review.")
+          PY
+
+      - name: Persist pending review request only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TASK_ID: ${{ steps.request.outputs.task_id }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          path = Path("/tmp/autonomous-state-worktree/.autonomous-loop-state.json")
+          data = json.loads(path.read_text(encoding="utf-8"))
+          local = json.loads(Path("/tmp/autonomous-loop-state.json").read_text(encoding="utf-8"))
+          recovery = json.loads(Path("/tmp/recovery-ai-state.json").read_text(encoding="utf-8"))
+          task_id = os.environ["TASK_ID"]
+          status = recovery.get("tasks", {}).get(task_id)
+          if (not isinstance(status, dict)
+                  or status.get("held") is not False
+                  or status.get("resume_requires_review") is not True):
+              raise SystemExit("refusing to persist unverified review state")
+          data["recovery_ai"] = recovery
+          data["version"] = 1
+          path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          PY
+          git -C /tmp/autonomous-state-worktree config user.name "github-actions[bot]"
+          git -C /tmp/autonomous-state-worktree config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C /tmp/autonomous-state-worktree add .autonomous-loop-state.json
+          if git -C /tmp/autonomous-state-worktree diff --cached --quiet; then
+            echo "No durable change required."
+            exit 0
+          fi
+          git -C /tmp/autonomous-state-worktree commit -m "chore: register pending Recovery AI resume review"
+          auth_url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          git -C /tmp/autonomous-state-worktree push "$auth_url" HEAD:refs/heads/autonomous-loop-state
+          git fetch --quiet origin autonomous-loop-state
+          git show origin/autonomous-loop-state:.autonomous-loop-state.json > /tmp/review-state-readback.json
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          state = json.loads(Path("/tmp/review-state-readback.json").read_text(encoding="utf-8"))
+          task_id = os.environ["TASK_ID"]
+          status = state.get("recovery_ai", {}).get("tasks", {}).get(task_id)
+          if (not isinstance(status, dict)
+                  or status.get("held") is not False
+                  or status.get("resume_requires_review") is not True):
+              raise SystemExit("durable read-back verification failed")
+          print("DURABLE_REVIEW_PENDING: verified; no queue refill or task execution was invoked.")
+          PY
