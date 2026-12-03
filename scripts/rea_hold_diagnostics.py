@@ -207,8 +207,8 @@ def classify_recovery_hold(record: dict[str, Any]) -> dict[str, Any]:
 
 
 def assess_recovery_hold_diagnostics(records: list[dict[str, Any]]) -> dict[str, Any]:
-    """Produce exactly one bounded REA assessment per supplied held/review record."""
-    if not isinstance(records, list) or len(records) > 100:
+    """Assess every supplied held/review record without silently truncating coverage."""
+    if not isinstance(records, list):
         raise ValueError("recovery_hold_assessment_input_invalid")
     assessments = [classify_recovery_hold(row) for row in records]
     task_ids = [item["task_id"] for item in assessments]
@@ -216,7 +216,10 @@ def assess_recovery_hold_diagnostics(records: list[dict[str, Any]]) -> dict[str,
         raise ValueError("duplicate_recovery_hold_task_id")
     counts = Counter(item["category"] for item in assessments)
     return {
+        "input_count": len(records),
         "assessment_count": len(assessments),
+        "unassessed_count": len(records) - len(assessments),
+        "complete": len(assessments) == len(records),
         "category_counts": dict(sorted(counts.items())),
         "assessments": assessments,
         "automatic_remediation_authorized": False,
