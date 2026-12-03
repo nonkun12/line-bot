@@ -40,3 +40,18 @@ def test_video_preparation_rejects_unbounded_or_invalid_attempts(attempts):
 
     with pytest.raises(ValueError, match="attempts"):
         run_preparation_with_retries(lambda: None, attempts=attempts)
+
+
+def test_video_preparation_does_not_retry_invalid_input(monkeypatch):
+    from agents.video.line import run_preparation_with_retries
+
+    calls = []
+    monkeypatch.setattr("agents.video.line.time.sleep", lambda _: None)
+
+    def operation():
+        calls.append(True)
+        raise ValueError("video exceeds input limit")
+
+    with pytest.raises(ValueError, match="input limit"):
+        run_preparation_with_retries(operation)
+    assert len(calls) == 1
