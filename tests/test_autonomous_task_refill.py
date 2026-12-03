@@ -1102,6 +1102,60 @@ def test_refill_allows_only_exact_reviewed_goal_held_resume(tmp_path: Path):
     assert [item["id"] for item in json.loads(output.read_text(encoding="utf-8"))["tasks"]] == [task["id"]]
 
 
+def test_refill_classifies_reviewed_resume_without_deterministic_target(tmp_path: Path, monkeypatch):
+    task = _task("review-coverage-gap-4f1b715515")
+    task["allowed_paths"] = ["tests/test_stocks.py"]
+    queue, catalog, _ = _inputs(tmp_path, candidates=[task])
+    monkeypatch.setattr(refill, "_deterministic_targets", lambda: {})
+    state = _write(
+        tmp_path / "state.json",
+        {
+            "version": 1,
+            "completed": [],
+            "recovery_ai": {
+                "schema_version": 1,
+                "tasks": {
+                    task["id"]: {
+                        "held": False,
+                        "resume_requires_review": False,
+                        "resumed_at": "2026-12-03T12:00:00Z",
+                        "resume_reviewed_at": "2026-12-03T12:01:00Z",
+                    },
+                },
+                "checkpoint": None,
+            },
+            "goal_autopilot": {
+                "goal_id": "distributed-loop-main-goal-v1",
+                "tasks": [{
+                    "task_id": task["id"],
+                    "status": "HELD",
+                    "execution_authorized": True,
+                    "instruction": task["instruction"],
+                    "allowed_paths": task["allowed_paths"],
+                }],
+            },
+        },
+    )
+    output = tmp_path / "runtime.json"
+    original_queue = queue.read_text(encoding="utf-8")
+    original_catalog = catalog.read_text(encoding="utf-8")
+    original_state = state.read_text(encoding="utf-8")
+
+    with pytest.raises(
+        refill.RefillBlocked,
+        match=r"MODEL_REQUIRED task_id=review-coverage-gap-4f1b715515 reason=no_exact_deterministic_target",
+    ) as exc_info:
+        build_queue(queue, catalog, state, output, resume_task_id=task["id"])
+
+    assert exc_info.value.code == "MODEL_REQUIRED"
+    assert exc_info.value.task_id == task["id"]
+    assert exc_info.value.reason == "no_exact_deterministic_target"
+    assert not output.exists()
+    assert queue.read_text(encoding="utf-8") == original_queue
+    assert catalog.read_text(encoding="utf-8") == original_catalog
+    assert state.read_text(encoding="utf-8") == original_state
+
+
 def test_refill_blocks_goal_held_resume_without_completed_review(tmp_path: Path):
     task = _task("review-coverage-gap-4d4b38db3b")
     queue, catalog, _ = _inputs(tmp_path, candidates=[task])
