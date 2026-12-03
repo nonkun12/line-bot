@@ -741,6 +741,11 @@ jobs:
           fi
           loop_rc=$?
           set -e
+          if [ -f /tmp/rea-provisional-finalization.json ]; then
+            echo "provisional=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "provisional=false" >> "$GITHUB_OUTPUT"
+          fi
           if [ "$loop_rc" -eq 78 ]; then
             # Empty runtime queue can mean true exhaustion OR catalog tasks are
             # all held/review-gated. Report the latter as BLOCKED, not NOT_RUN.
@@ -912,7 +917,7 @@ jobs:
 
       - name: Publish verified development branch
         id: publish
-        if: success()
+        if: success() && steps.run_task.outputs.provisional != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           MAX_TASKS: ${{ env.MAX_TASKS }}
