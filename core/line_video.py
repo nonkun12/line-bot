@@ -35,7 +35,7 @@ def _purge(now: float) -> list[Path]:
         return removed
     for meta in _ROOT.glob("*.meta"):
         try:
-            fields = meta.read_text(encoding="ascii").split("\\n")
+            fields = meta.read_text(encoding="ascii").split("\n")
             expires = float(fields[0])
             data_name = fields[1]
             data_path = _ROOT / data_name
@@ -53,7 +53,7 @@ def _entries():
         return result
     for meta in _ROOT.glob("*.meta"):
         try:
-            fields = meta.read_text(encoding="ascii").split("\\n")
+            fields = meta.read_text(encoding="ascii").split("\n")
             path = _ROOT / fields[1]
             if path.is_file():
                 result.append((float(fields[0]), meta, path, fields[2]))
@@ -92,7 +92,7 @@ def store_video(data: bytes, mime_type: str = "video/mp4", ttl: int = _TTL) -> s
         with os.fdopen(fd, "wb") as stream:
             stream.write(payload)
         expires = now + max(30, min(int(ttl), 600))
-        meta_path.write_text(f"{expires}\\n{data_path.name}\\n{mime_type}", encoding="ascii")
+        meta_path.write_text(f"{expires}\n{data_path.name}\n{mime_type}", encoding="ascii")
         meta_path.chmod(0o600)
     return token
 
