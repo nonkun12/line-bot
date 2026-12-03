@@ -232,3 +232,13 @@ def test_validate_entry_rejects_blank_related_items():
 
     with pytest.raises(ValueError, match="related must contain at least two non-empty strings"):
         builder.validate_entry(entry)
+
+
+
+def test_validate_entry_rejects_invalid_word_formats():
+    import pytest
+
+    builder = _load_builder()
+    for word in ("Uppercase", "9starts", "has space", "a" * 65):
+        with pytest.raises(ValueError, match="invalid word key"):
+            builder.validate_entry(_candidate(word))
