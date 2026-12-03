@@ -1623,6 +1623,66 @@ def main() -> int:
                 result["exit_code"] = 1
                 result["failure_reason"] = "rea_artifact_evaluation_or_persistence_failed"
 
+        # Candidate-bearing REA HOLD is provisional until the workflow obtains
+        # the exact independent verifier receipt and rechecks STOP/Global HOLD.
+        # Do not write RecoveryStore, Control Tower, or completed-task state here.
+        base_sha = result.get("base_sha")
+        produced_sha = result.get("produced_sha")
+        rea_artifact = result.get("rea_artifact")
+        defer_rea_finalization = (
+            os.environ.get("REA_DEFER_FINALIZATION", "").strip().lower() == "true"
+            and result.get("status") == "BLOCKED"
+            and result.get("failure_reason") == "rea_artifact_hold"
+            and isinstance(rea_artifact, dict)
+            and rea_artifact.get("status") == "HOLD"
+            and rea_artifact.get("reason_code") == "verification_incomplete"
+            and isinstance(base_sha, str) and len(base_sha) == 40
+            and isinstance(produced_sha, str) and len(produced_sha) == 40
+            and base_sha != produced_sha
+        )
+        if defer_rea_finalization:
+            result["finalization_state"] = "PROVISIONAL"
+            result["task_completed"] = False
+            result["recovery_ai"] = {
+                "recorded": False,
+                "status": "PROVISIONAL",
+                "reason": "awaiting_exact_independent_verification",
+            }
+            result["control_tower"] = {
+                "recorded": False,
+                "orchestration": {
+                    "phase": "PROVISIONAL",
+                    "next_action": "WAIT_FOR_INDEPENDENT_VERIFICATION",
+                    "reason_code": "rea_verification_pending",
+                    "allow_continue": False,
+                    "repair_executed": False,
+                },
+            }
+            with args.results.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(result, ensure_ascii=False) + "\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+            marker_path = Path(os.environ.get(
+                "REA_PROVISIONAL_MARKER_PATH",
+                "/tmp/rea-provisional-finalization.json",
+            ))
+            marker_path.parent.mkdir(parents=True, exist_ok=True)
+            marker_path.write_text(json.dumps({
+                "task_id": task["id"],
+                "base_sha": base_sha,
+                "produced_sha": produced_sha,
+                "finalization_state": "PROVISIONAL",
+            }, sort_keys=True) + "\n", encoding="utf-8")
+            print(
+                f"MINIMAL_LOOP=PROVISIONAL task={task['id']} "
+                "reason=awaiting_exact_independent_verification",
+                flush=True,
+            )
+            # Exit successfully only to let the bounded workflow handoff run.
+            # GoalAutopilot separately recognizes this provisional result and
+            # returns its local claim to PENDING; it does not mark completion.
+            return 0
+
         recovery_error = False
         try:
             from scripts.recovery_ai_loop_adapter import record_loop_outcome

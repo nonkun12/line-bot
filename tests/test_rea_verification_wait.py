@@ -142,3 +142,62 @@ def test_main_writes_blocked_evidence_when_wait_raises(monkeypatch, tmp_path):
     assert result["reason_code"] == "verifier_wait_error"
     assert result["error_type"] == "OSError"
     assert result["recovery_ai_resume_authorized"] is False
+
+
+def test_wait_observes_delayed_verifier_completion(monkeypatch):
+    calls = {"list": 0, "metadata": 0, "receipt": 0}
+    ticks = iter([0, 0, 1, 2, 3, 4])
+
+    def api_get(url, token):
+        if "/workflows/rea-independent-verification.yml/runs?" in url:
+            calls["list"] += 1
+            return {"workflow_runs": [_run("in_progress")]}
+        calls["metadata"] += 1
+        if calls["metadata"] == 1:
+            return _run("in_progress")
+        return _run("completed", "success")
+
+    def load(*args, **kwargs):
+        calls["receipt"] += 1
+        return (
+            {
+                "schema_version": 1, "run_id": RUN_ID, "verified_sha": SHA,
+                "base_sha": "b" * 40, "test_outcome": "SUCCESS",
+                "identity_outcome": "SUCCESS", "execution_authorized": False,
+                "patch_authorized": False, "hold_clear_authorized": False,
+                "merge_deploy_authorized": False,
+            },
+            _run("completed", "success"),
+        )
+
+    monkeypatch.setattr(wait, "_api_get", api_get)
+    monkeypatch.setattr(wait, "load_independent_verification_for_sha", load)
+    monkeypatch.setattr(wait.time, "monotonic", lambda: next(ticks))
+    monkeypatch.setattr(wait.time, "sleep", lambda _seconds: None)
+
+    result = wait.wait_for_verifier(
+        expected_sha=SHA, expected_branch=BRANCH,
+        dispatched_after=DISPATCHED, token="test-token",
+        timeout_seconds=10, poll_seconds=1,
+    )
+
+    assert result["status"] == "VERIFIED_PENDING_REVIEW"
+    assert calls["list"] == 1
+    assert calls["metadata"] == 2
+    assert calls["receipt"] == 1
+
+
+def test_wait_times_out_when_dispatched_run_never_appears(monkeypatch):
+    ticks = iter([0, 0, 2, 2])
+    monkeypatch.setattr(wait, "_api_get", lambda url, token: {"workflow_runs": []})
+    monkeypatch.setattr(wait.time, "monotonic", lambda: next(ticks))
+    monkeypatch.setattr(wait.time, "sleep", lambda _seconds: None)
+
+    result = wait.wait_for_verifier(
+        expected_sha=SHA, expected_branch=BRANCH,
+        dispatched_after=DISPATCHED, token="test-token",
+        timeout_seconds=1, poll_seconds=1,
+    )
+
+    assert result["status"] == "BLOCKED"
+    assert result["reason_code"] == "verifier_run_discovery_timeout"

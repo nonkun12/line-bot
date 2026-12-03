@@ -490,6 +490,18 @@ def run(args: argparse.Namespace) -> int:
                     continue
             matching = [r for r in rows if r.get("task_id") == selected["task_id"]]
             row = matching[-1] if len(rows) == 1 and len(matching) == 1 else None
+            if (
+                row is not None
+                and child.returncode == 0
+                and row.get("finalization_state") == "PROVISIONAL"
+                and row.get("status") == "BLOCKED"
+                and row.get("task_id") == selected["task_id"]
+            ):
+                # A provisional REA candidate is not a completed Goal task.
+                # Return the run-local claim to PENDING while the workflow
+                # performs the exact verifier handoff and guarded finalization.
+                _reconcile_claimed_tasks(store, claimed_this_run, goal_output)
+                return 0
             if row is not None and child.returncode == 0 and _valid_success(row, selected["task_id"]):
                 digest = hashlib.sha1(json.dumps(row, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
                 store.record_result(GOAL_ID, selected["task_id"], status="COMPLETED",
