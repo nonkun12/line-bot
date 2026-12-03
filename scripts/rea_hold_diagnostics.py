@@ -154,6 +154,80 @@ def classify_hold_record(record: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+
+def classify_recovery_hold(record: dict[str, Any]) -> dict[str, Any]:
+    """Classify one durable Recovery AI held/review record without granting authority."""
+    if not isinstance(record, dict) or not isinstance(record.get("task_id"), str):
+        raise ValueError("recovery_hold_record_invalid")
+
+    review_pending = record.get("resume_review_pending") is True
+    catalog_status = record.get("catalog_status")
+    provenance = record.get("hold_provenance_status")
+    reason = record.get("hold_reason")
+
+    if review_pending:
+        category, next_action = (
+            "POST_RESUME_REVIEW", "complete_post_resume_review_without_running_task"
+        )
+    elif catalog_status == "MISSING_FROM_CATALOG":
+        category, next_action = (
+            "CATALOG_MISSING", "reconcile_task_catalog_before_any_resume"
+        )
+    elif catalog_status == "NOT_APPROVED":
+        category, next_action = (
+            "NOT_APPROVED", "obtain_explicit_task_approval_before_any_execution"
+        )
+    elif provenance != "COMPLETE":
+        category, next_action = (
+            "LEGACY_PROVENANCE", "reconstruct_original_hold_provenance"
+        )
+    elif reason in {"non_repairable_failure", "repair_budget_exhausted"}:
+        category, next_action = (
+            "NON_REPAIRABLE_OR_BUDGET", "collect_original_failure_and_fresh_verification_evidence"
+        )
+    else:
+        category, next_action = (
+            "REVIEW_REQUIRED", "inspect_original_failure_and_collect_fresh_evidence"
+        )
+
+    return {
+        "task_id": record["task_id"],
+        "category": category,
+        "next_action": next_action,
+        "catalog_status": catalog_status,
+        "hold_provenance_status": provenance,
+        "resume_review_pending": review_pending,
+        "automatic_repair_eligible": False,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "task_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+
+
+def assess_recovery_hold_diagnostics(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Assess every supplied held/review record without silently truncating coverage."""
+    if not isinstance(records, list):
+        raise ValueError("recovery_hold_assessment_input_invalid")
+    assessments = [classify_recovery_hold(row) for row in records]
+    task_ids = [item["task_id"] for item in assessments]
+    if len(task_ids) != len(set(task_ids)):
+        raise ValueError("duplicate_recovery_hold_task_id")
+    counts = Counter(item["category"] for item in assessments)
+    return {
+        "input_count": len(records),
+        "assessment_count": len(assessments),
+        "unassessed_count": len(records) - len(assessments),
+        "complete": len(assessments) == len(records),
+        "category_counts": dict(sorted(counts.items())),
+        "assessments": assessments,
+        "automatic_remediation_authorized": False,
+        "hold_clear_authorized": False,
+        "task_resume_authorized": False,
+    }
+
+
 def assess_hold_diagnostics(records: list[dict[str, Any]]) -> dict[str, Any]:
     """Aggregate deterministic assessments while preserving fail-closed policy."""
     assessments = [classify_hold_record(row) for row in records[:100]]

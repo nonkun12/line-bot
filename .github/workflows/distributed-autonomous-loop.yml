@@ -712,7 +712,10 @@ jobs:
           python - <<'PY'
           import json
           from pathlib import Path
-          from scripts.rea_hold_diagnostics import normalize_hold_diagnostic, assess_hold_diagnostics
+          from scripts.rea_hold_diagnostics import (
+              normalize_hold_diagnostic, assess_hold_diagnostics,
+              assess_recovery_hold_diagnostics,
+          )
           from scripts.recovery_hold_diagnostics import analyze_recovery_holds
 
           out = {
@@ -742,12 +745,14 @@ jobs:
                           continue
                       records.append(normalize_hold_diagnostic(raw))
               rea = assess_hold_diagnostics(records)
+              recovery_rea = assess_recovery_hold_diagnostics(recovery["diagnostics"])
               out = {
                   "schema_version": 1,
                   "mode": "READ_ONLY",
                   "status": "REVIEW_REQUIRED" if recovery["status"] == "REVIEW_REQUIRED" else "CLEAR",
                   "recovery_ai": recovery,
                   "rea": rea,
+                  "recovery_ai_rea": recovery_rea,
                   "hold_clear_authorized": False,
                   "task_resume_authorized": False,
                   "execution_authorized": False,
@@ -778,8 +783,10 @@ jobs:
                   "- Eligible approved tasks: " + str(r["eligible_approved_task_count"]),
                   "- HOLD provenance: " + json.dumps(r["hold_provenance_counts"], sort_keys=True),
                   "- HOLD reasons: " + json.dumps(r["hold_reason_counts"], sort_keys=True),
-                  "- REA evidence records: " + str(out["rea"]["assessment_count"]),
-                  "- REA classifications: " + json.dumps(out["rea"]["category_counts"], sort_keys=True),
+                  "- Goal Autopilot REA evidence records: " + str(out["rea"]["assessment_count"]),
+                  "- Goal Autopilot REA classifications: " + json.dumps(out["rea"]["category_counts"], sort_keys=True),
+                  "- Recovery AI per-task REA assessments: " + str(out["recovery_ai_rea"]["assessment_count"]),
+                  "- Recovery AI per-task classifications: " + json.dumps(out["recovery_ai_rea"]["category_counts"], sort_keys=True),
               ]
           else:
               summary += ["- Diagnostic: " + str(out.get("reason", "unavailable"))]
