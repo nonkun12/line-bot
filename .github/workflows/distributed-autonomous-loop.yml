@@ -682,7 +682,7 @@ jobs:
           INCIDENT_JOB_ID: ${{ env.INCIDENT_JOB_ID }}
           # Populated only after cause-fixed and post-resume-review confirmations pass.
           GOAL_RESUME_TASK_ID: ${{ steps.validate_resume_request.outputs.task_id || '' }}
-          REA_DEFER_FINALIZATION: "true"
+          REA_DEFER_FINALIZATION: ${{ env.TRIGGER_MODE == 'normal' && 'true' || 'false' }}
           REA_PROVISIONAL_MARKER_PATH: /tmp/rea-provisional-finalization.json
         run: |
           set -euo pipefail
@@ -1361,9 +1361,9 @@ jobs:
 
       - name: Persist Recovery AI durable state
         id: persist_recovery_ai
-        # Normal runs may export Recovery AI only after the exact-SHA verifier,
-        # the post-verification STOP/Global HOLD guard, and provisional reconciliation.
-        # If candidate publication or any verification stage fails, keep durable state unchanged.
+        # Candidate-bearing runs export only the final BLOCKED/HOLD or
+        # VERIFIED_PENDING_REVIEW state written by the guarded finalizer.
+        # No provisional RecoveryStore state is exported before that boundary.
         if: ${{ !cancelled() && steps.run_task.conclusion != 'skipped' && (env.TRIGGER_MODE != 'normal' || (steps.finalize_rea_task.outputs.provisional == 'true' && steps.finalize_rea_task.outcome == 'success') || (steps.finalize_rea_task.outputs.provisional != 'true' && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success' && steps.reconcile_rea_task.outcome == 'success')) }}
         env:
           GH_TOKEN: ${{ github.token }}
