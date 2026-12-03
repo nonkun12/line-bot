@@ -355,15 +355,11 @@ jobs:
         if: success() && env.TRIGGER_MODE == 'normal'
         env:
           SELECTED_TASK_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.selected_task_id || '' }}
-          RESUME_TASK_ID: ${{ steps.validate_resume_request.outputs.task_id || '' }}
         run: |
           set -euo pipefail
           refill_args=()
           if [ -n "$SELECTED_TASK_ID" ]; then
             refill_args+=(--task-id "$SELECTED_TASK_ID")
-          fi
-          if [ -n "$RESUME_TASK_ID" ]; then
-            refill_args+=(--resume-task-id "$RESUME_TASK_ID")
           fi
           python -m scripts.autonomous_task_refill \
             --queue .github/autonomous-loop-tasks.json \
@@ -611,8 +607,6 @@ jobs:
           INCIDENT_CATEGORY: ${{ env.INCIDENT_CATEGORY }}
           INCIDENT_DETAIL: ${{ env.INCIDENT_DETAIL }}
           INCIDENT_JOB_ID: ${{ env.INCIDENT_JOB_ID }}
-          # Populated only after cause-fixed and post-resume-review confirmations pass.
-          GOAL_RESUME_TASK_ID: ${{ steps.validate_resume_request.outputs.task_id || '' }}
         run: |
           set -euo pipefail
           : > /tmp/minimal-autonomous-loop.jsonl
