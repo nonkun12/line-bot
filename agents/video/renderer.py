@@ -26,6 +26,7 @@ def render_video(
     end: float | None = None,
     subtitles_path: str | Path | None = None,
     ffmpeg_bin: str | None = None,
+    timeout: float = 120.0,
 ) -> Path:
     """Trim one input video and optionally burn an SRT subtitle file into an MP4.
 
@@ -44,6 +45,8 @@ def render_video(
         raise RenderError(f"Output file already exists: {output}")
     if output.suffix.lower() != ".mp4":
         raise RenderError("Output file must use the .mp4 extension")
+    if timeout <= 0:
+        raise RenderError("FFmpeg timeout must be greater than zero")
     if start < 0:
         raise RenderError("Start time must be zero or greater")
     if end is not None and end <= start:
@@ -78,7 +81,9 @@ def render_video(
     ])
 
     try:
-        subprocess.run(command, check=True, capture_output=True, text=True)
+        subprocess.run(command, check=True, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise RenderError(f"FFmpeg render timed out after {timeout:g} seconds") from exc
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or exc.stdout or str(exc)).strip()
         raise RenderError(f"FFmpeg render failed: {detail[-1000:]}") from exc
