@@ -33,7 +33,7 @@ def test_render_builds_safe_ffmpeg_command_with_trim_and_subtitles(tmp_path, mon
     assert command[command.index("-t") + 1] == "5.5"
     assert any(arg.startswith("subtitles=filename=") for arg in command)
     assert "-map" in command and "0:a?" in command
-    assert kwargs == {"check": True, "capture_output": True, "text": True}
+    assert kwargs == {"check": True, "capture_output": True, "text": True, "timeout": 120.0}
 
 
 def test_render_rejects_missing_input(tmp_path):
@@ -88,6 +88,32 @@ def test_render_refuses_to_overwrite_existing_output(tmp_path, monkeypatch):
 
     assert output.read_bytes() == b"keep-me"
     assert called == []
+
+
+
+def test_render_enforces_timeout_and_reports_timeout(tmp_path, monkeypatch):
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    output = tmp_path / "out.mp4"
+    seen = {}
+
+    def timeout_run(command, **kwargs):
+        seen.update(kwargs)
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr("agents.video.renderer.subprocess.run", timeout_run)
+
+    with pytest.raises(RenderError, match="timed out after 120 seconds"):
+        render_video(source, output, ffmpeg_bin="ffmpeg")
+
+    assert seen["timeout"] == 120.0
+
+
+def test_render_rejects_nonpositive_timeout(tmp_path):
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    with pytest.raises(RenderError, match="timeout must be greater than zero"):
+        render_video(source, tmp_path / "out.mp4", ffmpeg_bin="ffmpeg", timeout=0)
 
 
 def test_render_creates_playable_mp4_with_trimmed_video_audio_and_subtitles(tmp_path):
