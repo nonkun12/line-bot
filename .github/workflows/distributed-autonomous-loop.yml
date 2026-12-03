@@ -686,6 +686,7 @@ jobs:
           REA_PROVISIONAL_MARKER_PATH: /tmp/rea-provisional-finalization.json
         run: |
           set -euo pipefail
+          rm -f /tmp/rea-provisional-finalization.json
           : > /tmp/minimal-autonomous-loop.jsonl
           STOP_FILE=/tmp/line-bot-autonomous-loop.stop
           # Check before launching any task; unknown remote state is a hard stop.
