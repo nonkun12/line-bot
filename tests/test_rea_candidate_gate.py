@@ -177,7 +177,7 @@ def test_provisional_candidate_does_not_require_early_recovery_or_control_tower_
         catalog_data=catalog,
         expected_base_sha=BASE,
         observed_head_sha=HEAD,
-        changed_paths=["tests/test_a.py"],
+        changed_paths=["core/example.py"],
     )
 
     assert result["allowed"] is True
@@ -203,7 +203,7 @@ def test_provisional_candidate_rejects_any_early_recovery_or_control_tower_write
         catalog_data=catalog,
         expected_base_sha=BASE,
         observed_head_sha=HEAD,
-        changed_paths=["tests/test_a.py"],
+        changed_paths=["core/example.py"],
     )
 
     assert result["allowed"] is False
