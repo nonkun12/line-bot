@@ -57,30 +57,32 @@ def test_actionlint_compatibility_ignore_is_scoped_to_this_workflow():
 
 
 
-def test_line_can_resume_any_held_task_only_with_two_explicit_confirmations():
+def test_resume_review_registration_requires_explicit_cause_fixed_confirmation():
     workflow = (
         Path(__file__).resolve().parents[1]
         / ".github"
         / "workflows"
-        / "distributed-autonomous-loop.yml"
+        / "register-resume-review.yml"
     ).read_text(encoding="utf-8")
 
-    assert "startsWith(github.event.comment.body, '/distributed-loop resume_task_id=')" in workflow
-    assert "confirm_cause_fixed=true reviewed=true" in workflow
-    assert "confirm_resume_review:" in workflow
-    assert "CONFIRM_RESUME_REVIEW_INPUT" in workflow
-    assert "steps.validate_resume_request.outputs.task_id" in workflow
-    assert "python -m scripts.confirm_recovery_resume_review" in workflow
-    assert "--recovery-state-file /tmp/recovery-ai-state.json" in workflow
+    assert "request_resume_review" in workflow
+    assert "confirm_cause_fixed=true" in workflow
+    assert "inputs.confirm_cause_fixed == true" in workflow
+    assert "github.event.comment.author_association == 'OWNER'" in workflow
+    assert "github.event.comment.author_association == 'MEMBER'" in workflow
+    assert "github.event.comment.author_association == 'COLLABORATOR'" in workflow
 
 
-def test_held_task_resume_stays_bounded_to_one_task():
+def test_resume_review_registration_never_executes_the_held_task():
     workflow = (
         Path(__file__).resolve().parents[1]
         / ".github"
         / "workflows"
-        / "distributed-autonomous-loop.yml"
+        / "register-resume-review.yml"
     ).read_text(encoding="utf-8")
 
-    assert "startsWith(github.event.comment.body, '/distributed-loop resume_task_id=') && '1'" in workflow
-    assert "resume_task_id=([A-Za-z0-9._-]{1,100})" in workflow
+    assert "scripts.resume_held_task" in workflow
+    assert "scripts.confirm_recovery_resume_review" not in workflow
+    assert "autonomous_task_refill" not in workflow
+    assert "Run one bounded autonomous task" not in workflow
+    assert "DURABLE_REVIEW_PENDING" in workflow
