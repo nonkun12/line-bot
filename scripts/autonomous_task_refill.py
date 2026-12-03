@@ -15,6 +15,16 @@ TASK_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{2,99}$")
 ALLOWED_TEST_PATH = re.compile(r"^(tests|uhip/tests)/test_[A-Za-z0-9_]+\.py$")
 
 
+class RefillBlocked(ValueError):
+    """A reviewed resume request rejected by an explicit runtime policy gate."""
+
+    def __init__(self, code: str, task_id: str, reason: str) -> None:
+        self.code = code
+        self.task_id = task_id
+        self.reason = reason
+        super().__init__(f"{code} task_id={task_id} reason={reason}")
+
+
 def read_json(path: Path) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -224,6 +234,25 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
                 or not recovery_resume_valid
                 or not goal_resume_valid):
             raise ValueError("resume task lacks exact catalog approval and completed Recovery AI review")
+        # A completed human review is not a substitute for a deterministic
+        # execution plan. Report this separately so REA can classify it without
+        # weakening the allowlist or repeatedly treating it as an opaque error.
+        if (registered_item is not None
+                and registered_item.get("execution_approved") is True
+                and recovery_resume_valid
+                and goal_resume_valid
+                and not _is_model_free_task(registered_item, deterministic_targets)):
+            code = (
+                "DETERMINISTIC_CLASSIFIER_UNAVAILABLE"
+                if deterministic_targets is None
+                else "MODEL_REQUIRED"
+            )
+            reason = (
+                "deterministic_classifier_unavailable"
+                if deterministic_targets is None
+                else "no_exact_deterministic_target"
+            )
+            raise RefillBlocked(code, resume_task_id, reason)
         # This exception is scoped to one explicitly reviewed task only.
         goal_blocked_ids.discard(resume_task_id)
     # Recovery AI and GoalAutopilot maintain separate durable safety state.
@@ -375,6 +404,9 @@ def main() -> int:
     args = parser.parse_args()
     try:
         result = build_queue(args.queue, args.catalog, args.completed_state, args.output, args.history, args.task_id, args.resume_task_id)
+    except RefillBlocked as exc:
+        print(f"REFILL_BLOCKED: code={exc.code} task_id={exc.task_id} reason={exc.reason}")
+        return 2
     except (ValueError, OSError) as exc:
         print(f"REFILL_BLOCKED: {type(exc).__name__}")
         return 2
