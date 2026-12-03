@@ -131,19 +131,24 @@ def finalize_provisional_task(
 
     store = RecoveryStore(recovery_state_path)
     existing = store.task_status(task_id)
-    if existing and existing.get("held") is not True:
-        decision = store.record_failure(task_id, "invalid_evidence")
-    elif existing and existing.get("held") is True:
-        decision = store.record_failure(task_id, "invalid_evidence")
+    if existing and existing.get("held") is True:
+        decision_evidence = {
+            "action": "HOLD",
+            "reason": "existing_hold_preserved",
+            "task_id": task_id,
+            "consecutive_failures": existing.get("consecutive_failures", 0),
+            "requires_human": True,
+        }
     else:
         decision = store.record_failure(task_id, "invalid_evidence")
-    if decision.action not in {"HOLD", "STOP_FAIL_CLOSED"}:
-        raise RuntimeError("recovery_hold_finalization_failed")
+        if decision.action not in {"HOLD", "STOP_FAIL_CLOSED"}:
+            raise RuntimeError("recovery_hold_finalization_failed")
+        decision_evidence = asdict(decision)
 
     recovery_evidence: dict[str, Any] = {
         "recorded": True,
         "status": "BLOCKED",
-        "decision": asdict(decision),
+        "decision": decision_evidence,
         "verified": False,
     }
     result = _blocked(
@@ -238,6 +243,7 @@ def main() -> int:
         )
     except Exception as exc:
         result = _blocked("finalization_persistence_failed")
+        result["status"] = "FINALIZATION_ERROR"
         result["error_type"] = type(exc).__name__
     Path(args.output).write_text(
         json.dumps(result, ensure_ascii=False, sort_keys=True) + "\n",
