@@ -1226,9 +1226,13 @@ jobs:
 
       - name: Reconcile legacy finalized task after independent REA verification
         id: reconcile_rea_task
-        if: always() && hashFiles('/tmp/rea-provisional-finalization.json') == '' && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success'
+        if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success'
         run: |
           set -euo pipefail
+          if [ -f /tmp/rea-provisional-finalization.json ]; then
+            echo "Provisional candidate uses the guarded finalization step below."
+            exit 0
+          fi
           PYTHONPATH=. python scripts/rea_completion_reconciliation.py \
             --provisional /tmp/minimal-autonomous-loop.jsonl \
             --verification /tmp/rea-verification-reconciliation.json \
@@ -1238,12 +1242,18 @@ jobs:
 
       - name: Finalize provisional REA task after verifier and STOP/HOLD recheck
         id: finalize_rea_task
-        if: always() && hashFiles('/tmp/rea-provisional-finalization.json') != ''
+        if: always() && steps.run_task.conclusion != 'skipped'
         env:
           WAIT_OUTCOME: ${{ steps.wait_rea_verification.outcome || 'skipped' }}
           GUARD_OUTCOME: ${{ steps.rea_finalization_guard.outcome || 'skipped' }}
         run: |
           set -euo pipefail
+          if [ ! -f /tmp/rea-provisional-finalization.json ]; then
+            echo "provisional=false" >> "$GITHUB_OUTPUT"
+            echo "No provisional REA candidate to finalize."
+            exit 0
+          fi
+          echo "provisional=true" >> "$GITHUB_OUTPUT"
           PYTHONPATH=. python scripts/rea_task_finalization.py \
             --provisional /tmp/minimal-autonomous-loop.jsonl \
             --verification /tmp/rea-verification-reconciliation.json \
@@ -1354,7 +1364,7 @@ jobs:
         # Normal runs may export Recovery AI only after the exact-SHA verifier,
         # the post-verification STOP/Global HOLD guard, and provisional reconciliation.
         # If candidate publication or any verification stage fails, keep durable state unchanged.
-        if: ${{ !cancelled() && steps.run_task.conclusion != 'skipped' && (env.TRIGGER_MODE != 'normal' || (hashFiles('/tmp/rea-provisional-finalization.json') != '' && steps.finalize_rea_task.outcome == 'success') || (hashFiles('/tmp/rea-provisional-finalization.json') == '' && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success' && steps.reconcile_rea_task.outcome == 'success')) }}
+        if: ${{ !cancelled() && steps.run_task.conclusion != 'skipped' && (env.TRIGGER_MODE != 'normal' || (steps.finalize_rea_task.outputs.provisional == 'true' && steps.finalize_rea_task.outcome == 'success') || (steps.finalize_rea_task.outputs.provisional != 'true' && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success' && steps.reconcile_rea_task.outcome == 'success')) }}
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: .
