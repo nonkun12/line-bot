@@ -1,5 +1,5 @@
 from scripts.rea_completion_reconciliation import persist_pending_review, reconcile
-from scripts.recovery_ai import RecoveryStore, RecoveryStateError
+from scripts.recovery_ai import RecoveryStore
 
 
 SHA_BASE = "a" * 40
@@ -121,15 +121,23 @@ def test_persist_pending_review_updates_same_task_row_and_keeps_recovery_hold(tm
     assert recovery_record["independent_verification"]["hold_clear_authorized"] is False
 
 
-def test_persist_pending_review_requires_existing_recovery_hold(tmp_path):
+def test_persist_pending_review_creates_review_hold_without_counting_task_failure(tmp_path):
     import json
+
     provisional = tmp_path / "minimal-autonomous-loop.jsonl"
     state_path = tmp_path / "recovery-ai-state.json"
     provisional.write_text(json.dumps(_row()) + "\n", encoding="utf-8")
-    RecoveryStore(state_path).ensure_initialized()
-    try:
-        persist_pending_review(provisional, _verification(), state_path)
-    except RecoveryStateError as exc:
-        assert "existing Recovery HOLD" in str(exc)
-    else:
-        raise AssertionError("verification must not create or clear Recovery HOLD")
+    store = RecoveryStore(state_path)
+    store.ensure_initialized()
+
+    result = persist_pending_review(provisional, _verification(), state_path)
+    record = store.task_status("task-rea-001")
+
+    assert result["status"] == "VERIFIED_PENDING_REVIEW"
+    assert record["held"] is True
+    assert record["hold_reason"] == "independent_verification_pending_review"
+    assert record["hold_category"] == "independent_verification"
+    assert record["consecutive_failures"] == 0
+    assert record["independent_verification"]["status"] == "VERIFIED_PENDING_REVIEW"
+    assert record["independent_verification"]["recovery_ai_resume_authorized"] is False
+    assert record["independent_verification"]["hold_clear_authorized"] is False

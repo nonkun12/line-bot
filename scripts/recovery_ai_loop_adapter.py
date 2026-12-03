@@ -130,8 +130,9 @@ def record_loop_outcome(
     result: dict[str, Any],
     *,
     transient_attempt: int = 1,
+    defer_persistence: bool = False,
 ) -> dict[str, Any]:
-    """Persist one verified outcome; fail closed if state cannot be trusted."""
+    """Persist a terminal outcome, or emit non-persistent provisional REA evidence."""
     if not isinstance(result, dict):
         raise ValueError("loop result must be an object")
     if type(transient_attempt) is not int or not 1 <= transient_attempt <= MAX_TRANSIENT_RETRIES + 1:
@@ -140,6 +141,28 @@ def record_loop_outcome(
     if not task_id:
         # Synthetic queue/incident summaries are not task outcomes.
         return {"recorded": False, "reason": "no_task_id"}
+    if defer_persistence:
+        rea = result.get("rea_artifact")
+        if (
+            result.get("status") != "BLOCKED"
+            or result.get("failure_reason") != "rea_artifact_hold"
+            or type(result.get("exit_code")) is not int or result.get("exit_code") != 1
+            or not isinstance(rea, dict)
+            or rea.get("status") != "HOLD"
+            or rea.get("reason_code") != "verification_incomplete"
+            or not _has_verified_run_identity(result, "BLOCKED")
+        ):
+            raise ValueError("deferred Recovery AI persistence requires an exact provisional REA candidate")
+        return {
+            "recorded": False,
+            "status": "PENDING_VERIFICATION",
+            "reason": "awaiting_independent_verification",
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "recovery_ai_resume_authorized": False,
+            "merge_deploy_authorized": False,
+        }
     store = RecoveryStore(state_path)
     status = str(result.get("status", "")).upper()
     failure_reason = str(result.get("failure_reason", "")).strip().lower()

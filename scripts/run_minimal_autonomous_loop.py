@@ -1623,12 +1623,23 @@ def main() -> int:
                 result["exit_code"] = 1
                 result["failure_reason"] = "rea_artifact_evaluation_or_persistence_failed"
 
+        provisional_rea = (
+            result.get("status") == "BLOCKED"
+            and result.get("failure_reason") == "rea_artifact_hold"
+            and isinstance(result.get("rea_artifact"), dict)
+            and result["rea_artifact"].get("status") == "HOLD"
+            and result["rea_artifact"].get("reason_code") == "verification_incomplete"
+        )
+        if provisional_rea:
+            result["provisional"] = True
+
         recovery_error = False
         try:
             from scripts.recovery_ai_loop_adapter import record_loop_outcome
             result["recovery_ai"] = record_loop_outcome(
                 args.state.parent / "recovery-ai-state.json", result,
                 transient_attempt=retry_count + 1,
+                defer_persistence=provisional_rea,
             )
         except Exception:
             # Do not report PASS or proceed to another task unless the recovery
@@ -1666,51 +1677,68 @@ def main() -> int:
                     "merge_deploy_authorized": False,
                 }
 
-        # First persist a sanitized observation, then let the single
-        # orchestrator combine it with the task and Recovery AI evidence.
-        try:
-            from scripts.control_tower_loop_observer import record_loop_observation
-            observation = record_loop_observation(
-                args.state.parent / "control-tower-observations.jsonl", result
-            )
-        except Exception as exc:
-            # Keep the loop fail-closed; expose only bounded source locations.
-            # Never persist raw exception text, locals, or full filesystem paths.
-            import traceback
-            frames = traceback.extract_tb(exc.__traceback__)[-5:]
-            frame_summary = [
-                {
-                    "file": Path(frame.filename).name[:80],
-                    "line": int(frame.lineno),
-                    "function": str(frame.name)[:80],
-                }
-                for frame in frames
-            ]
+        # A provisional REA candidate must not write terminal Control Tower
+        # state before its independent verifier receipt has been accepted.
+        if provisional_rea:
             observation = {
                 "recorded": False,
-                "reason": "observation_" + type(exc).__name__,
-                "exception_frames": frame_summary,
+                "reason": "awaiting_independent_verification",
                 "proposal_executable": False,
             }
-            print(
-                "[CONTROL-TOWER] exception_frames="
-                + json.dumps(frame_summary, sort_keys=True),
-                flush=True,
-            )
-        result["control_tower"] = observation
-        observation_error = not (isinstance(observation, dict) and observation.get("recorded") is True)
-
-        try:
-            from scripts.control_tower_orchestrator import coordinate_outcome
-            orchestration = coordinate_outcome(result)
-        except Exception:
             orchestration = {
                 "phase": "STOP",
-                "next_action": "STOP_AND_REPORT",
-                "reason_code": "orchestrator_error",
+                "next_action": "REPORT_BLOCKED",
+                "reason_code": "independent_verification_pending",
                 "allow_continue": False,
                 "repair_executed": False,
             }
+            observation_error = False
+        else:
+            # First persist a sanitized observation, then let the single
+            # orchestrator combine it with the task and Recovery AI evidence.
+            try:
+                from scripts.control_tower_loop_observer import record_loop_observation
+                observation = record_loop_observation(
+                    args.state.parent / "control-tower-observations.jsonl", result
+                )
+            except Exception as exc:
+                # Keep the loop fail-closed; expose only bounded source locations.
+                # Never persist raw exception text, locals, or full filesystem paths.
+                import traceback
+                frames = traceback.extract_tb(exc.__traceback__)[-5:]
+                frame_summary = [
+                    {
+                        "file": Path(frame.filename).name[:80],
+                        "line": int(frame.lineno),
+                        "function": str(frame.name)[:80],
+                    }
+                    for frame in frames
+                ]
+                observation = {
+                    "recorded": False,
+                    "reason": "observation_" + type(exc).__name__,
+                    "exception_frames": frame_summary,
+                    "proposal_executable": False,
+                }
+                print(
+                    "[CONTROL-TOWER] exception_frames="
+                    + json.dumps(frame_summary, sort_keys=True),
+                    flush=True,
+                )
+            result["control_tower"] = observation
+            observation_error = not (isinstance(observation, dict) and observation.get("recorded") is True)
+
+            try:
+                from scripts.control_tower_orchestrator import coordinate_outcome
+                orchestration = coordinate_outcome(result)
+            except Exception:
+                orchestration = {
+                    "phase": "STOP",
+                    "next_action": "STOP_AND_REPORT",
+                    "reason_code": "orchestrator_error",
+                    "allow_continue": False,
+                    "repair_executed": False,
+                }
 
         if result.get("status") in {"PASS", "NO_CHANGE"} and orchestration.get("allow_continue") is not True:
             # Keep durable Recovery AI aligned with the final fail-closed result.

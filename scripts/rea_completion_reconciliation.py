@@ -37,6 +37,20 @@ def reconcile(provisional_rows: object, verification: object) -> dict[str, Any]:
     recovery = row.get("recovery_ai")
     control_tower = row.get("control_tower")
     orchestration = control_tower.get("orchestration") if isinstance(control_tower, dict) else None
+    provisional = row.get("provisional") is True
+    legacy_preverified_hold = (
+        isinstance(recovery, dict) and recovery.get("recorded") is True
+        and recovery.get("status") == "BLOCKED"
+        and isinstance(control_tower, dict) and control_tower.get("recorded") is True
+        and isinstance(orchestration, dict) and orchestration.get("phase") == "STOP"
+        and orchestration.get("allow_continue") is False
+    )
+    clean_provisional = (
+        provisional
+        and isinstance(recovery, dict) and recovery.get("recorded") is False
+        and recovery.get("status") == "PENDING_VERIFICATION"
+        and isinstance(control_tower, dict) and control_tower.get("recorded") is False
+    )
     if (
         not isinstance(task_id, str) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{2,99}", task_id)
         or row.get("status") != "BLOCKED"
@@ -47,11 +61,7 @@ def reconcile(provisional_rows: object, verification: object) -> dict[str, Any]:
         or base_sha == produced_sha
         or not isinstance(rea, dict) or rea.get("status") != "HOLD"
         or rea.get("reason_code") != "verification_incomplete"
-        or not isinstance(recovery, dict) or recovery.get("recorded") is not True
-        or recovery.get("status") != "BLOCKED"
-        or not isinstance(control_tower, dict) or control_tower.get("recorded") is not True
-        or not isinstance(orchestration, dict) or orchestration.get("phase") != "STOP"
-        or orchestration.get("allow_continue") is not False
+        or not (clean_provisional or legacy_preverified_hold)
     ):
         return blocked
 

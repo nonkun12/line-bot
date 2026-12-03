@@ -295,8 +295,30 @@ class RecoveryStore:
         }
         data = self._read()
         record = data["tasks"].get(task_id)
-        if not isinstance(record, dict) or record.get("held") is not True:
-            raise RecoveryStateError("independent verification requires an existing Recovery HOLD")
+        if record is None:
+            # Verification itself is not task completion. Create a dedicated
+            # review HOLD without incrementing failure counters or fabricating
+            # a task failure category.
+            record = {
+                "consecutive_failures": 0,
+                "same_fingerprint_attempts": 0,
+                "fingerprints": [],
+                "held": True,
+                "hold_reason": "independent_verification_pending_review",
+                "hold_category": "independent_verification",
+                "last_decision_action": "HOLD",
+                "last_decision_reason": "human_review_required",
+                "updated_at": utc_now(),
+            }
+            data["tasks"][task_id] = record
+        if not isinstance(record, dict):
+            raise RecoveryStateError("task recovery record invalid")
+        if record.get("held") is not True:
+            record["held"] = True
+            record["hold_reason"] = "independent_verification_pending_review"
+            record["hold_category"] = "independent_verification"
+            record["last_decision_action"] = "HOLD"
+            record["last_decision_reason"] = "human_review_required"
         previous = record.get("independent_verification")
         if previous is not None and previous != normalized:
             raise RecoveryStateError("conflicting independent verification evidence")
