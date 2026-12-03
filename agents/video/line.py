@@ -22,6 +22,9 @@ def run_preparation_with_retries(operation, *, attempts=PREPARATION_ATTEMPTS):
     for attempt in range(attempts):
         try:
             return operation()
+        except ValueError:
+            # Invalid/oversized input is deterministic; retrying cannot help.
+            raise
         except Exception:
             if attempt + 1 >= attempts:
                 raise
