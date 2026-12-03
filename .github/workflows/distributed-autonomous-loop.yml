@@ -1198,9 +1198,28 @@ jobs:
           python -m json.tool /tmp/rea-verification-reconciliation.json >/dev/null
           cat /tmp/rea-verification-reconciliation.json >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Recheck emergency STOP and Global HOLD before reconciliation
+        id: rea_finalization_guard
+        if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          GLOBAL_HOLD_CONTROL_ISSUE: '1786'
+        run: |
+          set -euo pipefail
+          issue_file=/tmp/rea-global-hold-control-issue.json
+          if ! gh api "repos/$REPOSITORY/issues/$GLOBAL_HOLD_CONTROL_ISSUE" > "$issue_file"; then
+            echo "::error::Global HOLD state could not be re-read after independent verification"
+            exit 1
+          fi
+          PYTHONPATH="$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}" python -m scripts.rea_finalization_guard \
+            --issue-file "$issue_file" \
+            --repo "$REPOSITORY" \
+            --issue-number "$GLOBAL_HOLD_CONTROL_ISSUE"
+
       - name: Reconcile provisional task after independent REA verification
         id: reconcile_rea_task
-        if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success'
+        if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success'
         run: |
           set -euo pipefail
           PYTHONPATH=. python scripts/rea_completion_reconciliation.py \
@@ -1307,7 +1326,10 @@ jobs:
 
       - name: Persist Recovery AI durable state
         id: persist_recovery_ai
-        if: ${{ !cancelled() && steps.run_task.conclusion != 'skipped' }}
+        # Normal runs may export Recovery AI only after the exact-SHA verifier,
+        # the post-verification STOP/Global HOLD guard, and provisional reconciliation.
+        # If candidate publication or any verification stage fails, keep durable state unchanged.
+        if: ${{ !cancelled() && steps.run_task.conclusion != 'skipped' && (env.TRIGGER_MODE != 'normal' || (steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success' && steps.reconcile_rea_task.outcome == 'success')) }}
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: .
