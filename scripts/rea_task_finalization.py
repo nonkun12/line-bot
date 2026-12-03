@@ -40,7 +40,10 @@ def _blocked(reason: str, task_id: str | None = None) -> dict[str, Any]:
     }
 
 
-def _load_one_provisional(path: Path) -> dict[str, Any]:
+def _load_one_provisional(path: Path, marker_path: Path) -> dict[str, Any]:
+    marker = json.loads(marker_path.read_text(encoding="utf-8"))
+    if not isinstance(marker, dict):
+        raise ValueError("provisional_marker_invalid")
     rows = [
         json.loads(line)
         for line in path.read_text(encoding="utf-8").splitlines()
@@ -63,6 +66,10 @@ def _load_one_provisional(path: Path) -> dict[str, Any]:
         or not isinstance(row.get("produced_sha"), str)
         or not re.fullmatch(r"[0-9a-f]{40}", row["produced_sha"])
         or row["base_sha"] == row["produced_sha"]
+        or marker.get("finalization_state") != "PROVISIONAL"
+        or marker.get("task_id") != task_id
+        or marker.get("base_sha") != row.get("base_sha")
+        or marker.get("produced_sha") != row.get("produced_sha")
     ):
         raise ValueError("provisional_task_identity_invalid")
     rea = row.get("rea_artifact")
@@ -115,10 +122,12 @@ def finalize_provisional_task(
     *,
     wait_outcome: str,
     guard_outcome: str,
+    marker_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Persist exactly one final BLOCKED/HOLD outcome after the handoff resolves."""
     source = Path(provisional_path)
-    row = _load_one_provisional(source)
+    marker = Path(marker_path) if marker_path is not None else source.with_name("rea-provisional-finalization.json")
+    row = _load_one_provisional(source, marker)
     task_id = row["task_id"]
     verification: object = None
     try:
@@ -233,6 +242,7 @@ def main() -> int:
     parser.add_argument("--output", required=True)
     parser.add_argument("--wait-outcome", required=True)
     parser.add_argument("--guard-outcome", required=True)
+    parser.add_argument("--marker", default="/tmp/rea-provisional-finalization.json")
     args = parser.parse_args()
     try:
         result = finalize_provisional_task(
@@ -242,6 +252,7 @@ def main() -> int:
             args.observation_history,
             wait_outcome=args.wait_outcome,
             guard_outcome=args.guard_outcome,
+            marker_path=args.marker,
         )
     except Exception as exc:
         result = _blocked("finalization_persistence_failed")
