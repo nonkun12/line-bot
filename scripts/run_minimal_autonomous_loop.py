@@ -1704,7 +1704,7 @@ def main() -> int:
             except Exception as exc:
                 # Keep the loop fail-closed; expose only bounded source locations.
                 # Never persist raw exception text, locals, or full filesystem paths.
-            import traceback
+                import traceback
                 frames = traceback.extract_tb(exc.__traceback__)[-5:]
                 frame_summary = [
                     {
