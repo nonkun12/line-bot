@@ -1326,7 +1326,10 @@ jobs:
 
       - name: Persist Recovery AI durable state
         id: persist_recovery_ai
-        if: ${{ !cancelled() && steps.run_task.conclusion != 'skipped' }}
+        # Normal runs may export Recovery AI only after the exact-SHA verifier,
+        # the post-verification STOP/Global HOLD guard, and provisional reconciliation.
+        # If candidate publication or any verification stage fails, keep durable state unchanged.
+        if: ${{ !cancelled() && steps.run_task.conclusion != 'skipped' && (env.TRIGGER_MODE != 'normal' || (steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success' && steps.reconcile_rea_task.outcome == 'success')) }}
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: .
