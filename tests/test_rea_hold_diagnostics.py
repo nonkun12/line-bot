@@ -184,3 +184,64 @@ def test_replay_run_1095_actual_producer_evidence_is_not_dropped():
     assert summary["automatic_remediation_authorized"] is False
     assert summary["hold_clear_authorized"] is False
     assert summary["task_resume_authorized"] is False
+
+
+def test_recovery_ai_holds_receive_one_read_only_rea_assessment_each():
+    from copy import deepcopy
+    from scripts.rea_hold_diagnostics import assess_recovery_hold_diagnostics
+
+    rows = [
+        {
+            "task_id": "held-legacy",
+            "catalog_status": "MISSING_FROM_CATALOG",
+            "hold_provenance_status": "LEGACY_INCOMPLETE",
+            "hold_reason": "legacy_hold_reason_unavailable",
+            "resume_review_pending": False,
+        },
+        {
+            "task_id": "held-approved",
+            "catalog_status": "APPROVED",
+            "hold_provenance_status": "COMPLETE",
+            "hold_reason": "repair_budget_exhausted",
+            "resume_review_pending": False,
+        },
+        {
+            "task_id": "review-pending",
+            "catalog_status": "APPROVED",
+            "hold_provenance_status": "LEGACY_INCOMPLETE",
+            "hold_reason": "post_resume_review_pending",
+            "resume_review_pending": True,
+        },
+    ]
+    before = deepcopy(rows)
+    result = assess_recovery_hold_diagnostics(rows)
+
+    assert result["assessment_count"] == len(rows)
+    assert {item["task_id"] for item in result["assessments"]} == {
+        item["task_id"] for item in rows
+    }
+    assert result["category_counts"] == {
+        "CATALOG_MISSING": 1,
+        "NON_REPAIRABLE_OR_BUDGET": 1,
+        "POST_RESUME_REVIEW": 1,
+    }
+    assert all(item["automatic_repair_eligible"] is False for item in result["assessments"])
+    assert result["automatic_remediation_authorized"] is False
+    assert result["hold_clear_authorized"] is False
+    assert result["task_resume_authorized"] is False
+    assert rows == before
+
+
+def test_recovery_hold_assessment_rejects_duplicate_task_ids():
+    import pytest
+    from scripts.rea_hold_diagnostics import assess_recovery_hold_diagnostics
+
+    row = {
+        "task_id": "same-task",
+        "catalog_status": "APPROVED",
+        "hold_provenance_status": "COMPLETE",
+        "hold_reason": "timeout",
+        "resume_review_pending": False,
+    }
+    with pytest.raises(ValueError, match="duplicate_recovery_hold_task_id"):
+        assess_recovery_hold_diagnostics([row, row])
