@@ -48,8 +48,12 @@ def test_held_catalog_exhaustion_is_blocked_not_misreported_as_queue_empty():
     assert "action = 'review_held_tasks'" in workflow
 
 
-def test_held_task_resume_uses_reviewed_catalog_not_only_tracked_queue():
+def test_held_task_resume_is_removed_from_normal_loop_and_is_review_only():
     workflow = (ROOT / ".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
-    step = workflow.split("- name: Resume one explicitly approved held task", 1)[1].split("- name: Restore durable Recovery RAG history", 1)[0]
-    assert "--queue .github/autonomous-loop-task-catalog.json" in step
-    assert "--cause-fixed" in step
+    review = (ROOT / ".github/workflows/register-resume-review.yml").read_text(encoding="utf-8")
+    assert "- name: Resume one explicitly approved held task" not in workflow
+    assert "scripts.confirm_recovery_resume_review" not in workflow
+    assert "scripts.resume_held_task" in review
+    assert "--queue .github/autonomous-loop-task-catalog.json" in review
+    assert "--cause-fixed" in review
+    assert "resume_requires_review" in review
