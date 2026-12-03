@@ -1261,7 +1261,8 @@ jobs:
             --observation-history /tmp/control-tower-observations.jsonl \
             --output /tmp/rea-task-completion-reconciliation.json \
             --wait-outcome "$WAIT_OUTCOME" \
-            --guard-outcome "$GUARD_OUTCOME"
+            --guard-outcome "$GUARD_OUTCOME" \
+            --marker /tmp/rea-provisional-finalization.json
           cat /tmp/rea-task-completion-reconciliation.json >> "$GITHUB_STEP_SUMMARY"
 
       - name: Persist completed task state
