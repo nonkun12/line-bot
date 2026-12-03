@@ -1,0 +1,33 @@
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+LOOP = ROOT / ".github" / "workflows" / "distributed-autonomous-loop.yml"
+REVIEW = ROOT / ".github" / "workflows" / "register-resume-review.yml"
+
+
+def test_resume_requests_cannot_enter_the_normal_loop_execution_job():
+    source = LOOP.read_text(encoding="utf-8")
+    job = source.split("jobs:\n", 1)[1].split("    runs-on:", 1)[0]
+    assert "github.event.inputs.resume_task_id == ''" in job
+    assert "startsWith(github.event.comment.body, '/distributed-loop resume_task_id=')" not in job
+    assert "Resume one explicitly approved held task" not in source
+    assert "scripts.confirm_recovery_resume_review" not in source
+
+
+def test_review_registration_is_pending_only_and_never_runs_refill_or_task():
+    source = REVIEW.read_text(encoding="utf-8")
+    assert "scripts.resume_held_task" in source
+    assert "resume_requires_review" in source
+    assert "scripts.confirm_recovery_resume_review" not in source
+    assert "autonomous_task_refill" not in source
+    assert "Run one bounded autonomous task" not in source
+    assert "Persist pending review request only" in source
+    assert "DURABLE_REVIEW_PENDING" in source
+
+
+def test_review_registration_preserves_goal_hold_and_verifies_durable_readback():
+    source = REVIEW.read_text(encoding="utf-8")
+    assert 'matching[0].get("status") != "HELD"' in source
+    assert "git show origin/autonomous-loop-state:.autonomous-loop-state.json" in source
+    assert 'status.get("resume_requires_review") is not True' in source
