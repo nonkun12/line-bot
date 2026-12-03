@@ -63,20 +63,25 @@ def _verification():
 def _write_inputs(tmp_path, verification=None):
     provisional = tmp_path / "minimal-autonomous-loop.jsonl"
     provisional.write_text(json.dumps(_row()) + "\n", encoding="utf-8")
+    marker_path = tmp_path / "rea-provisional-finalization.json"
+    marker_path.write_text(json.dumps({
+        "task_id": TASK, "base_sha": BASE, "produced_sha": HEAD,
+        "finalization_state": "PROVISIONAL",
+    }), encoding="utf-8")
     verification_path = tmp_path / "verification.json"
     if verification is not None:
         verification_path.write_text(json.dumps(verification), encoding="utf-8")
     state_path = tmp_path / "recovery-ai-state.json"
     RecoveryStore(state_path).ensure_initialized()
-    return provisional, verification_path, state_path
+    return provisional, verification_path, state_path, marker_path
 
 
 def test_exact_verifier_and_guard_finalize_only_to_pending_human_review(tmp_path):
-    provisional, verification_path, state_path = _write_inputs(tmp_path, _verification())
+    provisional, verification_path, state_path, marker_path = _write_inputs(tmp_path, _verification())
     result = finalize_provisional_task(
         provisional, verification_path, state_path,
         tmp_path / "control-tower.jsonl",
-        wait_outcome="success", guard_outcome="success",
+        wait_outcome="success", guard_outcome="success", marker_path=marker_path,
     )
     row = json.loads(provisional.read_text(encoding="utf-8"))
     recovery = RecoveryStore(state_path).task_status(TASK)
@@ -95,13 +100,13 @@ def test_exact_verifier_and_guard_finalize_only_to_pending_human_review(tmp_path
 
 
 def test_failed_or_timed_out_verifier_finalizes_blocked_and_creates_hold(tmp_path):
-    provisional, verification_path, state_path = _write_inputs(
+    provisional, verification_path, state_path, marker_path = _write_inputs(
         tmp_path, {"status": "BLOCKED", "reason_code": "verifier_completion_timeout"}
     )
     result = finalize_provisional_task(
         provisional, verification_path, state_path,
         tmp_path / "control-tower.jsonl",
-        wait_outcome="failure", guard_outcome="skipped",
+        wait_outcome="failure", guard_outcome="skipped", marker_path=marker_path,
     )
     row = json.loads(provisional.read_text(encoding="utf-8"))
     recovery = RecoveryStore(state_path).task_status(TASK)
@@ -117,11 +122,11 @@ def test_failed_or_timed_out_verifier_finalizes_blocked_and_creates_hold(tmp_pat
 
 def test_exact_sha_mismatch_stays_blocked_even_when_steps_report_success(tmp_path):
     verification = {**_verification(), "candidate_sha": BASE}
-    provisional, verification_path, state_path = _write_inputs(tmp_path, verification)
+    provisional, verification_path, state_path, marker_path = _write_inputs(tmp_path, verification)
     result = finalize_provisional_task(
         provisional, verification_path, state_path,
         tmp_path / "control-tower.jsonl",
-        wait_outcome="success", guard_outcome="success",
+        wait_outcome="success", guard_outcome="success", marker_path=marker_path,
     )
 
     assert result["status"] == "BLOCKED"
@@ -130,11 +135,11 @@ def test_exact_sha_mismatch_stays_blocked_even_when_steps_report_success(tmp_pat
 
 
 def test_stop_or_global_hold_guard_failure_stays_blocked(tmp_path):
-    provisional, verification_path, state_path = _write_inputs(tmp_path, _verification())
+    provisional, verification_path, state_path, marker_path = _write_inputs(tmp_path, _verification())
     result = finalize_provisional_task(
         provisional, verification_path, state_path,
         tmp_path / "control-tower.jsonl",
-        wait_outcome="success", guard_outcome="failure",
+        wait_outcome="success", guard_outcome="failure", marker_path=marker_path,
     )
 
     assert result["status"] == "BLOCKED"
@@ -143,11 +148,11 @@ def test_stop_or_global_hold_guard_failure_stays_blocked(tmp_path):
 
 
 def test_missing_verifier_artifact_stays_blocked_and_does_not_clear_hold(tmp_path):
-    provisional, verification_path, state_path = _write_inputs(tmp_path)
+    provisional, verification_path, state_path, marker_path = _write_inputs(tmp_path)
     result = finalize_provisional_task(
         provisional, verification_path, state_path,
         tmp_path / "control-tower.jsonl",
-        wait_outcome="success", guard_outcome="success",
+        wait_outcome="success", guard_outcome="success", marker_path=marker_path,
     )
 
     assert result["status"] == "BLOCKED"
