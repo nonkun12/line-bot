@@ -76,9 +76,11 @@ def _load_one_provisional(path: Path) -> dict[str, Any]:
         ))
     ):
         raise ValueError("provisional_rea_evidence_invalid")
-    if row.get("recovery_ai", {}).get("recorded") is not False:
+    recovery = row.get("recovery_ai")
+    control_tower = row.get("control_tower")
+    if not isinstance(recovery, dict) or recovery.get("recorded") is not False:
         raise ValueError("recovery_ai_was_written_before_verification")
-    if row.get("control_tower", {}).get("recorded") is not False:
+    if not isinstance(control_tower, dict) or control_tower.get("recorded") is not False:
         raise ValueError("control_tower_was_written_before_verification")
     return row
 
