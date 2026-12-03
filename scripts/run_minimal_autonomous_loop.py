@@ -1659,7 +1659,7 @@ def main() -> int:
                 },
             }
             with args.results.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(result, ensure_ascii=False) + "\\n")
+                fh.write(json.dumps(result, ensure_ascii=False) + "\n")
                 fh.flush()
                 os.fsync(fh.fileno())
             marker_path = Path(os.environ.get(
@@ -1672,7 +1672,7 @@ def main() -> int:
                 "base_sha": base_sha,
                 "produced_sha": produced_sha,
                 "finalization_state": "PROVISIONAL",
-            }, sort_keys=True) + "\\n", encoding="utf-8")
+            }, sort_keys=True) + "\n", encoding="utf-8")
             print(
                 f"MINIMAL_LOOP=PROVISIONAL task={task['id']} "
                 "reason=awaiting_exact_independent_verification",
