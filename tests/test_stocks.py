@@ -236,3 +236,14 @@ def test_safe_stock_quote_normalizes_and_rejects_invalid_provider_responses():
     empty = FakeProvider(result=valid)
     assert safe_stock_quote(empty, "   ") is None
     assert empty.requested == []
+
+
+def test_safe_stock_quote_accepts_zero_price():
+    class FakeProvider:
+        def get_quote(self, ticker):
+            assert ticker == "7203.T"
+            return StockQuote(ticker="7203.T", price=0.0, currency="JPY")
+
+    quote = safe_stock_quote(FakeProvider(), "7203")
+
+    assert quote == StockQuote(ticker="7203.T", price=0.0, currency="JPY")
