@@ -24,7 +24,6 @@ permissions:
 concurrency:
   group: distributed-autonomous-loop
   cancel-in-progress: false
-  queue: max
 
 jobs:
   register-review-only:
