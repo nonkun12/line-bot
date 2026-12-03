@@ -519,3 +519,29 @@ def test_forged_model_provider_block_is_counted_as_failure(tmp_path):
     assert outcome["recorded"] is True
     assert outcome["decision"]["action"] in {"REPAIR_ONCE", "HOLD"}
     assert RecoveryStore(path).task_status("task-forged-provider-gate")["consecutive_failures"] == 1
+
+
+
+def test_deferred_independent_verification_does_not_mutate_recovery_store(tmp_path):
+    path = tmp_path / "recovery.json"
+    store = RecoveryStore(path)
+    store.record_failure("task-a", "timeout")
+    before = path.read_bytes()
+    result = record_loop_outcome(path, {
+        "task_id": "task-a", "status": "BLOCKED", "exit_code": 1,
+        "failure_reason": "rea_artifact_hold",
+        "base_sha": "a" * 40, "produced_sha": "b" * 40, "run_nonce": "c" * 32,
+        "rea_artifact": {"status": "HOLD", "reason_code": "verification_incomplete"},
+    }, defer_persistence=True)
+    assert result["recorded"] is False
+    assert result["status"] == "PENDING_VERIFICATION"
+    assert path.read_bytes() == before
+    assert store.task_status("task-a")["consecutive_failures"] == 1
+
+
+def test_deferred_persistence_rejects_non_provisional_result(tmp_path):
+    with pytest.raises(ValueError, match="exact provisional REA candidate"):
+        record_loop_outcome(tmp_path / "recovery.json", {
+            "task_id": "task-a", "status": "FAIL", "exit_code": 1,
+            "failure_reason": "task_runtime_failed",
+        }, defer_persistence=True)
