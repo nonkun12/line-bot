@@ -420,6 +420,7 @@ def test_explicitly_review_only_issue_cannot_enter_queue_despite_execution_label
         "review-only-with-approval-label",
         labels=("autonomous-task-candidate", "autonomous-task-execution-approved"),
     )
+    candidate["number"] = 1122
     candidate["body"] = (
         "このIssueは候補の記録です。"
         + review_only_marker
