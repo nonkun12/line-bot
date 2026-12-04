@@ -60,7 +60,7 @@
   "recovery_ai": {
     "checkpoint": null,
     "schema_version": 1,
-    "state_updated_at": "2026-12-01T08:44:31.460319+00:00",
+    "state_updated_at": "2026-12-04T08:21:39.460563+00:00",
     "tasks": {
       "ai-speaker-empty-transcript-no-brain-call": {
         "consecutive_failures": 0,
@@ -805,7 +805,7 @@
         "updated_at": "2026-11-24T14:22:35.202390+00:00"
       },
       "review-coverage-gap-4d4b38db3b": {
-        "consecutive_failures": 1,
+        "consecutive_failures": 0,
         "fingerprints": [
           "a1744bba76cf8618ac0d8c7388de259be092fcaed2acea1b8b95a8fb01872794",
           "a1744bba76cf8618ac0d8c7388de259be092fcaed2acea1b8b95a8fb01872794",
@@ -813,15 +813,15 @@
           "14431552ece9e30ceb76ba37146b9393916826fa4da732e3f3c05c6b0f1e383f",
           "14431552ece9e30ceb76ba37146b9393916826fa4da732e3f3c05c6b0f1e383f"
         ],
-        "held": true,
+        "held": false,
         "hold_category": "invalid_evidence",
         "hold_reason": "non_repairable_failure",
         "last_category": "invalid_evidence",
         "last_decision_action": "HOLD",
         "last_decision_reason": "non_repairable_failure",
         "last_fingerprint": "14431552ece9e30ceb76ba37146b9393916826fa4da732e3f3c05c6b0f1e383f",
-        "resume_requires_review": false,
-        "resumed_at": "2026-12-01T08:42:48.195429+00:00",
+        "resume_requires_review": true,
+        "resumed_at": "2026-12-04T08:21:39.460550+00:00",
         "same_fingerprint_attempts": 2,
         "updated_at": "2026-12-01T08:44:18.660228+00:00"
       },
