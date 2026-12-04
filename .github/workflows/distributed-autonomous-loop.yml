@@ -271,6 +271,8 @@ jobs:
               *)
                 if [[ "${COMMENT_BODY}" =~ ^/distributed-loop[[:space:]]task_id=([a-z0-9][a-z0-9._-]{2,99})$ ]]; then
                   expected="1"
+                elif [[ "${COMMENT_BODY}" =~ ^/distributed-loop[[:space:]]execute_task_id=([a-z0-9][a-z0-9._-]{2,99})[[:space:]]confirm_execution=true[[:space:]]reviewed=true$ ]]; then
+                  expected="1"
                 elif [[ "${COMMENT_BODY}" =~ ^/distributed-loop[[:space:]]resume_task_id=([A-Za-z0-9._-]{1,100})[[:space:]]confirm_cause_fixed=true[[:space:]]reviewed=true$ ]]; then
                   expected="1"
                 else
