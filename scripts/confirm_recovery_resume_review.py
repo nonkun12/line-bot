@@ -61,7 +61,7 @@ def confirm_in_durable_state(
 
     recovery_record = recovery["tasks"].get(task_id)
     if not isinstance(recovery_record, dict):
-        raise RecoveryStateError("task must be explicitly resumed before review")
+        raise ValueError("task must be explicitly resumed before review")
     if goal_record is not None and goal_record.get("status") == "PENDING":
         if (recovery_record.get("held") is not False
                 or recovery_record.get("resume_requires_review") is not False
