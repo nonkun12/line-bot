@@ -36,6 +36,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+          # Keep CI's FastAPI test client compatible with the pinned Starlette
+          # dependency while leaving production dependency policy unchanged.
+          pip install 'fastapi<0.116'
 
       - name: Verify production pytest sandbox boundary
         shell: bash
