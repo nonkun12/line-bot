@@ -65,7 +65,10 @@ def test_loop_v3_scheduler_is_the_only_active_30_minute_dispatcher():
     scheduler = ROOT / ".github" / "workflows" / "distributed-loop-v3-30m-scheduler.yml"
     text = scheduler.read_text(encoding="utf-8")
     event_block = text.split("on:", 1)[1].split("permissions:", 1)[0]
-    assert '    - cron: "13,43 * * * *"' in event_block
+    assert '    - cron: "13,28,43,58 * * * *"' in event_block
+    assert "Enforce 25-minute scheduler dispatch cooldown" in text
+    assert "SKIPPED_RECENT_SCHEDULER_RUN" in text
+    assert "steps.cooldown.outputs.dispatch == 'true'" in text
     assert "workflow_dispatch:" in event_block
     assert "if: github.run_id == '0'" not in text
     assert "gh workflow run distributed-autonomous-loop.yml" in text
