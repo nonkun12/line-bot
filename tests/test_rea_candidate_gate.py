@@ -142,7 +142,10 @@ def test_approval_summary_is_sanitized():
     assert result is not None
     assert "secret" not in result
     assert "token" not in result["consumption"]
-    assert result["consumption"]["marker_sha"] == BASEdef test_provisional_candidate_does_not_require_early_recovery_or_control_tower_writes():
+    assert result["consumption"]["marker_sha"] == BASE
+
+
+def test_provisional_candidate_does_not_require_early_recovery_or_control_tower_writes():
     rows, queue, catalog = valid_inputs()
     row = rows[0]
     row["finalization_state"] = "PROVISIONAL"
