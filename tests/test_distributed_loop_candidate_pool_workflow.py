@@ -221,3 +221,72 @@ def test_workflow_does_not_silently_fallback_when_task_ran_but_readback_is_missi
     )
     assert result.returncode != 0
     assert "Recovery AI read-back is missing after an attempted task" in result.stdout
+
+
+def test_workflow_loads_durable_state_read_only_for_verified_no_change_task(tmp_path):
+    state = {
+        "self_improvement_history": sanitize_records([
+            {"kind": "failure", "task_id": "safe-task-no-change", "detail": "raw failure detail"}
+        ])
+    }
+    encoded = base64.b64encode(json.dumps(state).encode("utf-8")).decode("ascii")
+    content_file = tmp_path / "state-content.txt"
+    content_file.write_text(encoded, encoding="ascii")
+    gh_log = tmp_path / "gh.log"
+    mock_bin = tmp_path / "bin"
+    mock_bin.mkdir()
+    gh = mock_bin / "gh"
+    gh.write_text(
+        "#!/bin/sh\\n"
+        "printf '%s\\\\n' \\"$*\\" >> \\"$MOCK_GH_LOG\\"\\n"
+        "cat \\"$MOCK_GH_CONTENT\\"\\n",
+        encoding="utf-8",
+    )
+    gh.chmod(0o755)
+
+    result_file = tmp_path / "minimal-autonomous-loop.jsonl"
+    result_file.write_text(json.dumps({
+        "status": "NO_CHANGE",
+        "base_sha": "a" * 40,
+        "produced_sha": "a" * 40,
+    }) + "\\n", encoding="utf-8")
+    readback = tmp_path / "recovery-ai-state-readback.json"
+    store = tmp_path / "artifacts" / "candidates.jsonl"
+    summary = tmp_path / "artifacts" / "summary.md"
+    gh_log = tmp_path / "gh.log"
+
+    script = _candidate_pool_step()
+    replacements = {
+        "/tmp/recovery-ai-state-readback.json": str(readback),
+        "/tmp/minimal-autonomous-loop.jsonl": str(result_file),
+        "/tmp/autonomous-loop-not-run": str(tmp_path / "not-run"),
+        "/tmp/autonomous-loop-held-tasks": str(tmp_path / "held-tasks"),
+        "/tmp/catalog-exhaustion-report.json": str(tmp_path / "missing-catalog-report.json"),
+        "artifacts/self-improvement-candidates/candidates.jsonl": str(store),
+        "artifacts/self-improvement-candidates/summary.md": str(summary),
+    }
+    for original, replacement in replacements.items():
+        script = script.replace(original, replacement)
+
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT)
+    env["PATH"] = str(mock_bin) + os.pathsep + env.get("PATH", "")
+    env["GITHUB_REPOSITORY"] = "nonkun12/line-bot"
+    env["GH_TOKEN"] = "test-token"
+    env["RUN_TASK_CONCLUSION"] = "success"
+    env["MOCK_GH_LOG"] = str(gh_log)
+    env["MOCK_GH_CONTENT"] = str(content_file)
+    result = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", script],
+        cwd=ROOT,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "Only verified NO_CHANGE task evidence" in result.stdout
+    assert readback.exists()
+    assert json.loads(readback.read_text(encoding="utf-8")) == state
+    assert "contents/.autonomous-loop-state.json?ref=autonomous-loop-state" in gh_log.read_text(encoding="utf-8")
