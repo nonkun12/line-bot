@@ -1,0 +1,151 @@
+import copy
+
+import pytest
+
+from scripts.verify_recovery_resume_evidence import validate_resume_evidence
+
+
+TASK_ID = "task-refill-cli-test-20261102"
+REPAIR_SHA = "a" * 40
+FINGERPRINT = "b" * 64
+
+
+def _valid_inputs():
+    return {
+        "task_id": TASK_ID,
+        "repair_sha": REPAIR_SHA,
+        "failure_run_id": 101,
+        "pytest_run_id": 102,
+        "rea_run_id": 103,
+        "confirm_cause_fixed": True,
+        "durable_state": {
+            "recovery_ai": {
+                "tasks": {
+                    TASK_ID: {
+                        "held": False,
+                        "resume_requires_review": True,
+                        "last_fingerprint": FINGERPRINT,
+                    }
+                }
+            }
+        },
+        "failure_run": {
+            "id": 101,
+            "path": ".github/workflows/distributed-autonomous-loop.yml",
+            "conclusion": "failure",
+            "repository": {"full_name": "nonkun12/line-bot"},
+            "head_sha": "c" * 40,
+        },
+        "failure_log": f"MINIMAL_LOOP:HALT task={TASK_ID} reason=recovery_ai_requires_hold",
+        "pytest_run": {
+            "id": 102,
+            "path": ".github/workflows/pytest.yml",
+            "conclusion": "success",
+            "repository": {"full_name": "nonkun12/line-bot"},
+            "head_sha": REPAIR_SHA,
+        },
+        "pytest_receipt": {
+            "schema_version": 1,
+            "receipt_type": "pytest_verification",
+            "run_id": 102,
+            "repository": "nonkun12/line-bot",
+            "workflow": "Pytest",
+            "workflow_ref": "nonkun12/line-bot/.github/workflows/pytest.yml@refs/heads/repair",
+            "verified_sha": REPAIR_SHA,
+            "test_outcome": "SUCCESS",
+            "job_outcome": "SUCCESS",
+            "test_success": True,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "recovery_ai_resume_authorized": False,
+            "merge_deploy_authorized": False,
+        },
+        "rea_run": {
+            "id": 103,
+            "path": ".github/workflows/rea-independent-verification.yml",
+            "conclusion": "success",
+            "repository": {"full_name": "nonkun12/line-bot"},
+            "head_sha": REPAIR_SHA,
+        },
+        "rea_receipt": {
+            "schema_version": 1,
+            "run_id": 103,
+            "verified_sha": REPAIR_SHA,
+            "test_outcome": "SUCCESS",
+            "identity_outcome": "SUCCESS",
+            "risk": "LOW",
+            "rea_finding_count": 0,
+            "rea_diff_sha256": "d" * 64,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "merge_deploy_authorized": False,
+        },
+    }
+
+
+def test_exact_task_failure_and_matching_test_rea_receipts_are_accepted():
+    result = validate_resume_evidence(**_valid_inputs())
+    assert result["status"] == "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW"
+    assert result["failure_fingerprint"] == FINGERPRINT
+    assert result["hold_clear_authorized"] is False
+    assert result["recovery_ai_resume_authorized"] is False
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "message"),
+    [
+        (("pytest_run", "head_sha"), "e" * 40, "commit SHA mismatch"),
+        (("pytest_run", "conclusion"), "failure", "conclusion"),
+        (("pytest_receipt", "run_id"), 999, "pytest receipt"),
+        (("pytest_receipt", "verified_sha"), "e" * 40, "pytest receipt"),
+        (("pytest_receipt", "test_success"), False, "pytest receipt"),
+        (("rea_run", "head_sha"), "e" * 40, "commit SHA mismatch"),
+        (("rea_receipt", "risk"), "UNKNOWN", "REA receipt"),
+        (("rea_receipt", "risk"), "HIGH", "REA receipt"),
+        (("rea_receipt", "test_outcome"), "FAILURE", "REA receipt"),
+        (("rea_receipt", "rea_finding_count"), -1, "REA receipt"),
+        (("rea_receipt", "execution_authorized"), True, "forbidden authority"),
+    ],
+)
+def test_mismatched_or_unsafe_evidence_is_rejected(path, value, message):
+    data = _valid_inputs()
+    data[path[0]][path[1]] = value
+    with pytest.raises(ValueError, match=message):
+        validate_resume_evidence(**data)
+
+
+def test_wrong_task_failure_log_is_rejected():
+    data = _valid_inputs()
+    data["failure_log"] = "MINIMAL_LOOP:HALT task=some-other-task"
+    with pytest.raises(ValueError, match="exact task halted"):
+        validate_resume_evidence(**data)
+
+
+def test_missing_human_confirmation_is_rejected():
+    data = _valid_inputs()
+    data["confirm_cause_fixed"] = False
+    with pytest.raises(ValueError, match="human confirmation"):
+        validate_resume_evidence(**data)
+
+
+def test_task_must_be_pending_post_resume_review():
+    data = _valid_inputs()
+    data["durable_state"]["recovery_ai"]["tasks"][TASK_ID]["resume_requires_review"] = False
+    with pytest.raises(ValueError, match="awaiting post-resume review"):
+        validate_resume_evidence(**data)
+
+
+def test_evidence_run_ids_must_be_distinct():
+    data = _valid_inputs()
+    data["rea_run_id"] = data["pytest_run_id"]
+    with pytest.raises(ValueError, match="distinct"):
+        validate_resume_evidence(**data)
+
+
+def test_missing_fingerprint_fails_closed():
+    data = _valid_inputs()
+    data["durable_state"]["recovery_ai"]["tasks"][TASK_ID]["last_fingerprint"] = ""
+    with pytest.raises(ValueError, match="fingerprint"):
+        validate_resume_evidence(**data)
