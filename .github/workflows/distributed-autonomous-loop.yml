@@ -1517,13 +1517,36 @@ jobs:
         run: |
           set -euo pipefail
           if [ ! -s /tmp/recovery-ai-state-readback.json ]; then
-            # A skipped task step means preflight failed before execution; this is not
-            # missing evidence from an attempted task. Candidate discovery stays read-only.
+            # A skipped/preflight-blocked task may use the existing durable state
+            # read-only. A completed NO_CHANGE task may do the same because it has
+            # no candidate-bearing state transition to persist.
             if [ "$RUN_TASK_CONCLUSION" != "skipped" ] && [ ! -f /tmp/autonomous-loop-not-run ] && [ ! -f /tmp/autonomous-loop-held-tasks ]; then
-              echo "::error::Recovery AI read-back is missing after an attempted task; refusing to generate an empty candidate pool."
-              exit 1
+              if [ -s /tmp/minimal-autonomous-loop.jsonl ] && python - <<'PY'
+          import json
+          from pathlib import Path
+
+          rows = [
+              json.loads(line)
+              for line in Path("/tmp/minimal-autonomous-loop.jsonl").read_text(encoding="utf-8").splitlines()
+              if line.strip()
+          ]
+          def is_verified_no_change(row):
+              if not isinstance(row, dict) or row.get("status") != "NO_CHANGE":
+                  return False
+              base_sha = row.get("base_sha")
+              return isinstance(base_sha, str) and bool(base_sha) and row.get("produced_sha") == base_sha
+
+          raise SystemExit(0 if rows and all(is_verified_no_change(row) for row in rows) else 1)
+          PY
+              then
+                echo "Only verified NO_CHANGE task evidence; loading existing durable state read-only for candidate discovery."
+              else
+                echo "::error::Recovery AI read-back is missing after a state-changing or unverified task; refusing candidate generation."
+                exit 1
+              fi
+            else
+              echo "No task executed; loading the existing durable state branch read-only for candidate discovery."
             fi
-            echo "No task executed; loading the existing durable state branch read-only for candidate discovery."
             gh api \
               "repos/${GITHUB_REPOSITORY}/contents/.autonomous-loop-state.json?ref=autonomous-loop-state" \
               --jq '.content' \
