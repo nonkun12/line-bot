@@ -279,6 +279,34 @@ def analyze(
             break
         depth += 1
 
+    candidate_plan_gaps = [
+        {
+            "candidate_id": item["id"],
+            "target_test": item["target_test"],
+            "source_function": item["source_function"],
+            "evidence": item["evidence"],
+            "runtime_plan_status": "MISSING",
+            "catalog_registration_status": "NOT_REGISTERED",
+            "execution_authorized": False,
+            "required_review": "human_review_runtime_plan_and_catalog_registration",
+        }
+        for item in candidates
+    ]
+    catalog_task_plan_gaps = [
+        {
+            "task_id": item["id"],
+            "allowed_paths": item.get("allowed_paths", [])
+            if isinstance(item.get("allowed_paths", []), list)
+            and all(isinstance(path, str) for path in item.get("allowed_paths", []))
+            else [],
+            "execution_approved": item.get("execution_approved") is True,
+            "runtime_plan_status": "MISSING",
+            "required_review": "human_review_runtime_plan_before_queue_admission",
+        }
+        for item in catalog["tasks"]
+        if item["id"] not in planned
+    ]
+
     return {
         "version": 1,
         "status": "REVIEW_REQUIRED" if candidates else "NO_SAFE_CANDIDATE",
@@ -287,6 +315,13 @@ def analyze(
         "candidates": candidates,
         "catalog_ids_without_runtime_plan": missing_plan,
         "runtime_plan_count": len(planned),
+        "runtime_plan_review": {
+            "candidate_plan_gaps": candidate_plan_gaps,
+            "catalog_task_plan_gaps": catalog_task_plan_gaps,
+            "review_only": True,
+            "queue_or_catalog_mutated": False,
+            "execution_authorized": False,
+        },
         "discovery_diagnostics": {
             "allowlisted_target_pair_count": len(TARGETS),
             "scanned_target_pair_count": scanned_target_pairs,
