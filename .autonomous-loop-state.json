@@ -138,7 +138,7 @@
   "recovery_ai": {
     "checkpoint": null,
     "schema_version": 1,
-    "state_updated_at": "2026-12-04T08:26:10.490342+00:00",
+    "state_updated_at": "2026-12-04T08:30:22.887799+00:00",
     "tasks": {
       "ai-speaker-empty-transcript-no-brain-call": {
         "consecutive_failures": 0,
@@ -898,9 +898,9 @@
         "last_decision_action": "HOLD",
         "last_decision_reason": "non_repairable_failure",
         "last_fingerprint": "14431552ece9e30ceb76ba37146b9393916826fa4da732e3f3c05c6b0f1e383f",
-        "resume_requires_review": false,
+        "resume_requires_review": true,
         "resume_reviewed_at": "2026-12-04T08:26:10.490324+00:00",
-        "resumed_at": "2026-12-04T08:21:39.460550+00:00",
+        "resumed_at": "2026-12-04T08:30:22.887788+00:00",
         "same_fingerprint_attempts": 2,
         "updated_at": "2026-12-01T08:44:18.660228+00:00"
       },
