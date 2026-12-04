@@ -43,6 +43,21 @@ def test_analyzer_emits_review_only_candidate_without_mutating_inputs(tmp_path: 
     assert candidate["fingerprint"]
     assert report["safety"]["candidates_executable"] is False
     assert report["catalog_ids_without_runtime_plan"] == []
+    review = report["runtime_plan_review"]
+    assert review["candidate_plan_gaps"] == [{
+        "candidate_id": candidate["id"],
+        "target_test": "tests/test_agent_runtime.py",
+        "source_function": "uncovered_boundary",
+        "evidence": "core/agent_runtime.py:1",
+        "runtime_plan_status": "MISSING",
+        "catalog_registration_status": "NOT_REGISTERED",
+        "execution_authorized": False,
+        "required_review": "human_review_runtime_plan_and_catalog_registration",
+    }]
+    assert review["catalog_task_plan_gaps"] == []
+    assert review["review_only"] is True
+    assert review["queue_or_catalog_mutated"] is False
+    assert review["execution_authorized"] is False
     diagnostics = report["discovery_diagnostics"]
     assert diagnostics["scanned_target_pair_count"] == 1
     assert diagnostics["missing_target_pair_count"] == diagnostics["allowlisted_target_pair_count"] - 1
@@ -75,6 +90,15 @@ def test_analyzer_reports_catalog_ids_without_plan_and_excludes_held_or_complete
     assert all(c["id"] != candidate_id for c in held_report["candidates"])
     assert held_report["candidate_count"] == 0
     assert held_report["catalog_ids_without_runtime_plan"] == ["missing-plan"]
+    plan_gaps = held_report["runtime_plan_review"]["catalog_task_plan_gaps"]
+    assert plan_gaps == [{
+        "task_id": "missing-plan",
+        "allowed_paths": [],
+        "execution_approved": False,
+        "runtime_plan_status": "MISSING",
+        "required_review": "human_review_runtime_plan_before_queue_admission",
+    }]
+    assert held_report["runtime_plan_review"]["execution_authorized"] is False
 
 
 def test_analyzer_skips_already_issued_candidates_and_fills_next_batch(tmp_path: Path):
