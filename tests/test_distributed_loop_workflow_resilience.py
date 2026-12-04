@@ -35,3 +35,11 @@ def test_goal_runtime_bridge_sets_pythonpath_for_scripts_package_imports():
     assert "python scripts/goal_runtime_bridge.py" not in text.replace(
         "PYTHONPATH=. python scripts/goal_runtime_bridge.py", ""
     )
+
+
+def test_exact_task_comment_dispatch_is_bounded_and_preserves_task_identity():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert "startsWith(github.event.comment.body, '/distributed-loop task_id=')" in text
+    assert r"^/distributed-loop[[:space:]]task_id=([a-z0-9][a-z0-9._-]{2,99})$" in text
+    assert 'SELECTED_TASK_ID="${BASH_REMATCH[1]}"' in text
+    assert 'refill_args+=(--task-id "$SELECTED_TASK_ID")' in text
