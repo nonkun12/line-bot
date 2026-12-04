@@ -54,7 +54,8 @@
     "review-agent-runtime-handoff-accessors-20261030",
     "creator-critic-history-missing-file-empty-state-regression",
     "catalog-exhaustion-adapter-deduplicates-duplicate-findings-20261031",
-    "catalog-exhaustion-analyzer-cli-test-20261102"
+    "catalog-exhaustion-analyzer-cli-test-20261102",
+    "queue-progress-rejects-whitespace-only-task-id-20261204"
   ],
   "recovery_ai": {
     "checkpoint": null,
