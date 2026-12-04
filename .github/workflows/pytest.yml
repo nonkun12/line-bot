@@ -27,8 +27,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout exact tested commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -81,7 +83,7 @@ jobs:
           RECEIPT_REPOSITORY: ${{ github.repository }}
           RECEIPT_WORKFLOW: ${{ github.workflow }}
           RECEIPT_WORKFLOW_REF: ${{ github.workflow_ref }}
-          RECEIPT_SHA: ${{ github.sha }}
+          RECEIPT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           RECEIPT_TEST_OUTCOME: ${{ steps.pytest.outcome }}
           RECEIPT_JOB_OUTCOME: ${{ job.status }}
         run: |
