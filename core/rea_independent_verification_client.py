@@ -160,14 +160,52 @@ def load_independent_verification_for_sha(
                 return None, metadata
 
         with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
-            names = [name for name in bundle.namelist() if not name.endswith("/")]
-            if names != ["rea-independent-verification.json"]:
+            allowed_names = {
+                "rea-independent-verification.json",
+                "rea-diff-scan.json",
+            }
+            names = [item.filename for item in bundle.infolist() if not item.is_dir()]
+            # Require exactly one of each expected file. Reject duplicates,
+            # path-prefixed entries, and all unexpected content.
+            if len(names) != 2 or set(names) != allowed_names:
                 return None, metadata
-            info = bundle.getinfo(names[0])
-            if info.file_size > MAX_RECEIPT_BYTES:
+            if any(name.count("/") or name.count("\\\\") for name in names):
                 return None, metadata
-            receipt = json.loads(bundle.read(info).decode("utf-8"))
-        if not isinstance(receipt, dict):
+            receipt_info = bundle.getinfo("rea-independent-verification.json")
+            scan_info = bundle.getinfo("rea-diff-scan.json")
+            if receipt_info.file_size > MAX_RECEIPT_BYTES or scan_info.file_size > MAX_RECEIPT_BYTES:
+                return None, metadata
+            receipt = json.loads(bundle.read(receipt_info).decode("utf-8"))
+            diff_scan = json.loads(bundle.read(scan_info).decode("utf-8"))
+        if not isinstance(receipt, dict) or not isinstance(diff_scan, dict):
+            return None, metadata
+        # Bind the scanner report to the exact receipt and trusted run.
+        if (
+            diff_scan.get("schema_version") != 1
+            or diff_scan.get("scanner") != "rea-readonly-diff"
+            or diff_scan.get("complete") is not True
+            or diff_scan.get("target_sha") != expected_sha
+            or diff_scan.get("base_sha") != receipt.get("base_sha")
+            or not isinstance(diff_scan.get("diff_sha256"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", diff_scan["diff_sha256"])
+            or receipt.get("rea_diff_sha256") != diff_scan.get("diff_sha256")
+            or receipt.get("rea_finding_count") != diff_scan.get("findings_count")
+            or not isinstance(diff_scan.get("findings"), list)
+            or len(diff_scan["findings"]) != diff_scan.get("findings_count")
+        ):
+            return None, metadata
+        findings = diff_scan["findings"]
+        if any(not isinstance(item, dict) for item in findings):
+            return None, metadata
+        severities = [item.get("severity") for item in findings]
+        if any(value not in {"LOW", "MEDIUM", "HIGH", "CRITICAL"} for value in severities):
+            return None, metadata
+        expected_risk = (
+            "CRITICAL" if "CRITICAL" in severities else
+            "HIGH" if "HIGH" in severities else
+            "MEDIUM" if "MEDIUM" in severities else "LOW"
+        )
+        if receipt.get("risk") != expected_risk or diff_scan.get("status") not in {"PASS", "FINDINGS"}:
             return None, metadata
         evaluated = evaluate_independent_verification_receipt(
             receipt, metadata, expected_sha=expected_sha
