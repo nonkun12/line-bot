@@ -446,6 +446,37 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
             "changes": [{"file": chosen, "old": anchor, "new": replacement}],
         }, None
 
+    if task_id == "queue-progress-rejects-whitespace-only-task-id-20261204" and chosen == "tests/test_distributed_loop_queue_progress.py":
+        target = worker.ROOT / chosen
+        source = target.read_text(encoding="utf-8")
+        name = "test_progress_rejects_whitespace_only_queue_task_id"
+        if f"def {name}(" in source:
+            return {"no_change": True, "source": "deterministic_autonomous_task"}, None
+        anchor = "def test_progress_rejects_duplicate_queue_ids(tmp_path: Path):\\n"
+        if source.count(anchor) != 1:
+            return None, "deterministic_anchor_not_unique:queue_whitespace_id"
+        addition = (
+            "def test_progress_rejects_whitespace_only_queue_task_id(tmp_path: Path):\\n"
+            '    queue = tmp_path / "queue.json"\\n'
+            '    queue.write_text(json.dumps({"tasks": [{"id": "   "}]}), encoding="utf-8")\\n'
+            '    with pytest.raises(ValueError, match="invalid runtime queue task ID"):\\n'
+            '        calculate_progress(queue, tmp_path / "missing-state.json", tmp_path / "missing-results.jsonl")\\n'
+            "\\n\\n"
+        )
+        replacement = addition + anchor
+        if len(anchor) > 1200 or len(replacement) > 1800:
+            return None, "deterministic_plan_too_large:queue_whitespace_id"
+        candidate = source.replace(anchor, replacement, 1)
+        try:
+            compile(candidate, chosen, "exec")
+        except (SyntaxError, IndentationError) as exc:
+            return None, f"deterministic_plan_invalid:{type(exc).__name__}:{exc.msg}"
+        return {
+            "no_change": False,
+            "source": "deterministic_autonomous_task",
+            "changes": [{"file": chosen, "old": anchor, "new": replacement}],
+        }, None
+
     if task_id == "scheduler-dispatch-missing-event-file-fail-closed-20261127" and chosen == "tests/test_run_guarded_runtime.py":
         target = worker.ROOT / chosen
         source = target.read_text(encoding="utf-8")

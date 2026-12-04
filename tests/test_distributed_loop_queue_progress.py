@@ -41,6 +41,13 @@ def test_progress_does_not_double_count_run_task_already_in_state(tmp_path: Path
     assert calculate_progress(queue, state, results) == {"queue_total": 1, "queue_completed": 1}
 
 
+def test_progress_rejects_whitespace_only_queue_task_id(tmp_path: Path):
+    queue = tmp_path / "queue.json"
+    queue.write_text(json.dumps({"tasks": [{"id": "   "}]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid runtime queue task ID"):
+        calculate_progress(queue, tmp_path / "missing-state.json", tmp_path / "missing-results.jsonl")
+
+
 def test_progress_rejects_duplicate_queue_ids(tmp_path: Path):
     queue = tmp_path / "queue.json"
     queue.write_text(json.dumps({"tasks": [{"id": "task-1"}, {"id": "task-1"}]}), encoding="utf-8")
