@@ -19,6 +19,9 @@ def _archive():
         "verified_sha": SHA,
         "base_sha": "b" * 40,
         "test_outcome": "SUCCESS",
+        "risk": "LOW",
+        "rea_finding_count": 0,
+        "rea_diff_sha256": "c" * 64,
         "identity_outcome": "SUCCESS",
         "execution_authorized": False,
         "patch_authorized": False,
@@ -26,8 +29,20 @@ def _archive():
         "merge_deploy_authorized": False,
     }
     buffer = io.BytesIO()
+    diff_scan = {
+        "schema_version": 1,
+        "scanner": "rea-readonly-diff",
+        "status": "PASS",
+        "complete": True,
+        "base_sha": "b" * 40,
+        "target_sha": SHA,
+        "diff_sha256": "c" * 64,
+        "findings_count": 0,
+        "findings": [],
+    }
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("rea-independent-verification.json", json.dumps(receipt))
+        archive.writestr("rea-diff-scan.json", json.dumps(diff_scan))
     return buffer.getvalue()
 
 
