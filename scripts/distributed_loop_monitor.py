@@ -104,7 +104,7 @@ def evaluate_schedule_slots(
     loops = [r for r in runs if r.get("workflow_id") == loop_id]
     decisions = scheduler_decisions if isinstance(scheduler_decisions, dict) else {}
     cursor = now.replace(second=0, microsecond=0)
-    cursor -= timedelta(minutes=(cursor.minute - 13) % 30)
+    cursor -= timedelta(minutes=cursor.minute % 5)
     # A newly installed scheduler cannot be expected to have run in slots before
     # its first observed scheduled execution. Keep the full 24h BLOCKED window
     # when no scheduled execution has ever been observed.
@@ -116,11 +116,11 @@ def evaluate_schedule_slots(
     window_start = now - timedelta(hours=24)
     if schedule_starts:
         first_slot = min(schedule_starts).replace(second=0, microsecond=0)
-        first_slot -= timedelta(minutes=(first_slot.minute - 13) % 30)
+        first_slot -= timedelta(minutes=first_slot.minute % 5)
         window_start = max(window_start, first_slot)
     missing, pending, confirmed, safe_skips, held_slots = [], [], [], [], []
     allowed = {
-        "DISPATCHED", "SKIPPED_ACTIVE_LOOP", "SKIPPED_KILL_SWITCH",
+        "DISPATCHED", "SKIPPED_ACTIVE_LOOP", "SKIPPED_RECENT_SCHEDULER_RUN", "SKIPPED_KILL_SWITCH",
         "SKIPPED_BILLING_GUARD", "SKIPPED_GLOBAL_HOLD_ACTIVE",
         "SKIPPED_GLOBAL_HOLD_UNVERIFIED", "SKIPPED_GLOBAL_HOLD_UNREADABLE",
         "DISPATCH_UNCONFIRMED",
@@ -152,7 +152,7 @@ def evaluate_schedule_slots(
                         "status": "LEGACY_UNVERIFIED" if envelope is None else ("DECISION_ARTIFACT_INVALID" if envelope.get("artifact_status") == "invalid" else "DECISION_ARTIFACT_UNAVAILABLE"),
                         "scheduler_run_id": scheduler.get("id"),
                     })
-                    cursor -= timedelta(minutes=30)
+                    cursor -= timedelta(minutes=5)
                     continue
                 record = envelope.get("record")
                 decision = record.get("decision") if isinstance(record, dict) else None
@@ -321,6 +321,30 @@ def evaluate_schedule_slots(
                         "slot": cursor.isoformat(), "status": "GLOBAL_HOLD_UNVERIFIED",
                         "scheduler_run_id": scheduler.get("id"),
                     })
+                elif decision == "SKIPPED_RECENT_SCHEDULER_RUN":
+                    recent_id = str(record.get("recent_scheduler_run_id") or "")
+                    recent_run = next((r for r in schedulers if str(r.get("id", "")) == recent_id and r.get("event") == "schedule"), None)
+                    recent_created = parse_utc(recent_run.get("created_at")) if recent_run else None
+                    recorded_recent_created = parse_utc(record.get("recent_scheduler_created_at"))
+                    current_created = parse_utc(scheduler.get("created_at"))
+                    cooldown_valid = (
+                        bool(recent_id) and recent_run is not None
+                        and recent_created is not None and recorded_recent_created == recent_created
+                        and current_created is not None
+                        and timedelta(0) <= current_created - recent_created <= timedelta(minutes=25)
+                        and recent_created < current_created
+                    )
+                    if cooldown_valid:
+                        safe_skips.append({
+                            "slot": cursor.isoformat(), "scheduler_run_id": scheduler.get("id"),
+                            "decision": decision, "recent_scheduler_run_id": recent_id,
+                        })
+                    else:
+                        missing.append({
+                            "slot": cursor.isoformat(), "status": "UNVERIFIED_RECENT_SCHEDULER_SKIP",
+                            "scheduler_run_id": scheduler.get("id"),
+                            "recent_scheduler_run_id": recent_id or None,
+                        })
                 else:
                     missing.append({
                         "slot": cursor.isoformat(), "status": "UNSUPPORTED_DECISION",
@@ -338,7 +362,7 @@ def evaluate_schedule_slots(
         "missing_slots": missing,
         "pending_slots": pending,
         "grace_minutes": grace_minutes,
-        "detail": "30-minute scheduler slots verified against run-ID-bound decision artifacts",
+        "detail": "Five-minute scheduler retry slots verified against run-ID-bound decision artifacts; dispatch cooldown skips require a matching prior scheduler run within 25 minutes",
     }
 
 def evaluate(
