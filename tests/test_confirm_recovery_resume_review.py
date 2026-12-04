@@ -154,6 +154,7 @@ def test_main_passes_cli_paths_and_task_id_to_confirmation(
     def capture_confirmation(state_path, received_task_id, recovery_state_path=None, catalog_path=None):
         called["state_path"] = state_path
         called["task_id"] = received_task_id
+        called["catalog_path"] = catalog_path
         called["recovery_state_path"] = recovery_state_path
         called["catalog_path"] = catalog_path
 
@@ -164,6 +165,7 @@ def test_main_passes_cli_paths_and_task_id_to_confirmation(
             "confirm_recovery_resume_review",
             "--state-file", str(state_file),
             "--task-id", task_id,
+            "--catalog-file", str(tmp_path / "catalog.json"),
         ],
     )
     monkeypatch.setattr(
@@ -175,6 +177,7 @@ def test_main_passes_cli_paths_and_task_id_to_confirmation(
     assert confirm_recovery_resume_review.main() == 0
     assert called["state_path"] == str(state_file)
     assert called["task_id"] == task_id
+    assert called["catalog_path"] == str(tmp_path / "catalog.json")
 
 
 def test_confirm_review_releases_only_exact_approved_goal_task_to_pending(tmp_path):
