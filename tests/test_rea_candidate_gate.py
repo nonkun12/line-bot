@@ -268,4 +268,4 @@ def test_provisional_candidate_rejects_any_early_recovery_or_control_tower_write
     )
 
     assert result["allowed"] is False
-    assert result["reason_code"] == "candidate_provisional_finalization_evidence_invalid"
+    assert result["reason_code"] == "candidate_preverification_state_was_persisted"
