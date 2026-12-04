@@ -143,3 +143,4 @@ def test_approval_summary_is_sanitized():
     assert "secret" not in result
     assert "token" not in result["consumption"]
     assert result["consumption"]["marker_sha"] == BASE
+"
