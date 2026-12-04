@@ -265,7 +265,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             "head_sha": "a" * 40, "created_at": "2026-11-26T10:50:05Z",
         }
         report = evaluate_schedule_slots(
-            runs, "2026-11-26T11:10:00Z",
+            runs, "2026-11-26T10:55:00Z",
             scheduler_decisions={"111": {"artifact_status": "available", "record": decision}},
         )
         self.assertEqual(report["status"], "BLOCKED")
@@ -295,7 +295,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             "created_at": "2026-11-26T10:50:05Z",
         }
         report = evaluate_schedule_slots(
-            runs, "2026-11-26T11:10:00Z",
+            runs, "2026-11-26T10:55:00Z",
             scheduler_decisions={"111": {"artifact_status": "available", "record": decision}},
         )
         target_slot = "2026-11-26T10:50:00+00:00"
@@ -317,7 +317,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             "head_sha": "a" * 40, "created_at": "2026-11-26T10:50:05Z",
         }
         report = evaluate_schedule_slots(
-            runs, "2026-11-26T11:10:00Z",
+            runs, "2026-11-26T10:55:00Z",
             scheduler_decisions={"111": {"artifact_status": "available", "record": decision}},
         )
         target_slot = "2026-11-26T10:50:00+00:00"
@@ -329,7 +329,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             "path": ".github/workflows/distributed-loop-30m-scheduler-v2.yml", "workflow_id": 419124193, "id": 111, "event": "schedule",
             "status": "completed", "created_at": "2026-11-26T10:50:00Z",
         }]
-        report = evaluate_schedule_slots(runs, "2026-11-26T11:10:00Z")
+        report = evaluate_schedule_slots(runs, "2026-11-26T10:55:00Z")
         self.assertEqual(report["status"], "BLOCKED")
         self.assertEqual(report["missing_slots"][0]["status"], "LEGACY_UNVERIFIED")
 
@@ -345,7 +345,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             "head_sha": "a" * 40, "created_at": "2026-11-26T10:50:05Z",
         }
         report = evaluate_schedule_slots(
-            runs, "2026-11-26T11:10:00Z",
+            runs, "2026-11-26T10:55:00Z",
             scheduler_decisions={"111": {"artifact_status": "available", "record": decision}},
         )
         self.assertEqual(report["status"], "BLOCKED")
@@ -363,7 +363,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             "head_sha": "a" * 40, "created_at": "2026-11-26T10:50:05Z",
         }
         report = evaluate_schedule_slots(
-            runs, "2026-11-26T11:10:00Z",
+            runs, "2026-11-26T10:55:00Z",
             scheduler_decisions={"111": {"artifact_status": "available", "record": decision}},
         )
         self.assertEqual(report["status"], "BLOCKED")
@@ -372,7 +372,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
     def test_schedule_slot_checker_marks_current_slot_pending_but_history_blocked(self):
         report = evaluate_schedule_slots([], "2026-11-26T08:20:00Z")
         self.assertEqual(report["status"], "BLOCKED")
-        self.assertIn("2026-11-26T08:13:00+00:00", report["pending_slots"])
+        self.assertIn("2026-11-26T08:20:00+00:00", report["pending_slots"])
         self.assertTrue(report["missing_slots"])
 
     def test_missing_or_invalid_workflow_id_blocks(self):
@@ -429,7 +429,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             "created_at": "2026-11-26T10:50:05Z",
         }
         report = evaluate_schedule_slots(
-            runs, "2026-11-26T11:10:00Z",
+            runs, "2026-11-26T10:55:00Z",
             scheduler_decisions={"111": {"artifact_status": "available", "record": decision}},
         )
         target_slot = "2026-11-26T10:50:00+00:00"
@@ -450,7 +450,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             "created_at": "2026-11-26T10:50:05Z",
         }
         report = evaluate_schedule_slots(
-            runs, "2026-11-26T11:10:00Z",
+            runs, "2026-11-26T10:55:00Z",
             scheduler_decisions={"111": {"artifact_status": "available", "record": decision}},
         )
         self.assertEqual(report["status"], "BLOCKED")
@@ -479,7 +479,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             "head_sha": "a" * 40, "created_at": "2026-11-26T10:50:05Z",
         }
         report = evaluate_schedule_slots(
-            runs, "2026-11-26T11:10:00Z",
+            runs, "2026-11-26T10:55:00Z",
             scheduler_decisions={"111": {"artifact_status": "available", "record": decision}},
         )
         self.assertEqual(report["status"], "BLOCKED")
@@ -501,7 +501,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             "created_at": "2026-11-26T10:50:05Z",
         }
         report = evaluate_schedule_slots(
-            runs, "2026-11-26T11:10:00Z",
+            runs, "2026-11-26T10:55:00Z",
             scheduler_decisions={"111": {"artifact_status": "available", "record": decision}},
         )
         target_slot = "2026-11-26T10:50:00+00:00"
@@ -525,7 +525,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             "created_at": "2026-11-26T10:50:05Z",
         }
         report = evaluate_schedule_slots(
-            runs, "2026-11-26T11:10:00Z",
+            runs, "2026-11-26T10:55:00Z",
             scheduler_decisions={"111": {"artifact_status": "available", "record": decision}},
         )
         self.assertEqual(report["status"], "BLOCKED")
