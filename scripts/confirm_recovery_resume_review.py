@@ -15,7 +15,7 @@ def confirm_in_durable_state(
     task_id: str,
     recovery_state_path: str | Path | None = None,
     catalog_path: str | Path | None = None,
-) -> None:
+) -> str:
     path = Path(state_path)
     try:
         state = json.loads(path.read_text(encoding="utf-8"))
@@ -53,11 +53,29 @@ def confirm_in_durable_state(
             catalog_matches = [item for item in catalog_tasks
                                if isinstance(item, dict) and item.get("id") == task_id] if isinstance(catalog_tasks, list) else []
             if (len(catalog_matches) != 1 or catalog_matches[0].get("execution_approved") is not True
-                    or goal_record.get("status") != "HELD"
+                    or goal_record.get("status") not in {"HELD", "PENDING"}
                     or goal_record.get("execution_authorized") is not True
                     or goal_record.get("instruction") != catalog_matches[0].get("instruction")
                     or goal_record.get("allowed_paths") != catalog_matches[0].get("allowed_paths")):
                 raise RecoveryStateError("Goal Autopilot task is not exactly approved for resume")
+
+    recovery_record = recovery["tasks"].get(task_id)
+    if not isinstance(recovery_record, dict):
+        raise RecoveryStateError("task must be explicitly resumed before review")
+    if goal_record is not None and goal_record.get("status") == "PENDING":
+        if (recovery_record.get("held") is not False
+                or recovery_record.get("resume_requires_review") is not False
+                or not isinstance(recovery_record.get("resume_reviewed_at"), str)
+                or not recovery_record.get("resume_reviewed_at")):
+            raise RecoveryStateError("Goal Autopilot PENDING task lacks confirmed Recovery review")
+        if recovery_state_path is not None:
+            try:
+                local_recovery = json.loads(Path(recovery_state_path).read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                raise RecoveryStateError("local Recovery AI state unreadable") from exc
+            if local_recovery != recovery:
+                raise RecoveryStateError("local and durable Recovery AI state mismatch")
+        return "ALREADY_CONFIRMED"
 
     path.parent.mkdir(parents=True, exist_ok=True)
     temp_recovery = None
@@ -149,11 +167,14 @@ def main() -> int:
     parser.add_argument("--catalog-file")
     args = parser.parse_args()
     try:
-        confirm_in_durable_state(args.state_file, args.task_id, args.recovery_state_file, getattr(args, "catalog_file", None))
+        result = confirm_in_durable_state(args.state_file, args.task_id, args.recovery_state_file, getattr(args, "catalog_file", None))
     except (RecoveryStateError, ValueError) as exc:
         print(f"Recovery AI resume review blocked: {type(exc).__name__}")
         return 1
-    print("Recovery AI resume review confirmed and durable read-back verified.")
+    if result == "ALREADY_CONFIRMED":
+        print("ALREADY_CONFIRMED: durable resume review was already confirmed; no state write.")
+    else:
+        print("Recovery AI resume review confirmed and durable read-back verified.")
     return 0
 
 
