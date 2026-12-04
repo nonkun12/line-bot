@@ -151,10 +151,11 @@ def test_main_passes_cli_paths_and_task_id_to_confirmation(
     task_id = "task-cli-review"
     called = {}
 
-    def capture_confirmation(state_path, received_task_id, recovery_state_path=None):
+    def capture_confirmation(state_path, received_task_id, recovery_state_path=None, catalog_path=None):
         called["state_path"] = state_path
         called["task_id"] = received_task_id
         called["recovery_state_path"] = recovery_state_path
+        called["catalog_path"] = catalog_path
 
     monkeypatch.setattr(
         sys,
