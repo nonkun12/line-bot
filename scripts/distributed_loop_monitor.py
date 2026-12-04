@@ -105,6 +105,13 @@ def evaluate_schedule_slots(
     decisions = scheduler_decisions if isinstance(scheduler_decisions, dict) else {}
     cursor = now.replace(second=0, microsecond=0)
     cursor -= timedelta(minutes=cursor.minute % 5)
+    # Preserve the legacy v2 scheduler's 30-minute cadence in historical fixtures;
+    # the v3 scheduler has an explicit five-minute retry cadence.
+    slot_interval_minutes = 5 if any(
+        run.get("path") == ".github/workflows/distributed-loop-v3-30m-scheduler.yml"
+        and run.get("event") == "schedule"
+        for run in schedulers
+    ) else 30
     # A newly installed scheduler cannot be expected to have run in slots before
     # its first observed scheduled execution. Keep the full 24h BLOCKED window
     # when no scheduled execution has ever been observed.
@@ -350,7 +357,7 @@ def evaluate_schedule_slots(
                         "slot": cursor.isoformat(), "status": "UNSUPPORTED_DECISION",
                         "scheduler_run_id": scheduler.get("id"),
                     })
-        cursor -= timedelta(minutes=30)
+        cursor -= timedelta(minutes=slot_interval_minutes)
 
     status = "BLOCKED" if missing else ("HOLD" if held_slots else ("PENDING" if pending else "PASS"))
     return {
