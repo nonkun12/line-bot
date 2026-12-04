@@ -1674,16 +1674,34 @@ jobs:
             completed="$(python -c 'import json; from pathlib import Path; print(sum(1 for line in Path("/tmp/minimal-autonomous-loop.jsonl").read_text(encoding="utf-8").splitlines() if line.strip() and isinstance((row := json.loads(line)), dict) and row.get("status") in {"PASS","NO_CHANGE"}))')"
           fi
           progress_output_file=/tmp/distributed-loop-queue-progress.out
-          rm -f "$progress_output_file"
+          progress_error_file=/tmp/distributed-loop-queue-progress.err
+          progress_queue="${AUTONOMOUS_LOOP_TASK_QUEUE:-.github/autonomous-loop-tasks.json}"
+          rm -f "$progress_output_file" "$progress_error_file"
           progress_exit=0
-          PYTHONPATH=. python scripts/distributed_loop_queue_progress.py \
-            --queue "${AUTONOMOUS_LOOP_TASK_QUEUE:-.github/autonomous-loop-tasks.json}" \
-            --state /tmp/autonomous-loop-state.json \
-            --results /tmp/minimal-autonomous-loop.jsonl >"$progress_output_file" 2>&1 || progress_exit=$?
+          progress_preflight_diagnostic=""
+          if ! command -v python >/dev/null 2>&1; then
+            progress_preflight_diagnostic="QUEUE_PROGRESS_BLOCKED: python_unavailable"
+          elif [ ! -f scripts/distributed_loop_queue_progress.py ]; then
+            progress_preflight_diagnostic="QUEUE_PROGRESS_BLOCKED: cli_script_missing"
+          elif [ ! -r "$progress_queue" ]; then
+            progress_preflight_diagnostic="QUEUE_PROGRESS_BLOCKED: queue_unreadable"
+          elif [ ! -r /tmp/autonomous-loop-state.json ]; then
+            progress_preflight_diagnostic="QUEUE_PROGRESS_BLOCKED: state_unreadable"
+          elif ! PYTHONPATH=. python -c 'import scripts.distributed_loop_queue_progress' >/dev/null 2>&1; then
+            progress_preflight_diagnostic="QUEUE_PROGRESS_BLOCKED: cli_import_failed"
+          fi
+          if [ -n "$progress_preflight_diagnostic" ]; then
+            printf '%s\\n' "$progress_preflight_diagnostic" > "$progress_output_file"
+            progress_exit=2
+          else
+            PYTHONPATH=. python scripts/distributed_loop_queue_progress.py \
+              --queue "$progress_queue" \
+              --state /tmp/autonomous-loop-state.json \
+              --results /tmp/minimal-autonomous-loop.jsonl \
+              >"$progress_output_file" 2>"$progress_error_file" || progress_exit=$?
+          fi
           if [ "$progress_exit" -ne 0 ]; then
-            # CLI failure and output-consumer failure are distinct. Preserve an
-            # allowlisted CLI diagnostic when present; never expose raw stderr.
-            progress_diagnostic="$(grep -E '^QUEUE_PROGRESS_BLOCKED: [A-Za-z][A-Za-z0-9_]*$' "$progress_output_file" | tail -n 1 || true)"
+            progress_diagnostic="$(grep -hE '^QUEUE_PROGRESS_BLOCKED: [A-Za-z][A-Za-z0-9_]*$' "$progress_output_file" "$progress_error_file" | tail -n 1 || true)"
             if [ -z "$progress_diagnostic" ]; then
               progress_diagnostic="QUEUE_PROGRESS_BLOCKED: cli_exit_${progress_exit}_no_diagnostic"
             fi
