@@ -23,11 +23,21 @@ def valid_inputs():
             "hold_clear_authorized": False, "merge_deploy_authorized": False,
         },
         "provisional": True,
+        "finalization_state": "PROVISIONAL",
+        "task_completed": False,
         "run_nonce": "9" * 32,
         "recovery_ai": {
-            "recorded": False, "status": "PENDING_VERIFICATION",
+            "recorded": False, "status": "PROVISIONAL",
+            "reason": "awaiting_exact_independent_verification",
         },
-        "control_tower": {"recorded": False},
+        "control_tower": {
+            "recorded": False,
+            "orchestration": {
+                "phase": "PROVISIONAL",
+                "allow_continue": False,
+                "repair_executed": False,
+            },
+        },
         "execution_approval": {
             "gate": "PASS", "execution_authorized": True, "scope": "execution",
             "actor": "nonkun12", "task_id": TASK, "base_sha": BASE,
@@ -103,7 +113,7 @@ def test_catalog_approval_and_exact_sha_are_mandatory():
 def test_candidate_requires_non_persistent_preverification_state():
     rows, _, _ = valid_inputs()
     rows[0]["recovery_ai"]["recorded"] = True
-    assert validate(rows=rows)["reason_code"] == "candidate_preverification_state_was_persisted"
+    assert validate(rows=rows)["reason_code"] == "candidate_provisional_finalization_evidence_invalid"
     rows, _, _ = valid_inputs()
     rows[0]["control_tower"]["recorded"] = True
     assert validate(rows=rows)["reason_code"] == "candidate_preverification_state_was_persisted"
