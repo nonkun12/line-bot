@@ -363,14 +363,19 @@ def _verify_execution_approval(start_sha: str, instruction: str) -> dict[str, ob
         comment = event.get("comment") if isinstance(event, dict) else None
         body = comment.get("body", "") if isinstance(comment, dict) else ""
         match = re.fullmatch(
-            r"/distributed-loop resume_task_id=([A-Za-z0-9._-]{1,100}) confirm_cause_fixed=true reviewed=true",
+            r"/distributed-loop (?:resume_task_id=([A-Za-z0-9._-]{1,100}) confirm_cause_fixed=true|execute_task_id=([a-z0-9][a-z0-9._-]{2,99}) confirm_execution=true) reviewed=true",
             body if isinstance(body, str) else "",
+        )
+        approved_task_id = (
+            match.group(1) or match.group(2)
+            if match is not None
+            else None
         )
         approval_fields_valid = (
             isinstance(issue, dict)
             and isinstance(issue.get("pull_request"), dict)
             and match is not None
-            and match.group(1) == task_id
+            and approved_task_id == task_id
             and bool(allowed_paths_digest)
         )
     if (
