@@ -223,6 +223,7 @@ def test_workflow_does_not_silently_fallback_when_task_ran_but_readback_is_missi
     assert "Recovery AI read-back is missing after an attempted task" in result.stdout
 
 
+
 def test_workflow_loads_durable_state_read_only_for_verified_no_change_task(tmp_path):
     state = {
         "self_improvement_history": sanitize_records([
@@ -237,9 +238,9 @@ def test_workflow_loads_durable_state_read_only_for_verified_no_change_task(tmp_
     mock_bin.mkdir()
     gh = mock_bin / "gh"
     gh.write_text(
-        "#!/bin/sh\\n"
-        "printf '%s\\\\n' \\"$*\\" >> \\"$MOCK_GH_LOG\\"\\n"
-        "cat \\"$MOCK_GH_CONTENT\\"\\n",
+        "#!/bin/sh\n"
+        "printf '%s\\n' \"$*\" >> \"$MOCK_GH_LOG\"\n"
+        "cat \"$MOCK_GH_CONTENT\"\n",
         encoding="utf-8",
     )
     gh.chmod(0o755)
@@ -249,11 +250,10 @@ def test_workflow_loads_durable_state_read_only_for_verified_no_change_task(tmp_
         "status": "NO_CHANGE",
         "base_sha": "a" * 40,
         "produced_sha": "a" * 40,
-    }) + "\\n", encoding="utf-8")
+    }) + "\n", encoding="utf-8")
     readback = tmp_path / "recovery-ai-state-readback.json"
     store = tmp_path / "artifacts" / "candidates.jsonl"
     summary = tmp_path / "artifacts" / "summary.md"
-    gh_log = tmp_path / "gh.log"
 
     script = _candidate_pool_step()
     replacements = {
