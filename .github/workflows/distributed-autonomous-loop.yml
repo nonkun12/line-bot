@@ -1541,7 +1541,7 @@ jobs:
               then
                 echo "Only verified NO_CHANGE task evidence; loading existing durable state read-only for candidate discovery."
               else
-                echo "::error::Recovery AI read-back is missing after a state-changing or unverified task; refusing candidate generation."
+                echo "::error::Recovery AI read-back is missing after an attempted task with state-changing or unverified evidence; refusing candidate generation."
                 exit 1
               fi
             else
