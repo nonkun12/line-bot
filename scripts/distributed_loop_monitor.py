@@ -103,8 +103,6 @@ def evaluate_schedule_slots(
     schedulers = [r for r in runs if r.get("path") in scheduler_paths]
     loops = [r for r in runs if r.get("workflow_id") == loop_id]
     decisions = scheduler_decisions if isinstance(scheduler_decisions, dict) else {}
-    cursor = now.replace(second=0, microsecond=0)
-    cursor -= timedelta(minutes=cursor.minute % 5)
     # Preserve the legacy v2 scheduler's 30-minute cadence in historical fixtures;
     # the v3 scheduler has an explicit five-minute retry cadence.
     slot_interval_minutes = 5 if any(
@@ -112,6 +110,8 @@ def evaluate_schedule_slots(
         and run.get("event") == "schedule"
         for run in schedulers
     ) else 30
+    cursor = now.replace(second=0, microsecond=0)
+    cursor -= timedelta(minutes=cursor.minute % slot_interval_minutes)
     # A newly installed scheduler cannot be expected to have run in slots before
     # its first observed scheduled execution. Keep the full 24h BLOCKED window
     # when no scheduled execution has ever been observed.
@@ -123,7 +123,7 @@ def evaluate_schedule_slots(
     window_start = now - timedelta(hours=24)
     if schedule_starts:
         first_slot = min(schedule_starts).replace(second=0, microsecond=0)
-        first_slot -= timedelta(minutes=first_slot.minute % 5)
+        first_slot -= timedelta(minutes=first_slot.minute % slot_interval_minutes)
         window_start = max(window_start, first_slot)
     missing, pending, confirmed, safe_skips, held_slots = [], [], [], [], []
     allowed = {
@@ -159,7 +159,7 @@ def evaluate_schedule_slots(
                         "status": "LEGACY_UNVERIFIED" if envelope is None else ("DECISION_ARTIFACT_INVALID" if envelope.get("artifact_status") == "invalid" else "DECISION_ARTIFACT_UNAVAILABLE"),
                         "scheduler_run_id": scheduler.get("id"),
                     })
-                    cursor -= timedelta(minutes=5)
+                    cursor -= timedelta(minutes=slot_interval_minutes)
                     continue
                 record = envelope.get("record")
                 decision = record.get("decision") if isinstance(record, dict) else None
@@ -369,7 +369,7 @@ def evaluate_schedule_slots(
         "missing_slots": missing,
         "pending_slots": pending,
         "grace_minutes": grace_minutes,
-        "detail": "Five-minute scheduler retry slots verified against run-ID-bound decision artifacts; dispatch cooldown skips require a matching prior scheduler run within 25 minutes",
+        "detail": f"{slot_interval_minutes}-minute scheduler slots verified against run-ID-bound decision artifacts; dispatch cooldown skips require a matching prior scheduler run within 25 minutes",
     }
 
 def evaluate(
@@ -570,7 +570,7 @@ def evaluate(
         )
         checks["schedule_slot_coverage"] = slot_report
         if slot_report["status"] == "BLOCKED":
-            reasons.append("Expected 30-minute scheduler slot missing or scheduler decision evidence unverified")
+            reasons.append("Expected scheduler slot missing or scheduler decision evidence unverified")
         elif slot_report["status"] == "HOLD":
             reasons.append("HOLD: scheduler intentionally stopped by Global HOLD, kill switch, or billing guard")
 
@@ -629,7 +629,7 @@ def evaluate(
         "recovery_state_updated_at": recovery.get("state_updated_at") if isinstance(recovery, dict) else None,
         "recovery_state_age_seconds": recovery_age_seconds,
         "scheduled_at": None,
-        "schedule_expression": "13,43 * * * * (UTC)",
+        "schedule_expression": "*/5 * * * * (UTC)",
         "started_at": started_at,
         "completed_at": utc_now(),
         "status": status,
