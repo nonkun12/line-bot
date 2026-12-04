@@ -627,6 +627,26 @@ def test_execution_approval_rejects_mismatched_binding(tmp_path, monkeypatch, fi
             True,
         ),
         (
+            "/distributed-loop execute_task_id=bound-task confirm_execution=true reviewed=true",
+            True,
+        ),
+        (
+            "/distributed-loop execute_task_id=other-task confirm_execution=true reviewed=true",
+            True,
+        ),
+        (
+            "/distributed-loop execute_task_id=bound-task confirm_execution=true",
+            True,
+        ),
+        (
+            "/distributed-loop execute_task_id=bound-task confirm_execution=true reviewed=true",
+            False,
+        ),
+        (
+            "/distributed-loop task_id=bound-task",
+            True,
+        ),
+        (
             "/distributed-loop resume_task_id=other-task confirm_cause_fixed=true reviewed=true",
             True,
         ),
@@ -667,7 +687,14 @@ def test_single_comment_execution_approval_is_task_bound_and_requires_exact_pr_c
 
     evidence = guarded_runtime._verify_execution_approval(base_sha, instruction)
 
-    if comment_body.endswith("reviewed=true") and is_pull_request and "resume_task_id=bound-task " in comment_body:
+    if (
+        is_pull_request
+        and comment_body.endswith("reviewed=true")
+        and (
+            "resume_task_id=bound-task " in comment_body
+            or "execute_task_id=bound-task " in comment_body
+        )
+    ):
         assert evidence["gate"] == "PASS"
         assert evidence["execution_authorized"] is True
         assert evidence["task_id"] == "bound-task"

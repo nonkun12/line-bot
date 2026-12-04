@@ -403,8 +403,29 @@ def run(args: argparse.Namespace) -> int:
         str(results_path.with_name("rea-preflight-evaluations.jsonl")),
     ))
     rea_preflight = _record_preflight_rea(rea_path, os.environ.get("GITHUB_SHA", ""))
+    queue_data = read_json(queue_path)
+    raw_queue_tasks = queue_data.get("tasks")
+    if not isinstance(raw_queue_tasks, list):
+        raise ValueError("runtime_queue_tasks_invalid")
+    catalog_data = read_json(args.catalog)
+    raw_catalog_tasks = catalog_data.get("tasks")
+    if not isinstance(raw_catalog_tasks, list):
+        raise ValueError("runtime_catalog_tasks_invalid")
+    # Keep the exact selected task identity visible across the refill -> Goal bridge
+    # boundary. A silent exit-78 made a populated queue indistinguishable from an
+    # empty queue, so emit bounded counts and a reason without exposing instructions.
     authorized = _authorized_queue(queue_path, args.catalog, completed)
     if not authorized:
+        queued_ids = {item.get("id") for item in raw_queue_tasks if isinstance(item, dict)}
+        catalog_ids = {item.get("id") for item in raw_catalog_tasks if isinstance(item, dict)}
+        print(
+            "GOAL_AUTOPILOT=BLOCKED reason=no_authorized_tasks "
+            f"queue_count={len(raw_queue_tasks)} "
+            f"catalog_count={len(raw_catalog_tasks)} "
+            f"queue_completed_matches={len(queued_ids.intersection(completed))} "
+            f"queue_catalog_matches={len(queued_ids.intersection(catalog_ids))}",
+            flush=True,
+        )
         goal_state = state.get("goal_autopilot")
         goal_tasks = goal_state.get("tasks") if isinstance(goal_state, dict) else None
         if isinstance(goal_tasks, list) and any(
