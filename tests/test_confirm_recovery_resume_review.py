@@ -151,10 +151,11 @@ def test_main_passes_cli_paths_and_task_id_to_confirmation(
     task_id = "task-cli-review"
     called = {}
 
-    def capture_confirmation(state_path, received_task_id, recovery_state_path=None):
+    def capture_confirmation(state_path, received_task_id, recovery_state_path=None, catalog_path=None):
         called["state_path"] = state_path
         called["task_id"] = received_task_id
         called["recovery_state_path"] = recovery_state_path
+        called["catalog_path"] = catalog_path
 
     monkeypatch.setattr(
         sys,
@@ -174,3 +175,48 @@ def test_main_passes_cli_paths_and_task_id_to_confirmation(
     assert confirm_recovery_resume_review.main() == 0
     assert called["state_path"] == str(state_file)
     assert called["task_id"] == task_id
+
+
+def test_confirm_review_releases_only_exact_approved_goal_task_to_pending(tmp_path):
+    state_path = tmp_path / ".autonomous-loop-state.json"
+    _state_with_pending_review(state_path)
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    task_id = "task-a"
+    state["goal_autopilot"] = {"goal_id": "distributed-loop-main-goal-v1", "tasks": [
+        {"task_id": task_id, "status": "HELD", "execution_authorized": True,
+         "instruction": "approved instruction", "allowed_paths": ["tests/test_example.py"]},
+        {"task_id": "other-task", "status": "HELD", "execution_authorized": True},
+    ]}
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps({"tasks": [{"id": task_id, "execution_approved": True,
+        "instruction": "approved instruction", "allowed_paths": ["tests/test_example.py"]}]}), encoding="utf-8")
+
+    confirm_in_durable_state(state_path, task_id, catalog_path=catalog_path)
+
+    durable = json.loads(state_path.read_text(encoding="utf-8"))
+    records = durable["goal_autopilot"]["tasks"]
+    assert records[0]["status"] == "PENDING"
+    assert records[1]["status"] == "HELD"
+    assert durable["recovery_ai"]["tasks"][task_id]["resume_requires_review"] is False
+
+
+def test_confirm_review_keeps_goal_held_when_catalog_definition_mismatches(tmp_path):
+    state_path = tmp_path / ".autonomous-loop-state.json"
+    _state_with_pending_review(state_path)
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    task_id = "task-a"
+    state["goal_autopilot"] = {"goal_id": "distributed-loop-main-goal-v1", "tasks": [
+        {"task_id": task_id, "status": "HELD", "execution_authorized": True,
+         "instruction": "different instruction", "allowed_paths": ["tests/test_example.py"]},
+    ]}
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps({"tasks": [{"id": task_id, "execution_approved": True,
+        "instruction": "approved instruction", "allowed_paths": ["tests/test_example.py"]}]}), encoding="utf-8")
+    before = state_path.read_bytes()
+
+    with pytest.raises(RecoveryStateError, match="not exactly approved"):
+        confirm_in_durable_state(state_path, task_id, catalog_path=catalog_path)
+
+    assert state_path.read_bytes() == before

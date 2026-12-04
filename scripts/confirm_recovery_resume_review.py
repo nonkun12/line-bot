@@ -14,6 +14,7 @@ def confirm_in_durable_state(
     state_path: str | Path,
     task_id: str,
     recovery_state_path: str | Path | None = None,
+    catalog_path: str | Path | None = None,
 ) -> None:
     path = Path(state_path)
     try:
@@ -30,6 +31,33 @@ def confirm_in_durable_state(
         or "checkpoint" not in recovery
     ):
         raise RecoveryStateError("durable Recovery AI state invalid")
+
+    # A Goal Autopilot HELD task is reconciled only when its exact approved
+    # catalog definition and execution authorization still match. Recovery-only
+    # tasks without a matching Goal record retain the existing behavior.
+    goal = state.get("goal_autopilot")
+    goal_record = None
+    if isinstance(goal, dict) and isinstance(goal.get("tasks"), list):
+        goal_matches = [item for item in goal["tasks"]
+                        if isinstance(item, dict) and item.get("task_id") == task_id]
+        if goal_matches:
+            if (len(goal_matches) != 1 or goal.get("goal_id") != "distributed-loop-main-goal-v1"
+                    or catalog_path is None):
+                raise RecoveryStateError("Goal Autopilot resume identity is invalid")
+            goal_record = goal_matches[0]
+            try:
+                catalog = json.loads(Path(catalog_path).read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                raise RecoveryStateError("approved task catalog unreadable") from exc
+            catalog_tasks = catalog.get("tasks") if isinstance(catalog, dict) else None
+            catalog_matches = [item for item in catalog_tasks
+                               if isinstance(item, dict) and item.get("id") == task_id] if isinstance(catalog_tasks, list) else []
+            if (len(catalog_matches) != 1 or catalog_matches[0].get("execution_approved") is not True
+                    or goal_record.get("status") != "HELD"
+                    or goal_record.get("execution_authorized") is not True
+                    or goal_record.get("instruction") != catalog_matches[0].get("instruction")
+                    or goal_record.get("allowed_paths") != catalog_matches[0].get("allowed_paths")):
+                raise RecoveryStateError("Goal Autopilot task is not exactly approved for resume")
 
     path.parent.mkdir(parents=True, exist_ok=True)
     temp_recovery = None
@@ -51,6 +79,9 @@ def confirm_in_durable_state(
             Path(temp_recovery).read_text(encoding="utf-8")
         )
         state["recovery_ai"] = updated_recovery
+        if goal_record is not None:
+            # Make only this task eligible for normal gates; never enqueue or execute here.
+            goal_record["status"] = "PENDING"
 
         if recovery_state_path is not None:
             recovery_path = Path(recovery_state_path)
@@ -94,6 +125,13 @@ def confirm_in_durable_state(
             or not status["resume_reviewed_at"]
         ):
             raise RecoveryStateError("resume review read-back verification failed")
+        if goal_record is not None:
+            durable_goal = durable.get("goal_autopilot")
+            durable_tasks = durable_goal.get("tasks") if isinstance(durable_goal, dict) else None
+            matches = [item for item in durable_tasks if isinstance(item, dict)
+                       and item.get("task_id") == task_id] if isinstance(durable_tasks, list) else []
+            if len(matches) != 1 or matches[0].get("status") != "PENDING":
+                raise RecoveryStateError("Goal Autopilot resume read-back verification failed")
     finally:
         for candidate in (temp_recovery, temp_state, temp_local_recovery):
             if candidate:
@@ -108,9 +146,10 @@ def main() -> int:
     parser.add_argument("--state-file", required=True)
     parser.add_argument("--task-id", required=True)
     parser.add_argument("--recovery-state-file")
+    parser.add_argument("--catalog-file")
     args = parser.parse_args()
     try:
-        confirm_in_durable_state(args.state_file, args.task_id, args.recovery_state_file)
+        confirm_in_durable_state(args.state_file, args.task_id, args.recovery_state_file, getattr(args, "catalog_file", None))
     except (RecoveryStateError, ValueError) as exc:
         print(f"Recovery AI resume review blocked: {type(exc).__name__}")
         return 1

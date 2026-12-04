@@ -61,7 +61,8 @@ jobs:
           set -euo pipefail
           PYTHONPATH="$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}" python scripts/confirm_recovery_resume_review.py \
             --state-file /tmp/recovery-review-state/.autonomous-loop-state.json \
-            --task-id "$TASK_ID"
+            --task-id "$TASK_ID" \
+            --catalog-file .github/autonomous-loop-task-catalog.json
 
       - name: Commit verified state update
         env:
@@ -93,5 +94,11 @@ jobs:
                   or not isinstance(record.get("resume_reviewed_at"), str)
                   or not record["resume_reviewed_at"]):
               raise SystemExit("durable review confirmation read-back failed")
-          print("Durable Recovery AI resume-review confirmation verified.")
+          goal = data.get("goal_autopilot")
+          goal_tasks = goal.get("tasks") if isinstance(goal, dict) else None
+          matches = [item for item in goal_tasks if isinstance(item, dict)
+                     and item.get("task_id") == task_id] if isinstance(goal_tasks, list) else []
+          if matches and (len(matches) != 1 or matches[0].get("status") != "PENDING"):
+              raise SystemExit("Goal Autopilot resume read-back verification failed")
+          print("Durable Recovery AI review and applicable Goal Autopilot transition verified.")
           PY
