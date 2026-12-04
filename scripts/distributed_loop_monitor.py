@@ -98,18 +98,13 @@ def evaluate_schedule_slots(
     if now is None:
         return {"status": "BLOCKED", "checked_slots": 0, "missing_slots": [],
                 "detail": "invalid monitor timestamp"}
-    scheduler_paths = {".github/workflows/distributed-loop-30m-scheduler-v2.yml", ".github/workflows/distributed-loop-v3-30m-scheduler.yml"}
+    # v2 is frozen and intentionally excluded from current health evidence.
+    scheduler_paths = {".github/workflows/distributed-loop-v3-30m-scheduler.yml"}
     loop_id = 369890295
     schedulers = [r for r in runs if r.get("path") in scheduler_paths]
     loops = [r for r in runs if r.get("workflow_id") == loop_id]
     decisions = scheduler_decisions if isinstance(scheduler_decisions, dict) else {}
-    # Preserve the legacy v2 scheduler's 30-minute cadence in historical fixtures;
-    # the v3 scheduler has an explicit five-minute retry cadence.
-    slot_interval_minutes = 5 if any(
-        run.get("path") == ".github/workflows/distributed-loop-v3-30m-scheduler.yml"
-        and run.get("event") == "schedule"
-        for run in schedulers
-    ) else 30
+    slot_interval_minutes = 5
     cursor = now.replace(second=0, microsecond=0)
     cursor -= timedelta(minutes=cursor.minute % slot_interval_minutes)
     # A newly installed scheduler cannot be expected to have run in slots before
