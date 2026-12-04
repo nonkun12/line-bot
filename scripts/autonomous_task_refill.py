@@ -202,6 +202,7 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
                 goal_blocked_ids.add(task_id)
 
     completed_ids = set(completed)
+    deterministic_targets = _deterministic_targets()
     if resume_task_id:
         goal_matches = [
             item for item in (goal.get("tasks", []) if isinstance(goal, dict) else [])
@@ -288,7 +289,6 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
     skipped_review_ids = sorted(original_ids.intersection(review_required_ids))
     skipped_completed_ids = sorted(original_ids.intersection(completed_ids))
     skipped_goal_blocked_ids = sorted(original_ids.intersection(goal_blocked_ids))
-    deterministic_targets = _deterministic_targets()
     skipped_model_free_existing = sorted(
         task["id"] for task in normalized_existing
         if task["execution_approved"] and not _is_model_free_task(task, deterministic_targets)
