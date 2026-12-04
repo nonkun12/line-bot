@@ -57,6 +57,10 @@ jobs:
           test "$actual" = "$EXPECTED_SHA"
           if [ "$EVENT_NAME" = "pull_request" ]; then
             base_sha="$PR_BASE_SHA"
+            # The exact PR base SHA may not be present in the checkout's
+            # object database on every runner; fetch that immutable commit
+            # explicitly before validating the three-dot diff.
+            git cat-file -e "$base_sha^{commit}" 2>/dev/null || git fetch --no-tags origin "$base_sha"
           elif [[ "$EVENT_NAME" == workflow_dispatch ]]; then
             # Manual verification is permitted only on the same isolated
             # development/candidate branches as push verification. Bind the

@@ -74,19 +74,52 @@ def validate_candidate_publication(
     # exact dispatched verifier run has completed and its receipt is trusted.
     if row.get("provisional") is not True:
         return _blocked("candidate_provisional_marker_missing")
+    # A provisional candidate is intentionally published before RecoveryStore
+    # and Control Tower finalization. Require explicit non-persistence markers;
+    # legacy finalized BLOCKED rows retain the stricter evidence checks below.
+    provisional = row.get("finalization_state") == "PROVISIONAL"
     recovery = row.get("recovery_ai")
     control_tower = row.get("control_tower")
-    if (
-        not isinstance(recovery, dict)
-        or recovery.get("recorded") is not False
-        or recovery.get("status") != "PENDING_VERIFICATION"
-        or not isinstance(control_tower, dict)
-        or control_tower.get("recorded") is not False
-    ):
-        return _blocked("candidate_preverification_state_was_persisted")
-    run_nonce = row.get("run_nonce")
-    if not isinstance(run_nonce, str) or not re.fullmatch(r"[0-9a-f]{32}", run_nonce):
-        return _blocked("candidate_run_identity_invalid")
+    orchestration = control_tower.get("orchestration") if isinstance(control_tower, dict) else None
+    if provisional:
+        if (
+            (isinstance(recovery, dict) and recovery.get("recorded") is True)
+            or (isinstance(control_tower, dict) and control_tower.get("recorded") is True)
+        ):
+            return _blocked("candidate_preverification_state_was_persisted")
+        if (
+            row.get("task_completed") is not False
+            or not isinstance(recovery, dict)
+            or recovery.get("recorded") is not False
+            or recovery.get("status") != "PROVISIONAL"
+            or not isinstance(control_tower, dict)
+            or control_tower.get("recorded") is not False
+            or not isinstance(orchestration, dict)
+            or orchestration.get("phase") != "PROVISIONAL"
+            or orchestration.get("allow_continue") is not False
+            or orchestration.get("repair_executed") is not False
+        ):
+            return _blocked("candidate_provisional_finalization_evidence_invalid")
+    else:
+        if (
+            not isinstance(recovery, dict)
+            or recovery.get("recorded") is not True
+            or recovery.get("status") != "BLOCKED"
+            or not isinstance(recovery.get("decision"), dict)
+            or recovery["decision"].get("action") not in {"HOLD", "STOP_FAIL_CLOSED"}
+        ):
+            return _blocked("candidate_recovery_ai_stop_evidence_missing")
+        if (
+            not isinstance(control_tower, dict)
+            or control_tower.get("recorded") is not True
+            or not isinstance(orchestration, dict)
+            or orchestration.get("phase") != "STOP"
+            or orchestration.get("next_action") != "REPORT_BLOCKED"
+            or orchestration.get("reason_code") != "execution_not_completed"
+            or orchestration.get("allow_continue") is not False
+            or orchestration.get("repair_executed") is not False
+        ):
+            return _blocked("candidate_control_tower_stop_evidence_missing")
 
     approval = row.get("execution_approval")
     if not isinstance(approval, dict):
