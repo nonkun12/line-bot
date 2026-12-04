@@ -144,3 +144,62 @@ def test_approval_summary_is_sanitized():
     assert "token" not in result["consumption"]
     assert result["consumption"]["marker_sha"] == BASE
 "
+
+
+
+def test_provisional_candidate_does_not_require_early_recovery_or_control_tower_writes():
+    rows, queue, catalog = valid_inputs()
+    row = rows[0]
+    row["finalization_state"] = "PROVISIONAL"
+    row["task_completed"] = False
+    row["recovery_ai"] = {
+        "recorded": False,
+        "status": "PROVISIONAL",
+        "reason": "awaiting_exact_independent_verification",
+    }
+    row["control_tower"] = {
+        "recorded": False,
+        "orchestration": {
+            "phase": "PROVISIONAL",
+            "allow_continue": False,
+            "repair_executed": False,
+        },
+    }
+
+    result = validate_candidate_publication(
+        rows=rows,
+        queue_data=queue,
+        catalog_data=catalog,
+        expected_base_sha=BASE,
+        observed_head_sha=HEAD,
+        changed_paths=["core/example.py"],
+    )
+
+    assert result["allowed"] is True
+    assert result["execution_authorized"] is False
+    assert result["patch_authorized"] is False
+    assert result["hold_clear_authorized"] is False
+    assert result["merge_deploy_authorized"] is False
+
+
+def test_provisional_candidate_rejects_any_early_recovery_or_control_tower_write():
+    rows, queue, catalog = valid_inputs()
+    row = rows[0]
+    row["finalization_state"] = "PROVISIONAL"
+    row["task_completed"] = False
+    row["recovery_ai"] = {"recorded": True, "status": "PASS"}
+    row["control_tower"] = {"recorded": False, "orchestration": {
+        "phase": "PROVISIONAL", "allow_continue": False, "repair_executed": False,
+    }}
+
+    result = validate_candidate_publication(
+        rows=rows,
+        queue_data=queue,
+        catalog_data=catalog,
+        expected_base_sha=BASE,
+        observed_head_sha=HEAD,
+        changed_paths=["core/example.py"],
+    )
+
+    assert result["allowed"] is False
+    assert result["reason_code"] == "candidate_provisional_finalization_evidence_invalid"
