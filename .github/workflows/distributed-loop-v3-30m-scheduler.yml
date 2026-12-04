@@ -4,7 +4,9 @@ run-name: Distributed Loop v3 Scheduler (scheduler_run_id=${{ github.run_id }})
 # Loop v3 scheduler: sole 30-minute owner for bounded production Loop starts.
 on:
   schedule:
-    - cron: "13,43 * * * *"
+    # Primary 30-minute slots plus 15-minute fallback slots. The cooldown below
+    # preserves one bounded dispatch per ~30 minutes when a primary slot is missed.
+    - cron: "13,28,43,58 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -105,9 +107,29 @@ jobs:
             echo "Private repository detected; no development run dispatched because repository-local job history is not an account-wide billing meter." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Enforce 25-minute scheduler dispatch cooldown
+        id: cooldown
+        if: steps.kill.outputs.dispatch == 'true' && steps.global_hold.outputs.dispatch == 'true' && steps.budget.outputs.dispatch == 'true'
+        run: |
+          set -euo pipefail
+          cutoff="$(date -u -d '25 minutes ago' +%s)"
+          recent_record="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-loop-v3-30m-scheduler.yml/runs?per_page=100" | jq -sr --arg current "$GITHUB_RUN_ID" --argjson cutoff "$cutoff" '
+            [.[] | .workflow_runs[]? | select((.id | tostring) != $current) | select((.created_at | fromdateiso8601) >= $cutoff)]
+            | sort_by(.created_at) | last // {}')"
+          recent_id="$(jq -r '.id // empty' <<< "$recent_record")"
+          if [ -n "$recent_id" ]; then
+            echo "dispatch=false" >> "$GITHUB_OUTPUT"
+            echo "decision=SKIPPED_RECENT_SCHEDULER_RUN" >> "$GITHUB_OUTPUT"
+            echo "recent_scheduler_run_id=$recent_id" >> "$GITHUB_OUTPUT"
+            echo "recent_scheduler_created_at=$(jq -r '.created_at // empty' <<< "$recent_record")" >> "$GITHUB_OUTPUT"
+            echo "A scheduler run occurred within the last 25 minutes; fallback slot will not create a duplicate cycle." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "dispatch=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Avoid duplicate active distributed loops
         id: active
-        if: steps.kill.outputs.dispatch == 'true' && steps.global_hold.outputs.dispatch == 'true' && steps.budget.outputs.dispatch == 'true'
+        if: steps.kill.outputs.dispatch == 'true' && steps.global_hold.outputs.dispatch == 'true' && steps.budget.outputs.dispatch == 'true' && steps.cooldown.outputs.dispatch == 'true'
         run: |
           set -euo pipefail
           active_record="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-autonomous-loop.yml/runs?per_page=100" | jq -s '[.[] | .workflow_runs[]? | select(.status == "queued" or .status == "in_progress")] | sort_by(.created_at) | first // {}')"
@@ -169,6 +191,7 @@ jobs:
           KILL_REASON: ${{ steps.kill.outputs.skip_reason }}
           BILLING_DECISION: ${{ steps.budget.outputs.decision }}
           REPOSITORY_VISIBILITY: ${{ steps.budget.outputs.repository_visibility }}
+          COOLDOWN_DECISION: ${{ steps.cooldown.outputs.decision }}
           ACTIVE_DECISION: ${{ steps.active.outputs.decision }}
           ACTIVE_LOOP_RUN_ID: ${{ steps.active.outputs.active_loop_run_id }}
           ACTIVE_LOOP_STATUS: ${{ steps.active.outputs.active_loop_status_at_decision }}
@@ -188,6 +211,7 @@ jobs:
               os.environ.get("KILL_DECISION"),
               os.environ.get("GLOBAL_HOLD_DECISION"),
               os.environ.get("BILLING_DECISION"),
+              os.environ.get("COOLDOWN_DECISION"),
               os.environ.get("ACTIVE_DECISION"),
           )
           decision = next(
@@ -232,6 +256,7 @@ jobs:
             echo "- Kill switch: ${CONTROL_TOWER_KILL_SWITCH}"
             echo "- Global HOLD: issue #${GLOBAL_HOLD_CONTROL_ISSUE}; decision=${GLOBAL_HOLD_STATE:-UNKNOWN_BLOCKED}"
             echo "- Billing gate: public repository + standard ubuntu-latest runner required"
+            echo "- Scheduler triggers: every 15 minutes with a 25-minute dispatch cooldown (nominal 30-minute Loop cadence)"
             echo "- Target task limit: 1"
             echo "- Execution approval: DENY"
             echo "- Merge/deploy: not performed by scheduler"
