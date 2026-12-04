@@ -175,3 +175,42 @@ def test_empty_runtime_queue_with_not_run_evidence_reports_zero_progress(tmp_pat
         "queue_total": 0,
         "queue_completed": 0,
     }
+
+def test_empty_runtime_queue_cli_reports_valid_zero_progress(tmp_path: Path, monkeypatch, capsys):
+    queue = tmp_path / "queue.json"
+    state = tmp_path / "state.json"
+    results = tmp_path / "results.jsonl"
+    queue.write_text(json.dumps({"tasks": []}), encoding="utf-8")
+    state.write_text(json.dumps({"completed": ["old-task"]}), encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["distributed_loop_queue_progress", "--queue", str(queue), "--state", str(state), "--results", str(results)],
+    )
+
+    assert main() == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "queue_total": 0,
+        "queue_completed": 0,
+    }
+
+
+def test_cli_reports_missing_queue_as_stable_diagnostic(tmp_path: Path, monkeypatch, capsys):
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({"completed": []}), encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "distributed_loop_queue_progress",
+            "--queue",
+            str(tmp_path / "missing-queue.json"),
+            "--state",
+            str(state),
+            "--results",
+            str(tmp_path / "missing-results.jsonl"),
+        ],
+    )
+
+    assert main() == 2
+    assert capsys.readouterr().out.strip() == "QUEUE_PROGRESS_BLOCKED: ValueError"
