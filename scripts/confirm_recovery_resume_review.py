@@ -149,7 +149,7 @@ def main() -> int:
     parser.add_argument("--catalog-file")
     args = parser.parse_args()
     try:
-        confirm_in_durable_state(args.state_file, args.task_id, args.recovery_state_file, args.catalog_file)
+        confirm_in_durable_state(args.state_file, args.task_id, args.recovery_state_file, getattr(args, "catalog_file", None))
     except (RecoveryStateError, ValueError) as exc:
         print(f"Recovery AI resume review blocked: {type(exc).__name__}")
         return 1
