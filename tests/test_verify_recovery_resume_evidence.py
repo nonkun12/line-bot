@@ -86,7 +86,10 @@ def _valid_inputs():
 
 
 def test_exact_task_failure_and_matching_test_rea_receipts_are_accepted():
-    result = validate_resume_evidence(**_valid_inputs())
+    data = _valid_inputs()
+    before = copy.deepcopy(data["durable_state"])
+    result = validate_resume_evidence(**data)
+    assert data["durable_state"] == before
     assert result["status"] == "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW"
     assert result["failure_fingerprint"] == FINGERPRINT
     assert result["hold_clear_authorized"] is False
@@ -148,4 +151,36 @@ def test_missing_fingerprint_fails_closed():
     data = _valid_inputs()
     data["durable_state"]["recovery_ai"]["tasks"][TASK_ID]["last_fingerprint"] = ""
     with pytest.raises(ValueError, match="fingerprint"):
+        validate_resume_evidence(**data)
+
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "message"),
+    [
+        (("failure_run", "id"), 999, "run ID mismatch"),
+        (("failure_run", "path"), ".github/workflows/other.yml", "workflow path"),
+        (("failure_run", "repository"), {"full_name": "attacker/fork"}, "repository mismatch"),
+        (("pytest_run", "repository"), {"full_name": "attacker/fork"}, "repository mismatch"),
+        (("rea_run", "path"), ".github/workflows/other.yml", "workflow path"),
+    ],
+)
+def test_run_metadata_mismatch_is_rejected(path, value, message):
+    data = _valid_inputs()
+    data[path[0]][path[1]] = value
+    with pytest.raises(ValueError, match=message):
+        validate_resume_evidence(**data)
+
+
+def test_invalid_repair_sha_is_rejected():
+    data = _valid_inputs()
+    data["repair_sha"] = "not-a-sha"
+    with pytest.raises(ValueError, match="repair SHA"):
+        validate_resume_evidence(**data)
+
+
+def test_test_and_rea_must_verify_the_same_repair_sha():
+    data = _valid_inputs()
+    data["rea_receipt"]["verified_sha"] = "e" * 40
+    with pytest.raises(ValueError, match="REA receipt"):
         validate_resume_evidence(**data)
