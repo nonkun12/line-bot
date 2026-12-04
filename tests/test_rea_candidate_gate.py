@@ -113,7 +113,7 @@ def test_catalog_approval_and_exact_sha_are_mandatory():
 def test_candidate_requires_non_persistent_preverification_state():
     rows, _, _ = valid_inputs()
     rows[0]["recovery_ai"]["recorded"] = True
-    assert validate(rows=rows)["reason_code"] == "candidate_provisional_finalization_evidence_invalid"
+    assert validate(rows=rows)["reason_code"] == "candidate_preverification_state_was_persisted"
     rows, _, _ = valid_inputs()
     rows[0]["control_tower"]["recorded"] = True
     assert validate(rows=rows)["reason_code"] == "candidate_preverification_state_was_persisted"
@@ -210,7 +210,7 @@ def test_provisional_candidate_rejects_any_early_recovery_or_control_tower_write
     )
 
     assert result["allowed"] is False
-    assert result["reason_code"] == "candidate_provisional_finalization_evidence_invalid"
+    assert result["reason_code"] == "candidate_preverification_state_was_persisted"
 
 
 def test_provisional_candidate_does_not_require_early_recovery_or_control_tower_writes():
