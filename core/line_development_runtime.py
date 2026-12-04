@@ -305,6 +305,7 @@ _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS = {
     "distributed-loop-dispatch-duplicate-active-run-guard-regression": "tests/test_distributed_loop_trigger.py",
     "proposal-generator-resume-review-exclusion-regression": "tests/test_autonomous_task_proposals.py",
     "queue-progress-ignores-unrelated-pass-results-regression": "tests/test_distributed_loop_queue_progress.py",
+    "queue-progress-rejects-whitespace-only-task-id-20261204": "tests/test_distributed_loop_queue_progress.py",
     "proposal-generator-conflicting-catalog-definitions-regression": "tests/test_autonomous_task_proposals.py",
     "proposal-generator-deduplicates-approved-task-ids-20261027": "tests/test_autonomous_task_proposals.py",
     "safe-continuation-depth-four-regression-20261026": "tests/test_continuous_distributed_loop_workflow.py",
