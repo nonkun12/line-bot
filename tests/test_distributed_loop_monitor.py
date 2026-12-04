@@ -575,6 +575,19 @@ class DistributedLoopMonitorTests(unittest.TestCase):
         self.assertEqual(report["status"], "BLOCKED")
         self.assertEqual(report["missing_slots"][0]["status"], "UNVERIFIED_RECENT_SCHEDULER_SKIP")
 
+class FrozenV2SchedulerTests(unittest.TestCase):
+    def test_frozen_v2_runs_are_not_counted_as_current_scheduler_evidence(self):
+        runs = [{
+            "path": ".github/workflows/distributed-loop-30m-scheduler-v2.yml",
+            "workflow_id": 419124193, "id": 111, "event": "schedule",
+            "status": "completed", "created_at": "2026-11-26T10:50:00Z",
+        }]
+        report = evaluate_schedule_slots(runs, "2026-11-26T10:55:00Z")
+        self.assertEqual(report["status"], "BLOCKED")
+        self.assertFalse(any(item.get("scheduler_run_id") == 111 for item in report["missing_slots"]))
+        self.assertTrue(any(item["status"] == "SCHEDULER_MISSING" for item in report["missing_slots"]))
+
+
 if __name__ == "__main__":
     unittest.main()
 
