@@ -92,6 +92,8 @@ def validate_resume_evidence(
     halt_marker = f"MINIMAL_LOOP:HALT task={task_id}"
     if halt_marker not in failure_log:
         raise ValueError("failure run log does not prove the exact task halted")
+    if fingerprint not in failure_log:
+        raise ValueError("failure run log does not bind the durable failure fingerprint")
 
     _check_run(
         pytest_run, run_id=pytest_run_id, workflow_path=PYTEST_WORKFLOW,
