@@ -88,7 +88,7 @@ def normalize_actions_runs(payload: Any) -> dict[str, Any] | None:
 def evaluate_schedule_slots(
     runs: list[dict[str, Any]],
     started_at: str,
-    grace_minutes: int = 15,
+    grace_minutes: int = 4,
     scheduler_decisions: Any = None,
 ) -> dict[str, Any]:
     """Check expected slots using immutable, run-ID-bound scheduler decision artifacts."""
@@ -98,13 +98,15 @@ def evaluate_schedule_slots(
     if now is None:
         return {"status": "BLOCKED", "checked_slots": 0, "missing_slots": [],
                 "detail": "invalid monitor timestamp"}
-    scheduler_paths = {".github/workflows/distributed-loop-30m-scheduler-v2.yml", ".github/workflows/distributed-loop-v3-30m-scheduler.yml"}
+    # v2 is frozen and intentionally excluded from current health evidence.
+    scheduler_paths = {".github/workflows/distributed-loop-v3-30m-scheduler.yml"}
     loop_id = 369890295
     schedulers = [r for r in runs if r.get("path") in scheduler_paths]
     loops = [r for r in runs if r.get("workflow_id") == loop_id]
     decisions = scheduler_decisions if isinstance(scheduler_decisions, dict) else {}
+    slot_interval_minutes = 5
     cursor = now.replace(second=0, microsecond=0)
-    cursor -= timedelta(minutes=(cursor.minute - 13) % 30)
+    cursor -= timedelta(minutes=cursor.minute % slot_interval_minutes)
     # A newly installed scheduler cannot be expected to have run in slots before
     # its first observed scheduled execution. Keep the full 24h BLOCKED window
     # when no scheduled execution has ever been observed.
@@ -116,11 +118,11 @@ def evaluate_schedule_slots(
     window_start = now - timedelta(hours=24)
     if schedule_starts:
         first_slot = min(schedule_starts).replace(second=0, microsecond=0)
-        first_slot -= timedelta(minutes=(first_slot.minute - 13) % 30)
+        first_slot -= timedelta(minutes=first_slot.minute % slot_interval_minutes)
         window_start = max(window_start, first_slot)
     missing, pending, confirmed, safe_skips, held_slots = [], [], [], [], []
     allowed = {
-        "DISPATCHED", "SKIPPED_ACTIVE_LOOP", "SKIPPED_KILL_SWITCH",
+        "DISPATCHED", "SKIPPED_ACTIVE_LOOP", "SKIPPED_RECENT_SCHEDULER_RUN", "SKIPPED_KILL_SWITCH",
         "SKIPPED_BILLING_GUARD", "SKIPPED_GLOBAL_HOLD_ACTIVE",
         "SKIPPED_GLOBAL_HOLD_UNVERIFIED", "SKIPPED_GLOBAL_HOLD_UNREADABLE",
         "DISPATCH_UNCONFIRMED",
@@ -152,7 +154,7 @@ def evaluate_schedule_slots(
                         "status": "LEGACY_UNVERIFIED" if envelope is None else ("DECISION_ARTIFACT_INVALID" if envelope.get("artifact_status") == "invalid" else "DECISION_ARTIFACT_UNAVAILABLE"),
                         "scheduler_run_id": scheduler.get("id"),
                     })
-                    cursor -= timedelta(minutes=30)
+                    cursor -= timedelta(minutes=slot_interval_minutes)
                     continue
                 record = envelope.get("record")
                 decision = record.get("decision") if isinstance(record, dict) else None
@@ -321,12 +323,36 @@ def evaluate_schedule_slots(
                         "slot": cursor.isoformat(), "status": "GLOBAL_HOLD_UNVERIFIED",
                         "scheduler_run_id": scheduler.get("id"),
                     })
+                elif decision == "SKIPPED_RECENT_SCHEDULER_RUN":
+                    recent_id = str(record.get("recent_scheduler_run_id") or "")
+                    recent_run = next((r for r in schedulers if str(r.get("id", "")) == recent_id and r.get("event") == "schedule" and r.get("path") == scheduler.get("path") == ".github/workflows/distributed-loop-v3-30m-scheduler.yml"), None)
+                    recent_created = parse_utc(recent_run.get("created_at")) if recent_run else None
+                    recorded_recent_created = parse_utc(record.get("recent_scheduler_created_at"))
+                    current_created = parse_utc(scheduler.get("created_at"))
+                    cooldown_valid = (
+                        bool(recent_id) and recent_run is not None
+                        and recent_created is not None and recorded_recent_created == recent_created
+                        and current_created is not None
+                        and timedelta(0) <= current_created - recent_created <= timedelta(minutes=25)
+                        and recent_created < current_created
+                    )
+                    if cooldown_valid:
+                        safe_skips.append({
+                            "slot": cursor.isoformat(), "scheduler_run_id": scheduler.get("id"),
+                            "decision": decision, "recent_scheduler_run_id": recent_id,
+                        })
+                    else:
+                        missing.append({
+                            "slot": cursor.isoformat(), "status": "UNVERIFIED_RECENT_SCHEDULER_SKIP",
+                            "scheduler_run_id": scheduler.get("id"),
+                            "recent_scheduler_run_id": recent_id or None,
+                        })
                 else:
                     missing.append({
                         "slot": cursor.isoformat(), "status": "UNSUPPORTED_DECISION",
                         "scheduler_run_id": scheduler.get("id"),
                     })
-        cursor -= timedelta(minutes=30)
+        cursor -= timedelta(minutes=slot_interval_minutes)
 
     status = "BLOCKED" if missing else ("HOLD" if held_slots else ("PENDING" if pending else "PASS"))
     return {
@@ -338,7 +364,7 @@ def evaluate_schedule_slots(
         "missing_slots": missing,
         "pending_slots": pending,
         "grace_minutes": grace_minutes,
-        "detail": "30-minute scheduler slots verified against run-ID-bound decision artifacts",
+        "detail": f"{slot_interval_minutes}-minute scheduler slots verified against run-ID-bound decision artifacts; dispatch cooldown skips require a matching prior scheduler run within 25 minutes",
     }
 
 def evaluate(
@@ -539,7 +565,7 @@ def evaluate(
         )
         checks["schedule_slot_coverage"] = slot_report
         if slot_report["status"] == "BLOCKED":
-            reasons.append("Expected 30-minute scheduler slot missing or scheduler decision evidence unverified")
+            reasons.append("Expected scheduler slot missing or scheduler decision evidence unverified")
         elif slot_report["status"] == "HOLD":
             reasons.append("HOLD: scheduler intentionally stopped by Global HOLD, kill switch, or billing guard")
 
@@ -598,7 +624,7 @@ def evaluate(
         "recovery_state_updated_at": recovery.get("state_updated_at") if isinstance(recovery, dict) else None,
         "recovery_state_age_seconds": recovery_age_seconds,
         "scheduled_at": None,
-        "schedule_expression": "13,43 * * * * (UTC)",
+        "schedule_expression": "*/5 * * * * (UTC)",
         "started_at": started_at,
         "completed_at": utc_now(),
         "status": status,

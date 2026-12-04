@@ -42,6 +42,8 @@ jobs:
             python -m pip install -r requirements.txt
           fi
           python -m pip install pytest
+          # Match the tested CI compatibility range for FastAPI/OpenTelemetry.
+          python -m pip install 'fastapi<0.116'
 
       - name: Verify commit identity and whitespace
         id: identity
