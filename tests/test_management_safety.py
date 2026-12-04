@@ -183,6 +183,57 @@ def test_protected_scope_needs_human_before_execution() -> None:
     )
     assert result.decision is GateDecision.NEEDS_HUMAN
 
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("max_files", True),
+        ("max_files", False),
+        ("max_changes", True),
+        ("max_changes", False),
+        ("budget_calls", True),
+        ("budget_calls", False),
+        ("budget_units", True),
+        ("budget_units", False),
+        ("ttl_seconds", True),
+        ("ttl_seconds", False),
+        ("delegation_depth", True),
+        ("delegation_depth", False),
+        ("retries", True),
+        ("retries", False),
+        ("changed_files", True),
+        ("changed_files", False),
+        ("changed_lines", True),
+        ("changed_lines", False),
+        ("now_epoch", True),
+        ("now_epoch", False),
+        ("approval_expires_at", True),
+        ("approval_expires_at", False),
+    ],
+)
+def test_management_gate_rejects_boolean_numeric_bounds(
+    field: str, value: bool
+) -> None:
+    plan_fields = {
+        "max_files",
+        "max_changes",
+        "budget_calls",
+        "budget_units",
+        "ttl_seconds",
+        "delegation_depth",
+        "retries",
+    }
+    if field in plan_fields:
+        plan = replace(build_plan(), **{field: value})
+        request = build_request(plan)
+    else:
+        request = build_request(**{field: value})
+
+    result = evaluate_management_gate(request)
+
+    assert result.decision is GateDecision.DENY
+    assert any("must be integers" in reason for reason in result.reasons)
+
 ## Backlog coverage tests
 def test_management_plan_canonical_payload_normalizes_and_sorts_paths():
     plan = build_plan(
