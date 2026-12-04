@@ -36,7 +36,7 @@ def _valid_inputs():
             "repository": {"full_name": "nonkun12/line-bot"},
             "head_sha": "c" * 40,
         },
-        "failure_log": f"MINIMAL_LOOP:HALT task={TASK_ID} reason=recovery_ai_requires_hold",
+        "failure_log": f"MINIMAL_LOOP:HALT task={TASK_ID} fingerprint={FINGERPRINT} reason=recovery_ai_requires_hold",
         "pytest_run": {
             "id": 102,
             "path": ".github/workflows/pytest.yml",
@@ -183,4 +183,12 @@ def test_test_and_rea_must_verify_the_same_repair_sha():
     data = _valid_inputs()
     data["rea_receipt"]["verified_sha"] = "e" * 40
     with pytest.raises(ValueError, match="REA receipt"):
+        validate_resume_evidence(**data)
+
+
+
+def test_failure_log_must_bind_the_exact_durable_fingerprint():
+    data = _valid_inputs()
+    data["failure_log"] = f"MINIMAL_LOOP:HALT task={TASK_ID} fingerprint={'c' * 64}"
+    with pytest.raises(ValueError, match="durable failure fingerprint"):
         validate_resume_evidence(**data)
