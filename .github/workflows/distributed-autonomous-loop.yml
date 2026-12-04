@@ -1679,8 +1679,6 @@ jobs:
           rm -f "$progress_output_file" "$progress_error_file"
           progress_exit=0
           progress_preflight_diagnostic=""
-          # Diagnose failures that happen before the CLI's Python exception
-          # handler (missing interpreter/script/import or unreadable evidence).
           if ! command -v python >/dev/null 2>&1; then
             progress_preflight_diagnostic="QUEUE_PROGRESS_BLOCKED: python_unavailable"
           elif [ ! -f scripts/distributed_loop_queue_progress.py ]; then
@@ -1703,8 +1701,16 @@ jobs:
               >"$progress_output_file" 2>"$progress_error_file" || progress_exit=$?
           fi
           if [ "$progress_exit" -ne 0 ]; then
-            # Keep stdout/stderr separate and expose only the stable allowlist.
-            progress_diagnostic="$(grep -hE '^QUEUE_PROGRESS_BLOCKED: [A-Za-z][A-Za-z0-9_]*
+            progress_diagnostic="$(grep -hE '^QUEUE_PROGRESS_BLOCKED: [A-Za-z][A-Za-z0-9_]*$' "$progress_output_file" "$progress_error_file" | tail -n 1 || true)"
+            if [ -z "$progress_diagnostic" ]; then
+              progress_diagnostic="QUEUE_PROGRESS_BLOCKED: cli_exit_${progress_exit}_no_diagnostic"
+            fi
+            echo "::error::Queue progress evidence invalid (${progress_diagnostic}); final outcome will be BLOCKED."
+            echo "Queue progress CLI failed (${progress_diagnostic}); final outcome will be BLOCKED."
+            queue_total=0
+            queue_completed=0
+            export QUEUE_PROGRESS_INVALID=true
+          else
             if progress_values="$(python - "$progress_output_file" <<'PY'
           import sys
           from pathlib import Path
