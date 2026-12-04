@@ -169,8 +169,6 @@ def load_independent_verification_for_sha(
             # path-prefixed entries, and all unexpected content.
             if len(names) != 2 or set(names) != allowed_names:
                 return None, metadata
-            if any(name.count("/") or name.count("\\\\") for name in names):
-                return None, metadata
             receipt_info = bundle.getinfo("rea-independent-verification.json")
             scan_info = bundle.getinfo("rea-diff-scan.json")
             if receipt_info.file_size > MAX_RECEIPT_BYTES or scan_info.file_size > MAX_RECEIPT_BYTES:
