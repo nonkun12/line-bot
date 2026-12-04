@@ -88,7 +88,7 @@ def normalize_actions_runs(payload: Any) -> dict[str, Any] | None:
 def evaluate_schedule_slots(
     runs: list[dict[str, Any]],
     started_at: str,
-    grace_minutes: int = 15,
+    grace_minutes: int = 4,
     scheduler_decisions: Any = None,
 ) -> dict[str, Any]:
     """Check expected slots using immutable, run-ID-bound scheduler decision artifacts."""
@@ -323,7 +323,7 @@ def evaluate_schedule_slots(
                     })
                 elif decision == "SKIPPED_RECENT_SCHEDULER_RUN":
                     recent_id = str(record.get("recent_scheduler_run_id") or "")
-                    recent_run = next((r for r in schedulers if str(r.get("id", "")) == recent_id and r.get("event") == "schedule"), None)
+                    recent_run = next((r for r in schedulers if str(r.get("id", "")) == recent_id and r.get("event") == "schedule" and r.get("path") == scheduler.get("path") == ".github/workflows/distributed-loop-v3-30m-scheduler.yml"), None)
                     recent_created = parse_utc(recent_run.get("created_at")) if recent_run else None
                     recorded_recent_created = parse_utc(record.get("recent_scheduler_created_at"))
                     current_created = parse_utc(scheduler.get("created_at"))
