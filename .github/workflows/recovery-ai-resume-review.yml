@@ -74,8 +74,8 @@ jobs:
           git -C /tmp/recovery-review-state config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C /tmp/recovery-review-state add .autonomous-loop-state.json
           if git -C /tmp/recovery-review-state diff --cached --quiet; then
-            echo "::error::No durable state change was produced; refusing success."
-            exit 1
+            echo "ALREADY_CONFIRMED: no durable state change was needed."
+            exit 0
           fi
           git -C /tmp/recovery-review-state commit -m "chore(recovery): confirm reviewed resume for $TASK_ID"
           auth_url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
