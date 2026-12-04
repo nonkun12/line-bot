@@ -486,6 +486,29 @@ class DistributedLoopMonitorTests(unittest.TestCase):
         self.assertEqual(report["missing_slots"][0]["status"], "UNVERIFIED_ACTIVE_LOOP_SKIP")
 
 
+    def test_scheduler_run_slightly_before_cron_slot_is_matched_to_nearest_slot(self):
+        runs = [{
+            "path": ".github/workflows/distributed-loop-30m-scheduler-v2.yml",
+            "workflow_id": 432823813, "id": 111, "run_attempt": 1,
+            "head_sha": "a" * 40, "event": "schedule", "status": "completed",
+            "created_at": "2026-11-26T14:07:00Z",
+        }]
+        decision = {
+            "schema_version": 1, "scheduler_run_id": "111", "run_attempt": 1,
+            "decision": "SKIPPED_GLOBAL_HOLD_ACTIVE", "request_id": "111",
+            "global_hold_state": "HOLD", "execution_approval": "DENY",
+            "policy_dispatch": "30m_scheduler", "head_sha": "a" * 40,
+            "created_at": "2026-11-26T14:08:05Z",
+        }
+        report = evaluate_schedule_slots(
+            runs, "2026-11-26T14:40:00Z",
+            scheduler_decisions={"111": {"artifact_status": "available", "record": decision}},
+        )
+        target_slot = "2026-11-26T14:13:00+00:00"
+        self.assertEqual(len(report["held_slots"]), 1)
+        self.assertEqual(report["held_slots"][0]["scheduler_run_id"], 111)
+        self.assertNotIn(target_slot, [item["slot"] for item in report["missing_slots"]])
+
     def test_global_hold_active_skip_is_verified_hold_not_missing(self):
         runs = [{
             "path": ".github/workflows/distributed-loop-30m-scheduler-v2.yml",
