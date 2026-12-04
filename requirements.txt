@@ -8,7 +8,7 @@ jsonschema
 httpx
 langgraph==1.2.10
 langchain-groq
-fastapi<0.165
+fastapi<0.116
 uvicorn[standard]
 
 google-auth
