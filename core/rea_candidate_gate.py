@@ -83,6 +83,11 @@ def validate_candidate_publication(
     orchestration = control_tower.get("orchestration") if isinstance(control_tower, dict) else None
     if provisional:
         if (
+            (isinstance(recovery, dict) and recovery.get("recorded") is True)
+            or (isinstance(control_tower, dict) and control_tower.get("recorded") is True)
+        ):
+            return _blocked("candidate_preverification_state_was_persisted")
+        if (
             row.get("task_completed") is not False
             or not isinstance(recovery, dict)
             or recovery.get("recorded") is not False
