@@ -30,7 +30,7 @@ MAX_COMPLETION_TOKENS = 4096
 
 
 def guarded_ask(
-    client: Groq,
+    client: object,
     system: str,
     user: str,
     max_completion_tokens: int = MAX_COMPLETION_TOKENS,
