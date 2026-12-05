@@ -378,6 +378,14 @@ def _git_checked(*args: str) -> tuple[int, str]:
     return completed.returncode, completed.stdout.strip()
 
 
+def _safe_catalog_failure_reason(exc: BaseException) -> str:
+    """Expose only a bounded internal reason code; never leak exception details."""
+    detail = str(exc).strip()
+    if re.fullmatch(r"[a-z0-9_]{1,80}", detail):
+        return detail
+    return type(exc).__name__.casefold()
+
+
 def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
     """Load task definitions from version-controlled catalogs at the selection commit.
 
@@ -1117,19 +1125,20 @@ def main() -> int:
     else:
         try:
             registered_catalog = _load_registered_catalog(selection_evidence_sha)
-        except Exception:
+        except Exception as exc:
             args.results.parent.mkdir(parents=True, exist_ok=True)
+            catalog_reason = _safe_catalog_failure_reason(exc)
             record = {
                 "timestamp": datetime.now(timezone.utc).isoformat(),
                 "status": "BLOCKED",
                 "task_id": "",
                 "task_count": 0,
                 "exit_code": 80,
-                "failure_reason": "control_tower_catalog:catalog_unavailable_or_invalid",
+                "failure_reason": f"control_tower_catalog:{catalog_reason}",
             }
             with args.results.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(record, ensure_ascii=False) + "\n")
-            print("MINIMAL_LOOP=BLOCKED reason=control_tower_catalog:catalog_unavailable_or_invalid", flush=True)
+            print(f"MINIMAL_LOOP=BLOCKED reason=control_tower_catalog:{catalog_reason}", flush=True)
             return 80
 
     # Fail early with an actionable report instead of letting the selector
