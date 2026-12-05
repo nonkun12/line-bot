@@ -1,0 +1,202 @@
+"""Fail-closed verifier for evidence required before Recovery AI resume review.
+
+This command validates GitHub Actions run metadata and downloaded receipts. It
+never changes durable state and never grants execution, patch, HOLD-clear, merge,
+or deploy authority.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+
+REPOSITORY = "nonkun12/line-bot"
+FAILURE_WORKFLOW = ".github/workflows/distributed-autonomous-loop.yml"
+PYTEST_WORKFLOW = ".github/workflows/pytest.yml"
+REA_WORKFLOW = ".github/workflows/rea-independent-verification.yml"
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+FINGERPRINT_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _read_json(path: str | Path) -> dict[str, Any]:
+    try:
+        value = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError("evidence JSON unreadable") from exc
+    if not isinstance(value, dict):
+        raise ValueError("evidence JSON must be an object")
+    return value
+
+
+def _check_run(
+    run: dict[str, Any], *, run_id: int, workflow_path: str,
+    conclusion: str, expected_sha: str | None = None,
+) -> None:
+    if type(run.get("id")) is not int or run["id"] != run_id:
+        raise ValueError("workflow run ID mismatch")
+    if run.get("path") != workflow_path:
+        raise ValueError("workflow path mismatch")
+    if run.get("conclusion") != conclusion:
+        raise ValueError("workflow conclusion is not acceptable")
+    repository = run.get("repository")
+    if not isinstance(repository, dict) or repository.get("full_name") != REPOSITORY:
+        raise ValueError("workflow repository mismatch")
+    if expected_sha is not None and run.get("head_sha") != expected_sha:
+        raise ValueError("workflow commit SHA mismatch")
+
+
+def validate_resume_evidence(
+    *,
+    task_id: str,
+    repair_sha: str,
+    failure_run_id: int,
+    pytest_run_id: int,
+    rea_run_id: int,
+    confirm_cause_fixed: bool,
+    durable_state: dict[str, Any],
+    failure_run: dict[str, Any],
+    failure_log: str,
+    pytest_run: dict[str, Any],
+    pytest_receipt: dict[str, Any],
+    rea_run: dict[str, Any],
+    rea_receipt: dict[str, Any],
+) -> dict[str, Any]:
+    """Validate one task's failure, exact-SHA test and REA evidence."""
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", task_id):
+        raise ValueError("invalid task ID")
+    if not SHA_RE.fullmatch(repair_sha):
+        raise ValueError("repair SHA invalid")
+    if confirm_cause_fixed is not True:
+        raise ValueError("explicit cause-fixed human confirmation is required")
+    if len({failure_run_id, pytest_run_id, rea_run_id}) != 3:
+        raise ValueError("evidence run IDs must be distinct")
+
+    recovery = durable_state.get("recovery_ai")
+    tasks = recovery.get("tasks") if isinstance(recovery, dict) else None
+    record = tasks.get(task_id) if isinstance(tasks, dict) else None
+    if not isinstance(record, dict):
+        raise ValueError("durable task recovery record missing")
+    if record.get("held") is not False or record.get("resume_requires_review") is not True:
+        raise ValueError("task is not awaiting post-resume review")
+    fingerprint = record.get("last_fingerprint")
+    if not isinstance(fingerprint, str) or not FINGERPRINT_RE.fullmatch(fingerprint):
+        raise ValueError("durable failure fingerprint missing or invalid")
+
+    _check_run(
+        failure_run, run_id=failure_run_id,
+        workflow_path=FAILURE_WORKFLOW, conclusion="failure",
+    )
+    halt_marker = f"MINIMAL_LOOP:HALT task={task_id}"
+    if halt_marker not in failure_log:
+        raise ValueError("failure run log does not prove the exact task halted")
+    if fingerprint not in failure_log:
+        raise ValueError("failure run log does not bind the durable failure fingerprint")
+
+    _check_run(
+        pytest_run, run_id=pytest_run_id, workflow_path=PYTEST_WORKFLOW,
+        conclusion="success", expected_sha=repair_sha,
+    )
+    if (
+        pytest_receipt.get("schema_version") != 1
+        or pytest_receipt.get("receipt_type") != "pytest_verification"
+        or pytest_receipt.get("run_id") != pytest_run_id
+        or pytest_receipt.get("repository") != REPOSITORY
+        or pytest_receipt.get("workflow") != "Pytest"
+        or pytest_receipt.get("verified_sha") != repair_sha
+        or pytest_receipt.get("test_outcome") != "SUCCESS"
+        or pytest_receipt.get("job_outcome") != "SUCCESS"
+        or pytest_receipt.get("test_success") is not True
+    ):
+        raise ValueError("pytest receipt provenance or outcome invalid")
+    if not isinstance(pytest_receipt.get("workflow_ref"), str) or (
+        f"{REPOSITORY}/{PYTEST_WORKFLOW}@" not in pytest_receipt["workflow_ref"]
+    ):
+        raise ValueError("pytest workflow reference invalid")
+
+    _check_run(
+        rea_run, run_id=rea_run_id, workflow_path=REA_WORKFLOW,
+        conclusion="success", expected_sha=repair_sha,
+    )
+    finding_count = rea_receipt.get("rea_finding_count")
+    diff_digest = rea_receipt.get("rea_diff_sha256")
+    if (
+        rea_receipt.get("schema_version") != 1
+        or rea_receipt.get("run_id") != rea_run_id
+        or rea_receipt.get("verified_sha") != repair_sha
+        or rea_receipt.get("test_outcome") != "SUCCESS"
+        or rea_receipt.get("identity_outcome") != "SUCCESS"
+        or rea_receipt.get("risk") not in {"LOW", "MEDIUM"}
+        or type(finding_count) is not int or finding_count < 0
+        or not isinstance(diff_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", diff_digest)
+    ):
+        raise ValueError("REA receipt provenance or outcome invalid")
+
+    for receipt in (pytest_receipt, rea_receipt):
+        for authority in (
+            "execution_authorized", "patch_authorized", "hold_clear_authorized",
+            "recovery_ai_resume_authorized", "merge_deploy_authorized",
+        ):
+            if receipt.get(authority, False) is not False:
+                raise ValueError("evidence receipt contains forbidden authority")
+
+    return {
+        "status": "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW",
+        "task_id": task_id,
+        "failure_fingerprint": fingerprint,
+        "repair_sha": repair_sha,
+        "failure_run_id": failure_run_id,
+        "pytest_run_id": pytest_run_id,
+        "rea_run_id": rea_run_id,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--task-id", required=True)
+    parser.add_argument("--repair-sha", required=True)
+    parser.add_argument("--failure-run-id", required=True, type=int)
+    parser.add_argument("--pytest-run-id", required=True, type=int)
+    parser.add_argument("--rea-run-id", required=True, type=int)
+    parser.add_argument("--confirm-cause-fixed", action="store_true")
+    parser.add_argument("--state-file", required=True)
+    parser.add_argument("--failure-run-file", required=True)
+    parser.add_argument("--failure-log-file", required=True)
+    parser.add_argument("--pytest-run-file", required=True)
+    parser.add_argument("--pytest-receipt-file", required=True)
+    parser.add_argument("--rea-run-file", required=True)
+    parser.add_argument("--rea-receipt-file", required=True)
+    args = parser.parse_args()
+
+    try:
+        result = validate_resume_evidence(
+            task_id=args.task_id,
+            repair_sha=args.repair_sha,
+            failure_run_id=args.failure_run_id,
+            pytest_run_id=args.pytest_run_id,
+            rea_run_id=args.rea_run_id,
+            confirm_cause_fixed=args.confirm_cause_fixed,
+            durable_state=_read_json(args.state_file),
+            failure_run=_read_json(args.failure_run_file),
+            failure_log=Path(args.failure_log_file).read_text(encoding="utf-8"),
+            pytest_run=_read_json(args.pytest_run_file),
+            pytest_receipt=_read_json(args.pytest_receipt_file),
+            rea_run=_read_json(args.rea_run_file),
+            rea_receipt=_read_json(args.rea_receipt_file),
+        )
+    except (OSError, UnicodeError, ValueError) as exc:
+        print(f"Recovery resume evidence blocked: {type(exc).__name__}: {exc}")
+        return 1
+    print(json.dumps(result, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -19,13 +19,18 @@ on:
   # Stacked feature-branch PRs must also run the full suite.
   pull_request:
 
+permissions:
+  actions: read
+  contents: read
 
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout exact tested commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -64,11 +69,66 @@ jobs:
           retention-days: 14
 
       - name: Run pytest
+        id: pytest
         shell: bash
         run: |
           set -o pipefail
           echo "Running pytest..."
           pytest -v 2>&1 | tee pytest_output.log
+
+      # This receipt records provenance and outcome only. It grants no authority
+      # to resume a task, clear HOLD, apply a patch, execute, merge, or deploy.
+      - name: Create pytest verification receipt
+        if: always()
+        env:
+          RECEIPT_RUN_ID: ${{ github.run_id }}
+          RECEIPT_RUN_ATTEMPT: ${{ github.run_attempt }}
+          RECEIPT_REPOSITORY: ${{ github.repository }}
+          RECEIPT_WORKFLOW: ${{ github.workflow }}
+          RECEIPT_WORKFLOW_REF: ${{ github.workflow_ref }}
+          RECEIPT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RECEIPT_TEST_OUTCOME: ${{ steps.pytest.outcome }}
+          RECEIPT_JOB_OUTCOME: ${{ job.status }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          test_outcome = os.environ["RECEIPT_TEST_OUTCOME"]
+          receipt = {
+              "schema_version": 1,
+              "receipt_type": "pytest_verification",
+              "run_id": int(os.environ["RECEIPT_RUN_ID"]),
+              "run_attempt": int(os.environ["RECEIPT_RUN_ATTEMPT"]),
+              "repository": os.environ["RECEIPT_REPOSITORY"],
+              "workflow": os.environ["RECEIPT_WORKFLOW"],
+              "workflow_ref": os.environ["RECEIPT_WORKFLOW_REF"],
+              "verified_sha": os.environ["RECEIPT_SHA"],
+              "test_outcome": test_outcome.upper() if test_outcome else "UNKNOWN",
+              "job_outcome": os.environ["RECEIPT_JOB_OUTCOME"].upper(),
+              "test_success": test_outcome == "success",
+              "execution_authorized": False,
+              "patch_authorized": False,
+              "hold_clear_authorized": False,
+              "recovery_ai_resume_authorized": False,
+              "merge_deploy_authorized": False,
+          }
+          Path("pytest-verification.json").write_text(
+              json.dumps(receipt, sort_keys=True, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
+          python -m json.tool pytest-verification.json >/dev/null
+
+      - name: Upload pytest verification receipt
+        if: always() && hashFiles('pytest-verification.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-verification-${{ github.run_id }}
+          path: pytest-verification.json
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload pytest log
         if: failure()
