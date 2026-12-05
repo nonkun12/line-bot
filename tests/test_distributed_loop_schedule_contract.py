@@ -65,7 +65,7 @@ def test_loop_v3_scheduler_is_the_only_active_30_minute_dispatcher():
     scheduler = ROOT / ".github" / "workflows" / "distributed-loop-v3-30m-scheduler.yml"
     text = scheduler.read_text(encoding="utf-8")
     event_block = text.split("on:", 1)[1].split("permissions:", 1)[0]
-    assert '    - cron: "17,47 * * * *"' in event_block
+    assert '    - cron: "18,48 * * * *"' in event_block
     assert "25-minute dispatch cooldown" in text
     assert "Enforce 25-minute scheduler dispatch cooldown" in text
     assert "SKIPPED_RECENT_SCHEDULER_RUN" in text

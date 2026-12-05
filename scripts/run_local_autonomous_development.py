@@ -36,6 +36,9 @@ def main() -> int:
         print(status.stdout[-3000:], flush=True)
         return 1
 
+    if os.environ.get("RSI_GROQ_FREE_TIER_CONFIRMED", "").strip().lower() not in {"1", "true", "yes", "on"}:
+        print("LOCAL_AUTONOMOUS_DEV=BLOCKED: confirm Groq free-tier availability first", flush=True)
+        return 1
     if not os.environ.get("GROQ_API_KEY"):
         print("LOCAL_AUTONOMOUS_DEV=BLOCKED: GROQ_API_KEY is not set", flush=True)
         return 1
@@ -44,6 +47,13 @@ def main() -> int:
     env = os.environ.copy()
     env["GITHUB_RUN_ID"] = run_id
     env["AUTONOMOUS_RUN_SOURCE"] = "mac-local"
+    # Groq develops; the Mac's loopback-only Ollama model independently reviews.
+    env["RSI_MODEL_PROVIDER"] = "groq"
+    env.setdefault("RSI_GROQ_MODEL", "openai/gpt-oss-20b")
+    env.setdefault("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
+    env.setdefault("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
+    env.setdefault("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
+    env.setdefault("MAC_LOCAL_REVIEW_REPORT_PATH", "/tmp/mac-local-independent-review.txt")
     env["DEV_INSTRUCTION"] = os.environ.get(
         "DEV_INSTRUCTION", DEFAULT_INSTRUCTION
     )[:8000]

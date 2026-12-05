@@ -1598,3 +1598,179 @@ def test_execute_reports_local_model_unavailable_as_blocked_without_provider(mon
     assert runtime.execute("Run the bounded review coverage task") == 83
     assert captured["status"] == "BLOCKED"
     assert captured["exit_detail"] == "free_openrouter_provider_not_configured"
+
+
+
+def test_provider_block_reason_allows_groq_only_for_mac_local(monkeypatch):
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "groq")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setenv("RSI_GROQ_MODEL", "openai/gpt-oss-20b")
+    monkeypatch.setenv("RSI_GROQ_FREE_TIER_CONFIRMED", "true")
+    assert runtime._provider_block_reason("") is None
+
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "github-actions")
+    assert runtime._provider_block_reason("") == "free_openrouter_provider_not_configured"
+
+
+def test_provider_block_reason_holds_mac_groq_without_free_tier_confirmation(monkeypatch):
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "groq")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.delenv("RSI_GROQ_FREE_TIER_CONFIRMED", raising=False)
+    assert runtime._provider_block_reason("") == "mac_local_groq_free_tier_not_confirmed"
+
+
+def test_provider_block_reason_holds_mac_groq_without_key(monkeypatch):
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "groq")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
+    monkeypatch.setenv("RSI_GROQ_FREE_TIER_CONFIRMED", "true")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    assert runtime._provider_block_reason("") == "mac_local_groq_configuration_missing"
+
+
+
+def test_mac_local_review_rejects_invalid_commit_sha_before_git(monkeypatch):
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
+
+    def forbidden_run(*args, **kwargs):
+        raise AssertionError("git diff must not run for invalid SHAs")
+
+    monkeypatch.setattr(runtime.worker, "run", forbidden_run)
+    import pytest
+
+    with pytest.raises(RuntimeError, match="mac_local_review_invalid_commit_sha"):
+        runtime._run_mac_local_independent_review("HEAD", "a" * 40)
+
+
+def test_mac_local_review_rejects_report_path_outside_tmp(monkeypatch):
+    from types import SimpleNamespace
+    import pytest
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            return SimpleNamespace(
+                choices=[SimpleNamespace(finish_reason="stop", message=SimpleNamespace(content="VERDICT: PASS\nNo material findings."))]
+            )
+
+    fake_client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
+    monkeypatch.setenv("MAC_LOCAL_REVIEW_REPORT_PATH", "/etc/mac-local-review.txt")
+    monkeypatch.setattr(
+        runtime.worker,
+        "run",
+        lambda command: SimpleNamespace(returncode=0, stdout="diff --git a/a b/a"),
+    )
+    monkeypatch.setattr(
+        "core.local_model_client.create_local_model_client_from_env",
+        lambda: fake_client,
+    )
+
+    with pytest.raises(RuntimeError, match="mac_local_review_report_path_outside_tmp"):
+        runtime._run_mac_local_independent_review("a" * 40, "b" * 40)
+
+
+
+def test_mac_local_review_prompt_requires_evidence_backed_findings(monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    captured = {}
+    report_path = Path("/tmp") / f"mac-local-review-prompt-{id(captured)}.txt"
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            captured.update(kwargs)
+            return SimpleNamespace(
+                choices=[SimpleNamespace(finish_reason="stop", message=SimpleNamespace(content="VERDICT: PASS\nNo material findings."))]
+            )
+
+    fake_client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
+    monkeypatch.setenv("MAC_LOCAL_REVIEW_REPORT_PATH", str(report_path))
+    monkeypatch.setattr(
+        runtime.worker,
+        "run",
+        lambda command: SimpleNamespace(returncode=0, stdout="diff --git a/a.py b/a.py\n+value = 1"),
+    )
+    monkeypatch.setattr(
+        "core.local_model_client.create_local_model_client_from_env",
+        lambda: fake_client,
+    )
+
+    try:
+        assert runtime._run_mac_local_independent_review("a" * 40, "b" * 40) == "PASS"
+        prompt = captured["messages"][1]["content"]
+        assert "exact changed file and diff line range" in prompt
+        assert "quote the relevant code" in prompt
+        assert "concrete failure scenario and its impact" in prompt
+        assert "never invent locations or evidence" in prompt
+        assert "Check whether existing code" in prompt
+        assert "Do not suppress a concrete material issue to obtain PASS" in prompt
+    finally:
+        report_path.unlink(missing_ok=True)
+
+def test_mac_local_review_holds_when_response_is_truncated(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    import pytest
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            return SimpleNamespace(
+                choices=[SimpleNamespace(
+                    finish_reason="length",
+                    message=SimpleNamespace(content="VERDICT: PASS\nPartial review"),
+                )]
+            )
+
+    fake_client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
+    monkeypatch.setenv("MAC_LOCAL_REVIEW_REPORT_PATH", str(tmp_path / "review.txt"))
+    monkeypatch.setattr(
+        runtime.worker,
+        "run",
+        lambda command: SimpleNamespace(returncode=0, stdout="diff --git a/a.py b/a.py\n+value = 1"),
+    )
+    monkeypatch.setattr(
+        "core.local_model_client.create_local_model_client_from_env",
+        lambda: fake_client,
+    )
+
+    with pytest.raises(RuntimeError, match="mac_local_independent_review_incomplete"):
+        runtime._run_mac_local_independent_review("a" * 40, "b" * 40)
+
+
+def test_mac_local_review_holds_on_empty_or_verdict_only_response(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    import pytest
+
+    class FakeCompletions:
+        def __init__(self, content):
+            self.content = content
+
+        def create(self, **kwargs):
+            return SimpleNamespace(
+                choices=[SimpleNamespace(
+                    finish_reason="stop",
+                    message=SimpleNamespace(content=self.content),
+                )]
+            )
+
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
+    monkeypatch.setenv("MAC_LOCAL_REVIEW_REPORT_PATH", str(tmp_path / "review.txt"))
+    monkeypatch.setattr(
+        runtime.worker,
+        "run",
+        lambda command: SimpleNamespace(returncode=0, stdout="diff --git a/a.py b/a.py\n+value = 1"),
+    )
+    monkeypatch.setattr(
+        "core.local_model_client.create_local_model_client_from_env",
+        lambda: SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions("VERDICT: PASS"))),
+    )
+
+    with pytest.raises(RuntimeError, match="mac_local_independent_review_hold"):
+        runtime._run_mac_local_independent_review("a" * 40, "b" * 40)
