@@ -290,3 +290,40 @@ def test_workflow_loads_durable_state_read_only_for_verified_no_change_task(tmp_
     assert readback.exists()
     assert json.loads(readback.read_text(encoding="utf-8")) == state
     assert "contents/.autonomous-loop-state.json?ref=autonomous-loop-state" in gh_log.read_text(encoding="utf-8")
+
+
+def test_workflow_loads_durable_state_for_verified_preexecution_approval_block(tmp_path):
+    from scripts.distributed_loop_blocked_evidence import is_verified_preexecution_approval_block
+
+    sha = "a" * 40
+    row = {
+        "status": "BLOCKED",
+        "exit_code": 81,
+        "task_id": "approval-gated-task",
+        "base_sha": sha,
+        "produced_sha": sha,
+        "failure_reason": "guarded_runtime_gate:execution_approval:approval_missing_invalid_or_consumed",
+        "gate_evidence": {
+            "gate": "BLOCKED",
+            "gate_name": "execution_approval",
+            "exit_code": 81,
+            "reason_code": "approval_missing_invalid_or_consumed",
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "merge_deploy_authorized": False,
+        },
+    }
+    assert is_verified_preexecution_approval_block([row], expected_sha=sha)
+    assert not is_verified_preexecution_approval_block([row], expected_sha="b" * 40)
+    changed = {**row, "produced_sha": "b" * 40}
+    assert not is_verified_preexecution_approval_block([changed], expected_sha=sha)
+    unsafe = {**row, "gate_evidence": {**row["gate_evidence"], "execution_authorized": True}}
+    assert not is_verified_preexecution_approval_block([unsafe], expected_sha=sha)
+
+    source = WORKFLOW.read_text(encoding="utf-8")
+    start = source.index("- name: Build review-only self-improvement candidate pool")
+    end = source.index("- name: Upload review-only self-improvement candidates", start)
+    step = source[start:end]
+    assert "scripts.distributed_loop_blocked_evidence" in step
+    assert "Only verified pre-execution BLOCKED evidence" in step
