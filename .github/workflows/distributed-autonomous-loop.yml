@@ -630,6 +630,9 @@ jobs:
         id: run_task
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          RSI_MODEL_PROVIDER: openrouter
+          RSI_OPENROUTER_MODEL: openrouter/free
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           SELF_IMPROVEMENT_HISTORY_PATH: /tmp/line-bot-self-improvement.jsonl
           REA_PREFLIGHT_EVIDENCE_PATH: /tmp/rea-preflight-evaluations.jsonl
           # RAG is advisory and sanitized; the authoritative Recovery AI state
