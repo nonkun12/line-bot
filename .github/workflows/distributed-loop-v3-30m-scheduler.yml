@@ -90,21 +90,27 @@ jobs:
           PY
           echo "Global HOLD control: issue #$GLOBAL_HOLD_CONTROL_ISSUE; only owner-closed completed issue permits dispatch." >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Verify public repository and standard-runner billing scope
+      - name: Verify free-only Actions billing guard
         id: budget
         if: steps.kill.outputs.dispatch == 'true' && steps.global_hold.outputs.dispatch == 'true'
+        env:
+          FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED }}
         run: |
           set -euo pipefail
-          visibility="$(gh api "repos/$REPOSITORY" --jq '.visibility')"
-          if [ "$visibility" = "public" ]; then
+          # Private-repository standard runners consume the plan's included
+          # compute pool. An account-level Actions hard budget must block any
+          # metered overage; the workflow cannot independently inspect that
+          # account billing control, so require an explicit owner confirmation.
+          if [ "${FREE_ONLY_BILLING_GUARD_CONFIRMED,,}" = "true" ]; then
             echo "dispatch=true" >> "$GITHUB_OUTPUT"
-            echo "Public repository + ubuntu-latest standard runner: no included Actions-minute budget is consumed; skipped expensive history scan." >> "$GITHUB_STEP_SUMMARY"
+            echo "decision=FREE_ONLY_GUARD_CONFIRMED" >> "$GITHUB_OUTPUT"
+            echo "repository_visibility=private_or_public" >> "$GITHUB_OUTPUT"
+            echo "Owner-confirmed account-level Actions hard budget; standard ubuntu-latest runner only. Usage stops at the included allowance; no paid overage is authorized." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "dispatch=false" >> "$GITHUB_OUTPUT"
-            echo "decision=SKIPPED_BILLING_GUARD" >> "$GITHUB_OUTPUT"
-            echo "repository_visibility=$visibility" >> "$GITHUB_OUTPUT"
-            echo "::warning::Repository is not public; refusing scheduled dispatch until a billing-scope-accurate guard is configured."
-            echo "Private repository detected; no development run dispatched because repository-local job history is not an account-wide billing meter." >> "$GITHUB_STEP_SUMMARY"
+            echo "decision=SKIPPED_FREE_ONLY_GUARD_UNCONFIRMED" >> "$GITHUB_OUTPUT"
+            echo "::warning::Free-only billing guard is not confirmed; refusing scheduled dispatch."
+            echo "Set repository variable FREE_ONLY_BILLING_GUARD_CONFIRMED=true only after enabling an account-level Actions budget with 'Stop usage when budget limit is reached'." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Enforce 25-minute scheduler dispatch cooldown
