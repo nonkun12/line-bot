@@ -48,6 +48,11 @@ on:
           - '2'
           - '3'
           - '4'
+      enable_task_discovery:
+        description: 'Run expensive issue scanning and review-only task discovery (manual opt-in)'
+        required: false
+        default: false
+        type: boolean
       request_id:
         description: 'Optional correlation ID for a LINE-queued request'
         required: false
@@ -162,6 +167,8 @@ jobs:
     env:
       MAX_TASKS: ${{ github.event_name == 'schedule' && '1' || github.event_name == 'workflow_dispatch' && github.event.inputs.execution_approval == 'APPROVE_EXECUTION' && '1' || github.event_name == 'workflow_dispatch' && github.event.inputs.max_tasks || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=1' && '1' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=2' && '2' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=3' && '3' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=4' && '4' || github.event_name == 'pull_request_target' && '4' || '1' }}
       TRIGGER_MODE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.mode || 'normal' }}
+      # Keep the 30-minute execution lane lean; discovery is opt-in for manual dispatches.
+      TASK_DISCOVERY_ENABLED: ${{ github.event_name == 'issue_comment' || (github.event_name == 'workflow_dispatch' && inputs.enable_task_discovery) }}
       INCIDENT_CATEGORY: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.incident_category || '' }}
       INCIDENT_DETAIL: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.incident_detail || '' }}
       INCIDENT_JOB_ID: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.incident_job_id || '' }}
@@ -384,8 +391,21 @@ jobs:
             | tee /tmp/autonomous-loop-refill-report.json
           echo "AUTONOMOUS_LOOP_TASK_QUEUE=/tmp/autonomous-loop-runtime-queue.json" >> "$GITHUB_ENV"
 
-      - name: Load all existing issues for candidate deduplication
+      - name: Check whether the bounded runtime queue has work
+        id: runtime_queue
         if: success() && env.TRIGGER_MODE == 'normal'
+        run: |
+          set -euo pipefail
+          count="$(python -c 'import json; from pathlib import Path; print(len(json.loads(Path("/tmp/autonomous-loop-runtime-queue.json").read_text(encoding="utf-8")).get("tasks", [])))')"
+          if [ "$count" -gt 0 ]; then
+            echo "has_tasks=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_tasks=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Runtime queue task count: $count" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Load all existing issues for candidate deduplication
+        if: success() && env.TRIGGER_MODE == 'normal' && env.TASK_DISCOVERY_ENABLED == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -420,7 +440,7 @@ jobs:
           rm -f /tmp/autonomous-loop-open-pulls-raw.json
 
       - name: Publish read-only task review backlog digest
-        if: success() && env.TRIGGER_MODE == 'normal'
+        if: success() && env.TRIGGER_MODE == 'normal' && env.TASK_DISCOVERY_ENABLED == 'true'
         run: |
           set -euo pipefail
           python -m scripts.autonomous_task_review_digest \
@@ -429,7 +449,7 @@ jobs:
           cat /tmp/autonomous-task-review-backlog.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Generate review-only task proposals when catalog is exhausted
-        if: success() && env.TRIGGER_MODE == 'normal'
+        if: success() && env.TRIGGER_MODE == 'normal' && env.TASK_DISCOVERY_ENABLED == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -445,7 +465,7 @@ jobs:
           echo "TASK_PROPOSALS_PATH=/tmp/autonomous-loop-task-proposals.json" >> "$GITHUB_ENV"
 
       - name: Analyze catalog exhaustion without changing execution state (Work Finder AI)
-        if: success() && env.TRIGGER_MODE == 'normal'
+        if: success() && env.TRIGGER_MODE == 'normal' && env.TASK_DISCOVERY_ENABLED == 'true'
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -467,7 +487,7 @@ jobs:
           fi
 
       - name: Provision and verify network-isolated test sandbox
-        if: success() && env.TRIGGER_MODE == 'normal'
+        if: success() && env.TRIGGER_MODE == 'normal' && (steps.runtime_queue.outputs.has_tasks == 'true' || env.TASK_DISCOVERY_ENABLED == 'true')
         run: |
           set -euo pipefail
           if ! command -v prlimit >/dev/null 2>&1; then
@@ -577,7 +597,7 @@ jobs:
           cat "$POLICY_REPORT" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Create bounded review-only task issues from analyzer findings
-        if: success() && env.TRIGGER_MODE == 'normal'
+        if: success() && env.TRIGGER_MODE == 'normal' && env.TASK_DISCOVERY_ENABLED == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
