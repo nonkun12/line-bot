@@ -171,3 +171,33 @@ def test_line_notification_failure_does_not_block_verified_continuation():
     source = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
     notification = source.split("      - name: Notify LINE of distributed loop final report", 1)[1].split("      - name:", 1)[0]
     assert "continue-on-error: true" in notification
+
+
+
+def test_scheduled_loop_keeps_task_discovery_out_of_the_execution_lane():
+    source = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+
+    discovery_input = source.split("      enable_task_discovery:", 1)[1].split("      request_id:", 1)[0]
+    assert "default: false" in discovery_input
+    assert "type: boolean" in discovery_input
+    assert "TASK_DISCOVERY_ENABLED:" in source
+    assert "inputs.enable_task_discovery" in source
+
+    discovery_steps = (
+        "Load all existing issues for candidate deduplication",
+        "Publish read-only task review backlog digest",
+        "Generate review-only task proposals when catalog is exhausted",
+        "Analyze catalog exhaustion without changing execution state (Work Finder AI)",
+        "Create bounded review-only task issues from analyzer findings",
+    )
+    for name in discovery_steps:
+        block = source.split(f"      - name: {name}", 1)[1].split("      - name:", 1)[0]
+        assert "env.TASK_DISCOVERY_ENABLED == 'true'" in block
+
+    sandbox = source.split("      - name: Provision and verify network-isolated test sandbox", 1)[1].split("      - name:", 1)[0]
+    assert "steps.runtime_queue.outputs.has_tasks == 'true'" in sandbox
+    assert "env.TASK_DISCOVERY_ENABLED == 'true'" in sandbox
+
+    assert "      - name: Run one bounded autonomous task" in source
+    scheduler = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "distributed-loop-v3-30m-scheduler.yml").read_text(encoding="utf-8")
+    assert "-f execution_approval=DENY" in scheduler
