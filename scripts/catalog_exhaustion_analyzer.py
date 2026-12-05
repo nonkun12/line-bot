@@ -309,8 +309,14 @@ def analyze(
 
     return {
         "version": 1,
-        "status": "REVIEW_REQUIRED" if candidates else "NO_SAFE_CANDIDATE",
-        "reason": None if candidates else "no_allowlisted_unreferenced_public_symbols_found",
+        "status": "REVIEW_REQUIRED" if candidates or catalog_task_plan_gaps else "NO_SAFE_CANDIDATE",
+        "reason": (
+            None
+            if candidates
+            else "catalog_tasks_missing_runtime_plan"
+            if catalog_task_plan_gaps
+            else "no_allowlisted_unreferenced_public_symbols_found"
+        ),
         "candidate_count": len(candidates),
         "candidates": candidates,
         "catalog_ids_without_runtime_plan": missing_plan,
