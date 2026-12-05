@@ -1709,3 +1709,35 @@ def test_repo_files_enforces_exact_autonomous_allowed_path_manifest(monkeypatch)
     monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", '["../tests/test_allowed.py"]')
     with pytest.raises(RuntimeError, match="AUTONOMOUS_ALLOWED_PATHS is invalid"):
         worker.repo_files()
+
+
+
+def test_groq_completions_adapter_drops_only_local_reasoning_option():
+    captured = {}
+    expected_response = object()
+
+    class CaptureCompletions:
+        def create(self, **kwargs):
+            captured.update(kwargs)
+            return expected_response
+
+    client = type(
+        "Client",
+        (),
+        {"chat": type("Chat", (), {"completions": CaptureCompletions()})()},
+    )()
+
+    adapter = worker._GroqCompletionsAdapter(client)
+    response = adapter.create(
+        model="openai/gpt-oss-20b",
+        messages=[{"role": "user", "content": "hello"}],
+        temperature=0.0,
+        include_reasoning=False,
+    )
+
+    assert response is expected_response
+    assert captured == {
+        "model": "openai/gpt-oss-20b",
+        "messages": [{"role": "user", "content": "hello"}],
+        "temperature": 0.0,
+    }
