@@ -69,6 +69,10 @@ def test_loop_v3_scheduler_is_the_only_active_30_minute_dispatcher():
     assert "25-minute dispatch cooldown" in text
     assert "Enforce 25-minute scheduler dispatch cooldown" in text
     assert "SKIPPED_RECENT_SCHEDULER_RUN" in text
+    assert "actions/workflows/distributed-autonomous-loop.yml/runs?per_page=100" in text
+    assert '.event == "workflow_dispatch"' in text
+    assert "policy_dispatch=30m_scheduler" in text
+    assert 'test("request_id=[0-9]+")' in text
     assert "steps.cooldown.outputs.dispatch == 'true'" in text
     assert "workflow_dispatch:" in event_block
     assert "if: github.run_id == '0'" not in text
