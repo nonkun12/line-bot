@@ -120,8 +120,8 @@ jobs:
           if [ -n "$recent_id" ]; then
             echo "dispatch=false" >> "$GITHUB_OUTPUT"
             echo "decision=SKIPPED_RECENT_SCHEDULER_RUN" >> "$GITHUB_OUTPUT"
-            echo "recent_scheduler_run_id=$recent_id" >> "$GITHUB_OUTPUT"
-            echo "recent_scheduler_created_at=$(jq -r '.created_at // empty' <<< "$recent_record")" >> "$GITHUB_OUTPUT"
+            echo "recent_child_loop_run_id=$recent_id" >> "$GITHUB_OUTPUT"
+            echo "recent_child_loop_created_at=$(jq -r '.created_at // empty' <<< "$recent_record")" >> "$GITHUB_OUTPUT"
             echo "A scheduler-originated child Loop dispatch occurred within the last 25 minutes; this slot will not create a duplicate cycle." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "dispatch=true" >> "$GITHUB_OUTPUT"
@@ -198,8 +198,8 @@ jobs:
           ACTIVE_LOOP_WORKFLOW_ID: ${{ steps.active.outputs.active_loop_workflow_id }}
           ACTIVE_LOOP_CREATED_AT: ${{ steps.active.outputs.active_loop_created_at }}
           ACTIVE_LOOP_OBSERVED_AT: ${{ steps.active.outputs.active_loop_observed_at }}
-          RECENT_SCHEDULER_RUN_ID: ${{ steps.cooldown.outputs.recent_scheduler_run_id }}
-          RECENT_SCHEDULER_CREATED_AT: ${{ steps.cooldown.outputs.recent_scheduler_created_at }}
+          RECENT_CHILD_LOOP_RUN_ID: ${{ steps.cooldown.outputs.recent_child_loop_run_id }}
+          RECENT_CHILD_LOOP_CREATED_AT: ${{ steps.cooldown.outputs.recent_child_loop_created_at }}
           KILL_SWITCH_ACTIVE: ${{ steps.kill.outputs.kill_switch_active }}
           DISPATCH_OUTCOME: ${{ steps.dispatch.outcome }}
           CHILD_LOOP_RUN_ID: ${{ steps.dispatch.outputs.child_loop_run_id }}
@@ -236,8 +236,8 @@ jobs:
               "active_loop_workflow_id": int(os.environ["ACTIVE_LOOP_WORKFLOW_ID"]) if os.environ.get("ACTIVE_LOOP_WORKFLOW_ID") else None,
               "active_loop_created_at": os.environ.get("ACTIVE_LOOP_CREATED_AT") or None,
               "active_loop_observed_at": os.environ.get("ACTIVE_LOOP_OBSERVED_AT") or None,
-              "recent_scheduler_run_id": os.environ.get("RECENT_SCHEDULER_RUN_ID") or None,
-              "recent_scheduler_created_at": os.environ.get("RECENT_SCHEDULER_CREATED_AT") or None,
+              "recent_child_loop_run_id": os.environ.get("RECENT_CHILD_LOOP_RUN_ID") or None,
+              "recent_child_loop_created_at": os.environ.get("RECENT_CHILD_LOOP_CREATED_AT") or None,
               "kill_switch_active": os.environ.get("KILL_SWITCH_ACTIVE") == "true",
               "global_hold_state": os.environ.get("GLOBAL_HOLD_STATE") or ("CLEAR_CONFIGURED_NOT_INDEPENDENTLY_VERIFIED" if os.environ.get("GLOBAL_HOLD_DECISION") == "GLOBAL_HOLD_CLEAR" else "UNKNOWN"),
               "child_loop_run_id": os.environ.get("CHILD_LOOP_RUN_ID") or None,
