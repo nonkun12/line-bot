@@ -681,7 +681,7 @@ def main() -> int:
     if provider_block_reason is not None:
         _write_summary("BLOCKED", 83, start_sha, summary_path, rea_evidence)
         print(
-            "MODEL_PROVIDER=BLOCKED reason=local_adapter_unavailable; external or metered APIs are disabled",
+            "MODEL_PROVIDER=BLOCKED reason=free_openrouter_provider_not_configured",
             flush=True,
         )
         return 83
