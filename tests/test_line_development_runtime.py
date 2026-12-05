@@ -1711,7 +1711,7 @@ def test_mac_local_review_holds_when_response_is_truncated(monkeypatch, tmp_path
             return SimpleNamespace(
                 choices=[SimpleNamespace(
                     finish_reason="length",
-                    message=SimpleNamespace(content="VERDICT: PASS\\nPartial review"),
+                    message=SimpleNamespace(content="VERDICT: PASS\nPartial review"),
                 )]
             )
 
@@ -1722,7 +1722,7 @@ def test_mac_local_review_holds_when_response_is_truncated(monkeypatch, tmp_path
     monkeypatch.setattr(
         runtime.worker,
         "run",
-        lambda command: SimpleNamespace(returncode=0, stdout="diff --git a/a.py b/a.py\\n+value = 1"),
+        lambda command: SimpleNamespace(returncode=0, stdout="diff --git a/a.py b/a.py\n+value = 1"),
     )
     monkeypatch.setattr(
         "core.local_model_client.create_local_model_client_from_env",
@@ -1755,7 +1755,7 @@ def test_mac_local_review_holds_on_empty_or_verdict_only_response(monkeypatch, t
     monkeypatch.setattr(
         runtime.worker,
         "run",
-        lambda command: SimpleNamespace(returncode=0, stdout="diff --git a/a.py b/a.py\\n+value = 1"),
+        lambda command: SimpleNamespace(returncode=0, stdout="diff --git a/a.py b/a.py\n+value = 1"),
     )
     monkeypatch.setattr(
         "core.local_model_client.create_local_model_client_from_env",
