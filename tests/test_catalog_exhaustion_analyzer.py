@@ -89,6 +89,9 @@ def test_analyzer_reports_catalog_ids_without_plan_and_excludes_held_or_complete
     held_report = analyze(root, catalog, queue, state, runtime)
     assert all(c["id"] != candidate_id for c in held_report["candidates"])
     assert held_report["candidate_count"] == 0
+    assert held_report["status"] == "REVIEW_REQUIRED"
+    assert held_report["reason"] == "catalog_tasks_missing_runtime_plan"
+    assert held_report["safety"]["requires_human_review"] is True
     assert held_report["catalog_ids_without_runtime_plan"] == ["missing-plan"]
     plan_gaps = held_report["runtime_plan_review"]["catalog_task_plan_gaps"]
     assert plan_gaps == [{
