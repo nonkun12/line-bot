@@ -1606,15 +1606,25 @@ def test_provider_block_reason_allows_groq_only_for_mac_local(monkeypatch):
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
     monkeypatch.setenv("GROQ_API_KEY", "test-key")
     monkeypatch.setenv("RSI_GROQ_MODEL", "openai/gpt-oss-20b")
+    monkeypatch.setenv("RSI_GROQ_FREE_TIER_CONFIRMED", "true")
     assert runtime._provider_block_reason("") is None
 
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "github-actions")
     assert runtime._provider_block_reason("") == "free_openrouter_provider_not_configured"
 
 
+def test_provider_block_reason_holds_mac_groq_without_free_tier_confirmation(monkeypatch):
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "groq")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.delenv("RSI_GROQ_FREE_TIER_CONFIRMED", raising=False)
+    assert runtime._provider_block_reason("") == "mac_local_groq_free_tier_not_confirmed"
+
+
 def test_provider_block_reason_holds_mac_groq_without_key(monkeypatch):
     monkeypatch.setenv("RSI_MODEL_PROVIDER", "groq")
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
+    monkeypatch.setenv("RSI_GROQ_FREE_TIER_CONFIRMED", "true")
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     assert runtime._provider_block_reason("") == "mac_local_groq_configuration_missing"
 
