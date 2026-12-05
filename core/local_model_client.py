@@ -117,17 +117,26 @@ class _Completions:
         except (UnicodeDecodeError, json.JSONDecodeError):
             raise LocalModelError("local_model_response_invalid_json") from None
 
+        finish_reason = None
         if self._client.protocol == "ollama":
             content = data.get("message", {}).get("content") if isinstance(data, dict) else None
+            if isinstance(data, dict) and data.get("done") is True:
+                reason = data.get("done_reason")
+                finish_reason = reason if isinstance(reason, str) and reason else None
         else:
             try:
-                content = data["choices"][0]["message"]["content"]
+                choice = data["choices"][0]
+                content = choice["message"]["content"]
+                finish_reason = choice.get("finish_reason")
             except (KeyError, IndexError, TypeError):
                 content = None
         if not isinstance(content, str) or not content.strip():
             raise LocalModelError("local_model_response_content_missing")
         return SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content=content))]
+            choices=[SimpleNamespace(
+                message=SimpleNamespace(content=content),
+                finish_reason=finish_reason,
+            )]
         )
 
 
