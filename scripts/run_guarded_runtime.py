@@ -19,8 +19,6 @@ POLICY_ADMISSION_CATALOG_PATH = Path("/tmp/autonomous-loop-policy-runtime-catalo
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from groq import Groq
-
 from core import line_development_runtime as runtime
 from core.self_improvement_analyzer import analyze_signals
 from core.self_improvement_history import SelfImprovementHistory
