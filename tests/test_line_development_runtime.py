@@ -1659,3 +1659,40 @@ def test_mac_local_review_rejects_report_path_outside_tmp(monkeypatch):
 
     with pytest.raises(RuntimeError, match="mac_local_review_report_path_outside_tmp"):
         runtime._run_mac_local_independent_review("a" * 40, "b" * 40)
+
+
+
+def test_mac_local_review_prompt_requires_evidence_backed_findings(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    captured = {}
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            captured.update(kwargs)
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content="VERDICT: PASS"))]
+            )
+
+    fake_client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
+    monkeypatch.setenv("MAC_LOCAL_REVIEW_REPORT_PATH", str(tmp_path / "review.txt"))
+    monkeypatch.setattr(
+        runtime.worker,
+        "run",
+        lambda command: SimpleNamespace(returncode=0, stdout="diff --git a/a.py b/a.py\n+value = 1"),
+    )
+    monkeypatch.setattr(
+        "core.local_model_client.create_local_model_client_from_env",
+        lambda: fake_client,
+    )
+
+    assert runtime._run_mac_local_independent_review("a" * 40, "b" * 40) == "PASS"
+    prompt = captured["messages"][1]["content"]
+    assert "exact changed file and diff line range" in prompt
+    assert "quote the relevant code" in prompt
+    assert "concrete failure scenario and its impact" in prompt
+    assert "never invent locations or evidence" in prompt
+    assert "Check whether existing code" in prompt
+    assert "Do not suppress a concrete material issue to obtain PASS" in prompt
