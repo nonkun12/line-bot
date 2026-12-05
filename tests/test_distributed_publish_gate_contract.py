@@ -35,3 +35,14 @@ def test_distributed_loop_never_publishes_no_run_or_held_outcomes():
     assert "/tmp/autonomous-loop-held-tasks" in publish
     assert 'if [ "$head" != "$GITHUB_SHA" ]' in publish
     assert 'echo "::error::Task evidence is missing; refusing publication."' in publish
+
+
+def test_publish_gate_skips_only_verified_preexecution_approval_block():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    start = text.index("- name: Publish verified development branch")
+    end = text.index("- name: Persist completed task state", start)
+    publish = text[start:end]
+    assert "scripts.distributed_loop_blocked_evidence" in publish
+    assert '--expected-sha "$GITHUB_SHA"' in publish
+    assert "Verified pre-execution BLOCKED evidence" in publish
+    assert 'if [ "$head" != "$GITHUB_SHA" ]' in publish
