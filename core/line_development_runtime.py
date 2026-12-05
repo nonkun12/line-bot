@@ -2453,6 +2453,39 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
             "changes": [{"file": chosen, "old": anchor, "new": replacement}],
         }, None
 
+    if task_id == "control-tower-run-nonce-format-regression-20261205" and chosen == "tests/test_control_tower_orchestrator.py":
+        target = worker.ROOT / chosen
+        source = target.read_text(encoding="utf-8")
+        name = "test_invalid_run_nonce_format_fails_closed"
+        if f"def {name}(" in source:
+            return {"no_change": True, "source": "deterministic_autonomous_task"}, None
+        anchor = "def test_verified_success_requires_all_evidence_and_allows_controlled_continue():"
+        if source.count(anchor) != 1:
+            return None, "deterministic_anchor_not_unique:run_nonce_format"
+        addition = (
+            "@pytest.mark.parametrize(\"run_nonce\", [\"short\", \"A\" * 32, 123])\n"
+            "def test_invalid_run_nonce_format_fails_closed(run_nonce):\n"
+            "    result = verified_success()\n"
+            "    result[\"run_nonce\"] = run_nonce\n"
+            "    decision = coordinate_outcome(result)\n"
+            "    assert decision[\"allow_continue\"] is False\n"
+            "    assert decision[\"reason_code\"] == \"run_identity_invalid\"\n"
+            "\n\n"
+        )
+        replacement = addition + anchor
+        if len(anchor) > 1200 or len(replacement) > 1800:
+            return None, "deterministic_plan_too_large:run_nonce_format"
+        candidate = source.replace(anchor, replacement, 1)
+        try:
+            compile(candidate, chosen, "exec")
+        except (SyntaxError, IndentationError) as exc:
+            return None, f"deterministic_plan_invalid:{type(exc).__name__}:{exc.msg}"
+        return {
+            "no_change": False,
+            "source": "deterministic_autonomous_task",
+            "changes": [{"file": chosen, "old": anchor, "new": replacement}],
+        }, None
+
     return None, None
 
 class DevelopmentExecutor:
