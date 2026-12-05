@@ -174,6 +174,8 @@ def _provider_block_reason(task_id: str) -> str | None:
     provider = os.environ.get("RSI_MODEL_PROVIDER", "").strip().lower()
     source = os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower()
     if provider == "groq" and source == "mac-local":
+        if os.environ.get("RSI_GROQ_FREE_TIER_CONFIRMED", "").strip().lower() not in {"1", "true", "yes", "on"}:
+            return "mac_local_groq_free_tier_not_confirmed"
         if os.environ.get("GROQ_API_KEY", "").strip() and os.environ.get("RSI_GROQ_MODEL", "openai/gpt-oss-20b").strip():
             return None
         return "mac_local_groq_configuration_missing"
