@@ -558,16 +558,17 @@ class DistributedLoopMonitorTests(unittest.TestCase):
 
     def test_five_minute_retry_slot_accepts_only_run_bound_recent_scheduler_skip(self):
         runs = [
-            {"path": ".github/workflows/distributed-loop-v3-30m-scheduler.yml", "workflow_id": 435072823, "id": 100, "run_attempt": 1, "head_sha": "a" * 40,
-             "event": "schedule", "status": "completed", "created_at": "2026-11-26T10:50:00Z"},
             {"path": ".github/workflows/distributed-loop-v3-30m-scheduler.yml", "workflow_id": 435072823, "id": 101, "run_attempt": 1, "head_sha": "a" * 40,
              "event": "schedule", "status": "completed", "created_at": "2026-11-26T10:55:00Z"},
+            {"path": ".github/workflows/distributed-autonomous-loop.yml", "workflow_id": 369890295, "id": 100,
+             "event": "workflow_dispatch", "display_title": "Distributed Loop (policy_dispatch=30m_scheduler, request_id=99)",
+             "status": "completed", "created_at": "2026-11-26T10:50:00Z"},
         ]
         decision = {
             "schema_version": 1, "scheduler_run_id": "101", "run_attempt": 1,
             "decision": "SKIPPED_RECENT_SCHEDULER_RUN", "request_id": "101",
-            "recent_scheduler_run_id": "100",
-            "recent_scheduler_created_at": "2026-11-26T10:50:00Z",
+            "recent_child_loop_run_id": "100",
+            "recent_child_loop_created_at": "2026-11-26T10:50:00Z",
             "execution_approval": "DENY", "policy_dispatch": "30m_scheduler",
             "head_sha": "a" * 40, "created_at": "2026-11-26T10:55:05Z",
         }
@@ -586,8 +587,8 @@ class DistributedLoopMonitorTests(unittest.TestCase):
         decision = {
             "schema_version": 1, "scheduler_run_id": "101", "run_attempt": 1,
             "decision": "SKIPPED_RECENT_SCHEDULER_RUN", "request_id": "101",
-            "recent_scheduler_run_id": "100",
-            "recent_scheduler_created_at": "2026-11-26T10:50:00Z",
+            "recent_child_loop_run_id": "100",
+            "recent_child_loop_created_at": "2026-11-26T10:50:00Z",
             "execution_approval": "DENY", "policy_dispatch": "30m_scheduler",
             "head_sha": "a" * 40, "created_at": "2026-11-26T10:55:05Z",
         }
