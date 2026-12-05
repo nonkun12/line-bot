@@ -168,10 +168,13 @@ def _is_provider_free_autonomous_task(task_id: str) -> bool:
 
 
 def _provider_block_reason(task_id: str) -> str | None:
-    """Reject metered/external model use until a verified local adapter exists."""
+    """Allow deterministic tasks or the explicitly configured free OpenRouter router."""
     if _is_provider_free_autonomous_task(task_id):
         return None
-    return "external_model_provider_disabled_local_adapter_unavailable"
+    from core.openrouter_model_client import openrouter_provider_configured
+    if openrouter_provider_configured():
+        return None
+    return "free_openrouter_provider_not_configured"
 
 
 def _self_improvement_history_path() -> Path:
