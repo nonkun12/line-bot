@@ -81,7 +81,7 @@ def confirm_in_durable_state(
         state["recovery_ai"] = updated_recovery
         if goal_record is not None and goal_record.get("status") == "HELD":
             # Reconcile only this task; preserve an already-PENDING record.
-            # Never enqueue or execute from review confirmation. 
+            # Never enqueue or execute from review confirmation.
             goal_record["status"] = "PENDING"
 
         if recovery_state_path is not None:
