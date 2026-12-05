@@ -187,6 +187,9 @@ def _run_mac_local_independent_review(base_sha: str, target_sha: str) -> str:
     """Require a separate loopback Ollama review before a Mac-created branch is published."""
     if os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower() != "mac-local":
         return "NOT_APPLICABLE"
+    if not re.fullmatch(r"[0-9a-f]{40}", base_sha) or not re.fullmatch(r"[0-9a-f]{40}", target_sha):
+        raise RuntimeError("mac_local_review_invalid_commit_sha")
+
     from core.local_model_client import create_local_model_client_from_env
 
     diff = worker.run(["git", "diff", "--no-ext-diff", base_sha, target_sha, "--"])
@@ -219,7 +222,20 @@ def _run_mac_local_independent_review(base_sha: str, target_sha: str) -> str:
         include_reasoning=False,
     )
     review = response.choices[0].message.content or ""
-    report_path = Path(os.environ.get("MAC_LOCAL_REVIEW_REPORT_PATH", "/tmp/mac-local-independent-review.txt"))
+    requested_report_path = Path(
+        os.environ.get(
+            "MAC_LOCAL_REVIEW_REPORT_PATH",
+            "/tmp/mac-local-independent-review.txt",
+        )
+    ).expanduser()
+    temp_root = Path("/tmp").resolve()
+    report_path = requested_report_path.resolve(strict=False)
+    try:
+        report_path.relative_to(temp_root)
+    except ValueError as exc:
+        raise RuntimeError("mac_local_review_report_path_outside_tmp") from exc
+    if report_path == temp_root:
+        raise RuntimeError("mac_local_review_report_path_invalid")
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(review[:12000] + "\n", encoding="utf-8")
     first_line = review.strip().splitlines()[0].strip() if review.strip() else ""
