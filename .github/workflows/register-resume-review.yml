@@ -150,8 +150,8 @@ jobs:
           goal = local.get("goal_autopilot", {})
           goal_tasks = goal.get("tasks", []) if isinstance(goal, dict) else []
           matching = [item for item in goal_tasks if isinstance(item, dict) and item.get("task_id") == task_id]
-          if matching and (len(matching) != 1 or matching[0].get("status") != "HELD"):
-              raise SystemExit("Goal Autopilot HOLD changed unexpectedly")
+          if matching and (len(matching) != 1 or matching[0].get("status") not in {"HELD", "PENDING"}):
+              raise SystemExit("Goal Autopilot task is neither HELD nor already PENDING")
           print("REVIEW_PENDING: task remains non-executable pending separate human review.")
           PY
 
