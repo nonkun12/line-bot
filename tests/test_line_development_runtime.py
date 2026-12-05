@@ -1662,10 +1662,12 @@ def test_mac_local_review_rejects_report_path_outside_tmp(monkeypatch):
 
 
 
-def test_mac_local_review_prompt_requires_evidence_backed_findings(monkeypatch, tmp_path):
+def test_mac_local_review_prompt_requires_evidence_backed_findings(monkeypatch):
+    from pathlib import Path
     from types import SimpleNamespace
 
     captured = {}
+    report_path = Path("/tmp") / f"mac-local-review-prompt-{id(captured)}.txt"
 
     class FakeCompletions:
         def create(self, **kwargs):
@@ -1677,7 +1679,7 @@ def test_mac_local_review_prompt_requires_evidence_backed_findings(monkeypatch, 
     fake_client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
     monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
-    monkeypatch.setenv("MAC_LOCAL_REVIEW_REPORT_PATH", str(tmp_path / "review.txt"))
+    monkeypatch.setenv("MAC_LOCAL_REVIEW_REPORT_PATH", str(report_path))
     monkeypatch.setattr(
         runtime.worker,
         "run",
@@ -1688,11 +1690,14 @@ def test_mac_local_review_prompt_requires_evidence_backed_findings(monkeypatch, 
         lambda: fake_client,
     )
 
-    assert runtime._run_mac_local_independent_review("a" * 40, "b" * 40) == "PASS"
-    prompt = captured["messages"][1]["content"]
-    assert "exact changed file and diff line range" in prompt
-    assert "quote the relevant code" in prompt
-    assert "concrete failure scenario and its impact" in prompt
-    assert "never invent locations or evidence" in prompt
-    assert "Check whether existing code" in prompt
-    assert "Do not suppress a concrete material issue to obtain PASS" in prompt
+    try:
+        assert runtime._run_mac_local_independent_review("a" * 40, "b" * 40) == "PASS"
+        prompt = captured["messages"][1]["content"]
+        assert "exact changed file and diff line range" in prompt
+        assert "quote the relevant code" in prompt
+        assert "concrete failure scenario and its impact" in prompt
+        assert "never invent locations or evidence" in prompt
+        assert "Check whether existing code" in prompt
+        assert "Do not suppress a concrete material issue to obtain PASS" in prompt
+    finally:
+        report_path.unlink(missing_ok=True)
