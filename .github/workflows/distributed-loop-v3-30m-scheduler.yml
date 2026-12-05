@@ -113,8 +113,8 @@ jobs:
         run: |
           set -euo pipefail
           cutoff="$(date -u -d '25 minutes ago' +%s)"
-          recent_record="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-loop-v3-30m-scheduler.yml/runs?per_page=100" | jq -sr --arg current "$GITHUB_RUN_ID" --argjson cutoff "$cutoff" '
-            [.[] | .workflow_runs[]? | select((.id | tostring) != $current) | select((.created_at | fromdateiso8601) >= $cutoff)]
+          recent_record="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-autonomous-loop.yml/runs?per_page=100" | jq -sr --arg current "$GITHUB_RUN_ID" --argjson cutoff "$cutoff" '
+            [.[] | .workflow_runs[]? | select((.id | tostring) != $current) | select(.event == "workflow_dispatch") | select((.display_title // .name // "") | contains("policy_dispatch=30m_scheduler")) | select((.display_title // .name // "") | test("request_id=[0-9]+")) | select((.created_at | fromdateiso8601) >= $cutoff)]
             | sort_by(.created_at) | last // {}')"
           recent_id="$(jq -r '.id // empty' <<< "$recent_record")"
           if [ -n "$recent_id" ]; then
@@ -122,7 +122,7 @@ jobs:
             echo "decision=SKIPPED_RECENT_SCHEDULER_RUN" >> "$GITHUB_OUTPUT"
             echo "recent_scheduler_run_id=$recent_id" >> "$GITHUB_OUTPUT"
             echo "recent_scheduler_created_at=$(jq -r '.created_at // empty' <<< "$recent_record")" >> "$GITHUB_OUTPUT"
-            echo "A scheduler run occurred within the last 25 minutes; fallback slot will not create a duplicate cycle." >> "$GITHUB_STEP_SUMMARY"
+            echo "A scheduler-originated child Loop dispatch occurred within the last 25 minutes; this slot will not create a duplicate cycle." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "dispatch=true" >> "$GITHUB_OUTPUT"
           fi
