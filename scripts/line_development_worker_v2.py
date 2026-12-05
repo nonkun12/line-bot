@@ -29,7 +29,15 @@ from core.openrouter_model_client import OpenRouterModelClient, OpenRouterModelE
 from core.self_improvement_policy import SelfImprovementDecision, assess_self_improvement
 
 ROOT = _ROOT
-MODEL = os.environ.get("RSI_LOCAL_MODEL_NAME", "")
+MODEL = os.environ.get("RSI_OPENROUTER_MODEL", os.environ.get("RSI_LOCAL_MODEL_NAME", ""))
+
+
+def create_model_client_from_env():
+    """Select only the explicitly configured free OpenRouter provider."""
+    provider = os.environ.get("RSI_MODEL_PROVIDER", "").strip().lower()
+    if provider == "openrouter":
+        return create_openrouter_model_client_from_env()
+    raise OpenRouterModelError("model_provider_not_configured")
 MAX_FILES = 1
 MAX_FILE_CHARS = 12000
 # Bound local inference cost in time and output size.
