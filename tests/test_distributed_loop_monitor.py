@@ -243,6 +243,29 @@ class DistributedLoopMonitorTests(unittest.TestCase):
         state["recovery_ai"]["tasks"]["task-1"] = {"held": True}
         self.assertEqual(self.evaluate(state=state, meta={})["status"], "BLOCKED")
 
+    def test_old_scheduler_run_does_not_extend_first_observed_slot_before_24h_window(self):
+        runs = [
+            {
+                "path": ".github/workflows/distributed-loop-v3-30m-scheduler.yml",
+                "workflow_id": 435072823, "id": 100, "run_attempt": 1,
+                "head_sha": "a" * 40, "event": "schedule", "status": "completed",
+                "created_at": "2026-11-25T10:50:00Z",
+            },
+            {
+                "path": ".github/workflows/distributed-loop-v3-30m-scheduler.yml",
+                "workflow_id": 435072823, "id": 101, "run_attempt": 1,
+                "head_sha": "a" * 40, "event": "schedule", "status": "completed",
+                "created_at": "2026-11-26T10:50:00Z",
+            },
+        ]
+        report = evaluate_schedule_slots(runs, "2026-11-26T11:00:00Z")
+        self.assertEqual(report["checked_slots"], 3)
+        self.assertTrue(report["missing_slots"])
+        self.assertFalse(any(
+            item["slot"] < "2026-11-26T10:50:00+00:00"
+            for item in report["missing_slots"]
+        ))
+
     def test_schedule_slot_checker_detects_missing_scheduler(self):
         from datetime import datetime, timezone, timedelta
         now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
