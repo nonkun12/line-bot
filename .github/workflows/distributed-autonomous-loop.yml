@@ -517,6 +517,7 @@ jobs:
         if: success() && env.TRIGGER_MODE == 'normal'
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           POLICY_DISPATCH_SOURCE: ${{ github.event_name == 'schedule' && 'schedule' || inputs.policy_dispatch || 'manual' }}
         run: |
           set -euo pipefail
@@ -536,9 +537,11 @@ jobs:
           if [ "${AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY:-false}" != "true" ]; then
             reason=sandbox_not_provisioned
             printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_SKIPPED","reason":"%s","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' "$reason" > "$POLICY_REPORT"
-          # Admission is deterministic: it revalidates allowlisted source/test fingerprints
-          # and creates one run-local test-only task. Hermes is optional advice, not a
-          # prerequisite for this policy gate or an execution authorization.
+          # Model-dependent admission is allowed only when the existing free router key is present.
+          elif [ -z "${OPENROUTER_API_KEY:-}" ]; then
+            reason=model_provider_unavailable
+            printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_SKIPPED","reason":"%s","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' "$reason" > "$POLICY_REPORT"
+          # Admission remains run-local, sandbox-gated, and STOP-gated.
           elif [ -s /tmp/catalog-exhaustion-report.json ] && python -c 'from core.emergency_stop import get_status; import os; raise SystemExit(1 if get_status(os.environ.get("AI_REPORT_GITHUB_REPO", "nonkun12/line-bot"), os.environ["GITHUB_TOKEN"]) else 0)'; then
             if ! python -m scripts.autonomous_test_task_admission \
               --repo-root . \
@@ -627,6 +630,9 @@ jobs:
         id: run_task
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          RSI_MODEL_PROVIDER: openrouter
+          RSI_OPENROUTER_MODEL: openrouter/free
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           SELF_IMPROVEMENT_HISTORY_PATH: /tmp/line-bot-self-improvement.jsonl
           REA_PREFLIGHT_EVIDENCE_PATH: /tmp/rea-preflight-evaluations.jsonl
           # RAG is advisory and sanitized; the authoritative Recovery AI state

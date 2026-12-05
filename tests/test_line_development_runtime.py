@@ -1550,9 +1550,22 @@ def test_unknown_goal_status_task_plan_is_bounded_and_test_only(monkeypatch, tmp
     assert runtime.worker.validate_plan(plan, chosen) == (True, chosen)
 
 
-def test_provider_block_reason_rejects_external_model_for_manual_rsi(monkeypatch):
+def test_provider_block_reason_rejects_model_task_without_free_provider(monkeypatch):
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "manual")
-    assert runtime._provider_block_reason("") == "external_model_provider_disabled_local_adapter_unavailable"
+    monkeypatch.delenv("RSI_MODEL_PROVIDER", raising=False)
+    monkeypatch.delenv("RSI_OPENROUTER_MODEL", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    assert runtime._provider_block_reason("") == "free_openrouter_provider_not_configured"
+
+
+def test_provider_block_reason_accepts_only_configured_free_openrouter(monkeypatch):
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "manual")
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "openrouter")
+    monkeypatch.setenv("RSI_OPENROUTER_MODEL", "openrouter/free")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    assert runtime._provider_block_reason("") is None
+    monkeypatch.setenv("RSI_OPENROUTER_MODEL", "paid/model")
+    assert runtime._provider_block_reason("") == "free_openrouter_provider_not_configured"
 
 
 def test_provider_block_reason_allows_only_declared_provider_free_task(monkeypatch):
@@ -1584,4 +1597,4 @@ def test_execute_reports_local_model_unavailable_as_blocked_without_provider(mon
 
     assert runtime.execute("Run the bounded review coverage task") == 83
     assert captured["status"] == "BLOCKED"
-    assert captured["exit_detail"] == "external_model_provider_disabled_local_adapter_unavailable"
+    assert captured["exit_detail"] == "free_openrouter_provider_not_configured"

@@ -168,10 +168,13 @@ def _is_provider_free_autonomous_task(task_id: str) -> bool:
 
 
 def _provider_block_reason(task_id: str) -> str | None:
-    """Reject metered/external model use until a verified local adapter exists."""
+    """Allow deterministic tasks or the explicitly configured free OpenRouter router."""
     if _is_provider_free_autonomous_task(task_id):
         return None
-    return "external_model_provider_disabled_local_adapter_unavailable"
+    from core.openrouter_model_client import openrouter_provider_configured
+    if openrouter_provider_configured():
+        return None
+    return "free_openrouter_provider_not_configured"
 
 
 def _self_improvement_history_path() -> Path:
@@ -2898,7 +2901,7 @@ def execute(instruction: str) -> int:
     autonomous_task_id = os.environ.get("AUTONOMOUS_TASK_ID", "").strip()
     provider_block_reason = _provider_block_reason(autonomous_task_id)
     if provider_block_reason is not None:
-        print("MODEL_PROVIDER=BLOCKED reason=local_adapter_unavailable; external or metered APIs are disabled", flush=True)
+        print("MODEL_PROVIDER=BLOCKED reason=free_openrouter_provider_not_configured", flush=True)
         _write_development_audit_to_google_sheets(
             instruction=instruction, status="BLOCKED", target_path=None, branch=None,
             exit_detail=provider_block_reason, base_sha=None, produced_sha=None,
@@ -2928,7 +2931,7 @@ def execute(instruction: str) -> int:
     # If a deterministic plan unexpectedly needs a model, the guarded executor
     # fails closed instead of falling back to an external service.
     provider_free_task = _is_provider_free_autonomous_task(autonomous_task_id)
-    client = None if provider_free_task else worker.Groq(api_key=os.environ["GROQ_API_KEY"])
+    client = None if provider_free_task else worker.create_model_client_from_env()
     state = DevelopmentState(
         client=client,
         instruction=instruction,

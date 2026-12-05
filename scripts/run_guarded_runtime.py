@@ -19,8 +19,6 @@ POLICY_ADMISSION_CATALOG_PATH = Path("/tmp/autonomous-loop-policy-runtime-catalo
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from groq import Groq
-
 from core import line_development_runtime as runtime
 from core.self_improvement_analyzer import analyze_signals
 from core.self_improvement_history import SelfImprovementHistory
@@ -32,7 +30,7 @@ MAX_COMPLETION_TOKENS = 4096
 
 
 def guarded_ask(
-    client: Groq,
+    client: object,
     system: str,
     user: str,
     max_completion_tokens: int = MAX_COMPLETION_TOKENS,
@@ -96,7 +94,7 @@ def guarded_ask(
 
 
 def guarded_ask_text(
-    client: Groq,
+    client: object,
     system: str,
     user: str,
     max_tokens: int = worker.MAX_RESPONSE_TOKENS,
@@ -683,7 +681,7 @@ def main() -> int:
     if provider_block_reason is not None:
         _write_summary("BLOCKED", 83, start_sha, summary_path, rea_evidence)
         print(
-            "MODEL_PROVIDER=BLOCKED reason=local_adapter_unavailable; external or metered APIs are disabled",
+            "MODEL_PROVIDER=BLOCKED reason=free_openrouter_provider_not_configured",
             flush=True,
         )
         return 83
