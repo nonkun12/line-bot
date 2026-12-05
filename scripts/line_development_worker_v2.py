@@ -30,8 +30,11 @@ from core.self_improvement_policy import SelfImprovementDecision, assess_self_im
 
 ROOT = _ROOT
 MODEL = os.environ.get(
-    "RSI_GROQ_MODEL",
-    os.environ.get("RSI_OPENROUTER_MODEL", os.environ.get("RSI_LOCAL_MODEL_NAME", "")),
+    "RSI_LOCAL_TASK_MODEL_NAME",
+    os.environ.get(
+        "RSI_GROQ_MODEL",
+        os.environ.get("RSI_OPENROUTER_MODEL", os.environ.get("RSI_LOCAL_MODEL_NAME", "")),
+    ),
 )
 
 
@@ -61,6 +64,17 @@ def create_model_client_from_env():
     """Select one explicit provider; Groq is restricted to the Mac-local launcher."""
     provider = os.environ.get("RSI_MODEL_PROVIDER", "").strip().lower()
     source = os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower()
+    if provider == "ollama" and source == "mac-local":
+        base_url = os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434").strip()
+        model = os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0").strip()
+        protocol = os.environ.get("RSI_LOCAL_MODEL_PROTOCOL", "ollama").strip().lower()
+        if (
+            base_url != "http://127.0.0.1:11434"
+            or model != "lfm3:1.7b-qad-q4_0"
+            or protocol != "ollama"
+        ):
+            raise LocalModelError("mac_local_task_model_configuration_not_allowed")
+        return LocalModelClient(base_url, model, protocol)
     if provider == "openrouter":
         return create_openrouter_model_client_from_env()
     if provider == "groq" and source == "mac-local":
