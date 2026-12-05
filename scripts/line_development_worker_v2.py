@@ -29,14 +29,52 @@ from core.openrouter_model_client import OpenRouterModelError, create_openrouter
 from core.self_improvement_policy import SelfImprovementDecision, assess_self_improvement
 
 ROOT = _ROOT
-MODEL = os.environ.get("RSI_OPENROUTER_MODEL", os.environ.get("RSI_LOCAL_MODEL_NAME", ""))
+MODEL = os.environ.get(
+    "RSI_GROQ_MODEL",
+    os.environ.get("RSI_OPENROUTER_MODEL", os.environ.get("RSI_LOCAL_MODEL_NAME", "")),
+)
+
+
+class _GroqCompletionsAdapter:
+    """Keep the worker chat interface while dropping local-only options."""
+
+    def __init__(self, client):
+        self._client = client
+
+    def create(self, **kwargs):
+        kwargs.pop("include_reasoning", None)
+        return self._client.chat.completions.create(**kwargs)
+
+
+class _GroqChatAdapter:
+    def __init__(self, client):
+        self.completions = _GroqCompletionsAdapter(client)
+
+
+class _GroqModelAdapter:
+    def __init__(self, client, model):
+        self.model = model
+        self.chat = _GroqChatAdapter(client)
 
 
 def create_model_client_from_env():
-    """Select only the explicitly configured free OpenRouter provider."""
+    """Select one explicit provider; Groq is restricted to the Mac-local launcher."""
     provider = os.environ.get("RSI_MODEL_PROVIDER", "").strip().lower()
+    source = os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower()
     if provider == "openrouter":
         return create_openrouter_model_client_from_env()
+    if provider == "groq" and source == "mac-local":
+        api_key = os.environ.get("GROQ_API_KEY", "").strip()
+        model = os.environ.get("RSI_GROQ_MODEL", "openai/gpt-oss-20b").strip()
+        if not api_key:
+            raise RuntimeError("groq_api_key_missing")
+        if not model:
+            raise RuntimeError("groq_model_missing")
+        from groq import Groq
+        return _GroqModelAdapter(
+            Groq(api_key=api_key, timeout=30.0, max_retries=0),
+            model,
+        )
     raise OpenRouterModelError("model_provider_not_configured")
 
 

@@ -44,6 +44,13 @@ def main() -> int:
     env = os.environ.copy()
     env["GITHUB_RUN_ID"] = run_id
     env["AUTONOMOUS_RUN_SOURCE"] = "mac-local"
+    # Groq develops; the Mac's loopback-only Ollama model independently reviews.
+    env["RSI_MODEL_PROVIDER"] = "groq"
+    env.setdefault("RSI_GROQ_MODEL", "openai/gpt-oss-20b")
+    env.setdefault("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
+    env.setdefault("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
+    env.setdefault("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
+    env.setdefault("MAC_LOCAL_REVIEW_REPORT_PATH", "/tmp/mac-local-independent-review.txt")
     env["DEV_INSTRUCTION"] = os.environ.get(
         "DEV_INSTRUCTION", DEFAULT_INSTRUCTION
     )[:8000]
