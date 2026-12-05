@@ -1640,7 +1640,7 @@ def test_mac_local_review_rejects_report_path_outside_tmp(monkeypatch):
     class FakeCompletions:
         def create(self, **kwargs):
             return SimpleNamespace(
-                choices=[SimpleNamespace(message=SimpleNamespace(content="VERDICT: PASS"))]
+                choices=[SimpleNamespace(finish_reason="stop", message=SimpleNamespace(content="VERDICT: PASS\nNo material findings."))]
             )
 
     fake_client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
@@ -1673,7 +1673,7 @@ def test_mac_local_review_prompt_requires_evidence_backed_findings(monkeypatch):
         def create(self, **kwargs):
             captured.update(kwargs)
             return SimpleNamespace(
-                choices=[SimpleNamespace(message=SimpleNamespace(content="VERDICT: PASS"))]
+                choices=[SimpleNamespace(finish_reason="stop", message=SimpleNamespace(content="VERDICT: PASS\nNo material findings."))]
             )
 
     fake_client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
@@ -1701,3 +1701,67 @@ def test_mac_local_review_prompt_requires_evidence_backed_findings(monkeypatch):
         assert "Do not suppress a concrete material issue to obtain PASS" in prompt
     finally:
         report_path.unlink(missing_ok=True)
+
+def test_mac_local_review_holds_when_response_is_truncated(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    import pytest
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            return SimpleNamespace(
+                choices=[SimpleNamespace(
+                    finish_reason="length",
+                    message=SimpleNamespace(content="VERDICT: PASS\\nPartial review"),
+                )]
+            )
+
+    fake_client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
+    monkeypatch.setenv("MAC_LOCAL_REVIEW_REPORT_PATH", str(tmp_path / "review.txt"))
+    monkeypatch.setattr(
+        runtime.worker,
+        "run",
+        lambda command: SimpleNamespace(returncode=0, stdout="diff --git a/a.py b/a.py\\n+value = 1"),
+    )
+    monkeypatch.setattr(
+        "core.local_model_client.create_local_model_client_from_env",
+        lambda: fake_client,
+    )
+
+    with pytest.raises(RuntimeError, match="mac_local_independent_review_incomplete"):
+        runtime._run_mac_local_independent_review("a" * 40, "b" * 40)
+
+
+def test_mac_local_review_holds_on_empty_or_verdict_only_response(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    import pytest
+
+    class FakeCompletions:
+        def __init__(self, content):
+            self.content = content
+
+        def create(self, **kwargs):
+            return SimpleNamespace(
+                choices=[SimpleNamespace(
+                    finish_reason="stop",
+                    message=SimpleNamespace(content=self.content),
+                )]
+            )
+
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
+    monkeypatch.setenv("MAC_LOCAL_REVIEW_REPORT_PATH", str(tmp_path / "review.txt"))
+    monkeypatch.setattr(
+        runtime.worker,
+        "run",
+        lambda command: SimpleNamespace(returncode=0, stdout="diff --git a/a.py b/a.py\\n+value = 1"),
+    )
+    monkeypatch.setattr(
+        "core.local_model_client.create_local_model_client_from_env",
+        lambda: SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions("VERDICT: PASS"))),
+    )
+
+    with pytest.raises(RuntimeError, match="mac_local_independent_review_hold"):
+        runtime._run_mac_local_independent_review("a" * 40, "b" * 40)
+
