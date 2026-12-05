@@ -230,7 +230,16 @@ def _run_mac_local_independent_review(base_sha: str, target_sha: str) -> str:
         max_tokens=1400,
         include_reasoning=False,
     )
-    review = response.choices[0].message.content or ""
+    choices = getattr(response, "choices", None)
+    if not isinstance(choices, (list, tuple)) or len(choices) != 1:
+        raise RuntimeError("mac_local_independent_review_invalid_response")
+    choice = choices[0]
+    if getattr(choice, "finish_reason", None) != "stop":
+        raise RuntimeError("mac_local_independent_review_incomplete")
+    message = getattr(choice, "message", None)
+    review = getattr(message, "content", None)
+    if not isinstance(review, str) or not review.strip():
+        raise RuntimeError("mac_local_independent_review_empty")
     requested_report_path = Path(
         os.environ.get(
             "MAC_LOCAL_REVIEW_REPORT_PATH",
@@ -247,8 +256,9 @@ def _run_mac_local_independent_review(base_sha: str, target_sha: str) -> str:
         raise RuntimeError("mac_local_review_report_path_invalid")
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(review[:12000] + "\n", encoding="utf-8")
-    first_line = review.strip().splitlines()[0].strip() if review.strip() else ""
-    if first_line != "VERDICT: PASS":
+    review_lines = review.strip().splitlines()
+    first_line = review_lines[0].strip() if review_lines else ""
+    if first_line != "VERDICT: PASS" or not any(line.strip() for line in review_lines[1:]):
         raise RuntimeError("mac_local_independent_review_hold")
     return "PASS"
 
