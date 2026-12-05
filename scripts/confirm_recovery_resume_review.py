@@ -53,7 +53,7 @@ def confirm_in_durable_state(
             catalog_matches = [item for item in catalog_tasks
                                if isinstance(item, dict) and item.get("id") == task_id] if isinstance(catalog_tasks, list) else []
             if (len(catalog_matches) != 1 or catalog_matches[0].get("execution_approved") is not True
-                    or goal_record.get("status") != "HELD"
+                    or goal_record.get("status") not in {"HELD", "PENDING"}
                     or goal_record.get("execution_authorized") is not True
                     or goal_record.get("instruction") != catalog_matches[0].get("instruction")
                     or goal_record.get("allowed_paths") != catalog_matches[0].get("allowed_paths")):
@@ -79,8 +79,9 @@ def confirm_in_durable_state(
             Path(temp_recovery).read_text(encoding="utf-8")
         )
         state["recovery_ai"] = updated_recovery
-        if goal_record is not None:
-            # Make only this task eligible for normal gates; never enqueue or execute here.
+        if goal_record is not None and goal_record.get("status") == "HELD":
+            # Reconcile only this task; preserve an already-PENDING record.
+            # Never enqueue or execute from review confirmation. 
             goal_record["status"] = "PENDING"
 
         if recovery_state_path is not None:
