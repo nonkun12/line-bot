@@ -220,3 +220,28 @@ def test_confirm_review_keeps_goal_held_when_catalog_definition_mismatches(tmp_p
         confirm_in_durable_state(state_path, task_id, catalog_path=catalog_path)
 
     assert state_path.read_bytes() == before
+
+
+def test_confirm_review_preserves_exact_approved_goal_task_already_pending(tmp_path):
+    state_path = tmp_path / ".autonomous-loop-state.json"
+    _state_with_pending_review(state_path)
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    task_id = "task-a"
+    state["goal_autopilot"] = {"goal_id": "distributed-loop-main-goal-v1", "tasks": [
+        {"task_id": task_id, "status": "PENDING", "execution_authorized": True,
+         "instruction": "approved instruction", "allowed_paths": ["tests/test_example.py"]},
+        {"task_id": "other-task", "status": "HELD", "execution_authorized": True},
+    ]}
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps({"tasks": [{"id": task_id, "execution_approved": True,
+        "instruction": "approved instruction", "allowed_paths": ["tests/test_example.py"]}]}), encoding="utf-8")
+
+    confirm_in_durable_state(state_path, task_id, catalog_path=catalog_path)
+
+    durable = json.loads(state_path.read_text(encoding="utf-8"))
+    records = durable["goal_autopilot"]["tasks"]
+    assert records[0]["status"] == "PENDING"
+    assert records[1]["status"] == "HELD"
+    assert durable["recovery_ai"]["tasks"][task_id]["held"] is False
+    assert durable["recovery_ai"]["tasks"][task_id]["resume_requires_review"] is False

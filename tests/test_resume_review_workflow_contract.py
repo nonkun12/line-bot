@@ -28,6 +28,6 @@ def test_review_registration_is_pending_only_and_never_runs_refill_or_task():
 
 def test_review_registration_preserves_goal_hold_and_verifies_durable_readback():
     source = REVIEW.read_text(encoding="utf-8")
-    assert 'matching[0].get("status") != "HELD"' in source
+    assert 'matching[0].get("status") not in {"HELD", "PENDING"}' in source
     assert "git show origin/autonomous-loop-state:.autonomous-loop-state.json" in source
     assert 'status.get("resume_requires_review") is not True' in source
