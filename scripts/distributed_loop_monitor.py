@@ -110,12 +110,13 @@ def evaluate_schedule_slots(
     # A newly installed scheduler cannot be expected to have run in slots before
     # its first observed scheduled execution. Keep the full 24h BLOCKED window
     # when no scheduled execution has ever been observed.
+    window_start = now - timedelta(hours=24)
     schedule_starts = [
         parsed for run in schedulers
         if run.get("event") == "schedule"
         and (parsed := parse_utc(run.get("created_at"))) is not None
+        and parsed >= window_start
     ]
-    window_start = now - timedelta(hours=24)
     if schedule_starts:
         first_slot = min(schedule_starts).replace(second=0, microsecond=0)
         first_slot -= timedelta(minutes=first_slot.minute % slot_interval_minutes)
