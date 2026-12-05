@@ -1617,3 +1617,45 @@ def test_provider_block_reason_holds_mac_groq_without_key(monkeypatch):
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     assert runtime._provider_block_reason("") == "mac_local_groq_configuration_missing"
+
+
+
+def test_mac_local_review_rejects_invalid_commit_sha_before_git(monkeypatch):
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
+
+    def forbidden_run(*args, **kwargs):
+        raise AssertionError("git diff must not run for invalid SHAs")
+
+    monkeypatch.setattr(runtime.worker, "run", forbidden_run)
+    import pytest
+
+    with pytest.raises(RuntimeError, match="mac_local_review_invalid_commit_sha"):
+        runtime._run_mac_local_independent_review("HEAD", "a" * 40)
+
+
+def test_mac_local_review_rejects_report_path_outside_tmp(monkeypatch):
+    from types import SimpleNamespace
+    import pytest
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content="VERDICT: PASS"))]
+            )
+
+    fake_client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
+    monkeypatch.setenv("MAC_LOCAL_REVIEW_REPORT_PATH", "/etc/mac-local-review.txt")
+    monkeypatch.setattr(
+        runtime.worker,
+        "run",
+        lambda command: SimpleNamespace(returncode=0, stdout="diff --git a/a b/a"),
+    )
+    monkeypatch.setattr(
+        "core.local_model_client.create_local_model_client_from_env",
+        lambda: fake_client,
+    )
+
+    with pytest.raises(RuntimeError, match="mac_local_review_report_path_outside_tmp"):
+        runtime._run_mac_local_independent_review("a" * 40, "b" * 40)
