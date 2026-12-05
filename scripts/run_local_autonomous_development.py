@@ -36,6 +36,9 @@ def main() -> int:
         print(status.stdout[-3000:], flush=True)
         return 1
 
+    if os.environ.get("RSI_GROQ_FREE_TIER_CONFIRMED", "").strip().lower() not in {"1", "true", "yes", "on"}:
+        print("LOCAL_AUTONOMOUS_DEV=BLOCKED: confirm Groq free-tier availability first", flush=True)
+        return 1
     if not os.environ.get("GROQ_API_KEY"):
         print("LOCAL_AUTONOMOUS_DEV=BLOCKED: GROQ_API_KEY is not set", flush=True)
         return 1
