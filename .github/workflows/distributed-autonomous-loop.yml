@@ -517,6 +517,7 @@ jobs:
         if: success() && env.TRIGGER_MODE == 'normal'
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           POLICY_DISPATCH_SOURCE: ${{ github.event_name == 'schedule' && 'schedule' || inputs.policy_dispatch || 'manual' }}
         run: |
           set -euo pipefail
