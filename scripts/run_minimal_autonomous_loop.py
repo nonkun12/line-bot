@@ -498,9 +498,10 @@ def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
         ):
             raise ValueError("run_local_policy_task_definition_invalid")
         # Admission must not authorize a task that the runtime's provider gate
-        # will reject. Review-coverage-gap tasks require a model provider today;
-        # the minimal MVP loop deliberately has no external/local provider.
-        raise ValueError("run_local_policy_provider_required")
+        # will reject. The hosted path accepts only the configured free router.
+        from core.openrouter_model_client import openrouter_provider_configured
+        if not openrouter_provider_configured():
+            raise ValueError("run_local_policy_provider_required")
     return list(definitions.values())
 
 
