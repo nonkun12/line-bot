@@ -281,6 +281,7 @@ _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS = {
     "control-tower-recovery-evidence-identity-mismatch": "tests/test_control_tower_orchestrator.py",
     "control-tower-run-identity-invalid-sha-regression": "tests/test_control_tower_orchestrator.py",
     "control-tower-run-identity-invalid-sha-regression-v2": "tests/test_control_tower_orchestrator.py",
+    "control-tower-run-nonce-format-regression-20261205": "tests/test_control_tower_orchestrator.py",
     "control-tower-decision-priority-type-boundaries": "tests/test_control_tower_decision.py",
     "english-core-image-rotation-user-isolation": "tests/test_english_learning.py",
     "english-core-image-rotation-user-isolation-v2": "tests/test_english_learning.py",
