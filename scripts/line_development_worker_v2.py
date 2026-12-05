@@ -64,6 +64,8 @@ def create_model_client_from_env():
     if provider == "openrouter":
         return create_openrouter_model_client_from_env()
     if provider == "groq" and source == "mac-local":
+        if os.environ.get("RSI_GROQ_FREE_TIER_CONFIRMED", "").strip().lower() not in {"1", "true", "yes", "on"}:
+            raise RuntimeError("groq_free_tier_not_confirmed")
         api_key = os.environ.get("GROQ_API_KEY", "").strip()
         model = os.environ.get("RSI_GROQ_MODEL", "openai/gpt-oss-20b").strip()
         if not api_key:
