@@ -68,5 +68,5 @@ def test_normal_worker_blocks_when_local_model_configuration_is_missing(monkeypa
     assert worker.main() == 1
     output = capsys.readouterr().out
     assert "MODEL_PROVIDER=BLOCKED" in output
-    assert "local_model_configuration_missing" in output
+    assert "model_provider_not_configured" in output
     assert "GROQ_API_KEY" not in output
