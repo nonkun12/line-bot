@@ -160,6 +160,7 @@ jobs:
           gh workflow run distributed-autonomous-loop.yml \
             --repo "$REPOSITORY" --ref main \
             -f max_tasks=1 -f execution_approval=DENY \
+            -f enable_task_discovery=true \
             -f policy_dispatch=30m_scheduler \
             -f request_id="$request_id"
           child_run_id=""
