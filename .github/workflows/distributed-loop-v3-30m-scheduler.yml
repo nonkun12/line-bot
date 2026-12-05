@@ -153,7 +153,7 @@ jobs:
 
       - name: Dispatch one-task distributed development cycle
         id: dispatch
-        if: steps.kill.outputs.dispatch == 'true' && steps.global_hold.outputs.dispatch == 'true' && steps.budget.outputs.dispatch == 'true' && steps.active.outputs.dispatch == 'true'
+        if: steps.kill.outputs.dispatch == 'true' && steps.global_hold.outputs.dispatch == 'true' && steps.budget.outputs.dispatch == 'true' && steps.cooldown.outputs.dispatch == 'true' && steps.active.outputs.dispatch == 'true'
         run: |
           set -euo pipefail
           request_id="$GITHUB_RUN_ID"
