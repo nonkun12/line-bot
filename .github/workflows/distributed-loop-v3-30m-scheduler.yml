@@ -4,9 +4,9 @@ run-name: Distributed Loop v3 Scheduler (scheduler_run_id=${{ github.run_id }})
 # Loop v3 scheduler: sole 30-minute owner for bounded production Loop starts.
 on:
   schedule:
-    # Retry opportunities every five minutes; the 25-minute cooldown below
-    # limits actual child-loop dispatches to one bounded cycle per ~25-30 minutes.
-    - cron: "*/5 * * * *"
+    # Run twice per hour away from common top-of-hour GitHub Actions congestion.
+    # The cooldown below remains the authoritative duplicate-dispatch guard.
+    - cron: "17,47 * * * *"
   workflow_dispatch:
 
 permissions:
