@@ -325,10 +325,15 @@ def evaluate_schedule_slots(
                         "scheduler_run_id": scheduler.get("id"),
                     })
                 elif decision == "SKIPPED_RECENT_SCHEDULER_RUN":
-                    recent_id = str(record.get("recent_scheduler_run_id") or "")
-                    recent_run = next((r for r in schedulers if str(r.get("id", "")) == recent_id and r.get("event") == "schedule" and r.get("path") == scheduler.get("path") == ".github/workflows/distributed-loop-v3-30m-scheduler.yml"), None)
+                    recent_id = str(record.get("recent_child_loop_run_id") or "")
+                    recent_run = next((
+                        r for r in loops
+                        if str(r.get("id", "")) == recent_id
+                        and r.get("event") == "workflow_dispatch"
+                        and "policy_dispatch=30m_scheduler" in (r.get("display_title") or r.get("name") or "")
+                    ), None)
                     recent_created = parse_utc(recent_run.get("created_at")) if recent_run else None
-                    recorded_recent_created = parse_utc(record.get("recent_scheduler_created_at"))
+                    recorded_recent_created = parse_utc(record.get("recent_child_loop_created_at"))
                     current_created = parse_utc(scheduler.get("created_at"))
                     cooldown_valid = (
                         bool(recent_id) and recent_run is not None
@@ -340,13 +345,13 @@ def evaluate_schedule_slots(
                     if cooldown_valid:
                         safe_skips.append({
                             "slot": cursor.isoformat(), "scheduler_run_id": scheduler.get("id"),
-                            "decision": decision, "recent_scheduler_run_id": recent_id,
+                            "decision": decision, "recent_child_loop_run_id": recent_id,
                         })
                     else:
                         missing.append({
                             "slot": cursor.isoformat(), "status": "UNVERIFIED_RECENT_SCHEDULER_SKIP",
                             "scheduler_run_id": scheduler.get("id"),
-                            "recent_scheduler_run_id": recent_id or None,
+                            "recent_child_loop_run_id": recent_id or None,
                         })
                 else:
                     missing.append({
