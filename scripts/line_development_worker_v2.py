@@ -30,8 +30,11 @@ from core.self_improvement_policy import SelfImprovementDecision, assess_self_im
 
 ROOT = _ROOT
 MODEL = os.environ.get(
-    "RSI_GROQ_MODEL",
-    os.environ.get("RSI_OPENROUTER_MODEL", os.environ.get("RSI_LOCAL_MODEL_NAME", "")),
+    "RSI_LOCAL_TASK_MODEL_NAME",
+    os.environ.get(
+        "RSI_GROQ_MODEL",
+        os.environ.get("RSI_OPENROUTER_MODEL", os.environ.get("RSI_LOCAL_MODEL_NAME", "")),
+    ),
 )
 
 
@@ -61,6 +64,17 @@ def create_model_client_from_env():
     """Select one explicit provider; Groq is restricted to the Mac-local launcher."""
     provider = os.environ.get("RSI_MODEL_PROVIDER", "").strip().lower()
     source = os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower()
+    if provider == "ollama" and source == "mac-local":
+        base_url = os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434").strip()
+        model = os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0").strip()
+        protocol = os.environ.get("RSI_LOCAL_MODEL_PROTOCOL", "ollama").strip().lower()
+        if (
+            base_url != "http://127.0.0.1:11434"
+            or model != "lfm3:1.7b-qad-q4_0"
+            or protocol != "ollama"
+        ):
+            raise LocalModelError("mac_local_task_model_configuration_not_allowed")
+        return LocalModelClient(base_url, model, protocol)
     if provider == "openrouter":
         return create_openrouter_model_client_from_env()
     if provider == "groq" and source == "mac-local":
@@ -1286,16 +1300,24 @@ def main() -> int:
         print(output, flush=True)
         return 0 if passed else 1
 
+    # Reject an explicitly named protected target before model initialization.
+    # This keeps deterministic policy rejection independent of provider availability.
+    files = repo_files()
+    explicit_target = _extract_explicit_path(instruction, files)
+    if explicit_target and is_protected(explicit_target):
+        if build_comment_test_plan(instruction, explicit_target) is None:
+            print("Rejected plan: protected_file_general_edit:" + explicit_target, flush=True)
+            return 1
+
     # Only an explicitly configured loopback model is accepted. No API key,
     # remote provider, retry, or cloud fallback is available on this path.
     try:
-        client = create_local_model_client_from_env()
-    except LocalModelError as exc:
+        client = create_model_client_from_env()
+    except (LocalModelError, OpenRouterModelError) as exc:
         print(f"MODEL_PROVIDER=BLOCKED reason={exc}", flush=True)
         return 1
     print(f"MODEL_PROVIDER=LOCAL protocol={client.protocol} model={client.model}", flush=True)
 
-    files = repo_files()
     chosen = choose_file(client, instruction, files)
     if not chosen:
         print("No safe target file selected.")

@@ -235,3 +235,60 @@ def test_ollama_rejects_unrecognized_structured_response_format():
             messages=[{"role": "user", "content": "json"}],
             response_format={"type": "json_object"},
         )
+
+
+
+def test_ollama_completion_preserves_done_reason_for_independent_review():
+    client = LocalModelClient("http://127.0.0.1:11434", "lfm3:local", "ollama")
+
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def read(self, _limit):
+            return json.dumps({
+                "message": {"content": "VERDICT: PASS\nNo material findings."},
+                "done": True,
+                "done_reason": "stop",
+            }).encode()
+
+    class Opener:
+        def open(self, req, timeout):
+            return Response()
+
+    client.opener = Opener()
+    response = client.chat.completions.create(
+        model="lfm3:local",
+        messages=[{"role": "user", "content": "review"}],
+    )
+
+    assert response.choices[0].finish_reason == "stop"
+
+
+def test_ollama_incomplete_completion_has_no_success_finish_reason():
+    client = LocalModelClient("http://127.0.0.1:11434", "lfm3:local", "ollama")
+
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def read(self, _limit):
+            return json.dumps({
+                "message": {"content": "VERDICT: PASS\nNo material findings."},
+                "done": False,
+                "done_reason": "length",
+            }).encode()
+
+    class Opener:
+        def open(self, req, timeout):
+            return Response()
+
+    client.opener = Opener()
+    response = client.chat.completions.create(
+        model="lfm3:local",
+        messages=[{"role": "user", "content": "review"}],
+    )
+
+    assert response.choices[0].finish_reason is None

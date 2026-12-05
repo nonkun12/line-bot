@@ -1774,3 +1774,21 @@ def test_mac_local_review_holds_on_empty_or_verdict_only_response(monkeypatch, t
 
     with pytest.raises(RuntimeError, match="mac_local_independent_review_hold"):
         runtime._run_mac_local_independent_review("a" * 40, "b" * 40)
+
+
+
+def test_provider_block_reason_allows_only_local_lfm3_with_separate_gemma_review(monkeypatch):
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "ollama")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
+    assert runtime._provider_block_reason("") is None
+
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "unapproved-model")
+    assert runtime._provider_block_reason("") == "mac_local_ollama_configuration_not_allowed"
+
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "github-actions")
+    assert runtime._provider_block_reason("") == "free_openrouter_provider_not_configured"
