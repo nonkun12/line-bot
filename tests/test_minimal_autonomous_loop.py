@@ -1655,3 +1655,17 @@ def test_scheduler_dispatch_preserves_exact_catalog_instruction_for_approval(
     monkeypatch.setenv("AUTONOMOUS_POLICY_DISPATCH_SOURCE", policy_dispatch)
 
     assert loop._advisory_history_enabled() is expected
+
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("run_local_policy_evidence_mismatch", "run_local_policy_evidence_mismatch"),
+        ("versioned task catalog unavailable", "valueerror"),
+        ("", "runtimeerror"),
+    ],
+)
+def test_safe_catalog_failure_reason_exposes_only_bounded_reason_codes(message, expected):
+    exc = ValueError(message) if message else RuntimeError()
+    assert loop._safe_catalog_failure_reason(exc) == expected
