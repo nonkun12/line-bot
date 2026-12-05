@@ -1774,4 +1774,3 @@ def test_mac_local_review_holds_on_empty_or_verdict_only_response(monkeypatch, t
 
     with pytest.raises(RuntimeError, match="mac_local_independent_review_hold"):
         runtime._run_mac_local_independent_review("a" * 40, "b" * 40)
-
