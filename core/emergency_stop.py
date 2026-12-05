@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -35,18 +36,31 @@ def _request(method: str, repository: str, token: str, path: str, payload: dict 
             "Content-Type": "application/json",
         },
     )
-    try:
-        with urllib.request.urlopen(request, timeout=8) as response:
-            raw = response.read()
-            return response.status, json.loads(raw.decode("utf-8")) if raw else {}
-    except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            return 404, {}
-        if exc.code == 422:
-            return 422, {}
-        raise RuntimeError(f"github_http_{exc.code}") from exc
-    except Exception as exc:
-        raise RuntimeError(f"github_request_{type(exc).__name__}") from exc
+    # Retry only transient transport/server failures. Authentication errors,
+    # missing refs, and every other ambiguous response remain fail-closed.
+    retryable_http = {408, 429, 500, 502, 503, 504}
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=8) as response:
+                raw = response.read()
+                return response.status, json.loads(raw.decode("utf-8")) if raw else {}
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return 404, {}
+            if exc.code == 422:
+                return 422, {}
+            if exc.code in retryable_http and attempt < 2:
+                time.sleep(0.25 * (2 ** attempt))
+                continue
+            raise RuntimeError(f"github_http_{exc.code}") from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            if attempt < 2:
+                time.sleep(0.25 * (2 ** attempt))
+                continue
+            raise RuntimeError(f"github_request_{type(exc).__name__}") from exc
+        except Exception as exc:
+            raise RuntimeError(f"github_request_{type(exc).__name__}") from exc
+    raise RuntimeError("github_request_retries_exhausted")
 
 
 def get_status(repository: str, token: str) -> bool:
