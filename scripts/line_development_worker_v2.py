@@ -1300,16 +1300,24 @@ def main() -> int:
         print(output, flush=True)
         return 0 if passed else 1
 
+    # Reject an explicitly named protected target before model initialization.
+    # This keeps deterministic policy rejection independent of provider availability.
+    files = repo_files()
+    explicit_target = _extract_explicit_path(instruction, files)
+    if explicit_target and is_protected(explicit_target):
+        if build_comment_test_plan(instruction, explicit_target) is None:
+            print("Rejected plan: protected_file_general_edit:" + explicit_target, flush=True)
+            return 1
+
     # Only an explicitly configured loopback model is accepted. No API key,
     # remote provider, retry, or cloud fallback is available on this path.
     try:
         client = create_model_client_from_env()
-    except LocalModelError as exc:
+    except (LocalModelError, OpenRouterModelError) as exc:
         print(f"MODEL_PROVIDER=BLOCKED reason={exc}", flush=True)
         return 1
     print(f"MODEL_PROVIDER=LOCAL protocol={client.protocol} model={client.model}", flush=True)
 
-    files = repo_files()
     chosen = choose_file(client, instruction, files)
     if not chosen:
         print("No safe target file selected.")
