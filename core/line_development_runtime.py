@@ -173,6 +173,19 @@ def _provider_block_reason(task_id: str) -> str | None:
         return None
     provider = os.environ.get("RSI_MODEL_PROVIDER", "").strip().lower()
     source = os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower()
+    if provider == "ollama" and source == "mac-local":
+        local_model = os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "").strip()
+        review_model = os.environ.get("RSI_LOCAL_MODEL_NAME", "").strip()
+        base_url = os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "").strip()
+        protocol = os.environ.get("RSI_LOCAL_MODEL_PROTOCOL", "").strip().lower()
+        if (
+            local_model == "lfm3:1.7b-qad-q4_0"
+            and review_model == "gemma4:12b"
+            and base_url == "http://127.0.0.1:11434"
+            and protocol == "ollama"
+        ):
+            return None
+        return "mac_local_ollama_configuration_not_allowed"
     if provider == "groq" and source == "mac-local":
         if os.environ.get("RSI_GROQ_FREE_TIER_CONFIRMED", "").strip().lower() not in {"1", "true", "yes", "on"}:
             return "mac_local_groq_free_tier_not_confirmed"
