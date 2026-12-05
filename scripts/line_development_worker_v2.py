@@ -1303,7 +1303,7 @@ def main() -> int:
     # Only an explicitly configured loopback model is accepted. No API key,
     # remote provider, retry, or cloud fallback is available on this path.
     try:
-        client = create_local_model_client_from_env()
+        client = create_model_client_from_env()
     except LocalModelError as exc:
         print(f"MODEL_PROVIDER=BLOCKED reason={exc}", flush=True)
         return 1
