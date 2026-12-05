@@ -94,7 +94,7 @@ def guarded_ask(
 
 
 def guarded_ask_text(
-    client: Groq,
+    client: object,
     system: str,
     user: str,
     max_tokens: int = worker.MAX_RESPONSE_TOKENS,
