@@ -38,6 +38,8 @@ def create_model_client_from_env():
     if provider == "openrouter":
         return create_openrouter_model_client_from_env()
     raise OpenRouterModelError("model_provider_not_configured")
+
+
 MAX_FILES = 1
 MAX_FILE_CHARS = 12000
 # Bound local inference cost in time and output size.
