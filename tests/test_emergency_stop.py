@@ -5,6 +5,55 @@ import pytest
 from core import emergency_stop
 
 
+def test_request_retries_transient_transport_error(monkeypatch):
+    calls = []
+
+    class Response:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b'{"full_name":"nonkun12/line-bot"}'
+
+    def fake_urlopen(request, timeout):
+        calls.append((request.full_url, timeout))
+        if len(calls) == 1:
+            raise emergency_stop.urllib.error.URLError("temporary network failure")
+        return Response()
+
+    monkeypatch.setattr(emergency_stop.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(emergency_stop.time, "sleep", lambda _: None)
+
+    status, payload = emergency_stop._request(
+        "GET", "nonkun12/line-bot", "token", ""
+    )
+
+    assert status == 200
+    assert payload == {"full_name": "nonkun12/line-bot"}
+    assert len(calls) == 2
+
+
+def test_request_still_fails_closed_after_transient_retries(monkeypatch):
+    calls = []
+
+    def fake_urlopen(request, timeout):
+        calls.append(1)
+        raise emergency_stop.urllib.error.URLError("temporary network failure")
+
+    monkeypatch.setattr(emergency_stop.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(emergency_stop.time, "sleep", lambda _: None)
+
+    with pytest.raises(RuntimeError, match="github_request_URLError"):
+        emergency_stop._request("GET", "nonkun12/line-bot", "token", "")
+
+    assert len(calls) == 3
+
+
 def test_get_status_confirms_repository_before_checking_shared_ref(monkeypatch):
     calls = []
     def fake_request(method, repository, token, path, payload=None):
