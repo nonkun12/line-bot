@@ -25,6 +25,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from core.local_model_client import LocalModelClient, LocalModelError, create_local_model_client_from_env
+from core.openrouter_model_client import OpenRouterModelClient, OpenRouterModelError, create_openrouter_model_client_from_env
 from core.self_improvement_policy import SelfImprovementDecision, assess_self_improvement
 
 ROOT = _ROOT
