@@ -558,6 +558,14 @@
       ],
       "execution_approved": true,
       "repair_approved": true
+    },
+    {
+      "id": "control-tower-run-nonce-format-regression-20261205",
+      "instruction": "tests/test_control_tower_orchestrator.py のみに、新しい固有名の回帰テストを追加してください。coordinate_outcome() の成功結果で run_nonce が不正な場合（短い文字列、大文字を含む32文字、文字列以外）、fail-closed で allow_continue=false・reason_code=run_identity_invalid になることをパラメータ化して検証してください。既存テストと重複しないことを確認し、既存テストは変更しないでください。外部通信、シークレット参照、OS操作は禁止。変更は指定されたテストファイル1つだけ。マージ・デプロイは禁止。",
+      "allowed_paths": [
+        "tests/test_control_tower_orchestrator.py"
+      ],
+      "execution_approved": true
     }
   ]
 }
