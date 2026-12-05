@@ -2931,7 +2931,7 @@ def execute(instruction: str) -> int:
     # If a deterministic plan unexpectedly needs a model, the guarded executor
     # fails closed instead of falling back to an external service.
     provider_free_task = _is_provider_free_autonomous_task(autonomous_task_id)
-    client = None if provider_free_task else worker.Groq(api_key=os.environ["GROQ_API_KEY"])
+    client = None if provider_free_task else worker.create_model_client_from_env()
     state = DevelopmentState(
         client=client,
         instruction=instruction,
