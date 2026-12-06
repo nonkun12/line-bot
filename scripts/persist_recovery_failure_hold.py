@@ -17,6 +17,7 @@ from typing import Any
 
 _SHA = re.compile(r"[0-9a-f]{40}")
 _NONCE = re.compile(r"[0-9a-f]{32}")
+_FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 _TASK_ID = re.compile(r"[A-Za-z0-9._-]{1,100}")
 
 
@@ -93,7 +94,7 @@ def _validated_failure(results_path: Path, recovery: dict[str, Any]) -> tuple[st
         or decision.get("action") != "HOLD" or decision.get("task_id") != task_id
         or decision.get("requires_human") is not True
         or not isinstance(decision.get("fingerprint"), str)
-        or not _SHA.fullmatch(decision["fingerprint"])
+        or not _FINGERPRINT.fullmatch(decision["fingerprint"])
         or type(decision.get("consecutive_failures")) is not int
         or decision["consecutive_failures"] < 1
     ):
