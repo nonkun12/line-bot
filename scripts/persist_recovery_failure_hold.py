@@ -141,8 +141,6 @@ def persist_failure_hold(durable_path: Path, recovery_path: Path, results_path: 
         new_fingerprints = incoming.get("fingerprints", [])
         if not isinstance(old_fingerprints, list) or not isinstance(new_fingerprints, list):
             raise ValueError("Recovery AI fingerprint history is invalid")
-        if old_fingerprints and new_fingerprints[-min(20, len(old_fingerprints)):] [0:0] is None:
-            raise ValueError("unreachable")
         if old_fingerprints and new_fingerprints[-len(old_fingerprints[-20:]):] != old_fingerprints[-20:]:
             raise ValueError("Recovery AI fingerprint history is not monotonic")
         for key in ("hold_reason", "hold_category", "resume_requires_review", "resumed_at"):
