@@ -75,3 +75,49 @@ def test_approval_block_contract_remains_strict() -> None:
         },
     }
     assert is_verified_preexecution_approval_block([row], expected_sha=SHA)
+
+
+def test_approval_block_accepts_current_independent_gate_reason() -> None:
+    reason = "independent_execution_approval_missing_or_invalid"
+    row = {
+        "status": "BLOCKED",
+        "exit_code": 81,
+        "task_id": "safe-task-002",
+        "base_sha": SHA,
+        "produced_sha": SHA,
+        "failure_reason": f"guarded_runtime_gate:execution_approval:{reason}",
+        "gate_evidence": {
+            "gate": "BLOCKED",
+            "gate_name": "execution_approval",
+            "exit_code": 81,
+            "reason_code": reason,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "merge_deploy_authorized": False,
+        },
+    }
+    assert is_verified_preexecution_approval_block([row], expected_sha=SHA)
+
+
+def test_approval_block_rejects_unrecognized_reason_code() -> None:
+    reason = "unexpected_approval_state"
+    row = {
+        "status": "BLOCKED",
+        "exit_code": 81,
+        "task_id": "safe-task-003",
+        "base_sha": SHA,
+        "produced_sha": SHA,
+        "failure_reason": f"guarded_runtime_gate:execution_approval:{reason}",
+        "gate_evidence": {
+            "gate": "BLOCKED",
+            "gate_name": "execution_approval",
+            "exit_code": 81,
+            "reason_code": reason,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "merge_deploy_authorized": False,
+        },
+    }
+    assert not is_verified_preexecution_approval_block([row], expected_sha=SHA)
