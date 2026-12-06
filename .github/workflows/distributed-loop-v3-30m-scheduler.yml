@@ -40,7 +40,7 @@ jobs:
         run: |
           set -euo pipefail
           runs_file=/tmp/scheduler-workflow-runs.json
-          if ! gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-loop-v3-30m-scheduler.yml/runs?per_page=30" > "$runs_file"; then
+          if ! gh api "repos/$REPOSITORY/actions/workflows/distributed-loop-v3-30m-scheduler.yml/runs?per_page=30" > "$runs_file"; then
             echo "dispatch=false" >> "$GITHUB_OUTPUT"
             echo "decision=SKIPPED_CIRCUIT_BREAKER_UNKNOWN" >> "$GITHUB_OUTPUT"
             echo "::error::Could not read scheduler history; refusing dispatch."
