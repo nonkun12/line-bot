@@ -1439,12 +1439,15 @@ def test_transient_retry_requires_unchanged_head_and_clean_worktree():
 
 def test_distributed_loop_does_not_inject_metered_model_credentials():
     workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
-    # Groq is permitted only behind an explicit owner attestation that the
-    # selected account/model is within free-tier limits. No paid fallback exists.
-    assert "GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}" in workflow
-    assert "RSI_GROQ_FREE_TIER_CONFIRMED: ${{ vars.RSI_GROQ_FREE_TIER_CONFIRMED || 'false' }}" in workflow
+    # Hosted Loop is restricted to the approved local LFM3 runner.
+    # No hosted paid-provider credentials or fallback may be configured.
+    assert "GROQ_API_KEY" not in workflow
+    assert "OPENROUTER_API_KEY" not in workflow
     assert "OPENAI_API_KEY" not in workflow
     assert "ANTHROPIC_API_KEY" not in workflow
+    assert "RSI_MODEL_PROVIDER: ollama" in workflow
+    assert "RSI_LOCAL_MODEL_PROTOCOL: ollama" in workflow
+    assert "lfm3:1.7b-qad-q4_0" in workflow
 
 
 def test_lfm3_shadow_advisory_is_disabled_by_default(monkeypatch, tmp_path):
