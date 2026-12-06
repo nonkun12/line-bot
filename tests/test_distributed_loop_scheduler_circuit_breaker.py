@@ -54,6 +54,12 @@ def test_rejects_invalid_run_evidence(rows):
         consecutive_scheduler_failures(rows, current_run_id="13")
 
 
+def test_rejects_timezone_naive_timestamps():
+    rows = [run(12, "failure", "2026-12-06T08:30:00")]
+    with pytest.raises(ValueError, match="timezone"):
+        consecutive_scheduler_failures(rows, current_run_id="13")
+
+
 def test_cli_fails_closed_for_missing_or_invalid_evidence(tmp_path: Path, monkeypatch, capsys):
     evidence = tmp_path / "runs.json"
     evidence.write_text("{broken", encoding="utf-8")
