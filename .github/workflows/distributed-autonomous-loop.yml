@@ -630,9 +630,11 @@ jobs:
         id: run_task
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          RSI_MODEL_PROVIDER: openrouter
-          RSI_OPENROUTER_MODEL: openrouter/free
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          RSI_MODEL_PROVIDER: groq
+          RSI_GROQ_MODEL: openai/gpt-oss-20b
+          RSI_GROQ_FREE_TIER_CONFIRMED: ${{ vars.RSI_GROQ_FREE_TIER_CONFIRMED || 'false' }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          AUTONOMOUS_RUN_SOURCE: distributed-loop
           SELF_IMPROVEMENT_HISTORY_PATH: /tmp/line-bot-self-improvement.jsonl
           REA_PREFLIGHT_EVIDENCE_PATH: /tmp/rea-preflight-evaluations.jsonl
           # RAG is advisory and sanitized; the authoritative Recovery AI state

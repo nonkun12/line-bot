@@ -61,7 +61,7 @@ class _GroqModelAdapter:
 
 
 def create_model_client_from_env():
-    """Select one explicit provider; Groq is restricted to the Mac-local launcher."""
+    """Select one explicit provider; Groq is allowlisted for Mac and hosted Loop v3."""
     provider = os.environ.get("RSI_MODEL_PROVIDER", "").strip().lower()
     source = os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower()
     if provider == "ollama" and source == "mac-local":
@@ -77,7 +77,7 @@ def create_model_client_from_env():
         return LocalModelClient(base_url, model, protocol)
     if provider == "openrouter":
         return create_openrouter_model_client_from_env()
-    if provider == "groq" and source == "mac-local":
+    if provider == "groq" and source in {"mac-local", "distributed-loop"}:
         if os.environ.get("RSI_GROQ_FREE_TIER_CONFIRMED", "").strip().lower() not in {"1", "true", "yes", "on"}:
             raise RuntimeError("groq_free_tier_not_confirmed")
         api_key = os.environ.get("GROQ_API_KEY", "").strip()

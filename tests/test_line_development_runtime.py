@@ -1792,3 +1792,20 @@ def test_provider_block_reason_allows_only_local_lfm3_with_separate_gemma_review
     monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "github-actions")
     assert runtime._provider_block_reason("") == "free_openrouter_provider_not_configured"
+
+
+def test_distributed_loop_groq_requires_explicit_free_tier_and_credentials(monkeypatch):
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "groq")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("RSI_GROQ_FREE_TIER_CONFIRMED", "true")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setenv("RSI_GROQ_MODEL", "openai/gpt-oss-20b")
+
+    assert runtime._provider_block_reason("ordinary-task") is None
+
+    monkeypatch.setenv("RSI_GROQ_FREE_TIER_CONFIRMED", "false")
+    assert runtime._provider_block_reason("ordinary-task") == "groq_free_tier_not_confirmed"
+
+    monkeypatch.setenv("RSI_GROQ_FREE_TIER_CONFIRMED", "true")
+    monkeypatch.delenv("GROQ_API_KEY")
+    assert runtime._provider_block_reason("ordinary-task") == "groq_configuration_missing"
