@@ -1614,7 +1614,10 @@ def test_append_only_generation_failure_includes_safe_api_error_detail(monkeypat
     target.write_text("def test_existing():\n    assert True\n", encoding="utf-8")
     monkeypatch.setattr(worker, "ROOT", tmp_path)
     # Keep this diagnostic assertion independent of the hosted Groq model env.
-    monkeypatch.setattr(worker, "MODEL", "")
+    # Pin client metadata explicitly; environment/provider configuration must not leak into this unit test.
+    client = FakeClient([])
+    client.model = ""
+    client.protocol = ""
 
     class BadRequestError(Exception):
         status_code = 400
@@ -1627,7 +1630,7 @@ def test_append_only_generation_failure_includes_safe_api_error_detail(monkeypat
 
     monkeypatch.setattr(worker, "ask_text", fail_ask)
     plan, error = worker.build_append_only_test_plan(
-        FakeClient([]), "Add one boundary regression", "tests/test_sample.py",
+        client, "Add one boundary regression", "tests/test_sample.py",
         target.read_text(encoding="utf-8"),
     )
 
