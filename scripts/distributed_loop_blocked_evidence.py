@@ -12,7 +12,10 @@ from pathlib import Path
 from typing import Any
 
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-_ALLOWED_REASON = "approval_missing_invalid_or_consumed"
+_ALLOWED_REASONS = {
+    "approval_missing_invalid_or_consumed",
+    "independent_execution_approval_missing_or_invalid",
+}
 _FALSE_AUTHORITY_FIELDS = (
     "execution_authorized",
     "patch_authorized",
@@ -45,10 +48,10 @@ def is_verified_preexecution_approval_block(
             or evidence.get("gate") != "BLOCKED"
             or evidence.get("gate_name") != "execution_approval"
             or evidence.get("exit_code") != 81
-            or evidence.get("reason_code") != _ALLOWED_REASON
+            or evidence.get("reason_code") not in _ALLOWED_REASONS
             or any(evidence.get(key) is not False for key in _FALSE_AUTHORITY_FIELDS)
             or row.get("failure_reason")
-            != f"guarded_runtime_gate:execution_approval:{_ALLOWED_REASON}"
+            != f"guarded_runtime_gate:execution_approval:{evidence.get('reason_code')}"
         ):
             return False
     return True
