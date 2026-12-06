@@ -255,7 +255,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
                 "path": ".github/workflows/distributed-loop-v3-30m-scheduler.yml",
                 "workflow_id": 435072823, "id": 101, "run_attempt": 1,
                 "head_sha": "a" * 40, "event": "schedule", "status": "completed",
-                "created_at": "2026-11-26T10:40:00Z",
+                "created_at": "2026-11-26T10:50:00Z",
             },
         ]
         report = evaluate_schedule_slots(runs, "2026-11-26T11:00:00Z")
@@ -467,7 +467,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             runs, "2026-11-26T10:55:00Z",
             scheduler_decisions={"111": {"artifact_status": "available", "record": decision}},
         )
-        target_slot = "2026-11-26T10:50:00+00:00"
+        target_slot = "2026-11-26T10:48:00+00:00"
         self.assertEqual(report["held_slots"][0]["decision"], "SKIPPED_BILLING_GUARD")
         self.assertNotIn(target_slot, [item["slot"] for item in report["missing_slots"]])
 
@@ -574,7 +574,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
              "event": "schedule", "status": "completed", "created_at": "2026-11-26T10:48:00Z"},
             {"path": ".github/workflows/distributed-autonomous-loop.yml", "workflow_id": 369890295, "id": 100,
              "event": "workflow_dispatch", "display_title": "Distributed Loop (policy_dispatch=30m_scheduler, request_id=99)",
-             "status": "completed", "created_at": "2026-11-26T10:50:00Z"},
+             "status": "completed", "created_at": "2026-11-26T10:40:00Z"},
         ]
         decision = {
             "schema_version": 1, "scheduler_run_id": "101", "run_attempt": 1,
