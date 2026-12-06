@@ -168,7 +168,7 @@ def _is_provider_free_autonomous_task(task_id: str) -> bool:
 
 
 def _provider_block_reason(task_id: str) -> str | None:
-    """Allow deterministic tasks, hosted free routing, or Groq on the local Mac only."""
+    """Allow deterministic tasks, hosted free routing, or explicitly confirmed Groq."""
     if _is_provider_free_autonomous_task(task_id):
         return None
     provider = os.environ.get("RSI_MODEL_PROVIDER", "").strip().lower()
@@ -186,12 +186,12 @@ def _provider_block_reason(task_id: str) -> str | None:
         ):
             return None
         return "mac_local_ollama_configuration_not_allowed"
-    if provider == "groq" and source == "mac-local":
+    if provider == "groq" and source in {"mac-local", "distributed-loop"}:
         if os.environ.get("RSI_GROQ_FREE_TIER_CONFIRMED", "").strip().lower() not in {"1", "true", "yes", "on"}:
-            return "mac_local_groq_free_tier_not_confirmed"
+            return "groq_free_tier_not_confirmed"
         if os.environ.get("GROQ_API_KEY", "").strip() and os.environ.get("RSI_GROQ_MODEL", "openai/gpt-oss-20b").strip():
             return None
-        return "mac_local_groq_configuration_missing"
+        return "groq_configuration_missing"
     from core.openrouter_model_client import openrouter_provider_configured
     if provider == "openrouter" and openrouter_provider_configured():
         return None

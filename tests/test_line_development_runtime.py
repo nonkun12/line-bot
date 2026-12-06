@@ -1618,7 +1618,7 @@ def test_provider_block_reason_holds_mac_groq_without_free_tier_confirmation(mon
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
     monkeypatch.setenv("GROQ_API_KEY", "test-key")
     monkeypatch.delenv("RSI_GROQ_FREE_TIER_CONFIRMED", raising=False)
-    assert runtime._provider_block_reason("") == "mac_local_groq_free_tier_not_confirmed"
+    assert runtime._provider_block_reason("") == "groq_free_tier_not_confirmed"
 
 
 def test_provider_block_reason_holds_mac_groq_without_key(monkeypatch):
@@ -1626,7 +1626,7 @@ def test_provider_block_reason_holds_mac_groq_without_key(monkeypatch):
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
     monkeypatch.setenv("RSI_GROQ_FREE_TIER_CONFIRMED", "true")
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
-    assert runtime._provider_block_reason("") == "mac_local_groq_configuration_missing"
+    assert runtime._provider_block_reason("") == "groq_configuration_missing"
 
 
 
