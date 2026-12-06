@@ -1776,3 +1776,16 @@ def test_mac_local_ollama_rejects_unapproved_model_and_nonlocal_source(monkeypat
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "github-actions")
     with pytest.raises(Exception, match="model_provider_not_configured"):
         worker.create_model_client_from_env()
+
+def test_distributed_loop_ollama_uses_only_allowlisted_local_lfm3(monkeypatch):
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "ollama")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
+
+    client = worker.create_model_client_from_env()
+
+    assert client.model == "lfm3:1.7b-qad-q4_0"
+    assert client.protocol == "ollama"
+    assert client.base_url == "http://127.0.0.1:11434"
