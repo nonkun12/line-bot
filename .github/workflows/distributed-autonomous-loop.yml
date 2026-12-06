@@ -260,6 +260,12 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsSL https://ollama.com/install.sh | sh
+          # The installer may create a system service; use one runner-user daemon
+          # so the model cache path is deterministic and loopback-only.
+          if command -v systemctl >/dev/null 2>&1; then
+            sudo systemctl stop ollama 2>/dev/null || true
+            sudo systemctl disable ollama 2>/dev/null || true
+          fi
           mkdir -p "$HOME/.ollama/models"
           export OLLAMA_HOST=127.0.0.1:11434
           export OLLAMA_MODELS="$HOME/.ollama/models"
@@ -279,7 +285,8 @@ jobs:
           fi
           ollama pull lfm3:1.7b-qad-q4_0
           ollama show lfm3:1.7b-qad-q4_0 >/dev/null
-          echo "Verified local-only model: lfm3:1.7b-qad-q4_0"
+          timeout 120 ollama run lfm3:1.7b-qad-q4_0 "Reply exactly READY." | grep -q "READY"
+          echo "Verified local-only LFM3 inference: lfm3:1.7b-qad-q4_0"
 
 
       - name: Validate requested task limit
