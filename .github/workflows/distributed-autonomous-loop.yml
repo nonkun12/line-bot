@@ -910,6 +910,16 @@ jobs:
             echo "No verified task commit; nothing to publish."
             exit 0
           fi
+          # A narrowly verified execution-approval denial is a pre-execution
+          # BLOCKED outcome, not a candidate commit. It may never be published.
+          if [ -s /tmp/minimal-autonomous-loop.jsonl ] && PYTHONPATH=. python -m scripts.distributed_loop_blocked_evidence --results /tmp/minimal-autonomous-loop.jsonl --expected-sha "$GITHUB_SHA"; then
+            if [ "$head" != "$GITHUB_SHA" ]; then
+              echo "::error::Pre-execution BLOCKED run unexpectedly changed HEAD; refusing publication."
+              exit 1
+            fi
+            echo "Verified pre-execution BLOCKED evidence; no task commit to publish."
+            exit 0
+          fi
           if [ ! -s /tmp/minimal-autonomous-loop.jsonl ]; then
             echo "::error::Task evidence is missing; refusing publication."
             exit 1
@@ -1546,7 +1556,9 @@ jobs:
             # read-only. A completed NO_CHANGE task may do the same because it has
             # no candidate-bearing state transition to persist.
             if [ "$RUN_TASK_CONCLUSION" != "skipped" ] && [ ! -f /tmp/autonomous-loop-not-run ] && [ ! -f /tmp/autonomous-loop-held-tasks ]; then
-              if [ -s /tmp/minimal-autonomous-loop.jsonl ] && python -c 'import json,sys; from pathlib import Path; rows=[json.loads(line) for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines() if line.strip()]; valid=lambda row: isinstance(row,dict) and row.get("status")=="NO_CHANGE" and isinstance(row.get("base_sha"),str) and bool(row.get("base_sha")) and row.get("produced_sha")==row.get("base_sha"); raise SystemExit(0 if rows and all(valid(row) for row in rows) else 1)' /tmp/minimal-autonomous-loop.jsonl; then
+              if [ -s /tmp/minimal-autonomous-loop.jsonl ] && PYTHONPATH=. python -m scripts.distributed_loop_blocked_evidence --results /tmp/minimal-autonomous-loop.jsonl --expected-sha "$GITHUB_SHA"; then
+                echo "Only verified pre-execution BLOCKED evidence; loading existing durable state read-only for candidate discovery."
+              elif [ -s /tmp/minimal-autonomous-loop.jsonl ] && python -c 'import json,sys; from pathlib import Path; rows=[json.loads(line) for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines() if line.strip()]; valid=lambda row: isinstance(row,dict) and row.get("status")=="NO_CHANGE" and isinstance(row.get("base_sha"),str) and bool(row.get("base_sha")) and row.get("produced_sha")==row.get("base_sha"); raise SystemExit(0 if rows and all(valid(row) for row in rows) else 1)' /tmp/minimal-autonomous-loop.jsonl; then
                 echo "Only verified NO_CHANGE task evidence; loading existing durable state read-only for candidate discovery."
               else
                 echo "::error::Recovery AI read-back is missing after an attempted task with state-changing or unverified evidence; refusing candidate generation."
