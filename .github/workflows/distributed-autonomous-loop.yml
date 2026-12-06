@@ -162,7 +162,8 @@ jobs:
         github.event.sender.login == 'nonkun12' &&
         github.event.pull_request.user.login == 'nonkun12'
       )
-    runs-on: ubuntu-latest
+    # Pin the sandbox lane: ubuntu-latest advanced to 26.04 and changed namespace behavior.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
       MAX_TASKS: ${{ github.event_name == 'schedule' && '1' || github.event_name == 'workflow_dispatch' && github.event.inputs.execution_approval == 'APPROVE_EXECUTION' && '1' || github.event_name == 'workflow_dispatch' && github.event.inputs.max_tasks || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=1' && '1' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=2' && '2' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=3' && '3' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=4' && '4' || github.event_name == 'pull_request_target' && '4' || '1' }}
@@ -553,9 +554,34 @@ jobs:
             echo "cgroup_pids_current=$(cat /sys/fs/cgroup/pids.current 2>/dev/null || echo unavailable)"
             echo "cgroup_pids_max=$(cat /sys/fs/cgroup/pids.max 2>/dev/null || echo unavailable)"
             echo "kernel_pid_max=$(cat /proc/sys/kernel/pid_max 2>/dev/null || echo unavailable)"
+            echo "kernel_release=$(uname -r 2>/dev/null || echo unavailable)"
+            echo "user_max_user_namespaces=$(cat /proc/sys/user/max_user_namespaces 2>/dev/null || echo unavailable)"
+            echo "unprivileged_userns_clone=$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null || echo unavailable)"
+            echo "bwrap_version=$(bwrap --version 2>&1 | head -n 1 || echo unavailable)"
+            grep -E '^(CapEff|NoNewPrivs|Seccomp):' /proc/self/status 2>/dev/null || true
+            for probe in user net pid; do
+              case "$probe" in
+                user) probe_cmd=(unshare --user --map-root-user true) ;;
+                net) probe_cmd=(unshare --net true) ;;
+                pid) probe_cmd=(unshare --pid --fork true) ;;
+              esac
+              if command -v unshare >/dev/null 2>&1; then
+                if probe_output="$("${probe_cmd[@]}" 2>&1)"; then
+                  echo "unshare_${probe}=PASS"
+                else
+                  probe_rc=$?
+                  echo "unshare_${probe}=BLOCKED exit_code=${probe_rc} output=${probe_output:-none}"
+                fi
+              else
+                echo "unshare_${probe}=UNAVAILABLE"
+              fi
+            done
           } > "$probe_context"
+          # Match the production sandbox's namespace set: --unshare-all.
+          # A green step must not be mistaken for a ready sandbox; readiness is
+          # set only by this explicit isolation probe.
           if prlimit --nproc=64 --cpu=180 --fsize=1048576 --as=4294967296 -- \
-            bwrap --die-with-parent --new-session --unshare-net --unshare-pid \
+            bwrap --die-with-parent --new-session --unshare-all \
             --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp -- \
             python -c 'import socket; names={name for _, name in socket.if_nameindex()}; raise SystemExit(0 if names <= {"lo"} else 1)' \
             >"$probe_log" 2>&1; then
