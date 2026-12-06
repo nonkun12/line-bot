@@ -544,6 +544,15 @@ jobs:
             fi
           fi
           probe_log=/tmp/autonomous-loop-sandbox-probe.log
+          probe_context=/tmp/autonomous-loop-sandbox-context.log
+          {
+            echo "uid=$(id -u)"
+            echo "nproc_soft_limit=$(ulimit -u)"
+            echo "uid_process_count=$(ps -u "$(id -u)" -o pid= 2>/dev/null | wc -l | tr -d ' ')"
+            echo "cgroup_pids_current=$(cat /sys/fs/cgroup/pids.current 2>/dev/null || echo unavailable)"
+            echo "cgroup_pids_max=$(cat /sys/fs/cgroup/pids.max 2>/dev/null || echo unavailable)"
+            echo "kernel_pid_max=$(cat /proc/sys/kernel/pid_max 2>/dev/null || echo unavailable)"
+          } > "$probe_context"
           if prlimit --nproc=64 --cpu=180 --fsize=1048576 --as=4294967296 -- \
             bwrap --die-with-parent --new-session --unshare-net --unshare-pid \
             --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp -- \
@@ -557,6 +566,10 @@ jobs:
             echo "POLICY_SANDBOX=BLOCKED reason=isolation_probe_failed exit_code=$probe_rc" >> "$GITHUB_STEP_SUMMARY"
             {
               echo ""
+              echo "Sandbox isolation probe resource context:"
+              echo '~~~text'
+              cat "$probe_context"
+              echo '~~~'
               echo "Sandbox isolation probe diagnostic (last 12 lines):"
               echo '~~~text'
               tail -n 12 "$probe_log"
