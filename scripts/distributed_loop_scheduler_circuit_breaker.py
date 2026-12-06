@@ -36,6 +36,8 @@ def consecutive_scheduler_failures(
             timestamp = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
         except ValueError as exc:
             raise ValueError("invalid scheduler run timestamp") from exc
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            raise ValueError("scheduler run timestamp must include timezone")
         normalized.append({"conclusion": conclusion, "created_at": timestamp})
 
     normalized.sort(key=lambda item: item["created_at"], reverse=True)
@@ -62,7 +64,7 @@ def main() -> int:
         failures = consecutive_scheduler_failures(
             runs, current_run_id=args.current_run_id, threshold=args.threshold
         )
-    except (OSError, json.JSONDecodeError, ValueError) as exc:
+    except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
         print(f"SCHEDULER_CIRCUIT_BREAKER=UNKNOWN ({type(exc).__name__})")
         return 2
     if failures >= args.threshold:
