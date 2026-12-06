@@ -35,8 +35,38 @@ jobs:
           ref: main
           persist-credentials: false
 
+      - name: Stop after consecutive scheduler failures
+        id: circuit_breaker
+        run: |
+          set -euo pipefail
+          runs_file=/tmp/scheduler-workflow-runs.json
+          if ! gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-loop-v3-30m-scheduler.yml/runs?per_page=30" > "$runs_file"; then
+            echo "dispatch=false" >> "$GITHUB_OUTPUT"
+            echo "decision=SKIPPED_CIRCUIT_BREAKER_UNKNOWN" >> "$GITHUB_OUTPUT"
+            echo "::error::Could not read scheduler history; refusing dispatch."
+            exit 0
+          fi
+          set +e
+          python scripts/distributed_loop_scheduler_circuit_breaker.py --runs-file "$runs_file" --current-run-id "$GITHUB_RUN_ID"
+          result=$?
+          set -e
+          if [ "$result" -eq 0 ]; then
+            echo "dispatch=true" >> "$GITHUB_OUTPUT"
+            echo "decision=CIRCUIT_BREAKER_CLEAR" >> "$GITHUB_OUTPUT"
+          elif [ "$result" -eq 1 ]; then
+            echo "dispatch=false" >> "$GITHUB_OUTPUT"
+            echo "decision=SKIPPED_CIRCUIT_BREAKER_OPEN" >> "$GITHUB_OUTPUT"
+            echo "::warning::Two consecutive scheduler failures detected; automatic dispatch is suspended."
+            echo "Circuit breaker is OPEN. Owner review is required before scheduler recovery." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "dispatch=false" >> "$GITHUB_OUTPUT"
+            echo "decision=SKIPPED_CIRCUIT_BREAKER_UNKNOWN" >> "$GITHUB_OUTPUT"
+            echo "::error::Scheduler history evidence is invalid; refusing dispatch."
+          fi
+
       - name: Stop when Control Tower or repository kill switch is active
         id: kill
+        if: steps.circuit_breaker.outputs.dispatch == 'true'
         run: |
           set -euo pipefail
           if [ "${CONTROL_TOWER_KILL_SWITCH,,}" = "true" ] || [ -f .autonomous-loop.stop ]; then
@@ -192,6 +222,7 @@ jobs:
       - name: Write machine-readable scheduler decision
         if: always()
         env:
+          CIRCUIT_BREAKER_DECISION: ${{ steps.circuit_breaker.outputs.decision }}
           KILL_DECISION: ${{ steps.kill.outputs.decision }}
           GLOBAL_HOLD_DECISION: ${{ steps.global_hold.outputs.decision }}
           GLOBAL_HOLD_STATE: ${{ steps.global_hold.outputs.global_hold_state }}
@@ -217,6 +248,7 @@ jobs:
           from datetime import datetime, timezone
 
           decisions = (
+              os.environ.get("CIRCUIT_BREAKER_DECISION"),
               os.environ.get("KILL_DECISION"),
               os.environ.get("GLOBAL_HOLD_DECISION"),
               os.environ.get("BILLING_DECISION"),
@@ -266,8 +298,8 @@ jobs:
             echo "- Decision: $(python -c 'import json; print(json.load(open("scheduler-decision.json"))["decision"])')"
             echo "- Kill switch: ${CONTROL_TOWER_KILL_SWITCH}"
             echo "- Global HOLD: issue #${GLOBAL_HOLD_CONTROL_ISSUE}; decision=${GLOBAL_HOLD_STATE:-UNKNOWN_BLOCKED}"
-            echo "- Billing gate: public repository + standard ubuntu-latest runner required"
-            echo "- Scheduler triggers: every 5 minutes with a 25-minute dispatch cooldown (one bounded Loop cycle per ~25-30 minutes)"
+            echo "- Billing gate: owner-confirmed account-level hard budget; standard ubuntu-latest runner"
+            echo "- Scheduler triggers: every 30 minutes (UTC minutes 18 and 48), with a 25-minute dispatch cooldown"
             echo "- Target task limit: 1"
             echo "- Execution approval: DENY"
             echo "- Merge/deploy: not performed by scheduler"
