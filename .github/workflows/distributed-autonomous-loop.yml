@@ -543,15 +543,25 @@ jobs:
               exit 0
             fi
           fi
+          probe_log=/tmp/autonomous-loop-sandbox-probe.log
           if prlimit --nproc=64 --cpu=180 --fsize=1048576 --as=4294967296 -- \
             bwrap --die-with-parent --new-session --unshare-net --unshare-pid \
             --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp -- \
-            python -c 'import socket; names={name for _, name in socket.if_nameindex()}; raise SystemExit(0 if names <= {"lo"} else 1)' ; then
+            python -c 'import socket; names={name for _, name in socket.if_nameindex()}; raise SystemExit(0 if names <= {"lo"} else 1)' \
+            >"$probe_log" 2>&1; then
             echo "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY=true" >> "$GITHUB_ENV"
             echo "POLICY_SANDBOX=PASS network_namespace=isolated filesystem=read_only tempfs=/tmp" >> "$GITHUB_STEP_SUMMARY"
           else
+            probe_rc=$?
             echo "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY=false" >> "$GITHUB_ENV"
-            echo "POLICY_SANDBOX=BLOCKED reason=isolation_probe_failed" >> "$GITHUB_STEP_SUMMARY"
+            echo "POLICY_SANDBOX=BLOCKED reason=isolation_probe_failed exit_code=$probe_rc" >> "$GITHUB_STEP_SUMMARY"
+            {
+              echo ""
+              echo "Sandbox isolation probe diagnostic (last 12 lines):"
+              echo '~~~text'
+              tail -n 12 "$probe_log"
+              echo '~~~'
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Policy-admit one verified test-only task (run-local only)
@@ -1310,6 +1320,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # A strictly verified pre-execution approval BLOCKED result is a safe
+          # no-op, not a completed task and not a workflow failure. Require the
+          # exact gate evidence, unchanged HEAD, and a clean worktree.
+          if [ -s /tmp/minimal-autonomous-loop.jsonl ] && \
+            PYTHONPATH=. python -m scripts.distributed_loop_blocked_evidence \
+              --results /tmp/minimal-autonomous-loop.jsonl --expected-sha "$GITHUB_SHA"; then
+            if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ] || \
+              [ -n "$(git status --porcelain --untracked-files=all)" ]; then
+              echo "::error::Verified pre-execution BLOCKED result unexpectedly changed repository state."
+              exit 1
+            fi
+            echo "Verified pre-execution BLOCKED result; completion state unchanged."
+            exit 0
+          fi
           # Independent REA verification advances evidence only. Keep the original
           # provisional BLOCKED row and Recovery AI HOLD; never add it to completed IDs.
           if [ -s /tmp/rea-task-completion-reconciliation.json ]; then
