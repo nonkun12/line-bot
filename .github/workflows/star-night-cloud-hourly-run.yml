@@ -1,0 +1,19 @@
+name: STAR-NIGHT Cloud Hourly Production
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 * * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: star-night-cloud-hourly-production
+  cancel-in-progress: false
+
+jobs:
+  build-candidate:
+    uses: ./.github/workflows/star-night-cloud-hourly.yml
+    permissions:
+      contents: read
