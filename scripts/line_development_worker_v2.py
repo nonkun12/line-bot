@@ -64,7 +64,7 @@ def create_model_client_from_env():
     """Select one explicit provider; Groq is allowlisted for Mac and hosted Loop v3."""
     provider = os.environ.get("RSI_MODEL_PROVIDER", "").strip().lower()
     source = os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower()
-    if provider == "ollama" and source == "mac-local":
+    if provider == "ollama" and source in {"mac-local", "distributed-loop"}:
         base_url = os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434").strip()
         model = os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0").strip()
         protocol = os.environ.get("RSI_LOCAL_MODEL_PROTOCOL", "ollama").strip().lower()
@@ -73,7 +73,7 @@ def create_model_client_from_env():
             or model != "lfm3:1.7b-qad-q4_0"
             or protocol != "ollama"
         ):
-            raise LocalModelError("mac_local_task_model_configuration_not_allowed")
+            raise LocalModelError("local_task_model_configuration_not_allowed")
         return LocalModelClient(base_url, model, protocol)
     if provider == "openrouter":
         return create_openrouter_model_client_from_env()
