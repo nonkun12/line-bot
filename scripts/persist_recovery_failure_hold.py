@@ -110,6 +110,9 @@ def _validated_failure(results_path: Path, recovery: dict[str, Any]) -> tuple[st
         or record.get("last_category") != row.get("failure_code")
         or record.get("consecutive_failures") != decision.get("consecutive_failures")
         or record.get("hold_reason") != decision.get("reason")
+        or not isinstance(record.get("fingerprints"), list)
+        or not record["fingerprints"]
+        or record["fingerprints"][-1] != decision.get("fingerprint")
     ):
         raise ValueError("local Recovery AI HOLD does not match exact task result")
     return task_id, record
@@ -139,9 +142,11 @@ def persist_failure_hold(durable_path: Path, recovery_path: Path, results_path: 
             raise ValueError("Recovery AI failure count would move backwards")
         old_fingerprints = previous.get("fingerprints", [])
         new_fingerprints = incoming.get("fingerprints", [])
-        if not isinstance(old_fingerprints, list) or not isinstance(new_fingerprints, list):
+        if (not isinstance(old_fingerprints, list) or not all(isinstance(x, str) for x in old_fingerprints)
+                or not isinstance(new_fingerprints, list) or not all(isinstance(x, str) for x in new_fingerprints)):
             raise ValueError("Recovery AI fingerprint history is invalid")
-        if old_fingerprints and new_fingerprints[-len(old_fingerprints[-20:]):] != old_fingerprints[-20:]:
+        retained = old_fingerprints[-19:]
+        if retained and new_fingerprints[:-1][-len(retained):] != retained:
             raise ValueError("Recovery AI fingerprint history is not monotonic")
         for key in ("hold_reason", "hold_category", "resume_requires_review", "resumed_at"):
             if key in previous and incoming.get(key) != previous[key]:
