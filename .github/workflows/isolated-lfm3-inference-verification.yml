@@ -52,10 +52,8 @@ jobs:
         shell: bash
         env:
           OLLAMA_HOST: 127.0.0.1:11434
-          OLLAMA_MODELS: ${{ runner.temp }}/ollama-models
         run: |
           set -euo pipefail
-          mkdir -p "$OLLAMA_MODELS"
           ollama pull lfm3:1.7b-qad-q4_0
           ollama show lfm3:1.7b-qad-q4_0 >/dev/null
           inference_output="$(timeout 120 ollama run lfm3:1.7b-qad-q4_0 "Reply exactly READY.")"
