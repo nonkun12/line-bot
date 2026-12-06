@@ -539,7 +539,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             runs, "2026-11-26T10:55:00Z",
             scheduler_decisions={"111": {"artifact_status": "available", "record": decision}},
         )
-        target_slot = "2026-11-26T10:50:00+00:00"
+        target_slot = "2026-11-26T10:48:00+00:00"
         self.assertEqual(report["status"], "HOLD")
         self.assertEqual(report["held_slots"][0]["decision"], "SKIPPED_GLOBAL_HOLD_ACTIVE")
         self.assertIn(target_slot, [item["slot"] for item in report["safe_skips"]])
@@ -594,7 +594,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
     def test_recent_scheduler_skip_without_matching_run_evidence_blocks(self):
         runs = [{
             "path": ".github/workflows/distributed-loop-v3-30m-scheduler.yml", "workflow_id": 435072823, "id": 101, "run_attempt": 1, "head_sha": "a" * 40,
-            "event": "schedule", "status": "completed", "created_at": "2026-11-26T10:55:00Z",
+            "event": "schedule", "status": "completed", "created_at": "2026-11-26T10:48:00Z",
         }]
         decision = {
             "schema_version": 1, "scheduler_run_id": "101", "run_attempt": 1,
@@ -602,7 +602,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             "recent_child_loop_run_id": "100",
             "recent_child_loop_created_at": "2026-11-26T10:50:00Z",
             "execution_approval": "DENY", "policy_dispatch": "30m_scheduler",
-            "head_sha": "a" * 40, "created_at": "2026-11-26T10:55:05Z",
+            "head_sha": "a" * 40, "created_at": "2026-11-26T10:48:05Z",
         }
         report = evaluate_schedule_slots(
             runs, "2026-11-26T11:00:00Z",
