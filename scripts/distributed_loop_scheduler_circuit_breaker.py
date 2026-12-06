@@ -24,12 +24,10 @@ def consecutive_scheduler_failures(
         status = run.get("status")
         conclusion = run.get("conclusion")
         created_at = run.get("created_at")
-        if str(run_id) == current_run_id:
-            continue
-        if status != "completed":
-            continue
-        if conclusion not in {"success", "failure", "cancelled", "timed_out", "action_required", "neutral", "skipped"}:
-            raise ValueError("completed scheduler run has unknown conclusion")
+        if not isinstance(run_id, (str, int)) or not str(run_id):
+            raise ValueError("scheduler run id missing")
+        if status not in {"queued", "in_progress", "completed", "waiting", "requested", "pending"}:
+            raise ValueError("scheduler run status missing or unknown")
         if not isinstance(created_at, str):
             raise ValueError("scheduler run timestamp missing")
         try:
@@ -38,6 +36,13 @@ def consecutive_scheduler_failures(
             raise ValueError("invalid scheduler run timestamp") from exc
         if timestamp.tzinfo is None or timestamp.utcoffset() is None:
             raise ValueError("scheduler run timestamp must include timezone")
+        if status == "completed":
+            if conclusion not in {"success", "failure", "cancelled", "timed_out", "action_required", "neutral", "skipped"}:
+                raise ValueError("completed scheduler run has unknown conclusion")
+        elif conclusion is not None:
+            raise ValueError("incomplete scheduler run has a conclusion")
+        if str(run_id) == current_run_id or status != "completed":
+            continue
         normalized.append({"conclusion": conclusion, "created_at": timestamp})
 
     normalized.sort(key=lambda item: item["created_at"], reverse=True)
