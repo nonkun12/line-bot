@@ -1439,15 +1439,38 @@ def test_transient_retry_requires_unchanged_head_and_clean_worktree():
 
 def test_distributed_loop_does_not_inject_metered_model_credentials():
     workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
-    # Hosted Loop is restricted to the approved local LFM3 runner.
-    # No hosted paid-provider credentials or fallback may be configured.
-    assert "GROQ_API_KEY" not in workflow
-    assert "OPENROUTER_API_KEY" not in workflow
-    assert "OPENAI_API_KEY" not in workflow
-    assert "ANTHROPIC_API_KEY" not in workflow
-    assert "RSI_MODEL_PROVIDER: ollama" in workflow
-    assert "RSI_LOCAL_MODEL_PROTOCOL: ollama" in workflow
-    assert "lfm3:1.7b-qad-q4_0" in workflow
+
+    # Inspect the actual task execution environment plus inherited env.
+    # The separate test-only Policy-admit step is intentionally out of scope.
+    assert workflow.count("id: run_task") == 1
+    jobs_section = workflow.split("jobs:", 1)[1]
+    job_section = jobs_section.split("  minimal-loop:", 1)[1]
+    job_env_and_steps = job_section.split("    steps:", 1)
+    assert len(job_env_and_steps) == 2
+    job_header, steps = job_env_and_steps
+    workflow_env_match = re.search(r"(?ms)^env:\\n((?:^[ \\t]+.*\\n)*)", workflow)
+    workflow_env = workflow_env_match.group(1) if workflow_env_match else ""
+    job_env_match = re.search(r"(?ms)^    env:\\n((?:^      .*\\n)*)", job_header)
+    job_env = job_env_match.group(1) if job_env_match else ""
+
+    run_task_marker = "      - name: Run one bounded autonomous task\\n"
+    assert steps.count(run_task_marker) == 1
+    run_task = steps.split(run_task_marker, 1)[1].split("\\n      - name:", 1)[0]
+    execution_config = "\\n".join((workflow_env, job_env, run_task))
+
+    for credential in (
+        "GROQ_API_KEY",
+        "OPENROUTER_API_KEY",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+    ):
+        assert credential not in execution_config
+
+    assert "RSI_MODEL_PROVIDER: ollama" in run_task
+    assert "RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434" in run_task
+    assert "RSI_LOCAL_MODEL_PROTOCOL: ollama" in run_task
+    assert "RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0" in run_task
 
 
 def test_lfm3_shadow_advisory_is_disabled_by_default(monkeypatch, tmp_path):
