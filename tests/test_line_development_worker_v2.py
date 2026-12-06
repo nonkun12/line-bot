@@ -1613,6 +1613,8 @@ def test_append_only_generation_failure_includes_safe_api_error_detail(monkeypat
     target.parent.mkdir()
     target.write_text("def test_existing():\n    assert True\n", encoding="utf-8")
     monkeypatch.setattr(worker, "ROOT", tmp_path)
+    # Keep this diagnostic assertion independent of the hosted Groq model env.
+    monkeypatch.setattr(worker, "MODEL", "")
 
     class BadRequestError(Exception):
         status_code = 400
