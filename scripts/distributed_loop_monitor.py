@@ -104,9 +104,33 @@ def evaluate_schedule_slots(
     schedulers = [r for r in runs if r.get("path") in scheduler_paths]
     loops = [r for r in runs if r.get("workflow_id") == loop_id]
     decisions = scheduler_decisions if isinstance(scheduler_decisions, dict) else {}
-    slot_interval_minutes = 5
-    cursor = now.replace(second=0, microsecond=0)
-    cursor -= timedelta(minutes=cursor.minute % slot_interval_minutes)
+    # The production scheduler runs at :18 and :48 UTC, not every five minutes.
+    # GitHub may surface the scheduled run up to two minutes before the nominal
+    # slot, so match that bounded early window while retaining the normal grace.
+    slot_interval_minutes = 30
+    scheduled_minutes = (18, 48)
+
+    def nearest_scheduled_slot(value):
+        hour = value.replace(minute=0, second=0, microsecond=0)
+        candidates = [
+            hour + timedelta(hours=offset, minutes=minute)
+            for offset in (-1, 0, 1)
+            for minute in scheduled_minutes
+        ]
+        return min(candidates, key=lambda candidate: abs((candidate - value).total_seconds()))
+
+    hour = now.replace(minute=0, second=0, microsecond=0)
+    candidates = [
+        hour + timedelta(hours=offset, minutes=minute)
+        for offset in (-1, 0, 1)
+        for minute in scheduled_minutes
+    ]
+    elapsed_slots = [candidate for candidate in candidates if candidate <= now]
+    cursor = max(elapsed_slots)
+    upcoming_slots = [candidate for candidate in candidates if candidate > now]
+    if upcoming_slots and min(upcoming_slots) - now <= timedelta(minutes=grace_minutes):
+        cursor = min(upcoming_slots)
+
     # A newly installed scheduler cannot be expected to have run in slots before
     # its first observed scheduled execution. Keep the full 24h BLOCKED window
     # when no scheduled execution has ever been observed.
@@ -115,11 +139,10 @@ def evaluate_schedule_slots(
         parsed for run in schedulers
         if run.get("event") == "schedule"
         and (parsed := parse_utc(run.get("created_at"))) is not None
-        and parsed >= window_start
+        and parsed >= window_start - timedelta(minutes=2)
     ]
     if schedule_starts:
-        first_slot = min(schedule_starts).replace(second=0, microsecond=0)
-        first_slot -= timedelta(minutes=first_slot.minute % slot_interval_minutes)
+        first_slot = nearest_scheduled_slot(min(schedule_starts))
         window_start = max(window_start, first_slot)
     missing, pending, confirmed, safe_skips, held_slots = [], [], [], [], []
     allowed = {
@@ -138,7 +161,7 @@ def evaluate_schedule_slots(
                 r for r in schedulers
                 if r.get("event") == "schedule"
                 and (created := parse_utc(r.get("created_at"))) is not None
-                and cursor <= created <= deadline
+                and cursor - timedelta(minutes=2) <= created <= deadline
             ]
             if not matches:
                 missing.append({"slot": cursor.isoformat(), "status": "SCHEDULER_MISSING"})
@@ -630,7 +653,7 @@ def evaluate(
         "recovery_state_updated_at": recovery.get("state_updated_at") if isinstance(recovery, dict) else None,
         "recovery_state_age_seconds": recovery_age_seconds,
         "scheduled_at": None,
-        "schedule_expression": "*/5 * * * * (UTC)",
+        "schedule_expression": "18,48 * * * * (UTC)",
         "started_at": started_at,
         "completed_at": utc_now(),
         "status": status,
