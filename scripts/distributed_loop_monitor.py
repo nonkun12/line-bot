@@ -154,31 +154,31 @@ def evaluate_schedule_slots(
 
     while cursor >= window_start:
         deadline = cursor + timedelta(minutes=grace_minutes)
-        if now < deadline:
-            pending.append(cursor.isoformat())
-        else:
-            matches = [
-                r for r in schedulers
-                if r.get("event") == "schedule"
-                and (created := parse_utc(r.get("created_at"))) is not None
-                and cursor - timedelta(minutes=2) <= created <= deadline
-            ]
-            if not matches:
-                missing.append({"slot": cursor.isoformat(), "status": "SCHEDULER_MISSING"})
+        matches = [
+            r for r in schedulers
+            if r.get("event") == "schedule"
+            and (created := parse_utc(r.get("created_at"))) is not None
+            and cursor - timedelta(minutes=2) <= created <= deadline
+        ]
+        if not matches:
+            if now < deadline:
+                pending.append(cursor.isoformat())
             else:
-                scheduler = min(
-                    matches,
-                    key=lambda r: abs((parse_utc(r["created_at"]) - cursor).total_seconds()),
-                )
-                scheduler_run_id = str(scheduler.get("id", ""))
-                envelope = decisions.get(scheduler_run_id)
-                if not isinstance(envelope, dict) or envelope.get("artifact_status") != "available":
-                    missing.append({
-                        "slot": cursor.isoformat(),
-                        "status": "LEGACY_UNVERIFIED" if envelope is None else ("DECISION_ARTIFACT_INVALID" if envelope.get("artifact_status") == "invalid" else "DECISION_ARTIFACT_UNAVAILABLE"),
-                        "scheduler_run_id": scheduler.get("id"),
-                    })
-                    cursor -= timedelta(minutes=slot_interval_minutes)
+                missing.append({"slot": cursor.isoformat(), "status": "SCHEDULER_MISSING"})
+        else:
+            scheduler = min(
+                matches,
+                key=lambda r: abs((parse_utc(r["created_at"]) - cursor).total_seconds()),
+            )
+            scheduler_run_id = str(scheduler.get("id", ""))
+            envelope = decisions.get(scheduler_run_id)
+            if not isinstance(envelope, dict) or envelope.get("artifact_status") != "available":
+                missing.append({
+                    "slot": cursor.isoformat(),
+                    "status": "LEGACY_UNVERIFIED" if envelope is None else ("DECISION_ARTIFACT_INVALID" if envelope.get("artifact_status") == "invalid" else "DECISION_ARTIFACT_UNAVAILABLE"),
+                    "scheduler_run_id": scheduler.get("id"),
+                })
+                cursor -= timedelta(minutes=slot_interval_minutes)
                     continue
                 record = envelope.get("record")
                 decision = record.get("decision") if isinstance(record, dict) else None
