@@ -255,7 +255,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
                 "path": ".github/workflows/distributed-loop-v3-30m-scheduler.yml",
                 "workflow_id": 435072823, "id": 101, "run_attempt": 1,
                 "head_sha": "a" * 40, "event": "schedule", "status": "completed",
-                "created_at": "2026-11-26T10:50:00Z",
+                "created_at": "2026-11-26T10:40:00Z",
             },
         ]
         report = evaluate_schedule_slots(runs, "2026-11-26T11:00:00Z")
@@ -333,7 +333,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             runs, "2026-11-26T10:55:00Z",
             scheduler_decisions={"111": {"artifact_status": "available", "record": decision}},
         )
-        target_slot = "2026-11-26T10:50:00+00:00"
+        target_slot = "2026-11-26T10:48:00+00:00"
         self.assertEqual(len(report["safe_skips"]), 1)
         self.assertEqual(report["safe_skips"][0]["decision"], "SKIPPED_ACTIVE_LOOP")
         self.assertEqual(report["confirmed_slots"], [])
@@ -355,7 +355,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             runs, "2026-11-26T10:55:00Z",
             scheduler_decisions={"111": {"artifact_status": "available", "record": decision}},
         )
-        target_slot = "2026-11-26T10:50:00+00:00"
+        target_slot = "2026-11-26T10:48:00+00:00"
         self.assertEqual(report["held_slots"][0]["decision"], "SKIPPED_KILL_SWITCH")
         self.assertNotIn(target_slot, [item["slot"] for item in report["missing_slots"]])
 
@@ -568,10 +568,10 @@ class DistributedLoopMonitorTests(unittest.TestCase):
 
 
 
-    def test_five_minute_retry_slot_accepts_only_run_bound_recent_scheduler_skip(self):
+    def test_thirty_minute_slot_accepts_only_run_bound_recent_scheduler_skip(self):
         runs = [
             {"path": ".github/workflows/distributed-loop-v3-30m-scheduler.yml", "workflow_id": 435072823, "id": 101, "run_attempt": 1, "head_sha": "a" * 40,
-             "event": "schedule", "status": "completed", "created_at": "2026-11-26T10:55:00Z"},
+             "event": "schedule", "status": "completed", "created_at": "2026-11-26T10:48:00Z"},
             {"path": ".github/workflows/distributed-autonomous-loop.yml", "workflow_id": 369890295, "id": 100,
              "event": "workflow_dispatch", "display_title": "Distributed Loop (policy_dispatch=30m_scheduler, request_id=99)",
              "status": "completed", "created_at": "2026-11-26T10:50:00Z"},
@@ -580,15 +580,15 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             "schema_version": 1, "scheduler_run_id": "101", "run_attempt": 1,
             "decision": "SKIPPED_RECENT_SCHEDULER_RUN", "request_id": "101",
             "recent_child_loop_run_id": "100",
-            "recent_child_loop_created_at": "2026-11-26T10:50:00Z",
+            "recent_child_loop_created_at": "2026-11-26T10:40:00Z",
             "execution_approval": "DENY", "policy_dispatch": "30m_scheduler",
-            "head_sha": "a" * 40, "created_at": "2026-11-26T10:55:05Z",
+            "head_sha": "a" * 40, "created_at": "2026-11-26T10:48:05Z",
         }
         report = evaluate_schedule_slots(
             runs, "2026-11-26T11:00:00Z",
             scheduler_decisions={"101": {"artifact_status": "available", "record": decision}},
         )
-        self.assertIn("2026-11-26T10:55:00+00:00", [item["slot"] for item in report["safe_skips"]])
+        self.assertIn("2026-11-26T10:48:00+00:00", [item["slot"] for item in report["safe_skips"]])
         self.assertFalse(any(item["status"] == "UNVERIFIED_RECENT_SCHEDULER_SKIP" for item in report["missing_slots"]))
 
     def test_recent_scheduler_skip_without_matching_run_evidence_blocks(self):
