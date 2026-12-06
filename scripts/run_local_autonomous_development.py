@@ -20,10 +20,34 @@ DEFAULT_INSTRUCTION = (
     "Supervisor, or Router foundations only when a safe, test-backed "
     "improvement is identified. Preserve existing behavior and safety gates."
 )
+_TRUE_VALUES = {"1", "true", "yes", "on"}
 
 
 def run(command: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(command, cwd=ROOT, text=True, capture_output=True)
+
+
+def _configure_mac_models(env: dict[str, str]) -> str | None:
+    """Select Groq development by default and keep independent review local."""
+    provider = env.get("RSI_MODEL_PROVIDER", "groq").strip().lower()
+    if provider == "groq":
+        if env.get("RSI_GROQ_FREE_TIER_CONFIRMED", "").strip().lower() not in _TRUE_VALUES:
+            return "GROQ_FREE_TIER_NOT_CONFIRMED"
+        if not env.get("GROQ_API_KEY", "").strip():
+            return "GROQ_API_KEY_MISSING"
+        env.setdefault("RSI_GROQ_MODEL", "openai/gpt-oss-20b")
+    elif provider == "ollama":
+        # Explicit local-only alternative; never silently switch to it.
+        env.setdefault("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    else:
+        return "UNSUPPORTED_MAC_DEVELOPMENT_PROVIDER"
+
+    env["RSI_MODEL_PROVIDER"] = provider
+    env.setdefault("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
+    env.setdefault("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
+    env.setdefault("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
+    env.setdefault("MAC_LOCAL_REVIEW_REPORT_PATH", "/tmp/mac-local-independent-review.txt")
+    return None
 
 
 def main() -> int:
@@ -40,19 +64,20 @@ def main() -> int:
     env = os.environ.copy()
     env["GITHUB_RUN_ID"] = run_id
     env["AUTONOMOUS_RUN_SOURCE"] = "mac-local"
-    # LFM3 develops locally; Gemma independently reviews through the same
-    # loopback-only Ollama endpoint. No hosted or paid-provider fallback exists.
-    env["RSI_MODEL_PROVIDER"] = "ollama"
-    env.setdefault("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
-    env.setdefault("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
-    env.setdefault("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
-    env.setdefault("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
-    env.setdefault("MAC_LOCAL_REVIEW_REPORT_PATH", "/tmp/mac-local-independent-review.txt")
+    config_error = _configure_mac_models(env)
+    if config_error:
+        print(f"LOCAL_AUTONOMOUS_DEV=BLOCKED: {config_error}", flush=True)
+        return 1
+
     env["DEV_INSTRUCTION"] = os.environ.get(
         "DEV_INSTRUCTION", DEFAULT_INSTRUCTION
     )[:8000]
 
-    print(f"LOCAL_AUTONOMOUS_DEV=START run_id={run_id}", flush=True)
+    print(
+        f"LOCAL_AUTONOMOUS_DEV=START provider={env['RSI_MODEL_PROVIDER']} "
+        f"reviewer=ollama/{env['RSI_LOCAL_MODEL_NAME']} run_id={run_id}",
+        flush=True,
+    )
     result = subprocess.run(
         [sys.executable, "-m", "core.line_development_runtime"],
         cwd=ROOT,
