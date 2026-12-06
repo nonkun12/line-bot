@@ -132,6 +132,10 @@ def persist_failure_hold(durable_path: Path, recovery_path: Path, results_path: 
     ):
         raise ValueError("durable Recovery AI state is missing or invalid")
     previous = durable_recovery["tasks"].get(task_id)
+    if verify_only:
+        if previous != incoming:
+            raise ValueError("durable Recovery AI failure HOLD read-back mismatch")
+        return task_id
     if previous is not None:
         if not isinstance(previous, dict):
             raise ValueError("existing durable task record is invalid")
@@ -152,11 +156,6 @@ def persist_failure_hold(durable_path: Path, recovery_path: Path, results_path: 
         for key in ("hold_reason", "hold_category", "resume_requires_review", "resumed_at"):
             if key in previous and incoming.get(key) != previous[key]:
                 raise ValueError(f"Recovery AI metadata changed unexpectedly: {key}")
-
-    if verify_only:
-        if previous != incoming:
-            raise ValueError("durable Recovery AI failure HOLD read-back mismatch")
-        return task_id
 
     durable_recovery["tasks"][task_id] = dict(incoming)
     durable_recovery["state_updated_at"] = datetime.now(timezone.utc).isoformat()
