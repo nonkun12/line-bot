@@ -285,7 +285,9 @@ jobs:
           fi
           ollama pull lfm3:1.7b-qad-q4_0
           ollama show lfm3:1.7b-qad-q4_0 >/dev/null
-          timeout 120 ollama run lfm3:1.7b-qad-q4_0 "Reply exactly READY." | grep -q "READY"
+          inference_output="$(timeout 120 ollama run lfm3:1.7b-qad-q4_0 "Reply exactly READY.")"
+          printf '%s\n' "$inference_output"
+          grep -q "READY" <<< "$inference_output"
           echo "Verified local-only LFM3 inference: lfm3:1.7b-qad-q4_0"
 
 
