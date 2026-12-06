@@ -90,7 +90,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
 
     def test_valid_state_provenance_passes_but_never_dispatches(self):
         report = self.evaluate()
-        self.assertEqual(report["schedule_expression"], "*/5 * * * * (UTC)")
+        self.assertEqual(report["schedule_expression"], "18,48 * * * * (UTC)")
         self.assertEqual(report["status"], "PASS")
         self.assertIs(report["dispatch_allowed"], False)
         self.assertEqual(report["checks"]["state_provenance"]["status"], "PASS")
@@ -259,12 +259,24 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             },
         ]
         report = evaluate_schedule_slots(runs, "2026-11-26T11:00:00Z")
-        self.assertEqual(report["checked_slots"], 3)
+        self.assertEqual(report["checked_slots"], 1)
         self.assertTrue(report["missing_slots"])
         self.assertFalse(any(
-            item["slot"] < "2026-11-26T10:50:00+00:00"
+            item["slot"] < "2026-11-26T10:48:00+00:00"
             for item in report["missing_slots"]
         ))
+
+    def test_scheduler_run_one_minute_early_matches_configured_half_hour_slot(self):
+        runs = [{
+            "path": ".github/workflows/distributed-loop-v3-30m-scheduler.yml",
+            "workflow_id": 435072823, "id": 110, "run_attempt": 1,
+            "head_sha": "a" * 40, "event": "schedule", "status": "completed",
+            "created_at": "2026-11-26T10:17:00Z",
+        }]
+        report = evaluate_schedule_slots(runs, "2026-11-26T10:20:00Z")
+        target = next(item for item in report["missing_slots"] if item["scheduler_run_id"] == 110)
+        self.assertEqual(target["slot"], "2026-11-26T10:18:00+00:00")
+        self.assertEqual(target["status"], "LEGACY_UNVERIFIED")
 
     def test_schedule_slot_checker_detects_missing_scheduler(self):
         from datetime import datetime, timezone, timedelta
@@ -395,7 +407,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
     def test_schedule_slot_checker_marks_current_slot_pending_but_history_blocked(self):
         report = evaluate_schedule_slots([], "2026-11-26T08:20:00Z")
         self.assertEqual(report["status"], "BLOCKED")
-        self.assertIn("2026-11-26T08:20:00+00:00", report["pending_slots"])
+        self.assertIn("2026-11-26T08:18:00+00:00", report["pending_slots"])
         self.assertTrue(report["missing_slots"])
 
     def test_missing_or_invalid_workflow_id_blocks(self):
