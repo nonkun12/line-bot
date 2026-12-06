@@ -1439,7 +1439,10 @@ def test_transient_retry_requires_unchanged_head_and_clean_worktree():
 
 def test_distributed_loop_does_not_inject_metered_model_credentials():
     workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
-    assert "GROQ_API_KEY" not in workflow
+    # Groq is permitted only behind an explicit owner attestation that the
+    # selected account/model is within free-tier limits. No paid fallback exists.
+    assert "GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}" in workflow
+    assert "RSI_GROQ_FREE_TIER_CONFIRMED: ${{ vars.RSI_GROQ_FREE_TIER_CONFIRMED || 'false' }}" in workflow
     assert "OPENAI_API_KEY" not in workflow
     assert "ANTHROPIC_API_KEY" not in workflow
 
