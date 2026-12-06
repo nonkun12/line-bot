@@ -250,6 +250,38 @@ jobs:
         run: |
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
 
+      - name: Cache approved LFM3 model
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama/models
+          key: ollama-lfm3-1.7b-qad-q4_0-${{ runner.os }}
+
+      - name: Start and verify local LFM3 inference
+        run: |
+          set -euo pipefail
+          curl -fsSL https://ollama.com/install.sh | sh
+          mkdir -p "$HOME/.ollama/models"
+          export OLLAMA_HOST=127.0.0.1:11434
+          export OLLAMA_MODELS="$HOME/.ollama/models"
+          nohup ollama serve >/tmp/ollama-serve.log 2>&1 &
+          ready=false
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != "true" ]; then
+            cat /tmp/ollama-serve.log
+            echo "::error::Local Ollama endpoint did not become ready."
+            exit 1
+          fi
+          ollama pull lfm3:1.7b-qad-q4_0
+          ollama show lfm3:1.7b-qad-q4_0 >/dev/null
+          echo "Verified local-only model: lfm3:1.7b-qad-q4_0"
+
+
       - name: Validate requested task limit
         env:
           REQUESTED_TASK_LIMIT: ${{ env.MAX_TASKS }}
@@ -630,10 +662,10 @@ jobs:
         id: run_task
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          RSI_MODEL_PROVIDER: groq
-          RSI_GROQ_MODEL: openai/gpt-oss-20b
-          RSI_GROQ_FREE_TIER_CONFIRMED: ${{ vars.RSI_GROQ_FREE_TIER_CONFIRMED || 'false' }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          RSI_MODEL_PROVIDER: ollama
+          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
+          RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
+          RSI_LOCAL_MODEL_PROTOCOL: ollama
           AUTONOMOUS_RUN_SOURCE: distributed-loop
           SELF_IMPROVEMENT_HISTORY_PATH: /tmp/line-bot-self-improvement.jsonl
           REA_PREFLIGHT_EVIDENCE_PATH: /tmp/rea-preflight-evaluations.jsonl
