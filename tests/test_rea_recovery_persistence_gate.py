@@ -56,9 +56,9 @@ def test_failed_task_has_separate_exact_evidence_recovery_hold_persistence():
         / "distributed-autonomous-loop.yml"
     ).read_text(encoding="utf-8")
 
-    marker = "      - name: Persist failed task Recovery AI HOLD only\\n"
+    marker = "      - name: Persist failed task Recovery AI HOLD only\n"
     assert workflow.count(marker) == 1
-    step = workflow.split(marker, 1)[1].split("\\n      - name:", 1)[0]
+    step = workflow.split(marker, 1)[1].split("\n      - name:", 1)[0]
     condition = next(
         (line.strip() for line in step.splitlines() if line.strip().startswith("if:")),
         "",
