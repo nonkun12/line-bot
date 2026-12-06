@@ -181,206 +181,206 @@ def evaluate_schedule_slots(
                 cursor -= timedelta(minutes=slot_interval_minutes)
                 continue
             record = envelope.get("record")
-                decision = record.get("decision") if isinstance(record, dict) else None
-                created_at = parse_utc(record.get("created_at")) if isinstance(record, dict) else None
-                scheduler_started = (
-                    parse_utc(scheduler.get("run_started_at"))
-                    or parse_utc(scheduler.get("created_at"))
-                )
-                valid_record = (
-                    isinstance(record, dict)
-                    and type(record.get("schema_version")) is int
-                    and record.get("schema_version") == 1
-                    and str(record.get("scheduler_run_id", "")) == scheduler_run_id
-                    and str(record.get("request_id", "")) == scheduler_run_id
-                    and type(record.get("run_attempt")) is int
-                    and record.get("run_attempt") == scheduler.get("run_attempt", 1)
-                    and record.get("execution_approval") == "DENY"
-                    and record.get("policy_dispatch") == "30m_scheduler"
-                    and record.get("head_sha") == scheduler.get("head_sha")
-                    and created_at is not None
-                    and scheduler_started is not None
-                    and created_at >= scheduler_started - timedelta(minutes=5)
-                    and created_at <= now + timedelta(minutes=5)
-                    and (created_at - scheduler_started).total_seconds() <= 900
-                    and isinstance(decision, str)
-                    and decision in allowed
-                )
-                if not valid_record:
-                    missing.append({
-                        "slot": cursor.isoformat(), "status": "DECISION_ARTIFACT_INVALID",
-                        "scheduler_run_id": scheduler.get("id"),
-                    })
-                elif decision == "DISPATCH_UNCONFIRMED":
+            decision = record.get("decision") if isinstance(record, dict) else None
+            created_at = parse_utc(record.get("created_at")) if isinstance(record, dict) else None
+            scheduler_started = (
+                parse_utc(scheduler.get("run_started_at"))
+                or parse_utc(scheduler.get("created_at"))
+            )
+            valid_record = (
+                isinstance(record, dict)
+                and type(record.get("schema_version")) is int
+                and record.get("schema_version") == 1
+                and str(record.get("scheduler_run_id", "")) == scheduler_run_id
+                and str(record.get("request_id", "")) == scheduler_run_id
+                and type(record.get("run_attempt")) is int
+                and record.get("run_attempt") == scheduler.get("run_attempt", 1)
+                and record.get("execution_approval") == "DENY"
+                and record.get("policy_dispatch") == "30m_scheduler"
+                and record.get("head_sha") == scheduler.get("head_sha")
+                and created_at is not None
+                and scheduler_started is not None
+                and created_at >= scheduler_started - timedelta(minutes=5)
+                and created_at <= now + timedelta(minutes=5)
+                and (created_at - scheduler_started).total_seconds() <= 900
+                and isinstance(decision, str)
+                and decision in allowed
+            )
+            if not valid_record:
+                missing.append({
+                    "slot": cursor.isoformat(), "status": "DECISION_ARTIFACT_INVALID",
+                    "scheduler_run_id": scheduler.get("id"),
+                })
+            elif decision == "DISPATCH_UNCONFIRMED":
+                missing.append({
+                    "slot": cursor.isoformat(), "status": "DISPATCH_UNCONFIRMED",
+                    "scheduler_run_id": scheduler.get("id"),
+                })
+            elif decision == "DISPATCHED":
+                child_id = record.get("child_loop_run_id")
+                child = next((
+                    r for r in loops
+                    if str(r.get("id", "")) == str(child_id)
+                    and f"request_id={scheduler_run_id}" in str(
+                        r.get("display_title") or r.get("name") or ""
+                    )
+                ), None)
+                if child is None or not child_id:
                     missing.append({
                         "slot": cursor.isoformat(), "status": "DISPATCH_UNCONFIRMED",
                         "scheduler_run_id": scheduler.get("id"),
                     })
-                elif decision == "DISPATCHED":
-                    child_id = record.get("child_loop_run_id")
-                    child = next((
-                        r for r in loops
-                        if str(r.get("id", "")) == str(child_id)
-                        and f"request_id={scheduler_run_id}" in str(
-                            r.get("display_title") or r.get("name") or ""
-                        )
-                    ), None)
-                    if child is None or not child_id:
-                        missing.append({
-                            "slot": cursor.isoformat(), "status": "DISPATCH_UNCONFIRMED",
-                            "scheduler_run_id": scheduler.get("id"),
-                        })
-                    elif child.get("status") in {"queued", "in_progress"}:
-                        pending.append({
-                            "slot": cursor.isoformat(),
-                            "scheduler_run_id": scheduler.get("id"),
-                            "loop_run_id": child.get("id"),
-                            "loop_status": child.get("status"),
-                            "detail": "Child Loop is still running; task outcome is not yet confirmed",
-                        })
-                    elif child.get("status") == "completed" and child.get("conclusion") == "success":
-                        confirmed.append({
-                            "slot": cursor.isoformat(),
-                            "scheduler_run_id": scheduler.get("id"),
-                            "loop_run_id": child.get("id"),
-                            "loop_status": child.get("status"),
-                            "loop_conclusion": child.get("conclusion"),
-                        })
-                    else:
-                        missing.append({
-                            "slot": cursor.isoformat(),
-                            "status": "CHILD_LOOP_FAILED" if child.get("conclusion") == "failure" else "CHILD_LOOP_NOT_SUCCESSFUL",
-                            "scheduler_run_id": scheduler.get("id"),
-                            "loop_run_id": child.get("id"),
-                            "loop_status": child.get("status"),
-                            "loop_conclusion": child.get("conclusion"),
-                        })
-                elif decision == "SKIPPED_ACTIVE_LOOP":
-                    active_id = record.get("active_loop_run_id")
-                    active_status = record.get("active_loop_status_at_decision")
-                    active_loop = next((r for r in loops if str(r.get("id", "")) == str(active_id)), None)
-                    active_created = parse_utc(record.get("active_loop_created_at"))
-                    active_observed = parse_utc(record.get("active_loop_observed_at"))
-                    actual_created = parse_utc(active_loop.get("created_at")) if active_loop else None
-                    scheduler_created = parse_utc(scheduler.get("created_at"))
-                    completion_time = (
-                        parse_utc(active_loop.get("completed_at") or active_loop.get("updated_at"))
-                        if active_loop else None
-                    )
-                    was_active_at_decision = (
-                        bool(active_id)
-                        and active_status in {"queued", "in_progress"}
-                        and record.get("active_loop_workflow_id") == loop_id
-                        and active_loop is not None
-                        and active_created is not None
-                        and actual_created is not None
-                        and active_created == actual_created
-                        and active_observed is not None
-                        and scheduler_created is not None
-                        and scheduler_created <= active_observed <= created_at
-                        and active_created <= active_observed
-                        and (
-                            active_loop.get("status") in {"queued", "in_progress"}
-                            or (completion_time is not None and completion_time > active_observed)
-                        )
-                    )
-                    if not was_active_at_decision:
-                        missing.append({
-                            "slot": cursor.isoformat(), "status": "UNVERIFIED_ACTIVE_LOOP_SKIP",
-                            "scheduler_run_id": scheduler.get("id"),
-                        })
-                    else:
-                        safe_skips.append({
-                            "slot": cursor.isoformat(), "scheduler_run_id": scheduler.get("id"),
-                            "decision": decision, "active_loop_run_id": active_id,
-                        })
-                elif decision == "SKIPPED_KILL_SWITCH":
-                    if (
-                        record.get("kill_switch_active") is True
-                        and record.get("skip_reason") in {"CONTROL_TOWER_KILL_SWITCH", "STOP_FILE"}
-                    ):
-                        safe_skips.append({
-                            "slot": cursor.isoformat(), "scheduler_run_id": scheduler.get("id"),
-                            "decision": decision, "reason": record.get("skip_reason"),
-                        })
-                        held_slots.append({
-                            "slot": cursor.isoformat(), "scheduler_run_id": scheduler.get("id"),
-                            "decision": decision,
-                        })
-                    else:
-                        missing.append({
-                            "slot": cursor.isoformat(), "status": "UNVERIFIED_KILL_SWITCH_SKIP",
-                            "scheduler_run_id": scheduler.get("id"),
-                        })
-                elif decision == "SKIPPED_BILLING_GUARD":
-                    if record.get("repository_visibility") in {"private", "internal"}:
-                        safe_skips.append({
-                            "slot": cursor.isoformat(), "scheduler_run_id": scheduler.get("id"),
-                            "decision": decision, "reason": "repository_visibility_not_public",
-                        })
-                        held_slots.append({
-                            "slot": cursor.isoformat(), "scheduler_run_id": scheduler.get("id"),
-                            "decision": decision,
-                        })
-                    else:
-                        missing.append({
-                            "slot": cursor.isoformat(), "status": "UNVERIFIED_BILLING_GUARD_SKIP",
-                            "scheduler_run_id": scheduler.get("id"),
-                        })
-                elif decision == "SKIPPED_GLOBAL_HOLD_ACTIVE":
-                    if record.get("global_hold_state") == "HOLD":
-                        safe_skips.append({
-                            "slot": cursor.isoformat(), "scheduler_run_id": scheduler.get("id"),
-                            "decision": decision, "reason": "authoritative_global_hold_issue_open",
-                        })
-                        held_slots.append({
-                            "slot": cursor.isoformat(), "scheduler_run_id": scheduler.get("id"),
-                            "decision": decision,
-                        })
-                    else:
-                        missing.append({
-                            "slot": cursor.isoformat(), "status": "UNVERIFIED_GLOBAL_HOLD_SKIP",
-                            "scheduler_run_id": scheduler.get("id"),
-                        })
-                elif decision in {"SKIPPED_GLOBAL_HOLD_UNVERIFIED", "SKIPPED_GLOBAL_HOLD_UNREADABLE"}:
-                    missing.append({
-                        "slot": cursor.isoformat(), "status": "GLOBAL_HOLD_UNVERIFIED",
+                elif child.get("status") in {"queued", "in_progress"}:
+                    pending.append({
+                        "slot": cursor.isoformat(),
                         "scheduler_run_id": scheduler.get("id"),
+                        "loop_run_id": child.get("id"),
+                        "loop_status": child.get("status"),
+                        "detail": "Child Loop is still running; task outcome is not yet confirmed",
                     })
-                elif decision == "SKIPPED_RECENT_SCHEDULER_RUN":
-                    recent_id = str(record.get("recent_child_loop_run_id") or "")
-                    recent_run = next((
-                        r for r in loops
-                        if str(r.get("id", "")) == recent_id
-                        and r.get("event") == "workflow_dispatch"
-                        and "policy_dispatch=30m_scheduler" in (r.get("display_title") or r.get("name") or "")
-                    ), None)
-                    recent_created = parse_utc(recent_run.get("created_at")) if recent_run else None
-                    recorded_recent_created = parse_utc(record.get("recent_child_loop_created_at"))
-                    current_created = parse_utc(scheduler.get("created_at"))
-                    cooldown_valid = (
-                        bool(recent_id) and recent_run is not None
-                        and recent_created is not None and recorded_recent_created == recent_created
-                        and current_created is not None
-                        and timedelta(0) <= current_created - recent_created <= timedelta(minutes=25)
-                        and recent_created < current_created
-                    )
-                    if cooldown_valid:
-                        safe_skips.append({
-                            "slot": cursor.isoformat(), "scheduler_run_id": scheduler.get("id"),
-                            "decision": decision, "recent_child_loop_run_id": recent_id,
-                        })
-                    else:
-                        missing.append({
-                            "slot": cursor.isoformat(), "status": "UNVERIFIED_RECENT_SCHEDULER_SKIP",
-                            "scheduler_run_id": scheduler.get("id"),
-                            "recent_child_loop_run_id": recent_id or None,
-                        })
+                elif child.get("status") == "completed" and child.get("conclusion") == "success":
+                    confirmed.append({
+                        "slot": cursor.isoformat(),
+                        "scheduler_run_id": scheduler.get("id"),
+                        "loop_run_id": child.get("id"),
+                        "loop_status": child.get("status"),
+                        "loop_conclusion": child.get("conclusion"),
+                    })
                 else:
                     missing.append({
-                        "slot": cursor.isoformat(), "status": "UNSUPPORTED_DECISION",
+                        "slot": cursor.isoformat(),
+                        "status": "CHILD_LOOP_FAILED" if child.get("conclusion") == "failure" else "CHILD_LOOP_NOT_SUCCESSFUL",
+                        "scheduler_run_id": scheduler.get("id"),
+                        "loop_run_id": child.get("id"),
+                        "loop_status": child.get("status"),
+                        "loop_conclusion": child.get("conclusion"),
+                    })
+            elif decision == "SKIPPED_ACTIVE_LOOP":
+                active_id = record.get("active_loop_run_id")
+                active_status = record.get("active_loop_status_at_decision")
+                active_loop = next((r for r in loops if str(r.get("id", "")) == str(active_id)), None)
+                active_created = parse_utc(record.get("active_loop_created_at"))
+                active_observed = parse_utc(record.get("active_loop_observed_at"))
+                actual_created = parse_utc(active_loop.get("created_at")) if active_loop else None
+                scheduler_created = parse_utc(scheduler.get("created_at"))
+                completion_time = (
+                    parse_utc(active_loop.get("completed_at") or active_loop.get("updated_at"))
+                    if active_loop else None
+                )
+                was_active_at_decision = (
+                    bool(active_id)
+                    and active_status in {"queued", "in_progress"}
+                    and record.get("active_loop_workflow_id") == loop_id
+                    and active_loop is not None
+                    and active_created is not None
+                    and actual_created is not None
+                    and active_created == actual_created
+                    and active_observed is not None
+                    and scheduler_created is not None
+                    and scheduler_created <= active_observed <= created_at
+                    and active_created <= active_observed
+                    and (
+                        active_loop.get("status") in {"queued", "in_progress"}
+                        or (completion_time is not None and completion_time > active_observed)
+                    )
+                )
+                if not was_active_at_decision:
+                    missing.append({
+                        "slot": cursor.isoformat(), "status": "UNVERIFIED_ACTIVE_LOOP_SKIP",
                         "scheduler_run_id": scheduler.get("id"),
                     })
+                else:
+                    safe_skips.append({
+                        "slot": cursor.isoformat(), "scheduler_run_id": scheduler.get("id"),
+                        "decision": decision, "active_loop_run_id": active_id,
+                    })
+            elif decision == "SKIPPED_KILL_SWITCH":
+                if (
+                    record.get("kill_switch_active") is True
+                    and record.get("skip_reason") in {"CONTROL_TOWER_KILL_SWITCH", "STOP_FILE"}
+                ):
+                    safe_skips.append({
+                        "slot": cursor.isoformat(), "scheduler_run_id": scheduler.get("id"),
+                        "decision": decision, "reason": record.get("skip_reason"),
+                    })
+                    held_slots.append({
+                        "slot": cursor.isoformat(), "scheduler_run_id": scheduler.get("id"),
+                        "decision": decision,
+                    })
+                else:
+                    missing.append({
+                        "slot": cursor.isoformat(), "status": "UNVERIFIED_KILL_SWITCH_SKIP",
+                        "scheduler_run_id": scheduler.get("id"),
+                    })
+            elif decision == "SKIPPED_BILLING_GUARD":
+                if record.get("repository_visibility") in {"private", "internal"}:
+                    safe_skips.append({
+                        "slot": cursor.isoformat(), "scheduler_run_id": scheduler.get("id"),
+                        "decision": decision, "reason": "repository_visibility_not_public",
+                    })
+                    held_slots.append({
+                        "slot": cursor.isoformat(), "scheduler_run_id": scheduler.get("id"),
+                        "decision": decision,
+                    })
+                else:
+                    missing.append({
+                        "slot": cursor.isoformat(), "status": "UNVERIFIED_BILLING_GUARD_SKIP",
+                        "scheduler_run_id": scheduler.get("id"),
+                    })
+            elif decision == "SKIPPED_GLOBAL_HOLD_ACTIVE":
+                if record.get("global_hold_state") == "HOLD":
+                    safe_skips.append({
+                        "slot": cursor.isoformat(), "scheduler_run_id": scheduler.get("id"),
+                        "decision": decision, "reason": "authoritative_global_hold_issue_open",
+                    })
+                    held_slots.append({
+                        "slot": cursor.isoformat(), "scheduler_run_id": scheduler.get("id"),
+                        "decision": decision,
+                    })
+                else:
+                    missing.append({
+                        "slot": cursor.isoformat(), "status": "UNVERIFIED_GLOBAL_HOLD_SKIP",
+                        "scheduler_run_id": scheduler.get("id"),
+                    })
+            elif decision in {"SKIPPED_GLOBAL_HOLD_UNVERIFIED", "SKIPPED_GLOBAL_HOLD_UNREADABLE"}:
+                missing.append({
+                    "slot": cursor.isoformat(), "status": "GLOBAL_HOLD_UNVERIFIED",
+                    "scheduler_run_id": scheduler.get("id"),
+                })
+            elif decision == "SKIPPED_RECENT_SCHEDULER_RUN":
+                recent_id = str(record.get("recent_child_loop_run_id") or "")
+                recent_run = next((
+                    r for r in loops
+                    if str(r.get("id", "")) == recent_id
+                    and r.get("event") == "workflow_dispatch"
+                    and "policy_dispatch=30m_scheduler" in (r.get("display_title") or r.get("name") or "")
+                ), None)
+                recent_created = parse_utc(recent_run.get("created_at")) if recent_run else None
+                recorded_recent_created = parse_utc(record.get("recent_child_loop_created_at"))
+                current_created = parse_utc(scheduler.get("created_at"))
+                cooldown_valid = (
+                    bool(recent_id) and recent_run is not None
+                    and recent_created is not None and recorded_recent_created == recent_created
+                    and current_created is not None
+                    and timedelta(0) <= current_created - recent_created <= timedelta(minutes=25)
+                    and recent_created < current_created
+                )
+                if cooldown_valid:
+                    safe_skips.append({
+                        "slot": cursor.isoformat(), "scheduler_run_id": scheduler.get("id"),
+                        "decision": decision, "recent_child_loop_run_id": recent_id,
+                    })
+                else:
+                    missing.append({
+                        "slot": cursor.isoformat(), "status": "UNVERIFIED_RECENT_SCHEDULER_SKIP",
+                        "scheduler_run_id": scheduler.get("id"),
+                        "recent_child_loop_run_id": recent_id or None,
+                    })
+            else:
+                missing.append({
+                    "slot": cursor.isoformat(), "status": "UNSUPPORTED_DECISION",
+                    "scheduler_run_id": scheduler.get("id"),
+                })
         cursor -= timedelta(minutes=slot_interval_minutes)
 
     status = "BLOCKED" if missing else ("HOLD" if held_slots else ("PENDING" if pending else "PASS"))
