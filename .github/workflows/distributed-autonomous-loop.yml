@@ -1570,6 +1570,42 @@ jobs:
           print('Recovery AI, RAG, self-improvement, and Goal Autopilot durable state read-back verified.')
           PY
 
+      - name: Persist failed task Recovery AI HOLD only
+        id: persist_failed_recovery_hold
+        if: always() && !cancelled() && env.TRIGGER_MODE == 'normal' && steps.run_task.conclusion == 'failure' && steps.persist_recovery_ai.conclusion == 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: .
+        run: |
+          set -euo pipefail
+          if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] || [ ! -s /tmp/recovery-ai-state.json ]; then
+            echo "::error::Failed-task Recovery AI evidence is missing; durable HOLD was not updated."
+            exit 1
+          fi
+          state_branch="autonomous-loop-state"
+          auth_url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          git fetch --quiet origin "$state_branch"
+          rm -rf /tmp/recovery-ai-failure-state-worktree
+          git worktree add --detach /tmp/recovery-ai-failure-state-worktree "origin/$state_branch"
+          python -m scripts.persist_recovery_failure_hold \
+            --durable-state /tmp/recovery-ai-failure-state-worktree/.autonomous-loop-state.json \
+            --local-recovery-state /tmp/recovery-ai-state.json \
+            --results /tmp/minimal-autonomous-loop.jsonl
+          git -C /tmp/recovery-ai-failure-state-worktree config user.name "github-actions[bot]"
+          git -C /tmp/recovery-ai-failure-state-worktree config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C /tmp/recovery-ai-failure-state-worktree add .autonomous-loop-state.json
+          if ! git -C /tmp/recovery-ai-failure-state-worktree diff --cached --quiet; then
+            git -C /tmp/recovery-ai-failure-state-worktree commit -m "chore: persist failed task Recovery AI HOLD"
+            git -C /tmp/recovery-ai-failure-state-worktree push "$auth_url" HEAD:refs/heads/$state_branch
+          fi
+          git fetch --quiet origin "$state_branch"
+          git show "origin/$state_branch:.autonomous-loop-state.json" > /tmp/recovery-ai-failure-readback.json
+          python -m scripts.persist_recovery_failure_hold \
+            --durable-state /tmp/recovery-ai-failure-readback.json \
+            --local-recovery-state /tmp/recovery-ai-state.json \
+            --results /tmp/minimal-autonomous-loop.jsonl \
+            --verify-only
+
       - name: Advisory Creator-Critic review for failed or repaired tasks
         id: creator_critic
         # The explicit opt-in flag is authoritative; currently false by default.
