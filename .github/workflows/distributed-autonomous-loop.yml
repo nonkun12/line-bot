@@ -545,6 +545,7 @@ jobs:
           fi
           probe_log=/tmp/autonomous-loop-sandbox-probe.log
           probe_context=/tmp/autonomous-loop-sandbox-context.log
+          probe_report=/tmp/autonomous-loop-sandbox-diagnostic.txt
           {
             echo "uid=$(id -u)"
             echo "nproc_soft_limit=$(ulimit -u)"
@@ -558,24 +559,27 @@ jobs:
             --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp -- \
             python -c 'import socket; names={name for _, name in socket.if_nameindex()}; raise SystemExit(0 if names <= {"lo"} else 1)' \
             >"$probe_log" 2>&1; then
+            probe_status=PASS
+            probe_detail="network_namespace=isolated filesystem=read_only tempfs=/tmp"
             echo "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY=true" >> "$GITHUB_ENV"
-            echo "POLICY_SANDBOX=PASS network_namespace=isolated filesystem=read_only tempfs=/tmp" >> "$GITHUB_STEP_SUMMARY"
+            echo "POLICY_SANDBOX=$probe_status $probe_detail" >> "$GITHUB_STEP_SUMMARY"
           else
             probe_rc=$?
+            probe_status=BLOCKED
+            probe_detail="reason=isolation_probe_failed exit_code=$probe_rc"
             echo "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY=false" >> "$GITHUB_ENV"
-            echo "POLICY_SANDBOX=BLOCKED reason=isolation_probe_failed exit_code=$probe_rc" >> "$GITHUB_STEP_SUMMARY"
-            {
-              echo ""
-              echo "Sandbox isolation probe resource context:"
-              echo '~~~text'
-              cat "$probe_context"
-              echo '~~~'
-              echo "Sandbox isolation probe diagnostic (last 12 lines):"
-              echo '~~~text'
-              tail -n 12 "$probe_log"
-              echo '~~~'
-            } >> "$GITHUB_STEP_SUMMARY"
+            echo "POLICY_SANDBOX=$probe_status $probe_detail" >> "$GITHUB_STEP_SUMMARY"
           fi
+          {
+            echo "POLICY_SANDBOX=$probe_status $probe_detail"
+            echo "Sandbox isolation probe resource context:"
+            cat "$probe_context"
+            echo "Sandbox isolation probe output (last 20 lines):"
+            tail -n 20 "$probe_log" 2>/dev/null || true
+          } | tee "$probe_report" >> "$GITHUB_STEP_SUMMARY"
+          echo "::group::Sandbox isolation probe evidence"
+          cat "$probe_report"
+          echo "::endgroup::"
 
       - name: Policy-admit one verified test-only task (run-local only)
         if: success() && env.TRIGGER_MODE == 'normal'
@@ -2169,6 +2173,9 @@ jobs:
             /tmp/rea-artifact-evaluations.jsonl
             /tmp/goal-autopilot-hold-evaluations.jsonl
             /tmp/rea-preflight-evaluations.jsonl
+            /tmp/autonomous-loop-sandbox-diagnostic.txt
+            /tmp/autonomous-loop-sandbox-context.log
+            /tmp/autonomous-loop-sandbox-probe.log
             /tmp/rea-verification-reconciliation.json
             /tmp/rea-task-completion-reconciliation.json
             /tmp/autonomous-*.json
