@@ -179,8 +179,8 @@ def evaluate_schedule_slots(
                     "scheduler_run_id": scheduler.get("id"),
                 })
                 cursor -= timedelta(minutes=slot_interval_minutes)
-                    continue
-                record = envelope.get("record")
+                continue
+            record = envelope.get("record")
                 decision = record.get("decision") if isinstance(record, dict) else None
                 created_at = parse_utc(record.get("created_at")) if isinstance(record, dict) else None
                 scheduler_started = (
