@@ -1789,4 +1789,3 @@ def test_distributed_loop_ollama_uses_only_allowlisted_local_lfm3(monkeypatch):
     assert client.model == "lfm3:1.7b-qad-q4_0"
     assert client.protocol == "ollama"
     assert client.base_url == "http://127.0.0.1:11434"
-
