@@ -130,6 +130,7 @@ def test_scheduler_dispatch_still_accepts_reviewed_catalog_task(monkeypatch, tmp
     monkeypatch.setattr(guarded_runtime, "_git", lambda *args: json.dumps(catalog))
     monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_POLICY", "false")
     monkeypatch.setenv("AUTONOMOUS_POLICY_DISPATCH_SOURCE", "30m_scheduler")
+    monkeypatch.setenv("AUTONOMOUS_LOOP_EXECUTION_ENABLED", "true")
     monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
     monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps([test_path]))
     monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
