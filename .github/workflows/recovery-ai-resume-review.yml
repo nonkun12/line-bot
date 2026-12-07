@@ -7,8 +7,30 @@ on:
         description: "Exact task ID awaiting post-resume review"
         required: true
         type: string
+      failure_run_id:
+        description: "Failed distributed-loop run that halted this exact task"
+        required: true
+        type: string
+      repair_sha:
+        description: "Exact 40-character commit SHA repaired and independently verified"
+        required: true
+        type: string
+      pytest_run_id:
+        description: "Successful Pytest workflow run for repair_sha"
+        required: true
+        type: string
+      rea_run_id:
+        description: "Successful REA Independent Verification run for repair_sha"
+        required: true
+        type: string
+      confirm_cause_fixed:
+        description: "Human confirmation that the original cause is fixed"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
+  actions: read
   contents: write
 
 concurrency:
@@ -18,7 +40,7 @@ concurrency:
 jobs:
   confirm-resume-review:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Checkout trusted workflow code
         uses: actions/checkout@v4
@@ -26,15 +48,28 @@ jobs:
           ref: main
           persist-credentials: false
 
-      - name: Validate exact task ID
+      - name: Validate exact evidence identifiers and human confirmation
         env:
           TASK_ID: ${{ inputs.task_id }}
+          FAILURE_RUN_ID: ${{ inputs.failure_run_id }}
+          REPAIR_SHA: ${{ inputs.repair_sha }}
+          PYTEST_RUN_ID: ${{ inputs.pytest_run_id }}
+          REA_RUN_ID: ${{ inputs.rea_run_id }}
+          CONFIRM_CAUSE_FIXED: ${{ inputs.confirm_cause_fixed }}
         run: |
           set -euo pipefail
-          if ! [[ "$TASK_ID" =~ ^[A-Za-z0-9._-]{1,100}$ ]]; then
-            echo "::error::Invalid task ID; no state was changed."
+          [[ "$TASK_ID" =~ ^[A-Za-z0-9._-]{1,100}$ ]]
+          [[ "$FAILURE_RUN_ID" =~ ^[0-9]{1,20}$ ]]
+          [[ "$PYTEST_RUN_ID" =~ ^[0-9]{1,20}$ ]]
+          [[ "$REA_RUN_ID" =~ ^[0-9]{1,20}$ ]]
+          [[ "$REPAIR_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$FAILURE_RUN_ID" != "$PYTEST_RUN_ID" ]]
+          [[ "$FAILURE_RUN_ID" != "$REA_RUN_ID" ]]
+          [[ "$PYTEST_RUN_ID" != "$REA_RUN_ID" ]]
+          [[ "$CONFIRM_CAUSE_FIXED" == "true" ]] || {
+            echo "::error::Explicit human cause-fixed confirmation is required."
             exit 1
-          fi
+          }
 
       - name: Load durable state branch
         env:
@@ -53,6 +88,54 @@ jobs:
             echo "::error::Durable state file is missing; review confirmation blocked."
             exit 1
           fi
+
+      - name: Fetch GitHub run metadata and exact evidence artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILURE_RUN_ID: ${{ inputs.failure_run_id }}
+          PYTEST_RUN_ID: ${{ inputs.pytest_run_id }}
+          REA_RUN_ID: ${{ inputs.rea_run_id }}
+        run: |
+          set -euo pipefail
+          root=/tmp/recovery-resume-evidence
+          mkdir -p "$root/pytest" "$root/rea"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FAILURE_RUN_ID" > "$root/failure-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PYTEST_RUN_ID" > "$root/pytest-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REA_RUN_ID" > "$root/rea-run.json"
+          gh run view "$FAILURE_RUN_ID" --log > "$root/failure-run.log"
+          gh run download "$PYTEST_RUN_ID" --name "pytest-verification-$PYTEST_RUN_ID" --dir "$root/pytest"
+          gh run download "$REA_RUN_ID" --name "rea-independent-verification-$REA_RUN_ID" --dir "$root/rea"
+          test -s "$root/pytest/pytest-verification.json"
+          test -s "$root/rea/rea-independent-verification.json"
+
+      - name: Verify task-scoped failure, SHA-bound tests, and REA evidence
+        env:
+          TASK_ID: ${{ inputs.task_id }}
+          REPAIR_SHA: ${{ inputs.repair_sha }}
+          FAILURE_RUN_ID: ${{ inputs.failure_run_id }}
+          PYTEST_RUN_ID: ${{ inputs.pytest_run_id }}
+          REA_RUN_ID: ${{ inputs.rea_run_id }}
+          CONFIRM_CAUSE_FIXED: ${{ inputs.confirm_cause_fixed }}
+        run: |
+          set -euo pipefail
+          confirm_args=()
+          if [ "$CONFIRM_CAUSE_FIXED" = "true" ]; then
+            confirm_args+=(--confirm-cause-fixed)
+          fi
+          PYTHONPATH="$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}" python scripts/verify_recovery_resume_evidence.py \
+            --task-id "$TASK_ID" \
+            --repair-sha "$REPAIR_SHA" \
+            --failure-run-id "$FAILURE_RUN_ID" \
+            --pytest-run-id "$PYTEST_RUN_ID" \
+            --rea-run-id "$REA_RUN_ID" \
+            --state-file /tmp/recovery-review-state/.autonomous-loop-state.json \
+            --failure-run-file /tmp/recovery-resume-evidence/failure-run.json \
+            --failure-log-file /tmp/recovery-resume-evidence/failure-run.log \
+            --pytest-run-file /tmp/recovery-resume-evidence/pytest-run.json \
+            --pytest-receipt-file /tmp/recovery-resume-evidence/pytest/pytest-verification.json \
+            --rea-run-file /tmp/recovery-resume-evidence/rea-run.json \
+            --rea-receipt-file /tmp/recovery-resume-evidence/rea/rea-independent-verification.json \
+            "${confirm_args[@]}"
 
       - name: Confirm and verify review in durable state
         env:
