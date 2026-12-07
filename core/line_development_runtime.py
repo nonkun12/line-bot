@@ -157,7 +157,7 @@ def _is_review_coverage_gap_task_id(task_id: str) -> bool:
     """Keep review-gap tasks out of the IDEA handoff while retaining their model client."""
     return (
         task_id.startswith("review-coverage-gap-")
-        and os.environ.get("AUTONOMOUS_RUN_SOURCE") == "minimal-mvp-loop"
+        and os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower() in {"minimal-mvp-loop", "distributed-loop"}
     )
 
 
@@ -460,7 +460,7 @@ def _is_review_coverage_gap_task(state: DevelopmentState, task_id: str) -> bool:
     """Allow append-only generation only for catalog-scoped review-gap test tasks."""
     if (
         not task_id.startswith("review-coverage-gap-")
-        or os.environ.get("AUTONOMOUS_RUN_SOURCE") != "minimal-mvp-loop"
+        or os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower() not in {"minimal-mvp-loop", "distributed-loop"}
         or not state.chosen
         or not worker.is_test_path(state.chosen)
         or "新しい回帰テストを1件追加" not in state.instruction
