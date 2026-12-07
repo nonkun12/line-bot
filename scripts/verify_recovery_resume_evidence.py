@@ -41,6 +41,9 @@ def _check_run(
         raise ValueError("workflow path mismatch")
     if run.get("conclusion") != conclusion:
         raise ValueError("workflow conclusion is not acceptable")
+    attempt = run.get("run_attempt")
+    if type(attempt) is not int or attempt < 1:
+        raise ValueError("workflow run attempt missing or invalid")
     repository = run.get("repository")
     if not isinstance(repository, dict) or repository.get("full_name") != REPOSITORY:
         raise ValueError("workflow repository mismatch")
@@ -102,6 +105,8 @@ def validate_resume_evidence(
     if (
         pytest_receipt.get("schema_version") != 1
         or pytest_receipt.get("receipt_type") != "pytest_verification"
+        or type(pytest_receipt.get("run_attempt")) is not int
+        or pytest_receipt.get("run_attempt") != pytest_run.get("run_attempt")
         or pytest_receipt.get("run_id") != pytest_run_id
         or pytest_receipt.get("repository") != REPOSITORY
         or pytest_receipt.get("workflow") != "Pytest"
@@ -123,9 +128,12 @@ def validate_resume_evidence(
     finding_count = rea_receipt.get("rea_finding_count")
     diff_digest = rea_receipt.get("rea_diff_sha256")
     if (
-        rea_receipt.get("schema_version") != 1
+        rea_receipt.get("schema_version") != 2
+        or type(rea_receipt.get("run_attempt")) is not int
+        or rea_receipt.get("run_attempt") != rea_run.get("run_attempt")
         or rea_receipt.get("run_id") != rea_run_id
         or rea_receipt.get("verified_sha") != repair_sha
+        or not SHA_RE.fullmatch(rea_receipt.get("base_sha", ""))
         or rea_receipt.get("test_outcome") != "SUCCESS"
         or rea_receipt.get("identity_outcome") != "SUCCESS"
         or rea_receipt.get("risk") not in {"LOW", "MEDIUM"}
