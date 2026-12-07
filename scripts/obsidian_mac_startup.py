@@ -37,7 +37,7 @@ SAFE_EXCEPTION_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 SAFE_FAILURE_REASONS = {
     "invalid_json", "invalid_response", "invalid_job", "invalid_job_claim",
     "invalid_local_agent_result", "vault_not_configured", "intent_rejected",
-    "content_too_large", "overwrite_blocked", "operation_rejected",
+    "content_too_large", "overwrite_blocked", "operation_rejected", "filesystem_error",
     "invalid_command", "unspecified", "invalid_completion_result",
 }
 
