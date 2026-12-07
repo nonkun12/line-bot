@@ -45,12 +45,10 @@ def evaluate_independent_verification_receipt(
         return _unknown("verification_repository_mismatch")
     if run_metadata.get("path") != workflow_path:
         return _unknown("verification_workflow_path_mismatch")
-    if run_metadata.get("head_sha") != expected_sha:
-        return _unknown("verification_run_sha_mismatch")
 
     event = run_metadata.get("event")
     expected_base_sha = None
-    if event == "pull_request":
+    if event in {"pull_request", "pull_request_target"}:
         pull_requests = run_metadata.get("pull_requests")
         if not isinstance(pull_requests, list) or not pull_requests:
             return _unknown("verification_pull_request_binding_missing")
@@ -62,8 +60,15 @@ def evaluate_independent_verification_receipt(
             return _unknown("verification_pull_request_head_mismatch")
         if not isinstance(base, dict) or base.get("ref") != "main":
             return _unknown("verification_pull_request_base_mismatch")
+        # pull_request_target runs trusted workflow code from the base branch.
+        # Its workflow-run head_sha is therefore not the submitted PR head SHA;
+        # bind the submitted SHA through the trusted API's pull_requests.head.sha.
+        if event == "pull_request" and run_metadata.get("head_sha") != expected_sha:
+            return _unknown("verification_run_sha_mismatch")
         expected_base_sha = base.get("sha")
     elif event in {"push", "workflow_dispatch"}:
+        if run_metadata.get("head_sha") != expected_sha:
+            return _unknown("verification_run_sha_mismatch")
         branch = run_metadata.get("head_branch")
         if not isinstance(branch, str) or not branch.startswith(("line-dev/", "rea-candidate/")):
             return _unknown("verification_branch_not_allowed")
