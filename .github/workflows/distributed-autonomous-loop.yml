@@ -291,6 +291,10 @@ jobs:
           inference_output="$(timeout 120 ollama run lfm3:1.7b-qad-q4_0 "Reply exactly READY.")"
           printf '%s\n' "$inference_output"
           grep -q "READY" <<< "$inference_output"
+          # This run-local proof is consumed by policy admission; it is set only
+          # after a real response from the approved local LFM3 model.
+          echo "LOCAL_MODEL_INFERENCE_VERIFIED=true" >> "$GITHUB_ENV"
+          echo "LOCAL_MODEL_PROVIDER=ollama" >> "$GITHUB_ENV"
           echo "Verified local-only LFM3 inference: lfm3:1.7b-qad-q4_0"
 
 
@@ -615,7 +619,6 @@ jobs:
         if: success() && env.TRIGGER_MODE == 'normal'
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           POLICY_DISPATCH_SOURCE: ${{ github.event_name == 'schedule' && 'schedule' || inputs.policy_dispatch || 'manual' }}
         run: |
           set -euo pipefail
@@ -661,9 +664,10 @@ jobs:
           }
           report_path.write_text(json.dumps(report, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
           PY
-          # Model-dependent admission is allowed only when the existing free router key is present.
-          elif [ -z "${OPENROUTER_API_KEY:-}" ]; then
-            reason=model_provider_unavailable
+          # Admit model-dependent work only after this run's local LFM3 inference
+          # has produced the expected response. Never require or fall back to a paid API.
+          elif [ "${LOCAL_MODEL_INFERENCE_VERIFIED:-false}" != "true" ] || [ "${LOCAL_MODEL_PROVIDER:-}" != "ollama" ]; then
+            reason=local_model_inference_unverified
             printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_SKIPPED","reason":"%s","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' "$reason" > "$POLICY_REPORT"
           # Admission remains run-local, sandbox-gated, and STOP-gated.
           elif [ -s /tmp/catalog-exhaustion-report.json ] && python -c 'from core.emergency_stop import get_status; import os; raise SystemExit(1 if get_status(os.environ.get("AI_REPORT_GITHUB_REPO", "nonkun12/line-bot"), os.environ["GITHUB_TOKEN"]) else 0)'; then
