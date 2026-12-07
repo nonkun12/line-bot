@@ -63,12 +63,14 @@ def build_proposals(
     if not isinstance(catalog_tasks, list):
         raise ValueError("invalid registered task catalog")
     registered = {}
+    registered_execution_approved = {}
     for entry in catalog_tasks:
         if not isinstance(entry, dict):
             raise ValueError("invalid registered task definition")
         task_id = entry.get("id")
         instruction = entry.get("instruction")
         allowed_paths = entry.get("allowed_paths")
+        execution_approved = entry.get("execution_approved", False)
         if (
             not isinstance(task_id, str) or not task_id.strip()
             or not isinstance(instruction, str) or not instruction.strip()
@@ -76,14 +78,20 @@ def build_proposals(
             or not all(isinstance(path, str) and path.strip() for path in allowed_paths)
         ):
             raise ValueError("invalid registered task definition")
+        if type(execution_approved) is not bool:
+            raise ValueError("invalid registered task execution approval")
         normalized = {
             "id": task_id,
             "instruction": instruction.strip(),
             "allowed_paths": [path.strip() for path in allowed_paths],
         }
-        if task_id in registered and registered[task_id] != normalized:
+        if task_id in registered and (
+            registered[task_id] != normalized
+            or registered_execution_approved[task_id] is not execution_approved
+        ):
             raise ValueError("conflicting registered task definitions")
         registered[task_id] = normalized
+        registered_execution_approved[task_id] = execution_approved
     queued = queue.get("tasks")
     completed = state.get("completed", [])
     recovery = state.get("recovery_ai")
@@ -209,6 +217,13 @@ def build_proposals(
                     "id": spec["id"],
                     "source_issue": number,
                     "reason": "not_in_registered_catalog_or_spec_mismatch",
+                })
+                continue
+            if registered_execution_approved.get(spec["id"]) is not True:
+                rejected_approved_tasks.append({
+                    "id": spec["id"],
+                    "source_issue": number,
+                    "reason": "catalog_execution_not_approved",
                 })
                 continue
             seen_approved.add(spec["id"])
