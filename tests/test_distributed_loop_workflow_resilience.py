@@ -82,3 +82,28 @@ def test_rea_pr_scan_is_read_only_and_does_not_execute_pr_code():
     assert "AUTO_APPLY_PATCH" not in trusted_job or "'false'" in trusted_job
     assert "scan_commit_diff(" in trusted_job
     assert "pull_request_target" in text
+
+
+def test_distributed_loop_blocks_execution_when_sandbox_is_not_provisioned():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    admission_start = text.index("- name: Policy-admit one verified test-only task")
+    admission_end = text.index("- name: Create bounded review-only task issues", admission_start)
+    admission = text[admission_start:admission_end]
+    assert 'AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY:-false' in admission
+    assert 'reason=sandbox_not_provisioned' in admission
+    assert 'queue["tasks"] = []' in admission
+    assert '"execution_queue_cleared": had_tasks' in admission
+
+    runner_start = text.index("- name: Run one bounded autonomous task")
+    runner_end = text.index("- name: Diagnose held tasks with REA", runner_start)
+    runner = text[runner_start:runner_end]
+    assert "Defense in depth" in runner
+    assert 'AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY:-false' in runner
+    assert 'queue["tasks"] = []' in runner
+    assert runner.index("effective task queue cleared") < runner.index("PYTHONPATH=. python scripts/goal_runtime_bridge.py")
+
+    final_start = text.index("- name: Build final distributed loop report")
+    final = text[final_start:]
+    assert 'policy.get("reason") == "sandbox_not_provisioned"' in final
+    assert 'outcome, reason = "BLOCKED", "sandbox_not_provisioned"' in final
+    assert "サンドボックス未準備のため実行キューを空にし" in final
