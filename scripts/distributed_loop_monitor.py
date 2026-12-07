@@ -104,11 +104,11 @@ def evaluate_schedule_slots(
     schedulers = [r for r in runs if r.get("path") in scheduler_paths]
     loops = [r for r in runs if r.get("workflow_id") == loop_id]
     decisions = scheduler_decisions if isinstance(scheduler_decisions, dict) else {}
-    # The production scheduler runs at :18 and :48 UTC, not every five minutes.
+    # The production scheduler runs at :19 and :49 UTC, not every five minutes.
     # GitHub may surface the scheduled run up to two minutes before the nominal
     # slot, so match that bounded early window while retaining the normal grace.
     slot_interval_minutes = 30
-    scheduled_minutes = (18, 48)
+    scheduled_minutes = (19, 49)
 
     def nearest_scheduled_slot(value):
         hour = value.replace(minute=0, second=0, microsecond=0)
@@ -653,7 +653,7 @@ def evaluate(
         "recovery_state_updated_at": recovery.get("state_updated_at") if isinstance(recovery, dict) else None,
         "recovery_state_age_seconds": recovery_age_seconds,
         "scheduled_at": None,
-        "schedule_expression": "18,48 * * * * (UTC)",
+        "schedule_expression": "19,49 * * * * (UTC)",
         "started_at": started_at,
         "completed_at": utc_now(),
         "status": status,
