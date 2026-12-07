@@ -870,8 +870,8 @@ jobs:
           # task result row exists, do not misclassify it as a task failure or
           # attempt to persist a Recovery AI HOLD for a task that never ran.
           if [ "$loop_rc" -eq 80 ] && [ ! -s /tmp/minimal-autonomous-loop.jsonl ]; then
-            printf '%s\\n' 'pre_execution_blocked_exit_80' > /tmp/autonomous-loop-not-run
-            printf '%s\\n' 'exit_80_without_task_result' > /tmp/autonomous-loop-blocked-reason
+            echo 'pre_execution_blocked_exit_80' > /tmp/autonomous-loop-not-run
+            echo 'exit_80_without_task_result' > /tmp/autonomous-loop-blocked-reason
             echo "::warning::Loop was blocked before task execution (exit 80); no task result or Recovery AI HOLD will be fabricated."
             exit 0
           fi
