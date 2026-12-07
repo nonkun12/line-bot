@@ -767,6 +767,8 @@ jobs:
           RSI_MODEL_PROVIDER: ollama
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
           RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
+          # The local model client reads RSI_LOCAL_MODEL_NAME; keep it aligned with the task model.
+          RSI_LOCAL_MODEL_NAME: lfm3:1.7b-qad-q4_0
           RSI_LOCAL_MODEL_PROTOCOL: ollama
           AUTONOMOUS_RUN_SOURCE: distributed-loop
           SELF_IMPROVEMENT_HISTORY_PATH: /tmp/line-bot-self-improvement.jsonl
