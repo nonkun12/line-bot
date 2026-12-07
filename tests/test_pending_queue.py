@@ -1,3 +1,5 @@
+import sqlite3
+
 from core.pending_queue import PendingQueue
 
 
@@ -85,3 +87,52 @@ def test_finish_requires_claim_token(tmp_path):
     import pytest
     with pytest.raises(TypeError):
         queue.finish(task_id, status="PASS")
+
+
+
+def test_existing_database_schema_is_migrated_with_claim_token(tmp_path):
+    db_path = tmp_path / "legacy-queue.db"
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            """
+            CREATE TABLE queue_tasks (
+                task_id TEXT PRIMARY KEY,
+                request TEXT NOT NULL,
+                source TEXT NOT NULL,
+                priority INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL CHECK (
+                    status IN ('PENDING', 'RUNNING', 'PASS', 'FAILED', 'BLOCKED')
+                ),
+                retry_count INTEGER NOT NULL DEFAULT 0,
+                approval_required INTEGER NOT NULL DEFAULT 1,
+                approved INTEGER NOT NULL DEFAULT 0,
+                result TEXT,
+                sha TEXT,
+                error TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO queue_tasks
+            (task_id, request, source, priority, status, retry_count,
+             approval_required, approved, created_at, updated_at)
+            VALUES ('legacy-task', 'legacy request', 'line', 0, 'PENDING',
+                    0, 1, 1, '2026-01-01T00:00:00+00:00',
+                    '2026-01-01T00:00:00+00:00')
+            """
+        )
+
+    queue = PendingQueue(db_path)
+    claimed = queue.claim_next()
+    assert claimed is not None
+    assert claimed.task_id == "legacy-task"
+    assert claimed.claim_token
+    assert queue.finish(
+        claimed.task_id,
+        status="PASS",
+        result="migrated",
+        claim_token=claimed.claim_token,
+    )
