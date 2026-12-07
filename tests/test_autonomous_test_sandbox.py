@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 import sysconfig
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -87,8 +88,14 @@ def test_rejects_symlinked_test_target(tmp_path):
     not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit"),
     reason="sudo/bubblewrap/prlimit unavailable outside the required CI sandbox job",
 )
-def test_real_sandbox_denies_host_writes_credentials_sockets_and_network(tmp_path, monkeypatch):
-    root = tmp_path / "repo"
+def test_real_sandbox_denies_host_writes_credentials_sockets_and_network(monkeypatch, request):
+    # pytest's tmp_path parents are mode 0700. Bubblewrap drops to the runner
+    # UID before resolving bind sources, so stage this fixture under /tmp with
+    # only its dedicated parent traversable by that UID.
+    staging = Path(tempfile.mkdtemp(prefix="sandbox-boundary-", dir="/tmp"))
+    staging.chmod(0o755)
+    request.addfinalizer(lambda: shutil.rmtree(staging, ignore_errors=True))
+    root = staging / "repo"
     tests = root / "tests"
     tests.mkdir(parents=True)
     target = tests / "test_boundary.py"
