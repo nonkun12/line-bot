@@ -532,9 +532,9 @@ jobs:
         if: success() && env.TRIGGER_MODE == 'normal' && (steps.runtime_queue.outputs.has_tasks == 'true' || env.TASK_DISCOVERY_ENABLED == 'true')
         run: |
           set -euo pipefail
-          if ! command -v prlimit >/dev/null 2>&1; then
+          if ! command -v prlimit >/dev/null 2>&1 || ! command -v sudo >/dev/null 2>&1; then
             echo "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY=false" >> "$GITHUB_ENV"
-            echo "POLICY_SANDBOX=BLOCKED reason=prlimit_unavailable" >> "$GITHUB_STEP_SUMMARY"
+            echo "POLICY_SANDBOX=BLOCKED reason=privileged_sandbox_prerequisite_unavailable" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           if ! command -v bwrap >/dev/null 2>&1; then
@@ -558,6 +558,7 @@ jobs:
             echo "user_max_user_namespaces=$(cat /proc/sys/user/max_user_namespaces 2>/dev/null || echo unavailable)"
             echo "unprivileged_userns_clone=$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null || echo unavailable)"
             echo "bwrap_version=$(bwrap --version 2>&1 | head -n 1 || echo unavailable)"
+            echo "sudo_root_check=$(sudo -n id -u 2>&1 || echo unavailable)"
             grep -E '^(CapEff|NoNewPrivs|Seccomp):' /proc/self/status 2>/dev/null || true
             for probe in user net pid; do
               case "$probe" in
@@ -580,10 +581,11 @@ jobs:
           # Match the production sandbox's namespace set: --unshare-all.
           # A green step must not be mistaken for a ready sandbox; readiness is
           # set only by this explicit isolation probe.
-          if prlimit --nproc=64 --cpu=180 --fsize=1048576 --as=4294967296 -- \
+          if sudo -n prlimit --nproc=64 --cpu=180 --fsize=1048576 --as=4294967296 -- \
             bwrap --die-with-parent --new-session --unshare-all \
-            --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp -- \
-            python -c 'import socket; names={name for _, name in socket.if_nameindex()}; raise SystemExit(0 if names <= {"lo"} else 1)' \
+            --uid "$(id -u)" --gid "$(id -g)" \
+            --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --chmod 1777 /tmp -- \
+            python -c 'import os,socket; names={name for _, name in socket.if_nameindex()}; raise SystemExit(0 if os.getuid() == int(os.environ["EXPECTED_UID"]) and names <= {"lo"} else 1)' \
             >"$probe_log" 2>&1; then
             probe_status=PASS
             probe_detail="network_namespace=isolated filesystem=read_only tempfs=/tmp"
