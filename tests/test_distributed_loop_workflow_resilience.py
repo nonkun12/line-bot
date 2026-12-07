@@ -92,7 +92,7 @@ def test_distributed_loop_blocks_execution_when_sandbox_is_not_provisioned():
     assert 'AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY:-false' in admission
     assert 'reason=sandbox_not_provisioned' in admission
     assert 'queue["tasks"] = []' in admission
-    assert '"execution_queue_cleared":true' in admission
+    assert '"execution_queue_cleared": had_tasks' in admission
 
     runner_start = text.index("- name: Run one bounded autonomous task")
     runner_end = text.index("- name: Diagnose held tasks with REA", runner_start)
