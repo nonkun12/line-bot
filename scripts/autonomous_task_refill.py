@@ -362,7 +362,7 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
     skipped_catalog_unapproved_ids = sorted(catalog_ids_set - execution_approved_catalog_ids)
     skipped_catalog_model_required_ids = sorted(
         task["id"] for task in normalized_catalog
-        if task["execution_approved"] and not _is_model_free_task(task, deterministic_targets)
+        if task["execution_approved"] and not _is_executable_task(task, deterministic_targets)
     )
     eligible_catalog_ids = sorted(
         catalog_ids_set
