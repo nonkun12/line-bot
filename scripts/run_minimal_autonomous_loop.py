@@ -505,11 +505,31 @@ def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
             or task_id in definitions
         ):
             raise ValueError("run_local_policy_task_definition_invalid")
-        # Admission must not authorize a task that the runtime's provider gate
-        # will reject. The hosted path accepts only the configured free router.
-        from core.openrouter_model_client import openrouter_provider_configured
-        if not openrouter_provider_configured():
+        # The distributed workflow has already performed a real, run-local
+        # inference and records that proof in GITHUB_ENV. Accept only this exact
+        # free local provider/model tuple; never fall back to a hosted API.
+        local_provider = os.environ.get("LOCAL_MODEL_PROVIDER", "").casefold()
+        local_model = os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "").strip()
+        local_verified = os.environ.get("LOCAL_MODEL_INFERENCE_VERIFIED", "").casefold() == "true"
+        if (
+            os.environ.get("RSI_MODEL_PROVIDER", "").casefold() != "ollama"
+            or local_provider != "ollama"
+            or local_model != "lfm3:1.7b-qad-q4_0"
+            or local_verified is not True
+            or report.get("local_model_inference_verified") is not True
+            or report.get("local_model_provider") != "ollama"
+            or report.get("local_model_name") != "lfm3:1.7b-qad-q4_0"
+        ):
             raise ValueError("run_local_policy_provider_required")
+        # Register only the exact appended test-only task after all report,
+        # catalog digest, target allowlist, and local inference checks pass.
+        definitions[task_id] = {
+            "id": task_id,
+            "instruction": queued_instruction,
+            "allowed_paths": list(allowed_paths),
+            "execution_approved": True,
+            "repair_approved": False,
+        }
     return list(definitions.values())
 
 

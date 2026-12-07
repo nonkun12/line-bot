@@ -295,6 +295,7 @@ jobs:
           # after a real response from the approved local LFM3 model.
           echo "LOCAL_MODEL_INFERENCE_VERIFIED=true" >> "$GITHUB_ENV"
           echo "LOCAL_MODEL_PROVIDER=ollama" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_TASK_MODEL_NAME=lfm3:1.7b-qad-q4_0" >> "$GITHUB_ENV"
           echo "Verified local-only LFM3 inference: lfm3:1.7b-qad-q4_0"
 
 
@@ -707,6 +708,11 @@ jobs:
           if report.get("status") != "POLICY_ADMITTED":
               raise SystemExit(1)
           report["base_sha"] = os.environ["GITHUB_SHA"]
+          report["local_model_inference_verified"] = (
+              os.environ.get("LOCAL_MODEL_INFERENCE_VERIFIED", "").casefold() == "true"
+          )
+          report["local_model_provider"] = os.environ.get("LOCAL_MODEL_PROVIDER", "")
+          report["local_model_name"] = os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "")
           report["admitted_catalog_sha256"] = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
           report_path.write_text(
               json.dumps(report, ensure_ascii=False, sort_keys=True),
@@ -1707,6 +1713,31 @@ jobs:
           if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] || [ ! -s /tmp/recovery-ai-state.json ]; then
             echo "::error::Failed-task Recovery AI evidence is missing; durable HOLD was not updated."
             exit 1
+          fi
+          # A pre-execution BLOCKED result (for example execution_approval=DENY)
+          # is not a failed task and must never be converted into a Recovery AI HOLD.
+          # The persistence helper intentionally accepts exactly one verified FAIL.
+          persistence_kind="$(python - <<'PY'
+          import json
+          from pathlib import Path
+          rows = [
+              json.loads(line)
+              for line in Path("/tmp/minimal-autonomous-loop.jsonl").read_text(encoding="utf-8").splitlines()
+              if line.strip()
+          ]
+          if not rows or any(not isinstance(row, dict) for row in rows):
+              raise SystemExit("invalid task result evidence")
+          if all(row.get("status") in {"BLOCKED", "NOT_RUN"} for row in rows):
+              print("SKIP")
+          elif len(rows) == 1 and rows[0].get("status") == "FAIL":
+              print("PERSIST")
+          else:
+              raise SystemExit("ambiguous or mixed task result evidence; refusing HOLD persistence")
+          PY
+          )"
+          if [ "$persistence_kind" = "SKIP" ]; then
+            echo "No task failure occurred; pre-execution BLOCKED evidence does not create a Recovery AI HOLD."
+            exit 0
           fi
           state_branch="autonomous-loop-state"
           auth_url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"

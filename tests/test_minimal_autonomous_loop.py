@@ -1601,6 +1601,9 @@ def _run_local_policy_catalog_fixture(tmp_path, monkeypatch, sha):
         "admitted_task_id": task_id,
         "admitted_allowed_path": test_path,
         "base_sha": sha,
+        "local_model_inference_verified": True,
+        "local_model_provider": "ollama",
+        "local_model_name": "lfm3:1.7b-qad-q4_0",
         "admitted_catalog_sha256": hashlib.sha256(catalog_bytes).hexdigest(),
     }), encoding="utf-8")
     queue_path = tmp_path / "queue.json"
@@ -1613,15 +1616,33 @@ def _run_local_policy_catalog_fixture(tmp_path, monkeypatch, sha):
     monkeypatch.setattr(loop, "_git_checked", lambda *args: (0, json.dumps({"tasks": base_tasks})))
     monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_POLICY", "true")
     monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_CATALOG", str(catalog_path))
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "ollama")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    monkeypatch.setenv("LOCAL_MODEL_PROVIDER", "ollama")
+    monkeypatch.setenv("LOCAL_MODEL_INFERENCE_VERIFIED", "true")
     return task_id
 
 
 def test_registered_catalog_blocks_run_local_task_when_provider_is_unavailable(tmp_path, monkeypatch):
     sha = "b" * 40
     _run_local_policy_catalog_fixture(tmp_path, monkeypatch, sha)
+    monkeypatch.delenv("LOCAL_MODEL_INFERENCE_VERIFIED")
 
     with pytest.raises(ValueError, match="run_local_policy_provider_required"):
         loop._load_registered_catalog(sha)
+
+
+def test_registered_catalog_accepts_verified_free_local_lfm3_without_hosted_api(tmp_path, monkeypatch):
+    sha = "d" * 40
+    _run_local_policy_catalog_fixture(tmp_path, monkeypatch, sha)
+
+    registered = loop._load_registered_catalog(sha)
+
+    assert len(registered) == 2
+    assert registered[0]["id"] == "reviewed-existing-task"
+    assert registered[1]["id"] == "review-coverage-gap-0123456789"
+    assert registered[1]["execution_approved"] is True
+    assert registered[1]["repair_approved"] is False
 
 
 def test_registered_catalog_rejects_mutated_run_local_policy_catalog(tmp_path, monkeypatch):
