@@ -53,6 +53,26 @@ def test_trusted_sha_bound_receipt_reports_tests_pass_only():
     assert result["merge_deploy_authorized"] is False
 
 
+
+def test_current_workflow_schema_v2_receipt_is_accepted_without_granting_authority():
+    result = evaluate_independent_verification_receipt(
+        receipt(schema_version=2), run(), expected_sha=SHA
+    )
+    assert result["tests"] == "PASS"
+    assert result["execution_authorized"] is False
+    assert result["patch_authorized"] is False
+    assert result["hold_clear_authorized"] is False
+    assert result["merge_deploy_authorized"] is False
+
+
+def test_unknown_future_receipt_schema_is_rejected():
+    result = evaluate_independent_verification_receipt(
+        receipt(schema_version=3), run(), expected_sha=SHA
+    )
+    assert result["tests"] == "UNKNOWN"
+    assert result["reason_code"] == "verification_receipt_schema_mismatch"
+
+
 def test_receipt_alone_is_never_trusted():
     result = evaluate_independent_verification_receipt(receipt(), None, expected_sha=SHA)
     assert result["tests"] == "UNKNOWN"
