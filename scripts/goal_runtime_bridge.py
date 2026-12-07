@@ -415,6 +415,39 @@ def run(args: argparse.Namespace) -> int:
     # boundary. A silent exit-78 made a populated queue indistinguishable from an
     # empty queue, so emit bounded counts and a reason without exposing instructions.
     authorized = _authorized_queue(queue_path, args.catalog, completed)
+    # Independently re-check Recovery AI at the Goal bridge boundary. A
+    # GOAL_RESUME_TASK_ID only acknowledges the Goal-layer review; it must never
+    # bypass a Recovery AI HOLD or a pending post-resume review.
+    try:
+        from scripts.recovery_ai import RecoveryStore
+        recovery_store = RecoveryStore(state_path.parent / "recovery-ai-state.json")
+        recovery_store.ensure_initialized()
+        blocked_recovery_ids = []
+        for candidate in authorized:
+            recovery_status = recovery_store.task_hold_status(candidate["task_id"])
+            if recovery_status.get("state") != "CLEAR":
+                blocked_recovery_ids.append(candidate["task_id"])
+    except Exception:
+        _append_blocked(
+            results_path,
+            authorized[0]["task_id"],
+            "goal_bridge_recovery_state_unavailable_or_invalid",
+        )
+        print("GOAL_AUTOPILOT=BLOCKED reason=recovery_state_unavailable_or_invalid", flush=True)
+        return 80
+    if blocked_recovery_ids:
+        _append_blocked(
+            results_path,
+            blocked_recovery_ids[0],
+            "goal_bridge_recovery_hold_requires_explicit_review",
+        )
+        print(
+            "GOAL_AUTOPILOT=BLOCKED reason=recovery_hold_requires_explicit_review "
+            f"blocked_count={len(blocked_recovery_ids)}",
+            flush=True,
+        )
+        return 80
+
     if not authorized:
         queued_ids = {item.get("id") for item in raw_queue_tasks if isinstance(item, dict)}
         catalog_ids = {item.get("id") for item in raw_catalog_tasks if isinstance(item, dict)}
