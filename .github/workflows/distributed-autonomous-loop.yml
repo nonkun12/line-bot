@@ -1948,7 +1948,7 @@ jobs:
             progress_preflight_diagnostic="QUEUE_PROGRESS_BLOCKED: cli_import_failed"
           fi
           if [ -n "$progress_preflight_diagnostic" ]; then
-            printf '%s\\n' "$progress_preflight_diagnostic" > "$progress_output_file"
+            printf '%s\n' "$progress_preflight_diagnostic" > "$progress_output_file"
             progress_exit=2
           else
             PYTHONPATH=. python scripts/distributed_loop_queue_progress.py \
