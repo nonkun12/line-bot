@@ -184,6 +184,31 @@ def evaluate_management_gate(request: ManagementGateInput) -> ManagementGateResu
     human_review_reasons: list[str] = []
 
     plan = request.plan
+    numeric_values = {
+        "max_files": plan.max_files,
+        "max_changes": plan.max_changes,
+        "budget_calls": plan.budget_calls,
+        "budget_units": plan.budget_units,
+        "ttl_seconds": plan.ttl_seconds,
+        "delegation_depth": plan.delegation_depth,
+        "retries": plan.retries,
+        "changed_files": request.changed_files,
+        "changed_lines": request.changed_lines,
+        "now_epoch": request.now_epoch,
+        "approval_expires_at": request.approval_expires_at,
+    }
+    invalid_numeric_fields = tuple(
+        name for name, value in numeric_values.items() if type(value) is not int
+    )
+    if invalid_numeric_fields:
+        return ManagementGateResult(
+            GateDecision.DENY,
+            (
+                "numeric fields must be integers: "
+                + ", ".join(invalid_numeric_fields),
+            ),
+        )
+
     if plan.origin != "trusted":
         human_review_reasons.append("task origin is not trusted")
     if plan.tainted:
