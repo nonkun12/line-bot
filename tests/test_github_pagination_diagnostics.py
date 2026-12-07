@@ -10,6 +10,7 @@ def test_classifies_transient_server_error():
 
 def test_classifies_rate_limit():
     assert classify_pagination_failure("API rate limit exceeded") == "rate_limited"
+    assert classify_pagination_failure("HTTP 403: secondary rate limit") == "rate_limited"
 
 
 def test_classifies_auth_and_permission_denial():
