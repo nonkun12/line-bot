@@ -52,3 +52,8 @@ def test_queue_progress_preflight_diagnostic_uses_real_newline_for_grep():
     assert "printf '%s\\n'" in step
     assert "printf '%s\\\\n'" not in step
 
+
+
+def test_catalog_execution_opt_in_is_explicit_and_defaults_disabled():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert "AUTONOMOUS_LOOP_EXECUTION_ENABLED: ${{ vars.AUTONOMOUS_LOOP_EXECUTION_ENABLED || 'false' }}" in text
