@@ -53,7 +53,6 @@ def test_trusted_sha_bound_receipt_reports_tests_pass_only():
     assert result["merge_deploy_authorized"] is False
 
 
-
 def test_current_workflow_schema_v2_receipt_is_accepted_without_granting_authority():
     result = evaluate_independent_verification_receipt(
         receipt(schema_version=2), run(), expected_sha=SHA
@@ -63,6 +62,40 @@ def test_current_workflow_schema_v2_receipt_is_accepted_without_granting_authori
     assert result["patch_authorized"] is False
     assert result["hold_clear_authorized"] is False
     assert result["merge_deploy_authorized"] is False
+
+
+def test_pull_request_target_binds_submitted_sha_through_trusted_pr_metadata():
+    # pull_request_target executes the trusted base-branch workflow, so the
+    # workflow-run head_sha is the base SHA, not the submitted PR head SHA.
+    metadata = run(event="pull_request_target", head_sha=BASE)
+    result = evaluate_independent_verification_receipt(
+        receipt(schema_version=2), metadata, expected_sha=SHA
+    )
+    assert result["tests"] == "PASS"
+    assert result["verified_sha"] == SHA
+    assert result["execution_authorized"] is False
+    assert result["patch_authorized"] is False
+    assert result["hold_clear_authorized"] is False
+    assert result["merge_deploy_authorized"] is False
+
+
+def test_pull_request_target_rejects_mismatched_pr_head_or_base():
+    metadata = run(event="pull_request_target", head_sha=BASE)
+    metadata["pull_requests"] = [{
+        "head": {"sha": "c" * 40},
+        "base": {"ref": "main", "sha": BASE},
+    }]
+    assert evaluate_independent_verification_receipt(
+        receipt(schema_version=2), metadata, expected_sha=SHA
+    )["tests"] == "UNKNOWN"
+
+    metadata["pull_requests"] = [{
+        "head": {"sha": SHA},
+        "base": {"ref": "main", "sha": "d" * 40},
+    }]
+    assert evaluate_independent_verification_receipt(
+        receipt(schema_version=2), metadata, expected_sha=SHA
+    )["tests"] == "UNKNOWN"
 
 
 def test_unknown_future_receipt_schema_is_rejected():
