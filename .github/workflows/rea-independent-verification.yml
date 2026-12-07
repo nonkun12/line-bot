@@ -24,7 +24,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: rea-independent-verification-${{ github.event.pull_request.head.sha || github.sha }}
+  group: rea-independent-verification-${{ github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -184,7 +184,7 @@ jobs:
       - name: Write SHA-bound REA receipt
         if: always()
         env:
-          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
           BASE_SHA: ${{ steps.identity.outputs.base_sha }}
           IDENTITY_OUTCOME: ${{ steps.identity.outcome }}
           TEST_OUTCOME: ${{ needs.tests.result }}
