@@ -100,7 +100,7 @@ def test_distributed_loop_blocks_execution_when_sandbox_is_not_provisioned():
     assert "Defense in depth" in runner
     assert 'AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY:-false' in runner
     assert 'queue["tasks"] = []' in runner
-    assert runner.index("effective queue cleared") < runner.index("PYTHONPATH=. python scripts/goal_runtime_bridge.py")
+    assert runner.index("effective task queue cleared") < runner.index("PYTHONPATH=. python scripts/goal_runtime_bridge.py")
 
     final_start = text.index("- name: Build final distributed loop report")
     final = text[final_start:]
