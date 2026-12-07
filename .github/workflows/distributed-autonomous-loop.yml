@@ -463,28 +463,38 @@ jobs:
           # GitHub occasionally returns transient 5xx/partial JSON for paginated API calls.
           # Retry boundedly and validate every page before producing candidate inputs.
           fetch_paginated_json() {
-            local endpoint="$1" output="$2" attempt=1
-            local raw="${output}.raw" err="${output}.err"
+            local endpoint="$1" output="$2" endpoint_class="$3" attempt=1
+            local raw="${output}.raw" err="${output}.err" failure_kind="api_error"
             while [ "$attempt" -le 3 ]; do
-              if gh api --paginate "$endpoint" > "$raw" 2> "$err" \
-                && jq -es 'length > 0 and all(.[]; type == "array")' "$raw" >/dev/null 2>&1; then
-                jq -s 'add' "$raw" > "$output"
-                rm -f "$raw" "$err"
-                return 0
+              if gh api --paginate "$endpoint" > "$raw" 2> "$err"; then
+                if jq -es 'length > 0 and all(.[]; type == "array")' "$raw" >/dev/null 2>&1; then
+                  jq -s 'add' "$raw" > "$output"
+                  rm -f "$raw" "$err"
+                  return 0
+                fi
+                failure_kind="invalid_json"
+              else
+                failure_kind="api_error"
               fi
-              echo "::warning::GitHub API pagination failed or returned invalid JSON (attempt ${attempt}/3)."
+              diagnostic="$(python -m scripts.github_pagination_diagnostics \
+                --stderr-file "$err" --endpoint "$endpoint_class" \
+                --attempt "$attempt" --failure-kind "$failure_kind")"
+              echo "::warning::GitHub pagination $diagnostic"
               if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 2))"; fi
               attempt=$((attempt + 1))
             done
+            diagnostic="$(python -m scripts.github_pagination_diagnostics \
+              --stderr-file "$err" --endpoint "$endpoint_class" \
+              --attempt 3 --failure-kind "$failure_kind")"
             rm -f "$raw" "$err"
-            echo "::error::GitHub API pagination failed after 3 attempts; task discovery is blocked."
+            echo "::error::GitHub pagination blocked after 3 attempts: $diagnostic"
             return 1
           }
-          fetch_paginated_json "repos/${GITHUB_REPOSITORY}/issues?state=all&per_page=100" /tmp/autonomous-loop-all-issues.json
+          fetch_paginated_json "repos/${GITHUB_REPOSITORY}/issues?state=all&per_page=100" /tmp/autonomous-loop-all-issues.json issues
           jq 'map(select(has("pull_request") | not) | {number,title,body,state,labels})' /tmp/autonomous-loop-all-issues.json > /tmp/autonomous-loop-all-issues-filtered.json
           mv /tmp/autonomous-loop-all-issues-filtered.json /tmp/autonomous-loop-all-issues.json
           jq '[.[] | select(.state == "open")]' /tmp/autonomous-loop-all-issues.json > /tmp/autonomous-loop-open-issues.json
-          fetch_paginated_json "repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=100" /tmp/autonomous-loop-open-pulls-raw.json
+          fetch_paginated_json "repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=100" /tmp/autonomous-loop-open-pulls-raw.json pulls
           jq 'map({number,state,body,merged_at})' /tmp/autonomous-loop-open-pulls-raw.json > /tmp/autonomous-loop-open-pulls.json
           rm -f /tmp/autonomous-loop-open-pulls-raw.json
 
