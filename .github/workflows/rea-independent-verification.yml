@@ -1,8 +1,7 @@
 name: REA Independent Verification
 
 on:
-  # pull_request_target loads this workflow from the trusted base branch.
-  # PR code is tested in a separate read-only job and never supplies the scanner.
+  # This workflow is loaded from the trusted base branch for PR events.
   pull_request_target:
     branches: [main]
   push:
@@ -63,13 +62,14 @@ jobs:
       finding_count: ${{ steps.scan.outputs.finding_count }}
       diff_sha256: ${{ steps.scan.outputs.diff_sha256 }}
     steps:
-      # On pull_request_target this checks out the base branch, not PR code.
-      - name: Checkout trusted base branch
+      # The scanner comes from trusted default branch; never check out PR code here.
+      - name: Checkout trusted default branch
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
           persist-credentials: true
+
       - name: Resolve immutable commit pair
         id: identity
         env:
@@ -121,8 +121,6 @@ jobs:
           TARGET_SHA: ${{ steps.identity.outputs.verified_sha }}
         run: |
           set -euo pipefail
-          # The scanner is loaded from the trusted default branch checkout.
-          # It inspects immutable Git objects and does not import PR modules.
           python - <<'PY'
           import json, os
           from pathlib import Path
@@ -183,7 +181,7 @@ jobs:
               "risk": os.environ.get("REA_RISK", "UNKNOWN"),
               "rea_finding_count": int(os.environ.get("REA_FINDING_COUNT", "0")),
               "rea_diff_sha256": os.environ.get("REA_DIFF_SHA256", ""),
-              "risk_basis": "trusted_main_scanner_read_only_commit_diff_scan",
+              "risk_basis": "trusted_default_branch_scanner_read_only_commit_diff_scan",
               "execution_authorized": False,
               "patch_authorized": False,
               "hold_clear_authorized": False,
