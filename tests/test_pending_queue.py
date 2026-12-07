@@ -17,7 +17,7 @@ def test_approved_task_is_claimed_and_can_finish(tmp_path):
     assert task.task_id == task_id
     assert task.status == "RUNNING"
 
-    assert queue.finish(task_id, status="PASS", result="verified", sha="abc123")
+    assert queue.finish(task_id, status="PASS", result="verified", sha="abc123", claim_token=task.claim_token)
     finished = queue.get(task_id)
     assert finished.status == "PASS"
     assert finished.sha == "abc123"
@@ -42,7 +42,6 @@ def test_terminal_state_cannot_be_finished_twice(tmp_path):
     queue = PendingQueue(tmp_path / "queue.db")
     task_id = queue.enqueue("one shot")
     assert queue.approve(task_id)
-    assert queue.claim_next() is not None
     claimed = queue.claim_next()
     assert claimed is not None
     assert queue.finish(task_id, status="FAILED", error="test", claim_token=claimed.claim_token)
