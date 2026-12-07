@@ -31,6 +31,7 @@ def _valid_inputs():
         },
         "failure_run": {
             "id": 101,
+            "run_attempt": 1,
             "path": ".github/workflows/distributed-autonomous-loop.yml",
             "conclusion": "failure",
             "repository": {"full_name": "nonkun12/line-bot"},
@@ -39,6 +40,7 @@ def _valid_inputs():
         "failure_log": f"MINIMAL_LOOP:HALT task={TASK_ID} fingerprint={FINGERPRINT} reason=recovery_ai_requires_hold",
         "pytest_run": {
             "id": 102,
+            "run_attempt": 1,
             "path": ".github/workflows/pytest.yml",
             "conclusion": "success",
             "repository": {"full_name": "nonkun12/line-bot"},
@@ -48,6 +50,7 @@ def _valid_inputs():
             "schema_version": 1,
             "receipt_type": "pytest_verification",
             "run_id": 102,
+            "run_attempt": 1,
             "repository": "nonkun12/line-bot",
             "workflow": "Pytest",
             "workflow_ref": "nonkun12/line-bot/.github/workflows/pytest.yml@refs/heads/repair",
@@ -63,14 +66,17 @@ def _valid_inputs():
         },
         "rea_run": {
             "id": 103,
+            "run_attempt": 1,
             "path": ".github/workflows/rea-independent-verification.yml",
             "conclusion": "success",
             "repository": {"full_name": "nonkun12/line-bot"},
             "head_sha": REPAIR_SHA,
         },
         "rea_receipt": {
-            "schema_version": 1,
+            "schema_version": 2,
             "run_id": 103,
+            "run_attempt": 1,
+            "base_sha": "c" * 40,
             "verified_sha": REPAIR_SHA,
             "test_outcome": "SUCCESS",
             "identity_outcome": "SUCCESS",
@@ -192,3 +198,20 @@ def test_failure_log_must_bind_the_exact_durable_fingerprint():
     data["failure_log"] = f"MINIMAL_LOOP:HALT task={TASK_ID} fingerprint={'c' * 64}"
     with pytest.raises(ValueError, match="durable failure fingerprint"):
         validate_resume_evidence(**data)
+
+@pytest.mark.parametrize(
+    ("path", "value", "message"),
+    [
+        (("pytest_run", "run_attempt"), 2, "pytest receipt"),
+        (("pytest_receipt", "run_attempt"), 2, "pytest receipt"),
+        (("rea_run", "run_attempt"), 2, "REA receipt"),
+        (("rea_receipt", "run_attempt"), 2, "REA receipt"),
+        (("rea_receipt", "schema_version"), 1, "REA receipt"),
+    ],
+)
+def test_workflow_attempt_and_receipt_schema_are_bound(path, value, message):
+    data = _valid_inputs()
+    data[path[0]][path[1]] = value
+    with pytest.raises(ValueError, match=message):
+        validate_resume_evidence(**data)
+
