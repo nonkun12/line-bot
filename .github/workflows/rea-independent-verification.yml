@@ -1,7 +1,9 @@
 name: REA Independent Verification
 
 on:
-  pull_request:
+  # pull_request_target loads this workflow from the trusted base branch.
+  # PR code is tested in a separate read-only job and never supplies the scanner.
+  pull_request_target:
     branches: [main]
   push:
     branches:
@@ -17,24 +19,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
-    name: Verify exact commit
+  tests:
+    name: Test submitted commit (untrusted, read-only)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
-      - name: Checkout exact tested commit
+      - name: Checkout exact submitted commit
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fetch-depth: 0
           persist-credentials: false
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
           cache: pip
-
       - name: Install project and test dependencies
         run: |
           python -m pip install --upgrade pip
@@ -42,64 +43,84 @@ jobs:
             python -m pip install -r requirements.txt
           fi
           python -m pip install pytest
-          # Match the tested CI compatibility range for FastAPI/OpenTelemetry.
           python -m pip install 'fastapi<0.116'
+      - name: Run repository test suite
+        run: python -m pytest -q
 
-      - name: Verify commit identity and whitespace
+  rea:
+    name: Independent REA scan (trusted scanner)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      verified_sha: ${{ steps.identity.outputs.verified_sha }}
+      base_sha: ${{ steps.identity.outputs.base_sha }}
+      identity_outcome: ${{ steps.identity.outcome }}
+      risk: ${{ steps.scan.outputs.risk }}
+      finding_count: ${{ steps.scan.outputs.finding_count }}
+      diff_sha256: ${{ steps.scan.outputs.diff_sha256 }}
+    steps:
+      # On pull_request_target this checks out the base branch, not PR code.
+      - name: Checkout trusted base branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Resolve immutable commit pair
         id: identity
         env:
-          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           EVENT_NAME: ${{ github.event_name }}
-          HEAD_BRANCH: ${{ github.ref_name }}
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+          PR_NUMBER: ${{ github.event.pull_request.number || '' }}
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
           PUSH_BEFORE_SHA: ${{ github.event.before || '' }}
         run: |
           set -euo pipefail
-          actual="$(git rev-parse HEAD)"
-          test "$actual" = "$EXPECTED_SHA"
-          if [ "$EVENT_NAME" = "pull_request" ]; then
+          if [ "$EVENT_NAME" = "pull_request_target" ]; then
             base_sha="$PR_BASE_SHA"
-            # The exact PR base SHA may not be present in the checkout's
-            # object database on every runner; fetch that immutable commit
-            # explicitly before validating the three-dot diff.
-            git cat-file -e "$base_sha^{commit}" 2>/dev/null || git fetch --no-tags origin "$base_sha"
-          elif [[ "$EVENT_NAME" == workflow_dispatch ]]; then
-            # Manual verification is permitted only on the same isolated
-            # development/candidate branches as push verification. Bind the
-            # receipt to the exact commit's parent rather than an empty
-            # workflow_dispatch event.before value.
-            if [[ ! "$HEAD_BRANCH" == line-dev/* && ! "$HEAD_BRANCH" == rea-candidate/* ]]; then
-              echo "::error::Manual REA verification is restricted to line-dev/* and rea-candidate/*."
-              exit 1
-            fi
-            base_sha="$(git rev-parse "$actual^")"
-          elif [[ "$HEAD_BRANCH" == rea-candidate/* ]]; then
-            # Candidate publication creates a single isolated commit on top of
-            # the approved base. github.event.before is the all-zero SHA for a
-            # newly created branch, so bind the receipt to the actual parent.
-            base_sha="$(git rev-parse "$actual^")"
+            git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
+            actual="$(git rev-parse FETCH_HEAD)"
+            test "$actual" = "$EXPECTED_SHA"
           else
-            base_sha="$PUSH_BEFORE_SHA"
+            actual="$EXPECTED_SHA"
+            if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              if [[ ! "$HEAD_BRANCH" == line-dev/* && ! "$HEAD_BRANCH" == rea-candidate/* ]]; then
+                echo "::error::Manual REA verification is restricted to line-dev/* and rea-candidate/*."
+                exit 1
+              fi
+              git fetch --no-tags origin "$actual"
+              base_sha="$(git rev-parse "$actual^")"
+            elif [[ "$HEAD_BRANCH" == rea-candidate/* ]]; then
+              git fetch --no-tags origin "$actual"
+              base_sha="$(git rev-parse "$actual^")"
+            else
+              base_sha="$PUSH_BEFORE_SHA"
+              git fetch --no-tags origin "$actual"
+            fi
           fi
-          if ! [[ "$base_sha" =~ ^[0-9a-f]{40}$ ]] || ! git cat-file -e "$base_sha^{commit}" 2>/dev/null; then
-            echo "::error::Unable to establish a trustworthy base commit."
+          if ! [[ "$base_sha" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$actual" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Commit identity is invalid."
             exit 1
           fi
+          git fetch --no-tags origin "$base_sha"
+          git cat-file -e "$base_sha^{commit}"
+          git cat-file -e "$actual^{commit}"
           echo "verified_sha=$actual" >> "$GITHUB_OUTPUT"
           echo "base_sha=$base_sha" >> "$GITHUB_OUTPUT"
           git diff --check "$base_sha...$actual"
 
-      - name: Run repository test suite
-        id: tests
-        run: python -m pytest -q
-
-      - name: Run deterministic REA diff scan
-        id: rea
+      - name: Run trusted deterministic REA diff scan
+        id: scan
         env:
           BASE_SHA: ${{ steps.identity.outputs.base_sha }}
           TARGET_SHA: ${{ steps.identity.outputs.verified_sha }}
         run: |
           set -euo pipefail
+          # The scanner is loaded from the trusted default branch checkout.
+          # It inspects immutable Git objects and does not import PR modules.
           python - <<'PY'
           import json, os
           from pathlib import Path
@@ -135,32 +156,31 @@ jobs:
               raise SystemExit("REA_DIFF_SCAN=BLOCKED")
           PY
 
-      - name: Write SHA-bound verification receipt
+      - name: Write SHA-bound REA receipt
         if: always()
         env:
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           BASE_SHA: ${{ steps.identity.outputs.base_sha }}
-          TEST_OUTCOME: ${{ steps.tests.outcome }}
           IDENTITY_OUTCOME: ${{ steps.identity.outcome }}
-          REA_RISK: ${{ steps.rea.outputs.risk || 'UNKNOWN' }}
-          REA_FINDING_COUNT: ${{ steps.rea.outputs.finding_count || '0' }}
-          REA_DIFF_SHA256: ${{ steps.rea.outputs.diff_sha256 || '' }}
+          REA_RISK: ${{ steps.scan.outputs.risk || 'UNKNOWN' }}
+          REA_FINDING_COUNT: ${{ steps.scan.outputs.finding_count || '0' }}
+          REA_DIFF_SHA256: ${{ steps.scan.outputs.diff_sha256 || '' }}
           RUN_ID: ${{ github.run_id }}
         run: |
           python - <<'PY'
           import json, os
           from pathlib import Path
           receipt = {
-              "schema_version": 1,
+              "schema_version": 2,
               "run_id": int(os.environ["RUN_ID"]),
               "verified_sha": os.environ["EXPECTED_SHA"],
-              "base_sha": os.environ["BASE_SHA"],
-              "test_outcome": os.environ.get("TEST_OUTCOME", "unknown").upper(),
+              "base_sha": os.environ.get("BASE_SHA", ""),
+              "test_outcome": "SEPARATE_UNTRUSTED_JOB",
               "identity_outcome": os.environ.get("IDENTITY_OUTCOME", "unknown").upper(),
               "risk": os.environ.get("REA_RISK", "UNKNOWN"),
               "rea_finding_count": int(os.environ.get("REA_FINDING_COUNT", "0")),
               "rea_diff_sha256": os.environ.get("REA_DIFF_SHA256", ""),
-              "risk_basis": "deterministic_read_only_commit_diff_scan",
+              "risk_basis": "trusted_main_scanner_read_only_commit_diff_scan",
               "execution_authorized": False,
               "patch_authorized": False,
               "hold_clear_authorized": False,
