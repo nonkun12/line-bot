@@ -16,16 +16,16 @@ def classify_pagination_failure(
 
     message = stderr.casefold()
     if any(token in message for token in (
+        "api rate limit exceeded", "secondary rate limit", "abuse detection",
+        "http 429", "status 429",
+    )):
+        return "rate_limited"
+    if any(token in message for token in (
         "authentication failed", "bad credentials", "http 401", "status 401",
         "http 403", "status 403", "resource not accessible by integration",
         "insufficient permission", "forbidden",
     )):
         return "auth_or_permission_denied"
-    if any(token in message for token in (
-        "api rate limit exceeded", "secondary rate limit", "abuse detection",
-        "http 429", "status 429",
-    )):
-        return "rate_limited"
     if any(token in message for token in (
         "http 500", "http 502", "http 503", "http 504",
         "status 500", "status 502", "status 503", "status 504",
@@ -69,7 +69,8 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        stderr = Path(args.stderr_file).read_text(encoding="utf-8", errors="replace")
+        # Read only a bounded prefix; raw stderr is classified, never emitted.
+        stderr = Path(args.stderr_file).read_bytes()[:8192].decode("utf-8", errors="replace")
     except OSError:
         stderr = ""
     reason = classify_pagination_failure(stderr, failure_kind=args.failure_kind)
