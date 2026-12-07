@@ -231,3 +231,43 @@ def test_capability_grant_is_valid_at_issuance_and_expiry_boundaries(
     )
 
     assert grant.is_valid_at(now_epoch) is expected
+
+@pytest.mark.parametrize("value", [True, False])
+@pytest.mark.parametrize(
+    "field",
+    [
+        "max_files",
+        "max_changes",
+        "budget_calls",
+        "budget_units",
+        "ttl_seconds",
+        "delegation_depth",
+        "retries",
+        "changed_files",
+        "changed_lines",
+        "now_epoch",
+        "approval_expires_at",
+    ],
+)
+def test_management_gate_rejects_boolean_values_for_integer_fields(
+    field: str, value: bool
+) -> None:
+    plan_fields = {
+        "max_files",
+        "max_changes",
+        "budget_calls",
+        "budget_units",
+        "ttl_seconds",
+        "delegation_depth",
+        "retries",
+    }
+    if field in plan_fields:
+        plan = build_plan(**{field: value})
+        request = build_request(plan)
+    else:
+        request = build_request(**{field: value})
+
+    result = evaluate_management_gate(request)
+
+    assert result.decision is GateDecision.DENY
+    assert any(field in reason for reason in result.reasons)
