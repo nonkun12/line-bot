@@ -43,3 +43,12 @@ def test_exact_task_comment_dispatch_is_bounded_and_preserves_task_identity():
     assert r"^/distributed-loop[[:space:]]task_id=([a-z0-9][a-z0-9._-]{2,99})$" in text
     assert 'SELECTED_TASK_ID="${BASH_REMATCH[1]}"' in text
     assert 'refill_args+=(--task-id "$SELECTED_TASK_ID")' in text
+
+def test_queue_progress_preflight_diagnostic_uses_real_newline_for_grep():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    start = text.index('if [ -n "$progress_preflight_diagnostic" ]; then')
+    end = text.index("progress_exit=2", start)
+    step = text[start:end]
+    assert "printf '%s\\n'" in step
+    assert "printf '%s\\\\n'" not in step
+
