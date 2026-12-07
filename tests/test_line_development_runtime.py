@@ -62,6 +62,8 @@ def test_review_coverage_gap_task_with_deterministic_plan_is_provider_free(monke
     task_id = "review-coverage-gap-703fa3c06b"
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "minimal-mvp-loop")
     assert runtime._is_review_coverage_gap_task_id(task_id)
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    assert runtime._is_review_coverage_gap_task_id(task_id)
     assert task_id in runtime._DETERMINISTIC_AUTONOMOUS_TASK_TARGETS
     assert runtime._is_provider_free_autonomous_task(task_id)
     assert runtime._is_provider_free_autonomous_task("uhip-confidence-out-of-range-rejection")
@@ -137,6 +139,9 @@ def test_review_coverage_gap_task_requires_exact_single_test_path(monkeypatch):
     monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", '["tests/test_stocks.py"]')
 
     assert runtime._is_review_coverage_gap_task(state, task_id)
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    assert runtime._is_review_coverage_gap_task(state, task_id)
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "minimal-mvp-loop")
 
     monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", '["tests/test_stocks.py", "core/stocks.py"]')
     assert not runtime._is_review_coverage_gap_task(state, task_id)
