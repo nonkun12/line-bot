@@ -125,23 +125,35 @@ jobs:
         if: steps.kill.outputs.dispatch == 'true' && steps.global_hold.outputs.dispatch == 'true'
         env:
           FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED }}
+          RUNNER_LABEL: ubuntu-latest
         run: |
           set -euo pipefail
-          # Private-repository standard runners consume the plan's included
-          # compute pool. An account-level Actions hard budget must block any
-          # metered overage; the workflow cannot independently inspect that
-          # account billing control, so require an explicit owner confirmation.
-          if [ "${FREE_ONLY_BILLING_GUARD_CONFIRMED,,}" = "true" ]; then
-            echo "dispatch=true" >> "$GITHUB_OUTPUT"
-            echo "decision=FREE_ONLY_GUARD_CONFIRMED" >> "$GITHUB_OUTPUT"
-            echo "repository_visibility=private_or_public" >> "$GITHUB_OUTPUT"
-            echo "Owner-confirmed account-level Actions hard budget; standard ubuntu-latest runner only. Usage stops at the included allowance; no paid overage is authorized." >> "$GITHUB_STEP_SUMMARY"
-          else
+          repo_metadata=/tmp/scheduler-repository-metadata.json
+          if ! gh api "repos/$REPOSITORY" > "$repo_metadata"; then
             echo "dispatch=false" >> "$GITHUB_OUTPUT"
-            echo "decision=SKIPPED_FREE_ONLY_GUARD_UNCONFIRMED" >> "$GITHUB_OUTPUT"
-            echo "::warning::Free-only billing guard is not confirmed; refusing scheduled dispatch."
-            echo "Set repository variable FREE_ONLY_BILLING_GUARD_CONFIRMED=true only after enabling an account-level Actions budget with 'Stop usage when budget limit is reached'." >> "$GITHUB_STEP_SUMMARY"
+            echo "decision=SKIPPED_REPOSITORY_VISIBILITY_UNKNOWN" >> "$GITHUB_OUTPUT"
+            echo "::warning::Repository visibility could not be verified; refusing dispatch."
+            exit 0
           fi
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from scripts.github_actions_billing_guard import evaluate_actions_billing_guard
+
+          metadata = json.loads(Path("/tmp/scheduler-repository-metadata.json").read_text(encoding="utf-8"))
+          decision = evaluate_actions_billing_guard(
+              repository_private=metadata.get("private"),
+              runner_label=os.environ.get("RUNNER_LABEL", ""),
+              owner_confirmed=os.environ.get("FREE_ONLY_BILLING_GUARD_CONFIRMED", ""),
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"dispatch={decision['dispatch']}\n")
+              output.write(f"decision={decision['decision']}\n")
+          if decision["dispatch"] != "true":
+              print("::warning::Free-only billing guard is not satisfied; refusing scheduled dispatch.")
+          print(f"Free-only billing decision: {decision['decision']}")
+          PY
 
       - name: Enforce 25-minute scheduler dispatch cooldown
         id: cooldown
