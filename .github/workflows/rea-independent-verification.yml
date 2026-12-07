@@ -49,6 +49,8 @@ jobs:
 
   rea:
     name: Independent REA scan (trusted scanner)
+    needs: [tests]
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -162,6 +164,7 @@ jobs:
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           BASE_SHA: ${{ steps.identity.outputs.base_sha }}
           IDENTITY_OUTCOME: ${{ steps.identity.outcome }}
+          TEST_OUTCOME: ${{ needs.tests.result }}
           REA_RISK: ${{ steps.scan.outputs.risk || 'UNKNOWN' }}
           REA_FINDING_COUNT: ${{ steps.scan.outputs.finding_count || '0' }}
           REA_DIFF_SHA256: ${{ steps.scan.outputs.diff_sha256 || '' }}
@@ -175,7 +178,7 @@ jobs:
               "run_id": int(os.environ["RUN_ID"]),
               "verified_sha": os.environ["EXPECTED_SHA"],
               "base_sha": os.environ.get("BASE_SHA", ""),
-              "test_outcome": "SEPARATE_UNTRUSTED_JOB",
+              "test_outcome": os.environ.get("TEST_OUTCOME", "unknown").upper(),
               "identity_outcome": os.environ.get("IDENTITY_OUTCOME", "unknown").upper(),
               "risk": os.environ.get("REA_RISK", "UNKNOWN"),
               "rea_finding_count": int(os.environ.get("REA_FINDING_COUNT", "0")),
