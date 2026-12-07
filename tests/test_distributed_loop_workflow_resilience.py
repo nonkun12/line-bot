@@ -14,7 +14,7 @@ def test_issue_discovery_retries_and_validates_paginated_api_responses():
     assert 'gh api --paginate "$endpoint"' in step
     assert "jq -es" in step
     assert 'sleep "$((attempt * 2))"' in step
-    assert "task discovery is blocked" in step
+    assert "GitHub pagination blocked after" in step
     assert r"\${" not in step
 
 
