@@ -1171,3 +1171,27 @@ def test_local_model_unavailable_blocks_before_consuming_execution_approval(monk
     assert summary["failure_reason"] == "model_provider_gate:local_adapter_unavailable"
     assert summary["gate_evidence"]["gate_name"] == "model_provider"
     assert summary["gate_evidence"]["execution_authorized"] is False
+
+
+
+def test_catalog_preapproval_requires_explicit_global_execution_opt_in(monkeypatch):
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    monkeypatch.setenv("AUTONOMOUS_TASK_ID", "approved-catalog-task")
+    monkeypatch.delenv("AUTONOMOUS_LOOP_EXECUTION_ENABLED", raising=False)
+
+    result = guarded_runtime._verify_catalog_execution_approval("a" * 40, "safe instruction")
+
+    assert result["gate"] == "BLOCKED"
+    assert result["execution_authorized"] is False
+    assert result["reason_code"] == "catalog_execution_preapproval_missing_or_invalid"
+
+
+def test_catalog_preapproval_rejects_non_true_global_execution_opt_in(monkeypatch):
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    monkeypatch.setenv("AUTONOMOUS_TASK_ID", "approved-catalog-task")
+    monkeypatch.setenv("AUTONOMOUS_LOOP_EXECUTION_ENABLED", "yes")
+
+    result = guarded_runtime._verify_catalog_execution_approval("a" * 40, "safe instruction")
+
+    assert result["gate"] == "BLOCKED"
+    assert result["execution_authorized"] is False
