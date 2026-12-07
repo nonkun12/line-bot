@@ -295,6 +295,7 @@ jobs:
           # after a real response from the approved local LFM3 model.
           echo "LOCAL_MODEL_INFERENCE_VERIFIED=true" >> "$GITHUB_ENV"
           echo "LOCAL_MODEL_PROVIDER=ollama" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_TASK_MODEL_NAME=lfm3:1.7b-qad-q4_0" >> "$GITHUB_ENV"
           echo "Verified local-only LFM3 inference: lfm3:1.7b-qad-q4_0"
 
 
