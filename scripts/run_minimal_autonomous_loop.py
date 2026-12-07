@@ -871,7 +871,12 @@ def run_task(
             print("REA_RAG_CONTEXT attached=false", flush=True)
     env["DEV_INSTRUCTION"] = instruction
     env["AUTONOMOUS_SUMMARY_PATH"] = str(summary)
-    env["AUTONOMOUS_RUN_SOURCE"] = "minimal-mvp-loop"
+    # Preserve the trusted hosted Loop identity so its runner-local LFM3 provider gate remains valid.
+    # Other callers retain the historical minimal-loop identity.
+    parent_source = os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower()
+    env["AUTONOMOUS_RUN_SOURCE"] = (
+        "distributed-loop" if parent_source == "distributed-loop" else "minimal-mvp-loop"
+    )
     env["AUTONOMOUS_TASK_ID"] = task["id"]
     env["AUTONOMOUS_RUN_NONCE"] = run_nonce
     env["AUTONOMOUS_ALLOWED_PATHS"] = json.dumps(task["allowed_paths"], ensure_ascii=False)
