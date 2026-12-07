@@ -64,6 +64,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       verified_sha: ${{ steps.identity.outputs.verified_sha }}
       base_sha: ${{ steps.identity.outputs.base_sha }}
@@ -84,7 +85,7 @@ jobs:
         id: identity
         env:
           EVENT_NAME: ${{ github.event_name }}
-          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
           PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number || '' }}
           HEAD_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
