@@ -458,7 +458,7 @@
       "allowed_paths": [
         "tests/test_obsidian.py"
       ],
-      "execution_approved": true
+      "execution_approved": false
     },
     {
       "id": "recovery-resume-review-cli-test-20261102",
@@ -466,7 +466,7 @@
       "allowed_paths": [
         "tests/test_confirm_recovery_resume_review.py"
       ],
-      "execution_approved": true
+      "execution_approved": false
     },
     {
       "id": "catalog-exhaustion-analyzer-cli-test-20261102",
@@ -474,7 +474,7 @@
       "allowed_paths": [
         "tests/test_catalog_exhaustion_analyzer.py"
       ],
-      "execution_approved": true
+      "execution_approved": false
     },
     {
       "id": "task-refill-cli-test-20261102",
@@ -521,7 +521,7 @@
       "allowed_paths": [
         "tests/test_stocks.py"
       ],
-      "execution_approved": true
+      "execution_approved": false
     },
     {
       "id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125",
