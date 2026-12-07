@@ -585,7 +585,7 @@ jobs:
             bwrap --die-with-parent --new-session --unshare-all \
             --uid "$(id -u)" --gid "$(id -g)" \
             --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --chmod 1777 /tmp -- \
-            python -c 'import os,socket; names={name for _, name in socket.if_nameindex()}; raise SystemExit(0 if os.getuid() == int(os.environ["EXPECTED_UID"]) and names <= {"lo"} else 1)' \
+            python -c 'import os,socket,sys; names={name for _, name in socket.if_nameindex()}; raise SystemExit(0 if os.getuid() == int(sys.argv[1]) and names <= {"lo"} else 1)' "$(id -u)" \
             >"$probe_log" 2>&1; then
             probe_status=PASS
             probe_detail="network_namespace=isolated filesystem=read_only tempfs=/tmp"
