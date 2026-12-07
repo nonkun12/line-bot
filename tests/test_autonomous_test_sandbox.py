@@ -29,6 +29,10 @@ def test_command_uses_empty_root_and_never_mounts_host_root_or_target_writable(t
     assert "--tmpfs /" in joined
     assert "--clearenv" in command
     assert "--unshare-all" in command
+    assert command[:2] == [shutil.which("sudo"), "-n"]
+    assert "--uid" in command and str(os.getuid()) in command
+    assert "--gid" in command and str(os.getgid()) in command
+    assert command[command.index("--chmod"):command.index("--chmod") + 3] == ["--chmod", "1777", "/tmp"]
     assert "--ro-bind / /" not in joined
     assert "--bind" not in command
     assert str(root) in command
@@ -80,8 +84,8 @@ def test_rejects_symlinked_test_target(tmp_path):
 
 
 @pytest.mark.skipif(
-    not shutil.which("bwrap") or not shutil.which("prlimit"),
-    reason="bubblewrap/prlimit unavailable outside the required CI sandbox job",
+    not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit"),
+    reason="sudo/bubblewrap/prlimit unavailable outside the required CI sandbox job",
 )
 def test_real_sandbox_denies_host_writes_credentials_sockets_and_network(tmp_path, monkeypatch):
     root = tmp_path / "repo"
