@@ -184,9 +184,10 @@ def build_sandbox_command(
     if not target.is_file() or not target.resolve().is_relative_to(root):
         raise SandboxError("test_path_missing_or_outside_repository")
 
+    sudo = shutil.which("sudo")
     bwrap = shutil.which("bwrap")
     prlimit = shutil.which("prlimit")
-    if not bwrap or not prlimit:
+    if not sudo or not bwrap or not prlimit:
         raise SandboxError("sandbox_runtime_unavailable")
 
     runtime_dirs = _runtime_directories(python)
@@ -203,13 +204,17 @@ def build_sandbox_command(
     # Empty root first: only explicitly selected runtime and repository paths
     # are mounted into the namespace.
     args = [
-        prlimit, "--nproc=64", "--cpu=180", "--fsize=1048576",
+        # GitHub-hosted runners may deny namespace creation to the unprivileged
+        # runner account. Use sudo only to create the namespaces and mounts;
+        # bubblewrap drops back to the original runner UID/GID before exec.
+        sudo, "-n", prlimit, "--nproc=64", "--cpu=180", "--fsize=1048576",
         "--as=4294967296", "--", bwrap,
         "--die-with-parent", "--new-session", "--unshare-all",
+        "--uid", str(os.getuid()), "--gid", str(os.getgid()),
         "--tmpfs", "/",
         "--dir", "/proc", "--proc", "/proc",
         "--dev", "/dev",
-        "--dir", "/tmp", "--tmpfs", "/tmp",
+        "--dir", "/tmp", "--tmpfs", "/tmp", "--chmod", "1777", "/tmp",
         "--dir", "/run", "--tmpfs", "/run",
         "--dir", "/var", "--dir", "/var/run", "--tmpfs", "/var/run",
         "--dir", "/home", "--tmpfs", "/home",
