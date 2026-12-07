@@ -145,7 +145,7 @@
   "recovery_ai": {
     "checkpoint": null,
     "schema_version": 1,
-    "state_updated_at": "2026-12-04T10:34:46.907017+00:00",
+    "state_updated_at": "2026-12-07T00:16:47.830664+00:00",
     "tasks": {
       "ai-speaker-empty-transcript-no-brain-call": {
         "consecutive_failures": 0,
@@ -339,6 +339,21 @@
           "task_id": "control-tower-run-identity-invalid-sha-regression-v2"
         },
         "same_fingerprint_attempts": 0
+      },
+      "control-tower-run-nonce-format-regression-20261205": {
+        "consecutive_failures": 1,
+        "fingerprints": [
+          "0c9922f60e1b810a635877022415506c5916436f8d4b9330c56a7648fb36513f"
+        ],
+        "held": true,
+        "hold_category": "invalid_task",
+        "hold_reason": "non_repairable_failure",
+        "last_category": "invalid_task",
+        "last_decision_action": "HOLD",
+        "last_decision_reason": "non_repairable_failure",
+        "last_fingerprint": "0c9922f60e1b810a635877022415506c5916436f8d4b9330c56a7648fb36513f",
+        "same_fingerprint_attempts": 1,
+        "updated_at": "2026-12-07T00:16:41.017699+00:00"
       },
       "creator-critic-history-missing-file-empty-state-regression": {
         "consecutive_failures": 0,
@@ -1669,1454 +1684,1454 @@
   ],
   "self_improvement_history": [
     {
+      "detail": "task passed or verified no-change",
       "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
+      "task_id": null
     },
     {
+      "detail": "task passed or verified no-change",
       "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
+      "task_id": null
     },
     {
+      "detail": "development required repair attempts",
       "kind": "repair",
-      "task_id": "debug:1:tester",
-      "detail": "development required repair attempts"
+      "task_id": "debug:1:tester"
     },
     {
-      "kind": "failure",
-      "task_id": "debug:1:tester",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "proposal-generator-conflicting-catalog-definitions-regression",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "39965724624"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "kind": "success",
-      "task_id": "proposal-generator-resume-review-exclusion-regression",
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "PASS",
-      "cause": "development gate passed",
-      "improvements": [
-        "retain verified outcome for next cycle"
-      ],
-      "next_action": "continue bounded development loop after review",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "39971367152"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "kind": "success",
-      "task_id": "queue-progress-ignores-unrelated-pass-results-regression",
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "PASS",
-      "cause": "development gate passed",
-      "improvements": [
-        "retain verified outcome for next cycle"
-      ],
-      "next_action": "continue bounded development loop after review",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "39998974268"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "control-tower-decision-malformed-evidence-sha",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40053552501"
-    },
-    {
-      "kind": "repair",
-      "task_id": "debug:1:tester",
-      "detail": "development required repair attempts"
-    },
-    {
-      "kind": "failure",
-      "task_id": "debug:1:tester",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "control-tower-decision-priority-type-boundaries",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40067430958"
-    },
-    {
-      "kind": "repair",
-      "task_id": "debug:1:tester",
-      "detail": "development required repair attempts"
-    },
-    {
-      "kind": "failure",
-      "task_id": "debug:1:tester",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "task-refill-feedback-history-skips-malformed-lines",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40068891164"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "kind": "success",
-      "task_id": "proposal-generator-fails-closed-on-malformed-issue-record",
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "PASS",
-      "cause": "development gate passed",
-      "improvements": [
-        "retain verified outcome for next cycle"
-      ],
-      "next_action": "continue bounded development loop after review",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40069191048"
-    },
-    {
-      "kind": "repair",
-      "task_id": "debug:1:tester",
-      "detail": "development required repair attempts"
-    },
-    {
-      "kind": "failure",
-      "task_id": "debug:1:tester",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "recovery-rag-context-never-echoes-raw-instruction",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40080625891"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "continuous-loop-not-run-does-not-continue-regression",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40089516095"
-    },
-    {
-      "kind": "repair",
-      "task_id": "debug:1:tester",
-      "detail": "development required repair attempts"
-    },
-    {
-      "kind": "failure",
-      "task_id": "debug:1:tester",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "queue-progress-excludes-not-run-results-regression",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40093174687"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "kind": "success",
-      "task_id": "queue-progress-excludes-not-run-results-regression-v2",
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "PASS",
-      "cause": "development gate passed",
-      "improvements": [
-        "retain verified outcome for next cycle"
-      ],
-      "next_action": "continue bounded development loop after review",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40093960479"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "kind": "success",
-      "task_id": "refill-exhaustion-input-immutability-20261025",
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "PASS",
-      "cause": "development gate passed",
-      "improvements": [
-        "retain verified outcome for next cycle"
-      ],
-      "next_action": "continue bounded development loop after review",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40154605171"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "kind": "success",
-      "task_id": "distributed-loop-progress-invalid-task-id-20261025",
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "PASS",
-      "cause": "development gate passed",
-      "improvements": [
-        "retain verified outcome for next cycle"
-      ],
-      "next_action": "continue bounded development loop after review",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40155017221"
-    },
-    {
-      "kind": "repair",
-      "task_id": "debug:1:tester",
-      "detail": "development required repair attempts"
-    },
-    {
-      "kind": "failure",
-      "task_id": "debug:1:tester",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "distributed-loop-progress-ignores-foreign-results-20261025",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40155533993"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "proposal-generator-approved-queue-capacity-diagnostic-20261025",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40157446882"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "kind": "success",
-      "task_id": "continuous-loop-empty-queue-report-reason-regression-20261025",
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "PASS",
-      "cause": "development gate passed",
-      "improvements": [
-        "retain verified outcome for next cycle"
-      ],
-      "next_action": "continue bounded development loop after review",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40169100189"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "recovery-rag-invalid-history-record-sanitization-regression-20261025",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40183336858"
-    },
-    {
-      "kind": "repair",
-      "task_id": "debug:1:tester",
-      "detail": "development required repair attempts"
-    },
-    {
-      "kind": "failure",
-      "task_id": "debug:1:tester",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "control-tower-blocks-missing-task-result-evidence-20261025",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40185999882"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "kind": "success",
-      "task_id": "safe-continuation-depth-four-regression-20261026",
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "PASS",
-      "cause": "development gate passed",
-      "improvements": [
-        "retain verified outcome for next cycle"
-      ],
-      "next_action": "continue bounded development loop after review",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40265634179"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "kind": "success",
-      "task_id": "refill-rejects-duplicate-catalog-task-ids-20261026",
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "PASS",
-      "cause": "development gate passed",
-      "improvements": [
-        "retain verified outcome for next cycle"
-      ],
-      "next_action": "continue bounded development loop after review",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40274454520"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "proposal-generator-deduplicates-approved-task-ids-20261027",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40501429055"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "refill-rejects-non-list-runtime-queue-tasks-20261028",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40528321332"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "refill-rejects-non-list-catalog-tasks-20261028",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40530178570"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "refill-rejects-empty-task-instruction-20261028",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40563545537"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "refill-rejects-overlong-task-instruction-20261028",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40599181981"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "rea-scanner-blocks-untracked-file-evidence-20261028",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40661828352"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "kind": "success",
-      "task_id": "creator-critic-zero-rounds-safe-behavior-20261028",
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "PASS",
-      "cause": "development gate passed",
-      "improvements": [
-        "retain verified outcome for next cycle"
-      ],
-      "next_action": "continue bounded development loop after review",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40662638568"
-    },
-    {
-      "kind": "repair",
-      "task_id": "debug:1:tester",
-      "detail": "development required repair attempts"
-    },
-    {
-      "kind": "failure",
-      "task_id": "debug:1:tester",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "control-tower-recovery-evidence-nonce-type-boundary-20261028",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40662829385"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "kind": "success",
-      "task_id": "proposal-generator-rejects-malformed-label-entry-20261028",
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "PASS",
-      "cause": "development gate passed",
-      "improvements": [
-        "retain verified outcome for next cycle"
-      ],
-      "next_action": "continue bounded development loop after review",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40663545783"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "kind": "success",
-      "task_id": "rea-scanner-blocks-untracked-file-evidence-v2-20261028",
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "PASS",
-      "cause": "development gate passed",
-      "improvements": [
-        "retain verified outcome for next cycle"
-      ],
-      "next_action": "continue bounded development loop after review",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40665012410"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "queue-progress-rejects-boolean-completed-task-id-20261028",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40673382280"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "kind": "success",
-      "task_id": "watchdog-pending-grace-boundary-regression-20261029",
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "PASS",
-      "cause": "development gate passed",
-      "improvements": [
-        "retain verified outcome for next cycle"
-      ],
-      "next_action": "continue bounded development loop after review",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40800957530"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "proposal-generator-rejects-boolean-issue-number-20261029",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "40810592301"
-    },
-    {
-      "kind": "repair",
-      "task_id": "refactor:1:tester",
-      "detail": "development required repair attempts"
-    },
-    {
-      "kind": "failure",
-      "task_id": "refactor:1:tester",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "loop-artifact-expired-evidence-fail-closed-regression-20261030",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41002746155"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "review-development-repair-planner-contract-20261030",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41013608998"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "kind": "success",
-      "task_id": "review-agent-runtime-handoff-accessors-20261030",
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "PASS",
-      "cause": "development gate passed",
-      "improvements": [
-        "retain verified outcome for next cycle"
-      ],
-      "next_action": "continue bounded development loop after review",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41019971418"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "kind": "success",
-      "task_id": "creator-critic-history-missing-file-empty-state-regression",
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "PASS",
-      "cause": "development gate passed",
-      "improvements": [
-        "retain verified outcome for next cycle"
-      ],
-      "next_action": "continue bounded development loop after review",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41029120095"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "kind": "success",
-      "task_id": "catalog-exhaustion-adapter-deduplicates-duplicate-findings-20261031",
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "PASS",
-      "cause": "development gate passed",
-      "improvements": [
-        "retain verified outcome for next cycle"
-      ],
-      "next_action": "continue bounded development loop after review",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41173469482"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "review-coverage-gap-52488722b5",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41359576619"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "review-coverage-gap-8bd35ce404",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41385017001"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "review-coverage-gap-703fa3c06b",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41399823452"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "review-coverage-gap-703fa3c06b",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41401699467"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "recovery-resume-review-cli-test-20261102",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41423198022"
-    },
-    {
-      "kind": "repair",
-      "task_id": "debug:1:tester",
-      "detail": "development required repair attempts"
-    },
-    {
-      "kind": "failure",
-      "task_id": "debug:1:tester",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "recovery-resume-review-cli-test-20261102",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41423276968"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "kind": "success",
-      "task_id": "catalog-exhaustion-analyzer-cli-test-20261102",
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "PASS",
-      "cause": "development gate passed",
-      "improvements": [
-        "retain verified outcome for next cycle"
-      ],
-      "next_action": "continue bounded development loop after review",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41428103834"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "task-refill-cli-test-20261102",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41536831760"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "task-refill-cli-test-20261102",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41565148920"
-    },
-    {
-      "kind": "repair",
-      "task_id": "debug:1:reviewer",
-      "detail": "development required repair attempts"
-    },
-    {
-      "kind": "failure",
-      "task_id": "debug:1:reviewer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "task-refill-read-json-test-20261102",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41568421902"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "review-coverage-gap-4d4b38db3b",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41591477417"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "review-coverage-gap-e0739f9841",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41607950264"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "review-coverage-gap-e0739f9841",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41611559047"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "review-coverage-gap-e0739f9841",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41613481180"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "review-coverage-gap-e0739f9841",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41618544866"
-    },
-    {
-      "kind": "failure",
-      "task_id": "implementer",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "catalog-exhaustion-analyzer-main-fail-closed-20261105",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "41991607000"
-    },
-    {
-      "kind": "failure",
-      "task_id": "review-coverage-gap-4f1b715515",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "44976666901"
-    },
-    {
-      "kind": "repair",
-      "task_id": "debug:1:tester",
-      "detail": "development required repair attempts"
-    },
-    {
-      "kind": "failure",
-      "task_id": "debug:1:tester",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125",
-      "detail": "development failure observed"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "45633102194"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "BLOCKED",
-      "cause": "development cycle blocked",
-      "improvements": [
-        "resolve safety or evidence block before retry"
-      ],
-      "next_action": "require evidence and safety review before resume",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "46079559544"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "BLOCKED",
-      "cause": "development cycle blocked",
-      "improvements": [
-        "resolve safety or evidence block before retry"
-      ],
-      "next_action": "require evidence and safety review before resume",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "46108891885"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "BLOCKED",
-      "cause": "development cycle blocked",
-      "improvements": [
-        "resolve safety or evidence block before retry"
-      ],
-      "next_action": "require evidence and safety review before resume",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "46378768568"
-    },
-    {
-      "kind": "repair",
-      "task_id": "debug:1:tester",
-      "detail": "development required repair attempts"
-    },
-    {
-      "kind": "failure",
-      "task_id": "debug:1:tester",
-      "detail": "development failure observed"
-    },
-    {
-      "kind": "failure",
-      "task_id": "review-coverage-gap-4d4b38db3b",
       "detail": "development failure observed",
-      "failure_code": "invalid_task"
-    },
-    {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
-      "cause": "development cycle failed",
-      "improvements": [
-        "review recurring development failure"
-      ],
-      "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "46584428874"
-    },
-    {
-      "kind": "repair",
-      "task_id": "debug:1:tester",
-      "detail": "development required repair attempts"
-    },
-    {
       "kind": "failure",
-      "task_id": "debug:1:tester",
-      "detail": "development failure observed"
+      "task_id": "debug:1:tester"
     },
     {
-      "kind": "failure",
-      "task_id": "review-coverage-gap-4d4b38db3b",
       "detail": "development failure observed",
-      "failure_code": "invalid_task"
+      "kind": "failure",
+      "task_id": "proposal-generator-conflicting-catalog-definitions-regression"
     },
     {
-      "record_type": "cycle_memory",
-      "outcome": "FAIL",
       "cause": "development cycle failed",
+      "cycle_id": "39965724624",
       "improvements": [
         "review recurring development failure"
       ],
       "next_action": "review failure evidence before another attempt",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "46594329689"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
+      "outcome": "FAIL",
       "record_type": "cycle_memory",
-      "outcome": "BLOCKED",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": "proposal-generator-resume-review-exclusion-regression"
+    },
+    {
+      "cause": "development gate passed",
+      "cycle_id": "39971367152",
+      "improvements": [
+        "retain verified outcome for next cycle"
+      ],
+      "next_action": "continue bounded development loop after review",
+      "outcome": "PASS",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": "queue-progress-ignores-unrelated-pass-results-regression"
+    },
+    {
+      "cause": "development gate passed",
+      "cycle_id": "39998974268",
+      "improvements": [
+        "retain verified outcome for next cycle"
+      ],
+      "next_action": "continue bounded development loop after review",
+      "outcome": "PASS",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "control-tower-decision-malformed-evidence-sha"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "40053552501",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development required repair attempts",
+      "kind": "repair",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "control-tower-decision-priority-type-boundaries"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "40067430958",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development required repair attempts",
+      "kind": "repair",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "task-refill-feedback-history-skips-malformed-lines"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "40068891164",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": "proposal-generator-fails-closed-on-malformed-issue-record"
+    },
+    {
+      "cause": "development gate passed",
+      "cycle_id": "40069191048",
+      "improvements": [
+        "retain verified outcome for next cycle"
+      ],
+      "next_action": "continue bounded development loop after review",
+      "outcome": "PASS",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development required repair attempts",
+      "kind": "repair",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "recovery-rag-context-never-echoes-raw-instruction"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "40080625891",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "continuous-loop-not-run-does-not-continue-regression"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "40089516095",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development required repair attempts",
+      "kind": "repair",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "queue-progress-excludes-not-run-results-regression"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "40093174687",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": "queue-progress-excludes-not-run-results-regression-v2"
+    },
+    {
+      "cause": "development gate passed",
+      "cycle_id": "40093960479",
+      "improvements": [
+        "retain verified outcome for next cycle"
+      ],
+      "next_action": "continue bounded development loop after review",
+      "outcome": "PASS",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": "refill-exhaustion-input-immutability-20261025"
+    },
+    {
+      "cause": "development gate passed",
+      "cycle_id": "40154605171",
+      "improvements": [
+        "retain verified outcome for next cycle"
+      ],
+      "next_action": "continue bounded development loop after review",
+      "outcome": "PASS",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": "distributed-loop-progress-invalid-task-id-20261025"
+    },
+    {
+      "cause": "development gate passed",
+      "cycle_id": "40155017221",
+      "improvements": [
+        "retain verified outcome for next cycle"
+      ],
+      "next_action": "continue bounded development loop after review",
+      "outcome": "PASS",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development required repair attempts",
+      "kind": "repair",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "distributed-loop-progress-ignores-foreign-results-20261025"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "40155533993",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "proposal-generator-approved-queue-capacity-diagnostic-20261025"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "40157446882",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": "continuous-loop-empty-queue-report-reason-regression-20261025"
+    },
+    {
+      "cause": "development gate passed",
+      "cycle_id": "40169100189",
+      "improvements": [
+        "retain verified outcome for next cycle"
+      ],
+      "next_action": "continue bounded development loop after review",
+      "outcome": "PASS",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "recovery-rag-invalid-history-record-sanitization-regression-20261025"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "40183336858",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development required repair attempts",
+      "kind": "repair",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "control-tower-blocks-missing-task-result-evidence-20261025"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "40185999882",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": "safe-continuation-depth-four-regression-20261026"
+    },
+    {
+      "cause": "development gate passed",
+      "cycle_id": "40265634179",
+      "improvements": [
+        "retain verified outcome for next cycle"
+      ],
+      "next_action": "continue bounded development loop after review",
+      "outcome": "PASS",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": "refill-rejects-duplicate-catalog-task-ids-20261026"
+    },
+    {
+      "cause": "development gate passed",
+      "cycle_id": "40274454520",
+      "improvements": [
+        "retain verified outcome for next cycle"
+      ],
+      "next_action": "continue bounded development loop after review",
+      "outcome": "PASS",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "proposal-generator-deduplicates-approved-task-ids-20261027"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "40501429055",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "refill-rejects-non-list-runtime-queue-tasks-20261028"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "40528321332",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "refill-rejects-non-list-catalog-tasks-20261028"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "40530178570",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "refill-rejects-empty-task-instruction-20261028"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "40563545537",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "refill-rejects-overlong-task-instruction-20261028"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "40599181981",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "rea-scanner-blocks-untracked-file-evidence-20261028"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "40661828352",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": "creator-critic-zero-rounds-safe-behavior-20261028"
+    },
+    {
+      "cause": "development gate passed",
+      "cycle_id": "40662638568",
+      "improvements": [
+        "retain verified outcome for next cycle"
+      ],
+      "next_action": "continue bounded development loop after review",
+      "outcome": "PASS",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development required repair attempts",
+      "kind": "repair",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "control-tower-recovery-evidence-nonce-type-boundary-20261028"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "40662829385",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": "proposal-generator-rejects-malformed-label-entry-20261028"
+    },
+    {
+      "cause": "development gate passed",
+      "cycle_id": "40663545783",
+      "improvements": [
+        "retain verified outcome for next cycle"
+      ],
+      "next_action": "continue bounded development loop after review",
+      "outcome": "PASS",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": "rea-scanner-blocks-untracked-file-evidence-v2-20261028"
+    },
+    {
+      "cause": "development gate passed",
+      "cycle_id": "40665012410",
+      "improvements": [
+        "retain verified outcome for next cycle"
+      ],
+      "next_action": "continue bounded development loop after review",
+      "outcome": "PASS",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "queue-progress-rejects-boolean-completed-task-id-20261028"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "40673382280",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": "watchdog-pending-grace-boundary-regression-20261029"
+    },
+    {
+      "cause": "development gate passed",
+      "cycle_id": "40800957530",
+      "improvements": [
+        "retain verified outcome for next cycle"
+      ],
+      "next_action": "continue bounded development loop after review",
+      "outcome": "PASS",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "proposal-generator-rejects-boolean-issue-number-20261029"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "40810592301",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development required repair attempts",
+      "kind": "repair",
+      "task_id": "refactor:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "refactor:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "loop-artifact-expired-evidence-fail-closed-regression-20261030"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "41002746155",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "review-development-repair-planner-contract-20261030"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "41013608998",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": "review-agent-runtime-handoff-accessors-20261030"
+    },
+    {
+      "cause": "development gate passed",
+      "cycle_id": "41019971418",
+      "improvements": [
+        "retain verified outcome for next cycle"
+      ],
+      "next_action": "continue bounded development loop after review",
+      "outcome": "PASS",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": "creator-critic-history-missing-file-empty-state-regression"
+    },
+    {
+      "cause": "development gate passed",
+      "cycle_id": "41029120095",
+      "improvements": [
+        "retain verified outcome for next cycle"
+      ],
+      "next_action": "continue bounded development loop after review",
+      "outcome": "PASS",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": "catalog-exhaustion-adapter-deduplicates-duplicate-findings-20261031"
+    },
+    {
+      "cause": "development gate passed",
+      "cycle_id": "41173469482",
+      "improvements": [
+        "retain verified outcome for next cycle"
+      ],
+      "next_action": "continue bounded development loop after review",
+      "outcome": "PASS",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "review-coverage-gap-52488722b5"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "41359576619",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "review-coverage-gap-8bd35ce404"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "41385017001",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "review-coverage-gap-703fa3c06b"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "41399823452",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "review-coverage-gap-703fa3c06b"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "41401699467",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "recovery-resume-review-cli-test-20261102"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "41423198022",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development required repair attempts",
+      "kind": "repair",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "recovery-resume-review-cli-test-20261102"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "41423276968",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": "catalog-exhaustion-analyzer-cli-test-20261102"
+    },
+    {
+      "cause": "development gate passed",
+      "cycle_id": "41428103834",
+      "improvements": [
+        "retain verified outcome for next cycle"
+      ],
+      "next_action": "continue bounded development loop after review",
+      "outcome": "PASS",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "task-refill-cli-test-20261102"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "41536831760",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "task-refill-cli-test-20261102"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "41565148920",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development required repair attempts",
+      "kind": "repair",
+      "task_id": "debug:1:reviewer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "debug:1:reviewer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "task-refill-read-json-test-20261102"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "41568421902",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "review-coverage-gap-4d4b38db3b"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "41591477417",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "review-coverage-gap-e0739f9841"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "41607950264",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "review-coverage-gap-e0739f9841"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "41611559047",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "review-coverage-gap-e0739f9841"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "41613481180",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "review-coverage-gap-e0739f9841"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "41618544866",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "implementer"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "catalog-exhaustion-analyzer-main-fail-closed-20261105"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "41991607000",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "review-coverage-gap-4f1b715515"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "44976666901",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development required repair attempts",
+      "kind": "repair",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "45633102194",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
       "cause": "development cycle blocked",
+      "cycle_id": "46079559544",
       "improvements": [
         "resolve safety or evidence block before retry"
       ],
       "next_action": "require evidence and safety review before resume",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "46599128469"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "record_type": "cycle_memory",
       "outcome": "BLOCKED",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
       "cause": "development cycle blocked",
+      "cycle_id": "46108891885",
       "improvements": [
         "resolve safety or evidence block before retry"
       ],
       "next_action": "require evidence and safety review before resume",
-      "target_path": "",
-      "recurring_patterns": [],
-      "cycle_id": "46609391464"
-    },
-    {
-      "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "record_type": "cycle_memory",
       "outcome": "BLOCKED",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
       "cause": "development cycle blocked",
+      "cycle_id": "46378768568",
       "improvements": [
         "resolve safety or evidence block before retry"
       ],
       "next_action": "require evidence and safety review before resume",
-      "target_path": "",
+      "outcome": "BLOCKED",
+      "record_type": "cycle_memory",
       "recurring_patterns": [],
-      "cycle_id": "47316731899"
+      "target_path": ""
+    },
+    {
+      "detail": "development required repair attempts",
+      "kind": "repair",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "failure_code": "invalid_task",
+      "kind": "failure",
+      "task_id": "review-coverage-gap-4d4b38db3b"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "46584428874",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "development required repair attempts",
+      "kind": "repair",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "kind": "failure",
+      "task_id": "debug:1:tester"
+    },
+    {
+      "detail": "development failure observed",
+      "failure_code": "invalid_task",
+      "kind": "failure",
+      "task_id": "review-coverage-gap-4d4b38db3b"
+    },
+    {
+      "cause": "development cycle failed",
+      "cycle_id": "46594329689",
+      "improvements": [
+        "review recurring development failure"
+      ],
+      "next_action": "review failure evidence before another attempt",
+      "outcome": "FAIL",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "cause": "development cycle blocked",
+      "cycle_id": "46599128469",
+      "improvements": [
+        "resolve safety or evidence block before retry"
+      ],
+      "next_action": "require evidence and safety review before resume",
+      "outcome": "BLOCKED",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "cause": "development cycle blocked",
+      "cycle_id": "46609391464",
+      "improvements": [
+        "resolve safety or evidence block before retry"
+      ],
+      "next_action": "require evidence and safety review before resume",
+      "outcome": "BLOCKED",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
+    },
+    {
+      "detail": "task passed or verified no-change",
+      "kind": "success",
+      "task_id": null
+    },
+    {
+      "cause": "development cycle blocked",
+      "cycle_id": "47316731899",
+      "improvements": [
+        "resolve safety or evidence block before retry"
+      ],
+      "next_action": "require evidence and safety review before resume",
+      "outcome": "BLOCKED",
+      "record_type": "cycle_memory",
+      "recurring_patterns": [],
+      "target_path": ""
     }
   ],
   "version": 1
