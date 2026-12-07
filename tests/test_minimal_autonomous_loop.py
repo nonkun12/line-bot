@@ -514,13 +514,13 @@ def test_no_change_is_not_pass(monkeypatch, tmp_path: Path):
     assert result["failure_reason"] == "no_change"
 
 
-def _capture_task_provider_env(monkeypatch, tmp_path: Path, task: dict[str, object]) -> tuple[dict[str, str], dict[str, object]]:
+def _capture_task_provider_env(monkeypatch, tmp_path: Path, task: dict[str, object], capture_keys: set[str] | None = None) -> tuple[dict[str, str], dict[str, object]]:
     observed: dict[str, str] = {}
     sha = "e" * 40
     monkeypatch.setattr(loop, "_git_head", lambda: sha)
 
     def fake_popen(cmd, cwd, env, text, start_new_session):
-        provider_keys = {
+        provider_keys = capture_keys or {
             "GROQ_API_KEY",
             "OPENAI_API_KEY",
             "ANTHROPIC_API_KEY",
@@ -550,6 +550,37 @@ def _capture_task_provider_env(monkeypatch, tmp_path: Path, task: dict[str, obje
     monkeypatch.setattr(loop.subprocess, "Popen", fake_popen)
     result = loop.run_task(task, 1, tmp_path / "stop", summary_dir=tmp_path)
     return observed, result
+
+
+def test_distributed_loop_child_preserves_local_lfm3_provider_identity(monkeypatch, tmp_path: Path):
+    task = {
+        "id": "review-coverage-gap-703fa3c06b",
+        "instruction": "新しい回帰テストを1件追加してください。変更は指定テストファイル1つだけ。",
+        "allowed_paths": ["tests/test_project_registry.py"],
+    }
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "ollama")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
+
+    runtime_env, result = _capture_task_provider_env(
+        monkeypatch, tmp_path, task,
+        capture_keys={
+            "AUTONOMOUS_RUN_SOURCE", "RSI_MODEL_PROVIDER",
+            "RSI_LOCAL_TASK_MODEL_NAME", "RSI_LOCAL_MODEL_BASE_URL",
+            "RSI_LOCAL_MODEL_PROTOCOL",
+        },
+    )
+
+    assert result["status"] == "NO_CHANGE"
+    assert runtime_env == {
+        "AUTONOMOUS_RUN_SOURCE": "distributed-loop",
+        "RSI_MODEL_PROVIDER": "ollama",
+        "RSI_LOCAL_TASK_MODEL_NAME": "lfm3:1.7b-qad-q4_0",
+        "RSI_LOCAL_MODEL_BASE_URL": "http://127.0.0.1:11434",
+        "RSI_LOCAL_MODEL_PROTOCOL": "ollama",
+    }
 
 
 def test_review_coverage_gap_model_task_retains_provider_credentials(monkeypatch, tmp_path: Path):
