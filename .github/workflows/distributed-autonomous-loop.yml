@@ -463,9 +463,10 @@ jobs:
           # GitHub occasionally returns transient 5xx/partial JSON for paginated API calls.
           # Retry boundedly and validate every page before producing candidate inputs.
           fetch_paginated_json() {
-            local endpoint="$1" output="$2" endpoint_class="$3" attempt=1
+            local endpoint="$1" output="$2" endpoint_class="$3" attempt=1 last_attempt=0
             local raw="${output}.raw" err="${output}.err" failure_kind="api_error"
             while [ "$attempt" -le 3 ]; do
+              last_attempt="$attempt"
               if gh api --paginate "$endpoint" > "$raw" 2> "$err"; then
                 if jq -es 'length > 0 and all(.[]; type == "array")' "$raw" >/dev/null 2>&1; then
                   jq -s 'add' "$raw" > "$output"
@@ -480,14 +481,19 @@ jobs:
                 --stderr-file "$err" --endpoint "$endpoint_class" \
                 --attempt "$attempt" --failure-kind "$failure_kind")"
               echo "::warning::GitHub pagination $diagnostic"
+              case "$diagnostic" in
+                *"reason=auth_or_permission_denied"*|*"reason=invalid_json"*)
+                  break
+                  ;;
+              esac
               if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 2))"; fi
               attempt=$((attempt + 1))
             done
             diagnostic="$(python -m scripts.github_pagination_diagnostics \
               --stderr-file "$err" --endpoint "$endpoint_class" \
-              --attempt 3 --failure-kind "$failure_kind")"
+              --attempt "$last_attempt" --failure-kind "$failure_kind")"
             rm -f "$raw" "$err"
-            echo "::error::GitHub pagination blocked after 3 attempts: $diagnostic"
+            echo "::error::GitHub pagination blocked after $last_attempt attempt(s): $diagnostic"
             return 1
           }
           fetch_paginated_json "repos/${GITHUB_REPOSITORY}/issues?state=all&per_page=100" /tmp/autonomous-loop-all-issues.json issues
