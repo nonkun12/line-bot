@@ -637,19 +637,30 @@ jobs:
             # The normal worker always runs tests inside this verified sandbox.
             # A failed probe must therefore remove every task from the effective
             # queue, including already-approved deterministic catalog tasks.
-            python - "$POLICY_QUEUE" <<'PY'
+            python - "$POLICY_QUEUE" "$POLICY_REPORT" <<'PY'
           import json
           import sys
           from pathlib import Path
 
-          path = Path(sys.argv[1])
-          queue = json.loads(path.read_text(encoding="utf-8"))
+          queue_path, report_path = map(Path, sys.argv[1:])
+          queue = json.loads(queue_path.read_text(encoding="utf-8"))
           if not isinstance(queue, dict) or not isinstance(queue.get("tasks"), list):
               raise SystemExit("policy queue invalid; refusing unsandboxed execution")
+          had_tasks = bool(queue["tasks"])
           queue["tasks"] = []
-          path.write_text(json.dumps(queue, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+          queue_path.write_text(json.dumps(queue, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          report = {
+              "version": 1,
+              "policy_version": "test-only-append-v1",
+              "status": "POLICY_SKIPPED",
+              "reason": "sandbox_not_provisioned",
+              "execution_queue_cleared": had_tasks,
+              "persistent_catalog_modified": False,
+              "durable_state_modified": False,
+              "held_tasks_resumed": False,
+          }
+          report_path.write_text(json.dumps(report, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
           PY
-            printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_SKIPPED","reason":"%s","execution_queue_cleared":true,"persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' "$reason" > "$POLICY_REPORT"
           # Model-dependent admission is allowed only when the existing free router key is present.
           elif [ -z "${OPENROUTER_API_KEY:-}" ]; then
             reason=model_provider_unavailable
@@ -822,7 +833,7 @@ jobs:
           if not isinstance(queue, dict) or not isinstance(queue.get("tasks"), list):
               raise SystemExit("effective queue invalid; refusing unsandboxed execution")
           queue["tasks"] = []
-          path.write_text(json.dumps(queue, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+          path.write_text(json.dumps(queue, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
           PY
               then
                 echo "::error::Sandbox unavailable and effective queue could not be cleared."
