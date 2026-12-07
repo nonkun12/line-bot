@@ -634,7 +634,22 @@ jobs:
           # Static AST checks are defense-in-depth, not an execution boundary.
           if [ "${AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY:-false}" != "true" ]; then
             reason=sandbox_not_provisioned
-            printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_SKIPPED","reason":"%s","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' "$reason" > "$POLICY_REPORT"
+            # The normal worker always runs tests inside this verified sandbox.
+            # A failed probe must therefore remove every task from the effective
+            # queue, including already-approved deterministic catalog tasks.
+            python - "$POLICY_QUEUE" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          queue = json.loads(path.read_text(encoding="utf-8"))
+          if not isinstance(queue, dict) or not isinstance(queue.get("tasks"), list):
+              raise SystemExit("policy queue invalid; refusing unsandboxed execution")
+          queue["tasks"] = []
+          path.write_text(json.dumps(queue, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+          PY
+            printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_SKIPPED","reason":"%s","execution_queue_cleared":true,"persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' "$reason" > "$POLICY_REPORT"
           # Model-dependent admission is allowed only when the existing free router key is present.
           elif [ -z "${OPENROUTER_API_KEY:-}" ]; then
             reason=model_provider_unavailable
@@ -792,6 +807,29 @@ jobs:
           if [ "$TRIGGER_MODE" = "obsidian_incident" ]; then
             python scripts/run_minimal_autonomous_loop.py "${loop_args[@]}"
           else
+            # Defense in depth: do not trust the earlier admission step alone.
+            # If namespace isolation is unavailable, clear the effective queue
+            # immediately before the task runner is invoked.
+            if [ "${AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY:-false}" != "true" ]; then
+              queue_path="${AUTONOMOUS_LOOP_TASK_QUEUE:-/tmp/autonomous-loop-policy-runtime-queue.json}"
+              if ! python - "$queue_path" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          queue = json.loads(path.read_text(encoding="utf-8"))
+          if not isinstance(queue, dict) or not isinstance(queue.get("tasks"), list):
+              raise SystemExit("effective queue invalid; refusing unsandboxed execution")
+          queue["tasks"] = []
+          path.write_text(json.dumps(queue, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+          PY
+              then
+                echo "::error::Sandbox unavailable and effective queue could not be cleared."
+                exit 1
+              fi
+              echo "::warning::Sandbox unavailable; effective task queue cleared. No task will run."
+            fi
             PYTHONPATH=. python scripts/goal_runtime_bridge.py \
               --catalog "${AUTONOMOUS_LOOP_TASK_CATALOG:-.github/autonomous-loop-task-catalog.json}" \
               --state /tmp/autonomous-loop-state.json \
@@ -2022,7 +2060,21 @@ jobs:
           if (queue_empty or held_queue) and not statuses:
               statuses = ["NOT_RUN"]
           try:
-              if os.getenv("QUEUE_PROGRESS_INVALID", "").lower() == "true":
+              policy_path = Path("/tmp/autonomous-loop-policy-admission.json")
+              policy = {}
+              if policy_path.is_file():
+                  try:
+                      policy = json.loads(policy_path.read_text(encoding="utf-8"))
+                  except (OSError, ValueError):
+                      policy = {}
+              sandbox_blocked = (
+                  policy.get("status") == "POLICY_SKIPPED"
+                  and policy.get("reason") == "sandbox_not_provisioned"
+                  and policy.get("execution_queue_cleared") is True
+              )
+              if sandbox_blocked:
+                  outcome, reason = "BLOCKED", "sandbox_not_provisioned"
+              elif os.getenv("QUEUE_PROGRESS_INVALID", "").lower() == "true":
                   outcome, reason = "BLOCKED", "queue_progress_evidence_invalid"
               else:
                   outcome, reason = classify_final_outcome(
@@ -2090,6 +2142,8 @@ jobs:
             echo "### Task別結果"
             if [ "$result" = "NOT_RUN" ]; then
               echo "(NOT_RUN: タスクは1件も実行されていません。理由: ${result_reason}。キューは ${queue_completed}/${queue_total} で、未完了Taskがありません。タスクの補充が必要です。)"
+            elif [ "$result" = "BLOCKED" ] && [ "$result_reason" = "sandbox_not_provisioned" ]; then
+              echo "(BLOCKED: サンドボックス未準備のため実行キューを空にし、タスクは実行していません。)"
             elif [ "$result" = "BLOCKED" ] && [ -f /tmp/autonomous-loop-held-tasks ]; then
               blocked_detail="$(cat /tmp/autonomous-loop-held-tasks)"
               echo "(BLOCKED: 実行可能Taskがありません。分類: ${blocked_detail}。保留・レビュー待ちは自動解除せず、人による確認が必要です。)"
