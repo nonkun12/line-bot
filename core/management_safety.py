@@ -184,6 +184,25 @@ def evaluate_management_gate(request: ManagementGateInput) -> ManagementGateResu
     human_review_reasons: list[str] = []
 
     plan = request.plan
+    integer_fields = {
+        "max_files": plan.max_files,
+        "max_changes": plan.max_changes,
+        "budget_calls": plan.budget_calls,
+        "budget_units": plan.budget_units,
+        "ttl_seconds": plan.ttl_seconds,
+        "delegation_depth": plan.delegation_depth,
+        "retries": plan.retries,
+        "changed_files": request.changed_files,
+        "changed_lines": request.changed_lines,
+        "now_epoch": request.now_epoch,
+        "approval_expires_at": request.approval_expires_at,
+    }
+    integers_valid = all(type(value) is int for value in integer_fields.values())
+    if not integers_valid:
+        invalid_fields = sorted(
+            name for name, value in integer_fields.items() if type(value) is not int
+        )
+        reasons.append("numeric fields must be integers: " + ", ".join(invalid_fields))
     if plan.origin != "trusted":
         human_review_reasons.append("task origin is not trusted")
     if plan.tainted:
@@ -198,18 +217,19 @@ def evaluate_management_gate(request: ManagementGateInput) -> ManagementGateResu
     if not plan.rollback_plan.strip() or not request.rollback_verified:
         reasons.append("rollback is not verified")
 
-    if plan.max_files < 1 or plan.max_changes < 1:
-        reasons.append("plan change bounds are invalid")
-    if plan.budget_calls < 1 or plan.budget_calls > MAX_BUDGET_CALLS:
-        reasons.append("budget call bound is outside hard limit")
-    if plan.budget_units < 1 or plan.budget_units > MAX_BUDGET_UNITS:
-        reasons.append("budget unit bound is outside hard limit")
-    if plan.ttl_seconds < 1 or plan.ttl_seconds > MAX_TTL_SECONDS:
-        reasons.append("task TTL is outside hard limit")
-    if plan.delegation_depth < 0 or plan.delegation_depth > MAX_DELEGATION_DEPTH:
-        reasons.append("delegation depth exceeds hard limit")
-    if plan.retries < 0 or plan.retries > MAX_RETRIES:
-        reasons.append("retry count exceeds hard limit")
+    if integers_valid:
+        if plan.max_files < 1 or plan.max_changes < 1:
+            reasons.append("plan change bounds are invalid")
+        if plan.budget_calls < 1 or plan.budget_calls > MAX_BUDGET_CALLS:
+            reasons.append("budget call bound is outside hard limit")
+        if plan.budget_units < 1 or plan.budget_units > MAX_BUDGET_UNITS:
+            reasons.append("budget unit bound is outside hard limit")
+        if plan.ttl_seconds < 1 or plan.ttl_seconds > MAX_TTL_SECONDS:
+            reasons.append("task TTL is outside hard limit")
+        if plan.delegation_depth < 0 or plan.delegation_depth > MAX_DELEGATION_DEPTH:
+            reasons.append("delegation depth exceeds hard limit")
+        if plan.retries < 0 or plan.retries > MAX_RETRIES:
+            reasons.append("retry count exceeds hard limit")
 
     normalized_scope = tuple(_normalize(path) for path in plan.scope_paths)
     normalized_expected = tuple(_normalize(path) for path in plan.expected_changed_paths)
@@ -231,14 +251,15 @@ def evaluate_management_gate(request: ManagementGateInput) -> ManagementGateResu
     if plan.expected_diff_hash is not None and request.diff_hash != plan.expected_diff_hash:
         reasons.append("actual diff hash does not match the planned diff hash")
 
-    if request.changed_files < 0 or request.changed_lines < 0:
-        reasons.append("negative diff statistics are invalid")
-    if request.changed_files > plan.max_files:
-        reasons.append("changed file count exceeds approved bound")
-    if request.changed_lines > plan.max_changes:
-        reasons.append("changed line count exceeds approved bound")
-    if request.changed_files != len(normalized_changed):
-        reasons.append("changed file count does not match changed path list")
+    if integers_valid:
+        if request.changed_files < 0 or request.changed_lines < 0:
+            reasons.append("negative diff statistics are invalid")
+        if request.changed_files > plan.max_files:
+            reasons.append("changed file count exceeds approved bound")
+        if request.changed_lines > plan.max_changes:
+            reasons.append("changed line count exceeds approved bound")
+        if request.changed_files != len(normalized_changed):
+            reasons.append("changed file count does not match changed path list")
 
     if not request.base_sha or request.base_sha != request.expected_base_sha:
         reasons.append("base SHA is not the approved base")
@@ -247,7 +268,10 @@ def evaluate_management_gate(request: ManagementGateInput) -> ManagementGateResu
     if not request.diff_hash:
         reasons.append("diff hash is missing")
 
-    if request.now_epoch <= 0 or request.approval_expires_at <= request.now_epoch:
+    if integers_valid and (
+        request.now_epoch <= 0
+        or request.approval_expires_at <= request.now_epoch
+    ):
         reasons.append("approval is expired or missing")
     if request.policy_version != request.current_policy_version:
         reasons.append("policy version is stale")
