@@ -90,7 +90,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
 
     def test_valid_state_provenance_passes_but_never_dispatches(self):
         report = self.evaluate()
-        self.assertEqual(report["schedule_expression"], "18,48 * * * * (UTC)")
+        self.assertEqual(report["schedule_expression"], "19,49 * * * * (UTC)")
         self.assertEqual(report["status"], "PASS")
         self.assertIs(report["dispatch_allowed"], False)
         self.assertEqual(report["checks"]["state_provenance"]["status"], "PASS")
@@ -407,7 +407,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
     def test_schedule_slot_checker_marks_current_slot_pending_but_history_blocked(self):
         report = evaluate_schedule_slots([], "2026-11-26T08:20:00Z")
         self.assertEqual(report["status"], "BLOCKED")
-        self.assertIn("2026-11-26T08:18:00+00:00", report["pending_slots"])
+        self.assertIn("2026-11-26T08:19:00+00:00", report["pending_slots"])
         self.assertTrue(report["missing_slots"])
 
     def test_missing_or_invalid_workflow_id_blocks(self):
