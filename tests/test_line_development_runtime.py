@@ -1550,6 +1550,21 @@ def test_unknown_goal_status_task_plan_is_bounded_and_test_only(monkeypatch, tmp
     assert runtime.worker.validate_plan(plan, chosen) == (True, chosen)
 
 
+def test_provider_block_reason_allows_only_runner_local_lfm3_for_distributed_loop(monkeypatch):
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "ollama")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
+    assert runtime._provider_block_reason("review-coverage-gap-4f1b715515") is None
+
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://example.com:11434")
+    assert runtime._provider_block_reason("review-coverage-gap-4f1b715515") == "distributed_loop_ollama_configuration_not_allowed"
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "unapproved-model")
+    assert runtime._provider_block_reason("review-coverage-gap-4f1b715515") == "distributed_loop_ollama_configuration_not_allowed"
+
+
 def test_provider_block_reason_rejects_model_task_without_free_provider(monkeypatch):
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "manual")
     monkeypatch.delenv("RSI_MODEL_PROVIDER", raising=False)
