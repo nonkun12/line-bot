@@ -27,7 +27,9 @@ def test_interrupted_running_task_returns_to_pending_not_success(tmp_path):
     queue = PendingQueue(tmp_path / "queue.db")
     task_id = queue.enqueue("continue later")
     assert queue.approve(task_id)
-    assert queue.claim_next() is not None
+    claimed = queue.claim_next()
+    assert claimed is not None
+    assert claimed.claim_token
     assert queue.recover_running(task_id)
 
     recovered = queue.get(task_id)
@@ -41,5 +43,46 @@ def test_terminal_state_cannot_be_finished_twice(tmp_path):
     task_id = queue.enqueue("one shot")
     assert queue.approve(task_id)
     assert queue.claim_next() is not None
-    assert queue.finish(task_id, status="FAILED", error="test")
-    assert not queue.finish(task_id, status="PASS", result="late")
+    claimed = queue.claim_next()
+    assert claimed is not None
+    assert queue.finish(task_id, status="FAILED", error="test", claim_token=claimed.claim_token)
+    assert not queue.finish(task_id, status="PASS", result="late", claim_token=claimed.claim_token)
+
+
+
+def test_stale_worker_cannot_finish_after_task_is_reclaimed(tmp_path):
+    queue = PendingQueue(tmp_path / "queue.db")
+    task_id = queue.enqueue("fenced worker")
+    assert queue.approve(task_id)
+
+    first_claim = queue.claim_next()
+    assert first_claim is not None
+    assert first_claim.claim_token
+
+    assert queue.recover_running(task_id)
+    second_claim = queue.claim_next()
+    assert second_claim is not None
+    assert second_claim.claim_token
+    assert second_claim.claim_token != first_claim.claim_token
+
+    assert not queue.finish(
+        task_id, status="PASS", result="stale result",
+        claim_token=first_claim.claim_token,
+    )
+    assert queue.get(task_id).status == "RUNNING"
+    assert queue.finish(
+        task_id, status="PASS", result="current result",
+        claim_token=second_claim.claim_token,
+    )
+    assert queue.get(task_id).result == "current result"
+
+
+def test_finish_requires_claim_token(tmp_path):
+    queue = PendingQueue(tmp_path / "queue.db")
+    task_id = queue.enqueue("token required")
+    assert queue.approve(task_id)
+    assert queue.claim_next() is not None
+
+    import pytest
+    with pytest.raises(TypeError):
+        queue.finish(task_id, status="PASS")
