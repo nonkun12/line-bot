@@ -148,8 +148,8 @@ jobs:
               owner_confirmed=os.environ.get("FREE_ONLY_BILLING_GUARD_CONFIRMED", ""),
           )
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"dispatch={decision['dispatch']}\\n")
-              output.write(f"decision={decision['decision']}\\n")
+              output.write(f"dispatch={decision['dispatch']}\n")
+              output.write(f"decision={decision['decision']}\n")
           if decision["dispatch"] != "true":
               print("::warning::Free-only billing guard is not satisfied; refusing scheduled dispatch.")
           print(f"Free-only billing decision: {decision['decision']}")
