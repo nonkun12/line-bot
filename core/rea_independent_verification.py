@@ -72,7 +72,7 @@ def evaluate_independent_verification_receipt(
 
     if not isinstance(receipt, dict):
         return _unknown("verification_receipt_missing")
-    if receipt.get("schema_version") != 1:
+    if type(receipt.get("schema_version")) is not int or receipt.get("schema_version") not in {1, 2}:
         return _unknown("verification_receipt_schema_mismatch")
     if receipt.get("run_id") != run_metadata.get("id"):
         return _unknown("verification_receipt_run_id_mismatch")
