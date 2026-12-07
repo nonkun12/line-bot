@@ -40,6 +40,30 @@ MAX_TRANSIENT_TASK_RETRIES = 2
 TRANSIENT_RETRY_DELAYS_SECONDS = (2, 5)
 
 
+def recovery_halt_log_marker(task_id: str, result: dict[str, object]) -> str | None:
+    """Return a task/fingerprint-bound log marker only for a persisted human HOLD."""
+    if not isinstance(task_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", task_id):
+        return None
+    if not isinstance(result, dict) or result.get("status") not in {"FAIL", "TIMEOUT"}:
+        return None
+    outcome = result.get("recovery_ai")
+    decision = outcome.get("decision") if isinstance(outcome, dict) else None
+    if (
+        not isinstance(outcome, dict)
+        or outcome.get("recorded") is not True
+        or outcome.get("status") != result.get("status")
+        or not isinstance(decision, dict)
+        or decision.get("action") != "HOLD"
+        or decision.get("task_id") != task_id
+        or decision.get("requires_human") is not True
+    ):
+        return None
+    fingerprint = decision.get("fingerprint")
+    if not isinstance(fingerprint, str) or not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
+        return None
+    return f"MINIMAL_LOOP:HALT task={task_id} fingerprint={fingerprint}"
+
+
 def run_lfm3_shadow_advisory(env: dict[str, str], audit_dir: Path) -> dict[str, object] | None:
     """Optionally run local LFM3 as non-authoritative advice; never gates task execution."""
     if env.get("RSI_LFM3_SHADOW_ENABLED") != "1" or env.get("GITHUB_ACTIONS", "").casefold() == "true":
@@ -1742,6 +1766,10 @@ def main() -> int:
                 "recorded": False,
                 "reason": "state_persistence_failed",
             }
+
+        halt_marker = recovery_halt_log_marker(str(task["id"]), result)
+        if halt_marker:
+            print(halt_marker, flush=True)
 
         # Recovery AI may request exactly one repair. Dispatch only when the
         # versioned catalog separately approves repair; hosted Actions cannot
