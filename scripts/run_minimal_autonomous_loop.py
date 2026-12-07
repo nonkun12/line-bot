@@ -521,6 +521,15 @@ def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
             or report.get("local_model_name") != "lfm3:1.7b-qad-q4_0"
         ):
             raise ValueError("run_local_policy_provider_required")
+        # Register only the exact appended test-only task after all report,
+        # catalog digest, target allowlist, and local inference checks pass.
+        definitions[task_id] = {
+            "id": task_id,
+            "instruction": queued_instruction,
+            "allowed_paths": list(allowed_paths),
+            "execution_approved": True,
+            "repair_approved": False,
+        }
     return list(definitions.values())
 
 
