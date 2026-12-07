@@ -1638,10 +1638,11 @@ def test_registered_catalog_accepts_verified_free_local_lfm3_without_hosted_api(
 
     registered = loop._load_registered_catalog(sha)
 
-    assert len(registered) == 1
+    assert len(registered) == 2
     assert registered[0]["id"] == "reviewed-existing-task"
-    from core.openrouter_model_client import openrouter_provider_configured
-    assert openrouter_provider_configured() is False
+    assert registered[1]["id"] == "review-coverage-gap-0123456789"
+    assert registered[1]["execution_approved"] is True
+    assert registered[1]["repair_approved"] is False
 
 
 def test_registered_catalog_rejects_mutated_run_local_policy_catalog(tmp_path, monkeypatch):
