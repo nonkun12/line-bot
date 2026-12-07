@@ -548,3 +548,43 @@ def test_inflight_goal_blocks_empty_authorized_queue_for_reconciliation(tmp_path
     assert bridge.run(args) == 80
     assert not results.exists()
     assert not args.goal_state_output.exists()
+
+
+def test_goal_resume_cannot_bypass_recovery_ai_hold(tmp_path, monkeypatch):
+    queue, catalog, state, results, stop = _inputs(tmp_path)
+    recovery_state = tmp_path / "recovery-ai-state.json"
+    recovery_state.write_text(json.dumps({
+        "schema_version": 1,
+        "checkpoint": None,
+        "state_updated_at": "2026-12-07T00:00:00+00:00",
+        "tasks": {
+            "approved-test-task": {
+                "held": True,
+                "resume_requires_review": False,
+                "hold_category": "test_regression",
+                "hold_reason": "repair_budget_exhausted",
+            }
+        },
+    }), encoding="utf-8")
+    monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_QUEUE", str(queue))
+    monkeypatch.setenv("GOAL_RESUME_TASK_ID", "approved-test-task")
+    monkeypatch.setattr(bridge, "ROOT", tmp_path)
+
+    def unexpected_child(*args, **kwargs):
+        raise AssertionError("Recovery AI HOLD must block before child execution")
+
+    monkeypatch.setattr(bridge.subprocess, "run", unexpected_child)
+    args = SimpleNamespace(
+        catalog=catalog,
+        state=state,
+        results=results,
+        stop_file=stop,
+        goal_state_output=tmp_path / "goal-pending.json",
+        max_tasks=1,
+    )
+
+    assert bridge.run(args) == 80
+    assert not args.goal_state_output.exists()
+    row = json.loads(results.read_text(encoding="utf-8").splitlines()[-1])
+    assert row["status"] == "BLOCKED"
+    assert row["failure_reason"] == "goal_bridge_recovery_hold_requires_explicit_review"
