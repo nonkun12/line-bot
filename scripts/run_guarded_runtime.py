@@ -147,6 +147,12 @@ def _verify_catalog_execution_approval(start_sha: str, instruction: str) -> dict
         "task_id": task_id,
         "base_sha": start_sha,
     }
+    # Catalog preapproval is not a global execution switch. Require an explicit
+    # repository-level opt-in before any scheduled/catalog-authorized task can run.
+    # Missing or malformed configuration remains fail-closed.
+    if os.environ.get("AUTONOMOUS_LOOP_EXECUTION_ENABLED", "").strip().casefold() != "true":
+        return blocked
+
     event_name = os.environ.get("GITHUB_EVENT_NAME", "")
     actor = os.environ.get("GITHUB_ACTOR", "")
     if event_name == "schedule":

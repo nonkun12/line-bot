@@ -43,3 +43,42 @@ def test_exact_task_comment_dispatch_is_bounded_and_preserves_task_identity():
     assert r"^/distributed-loop[[:space:]]task_id=([a-z0-9][a-z0-9._-]{2,99})$" in text
     assert 'SELECTED_TASK_ID="${BASH_REMATCH[1]}"' in text
     assert 'refill_args+=(--task-id "$SELECTED_TASK_ID")' in text
+
+def test_queue_progress_preflight_diagnostic_uses_real_newline_for_grep():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    start = text.index('if [ -n "$progress_preflight_diagnostic" ]; then')
+    end = text.index("progress_exit=2", start)
+    step = text[start:end]
+    assert "printf '%s\\n'" in step
+    assert "printf '%s\\\\n'" not in step
+
+
+
+def test_catalog_execution_opt_in_is_explicit_and_defaults_disabled():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert "AUTONOMOUS_LOOP_EXECUTION_ENABLED: ${{ vars.AUTONOMOUS_LOOP_EXECUTION_ENABLED || 'false' }}" in text
+
+
+def test_rea_pr_verification_uses_trusted_base_workflow_and_scanner():
+    rea = ROOT / ".github" / "workflows" / "rea-independent-verification.yml"
+    text = rea.read_text(encoding="utf-8")
+    assert "pull_request_target:" in text
+    assert "permissions:\n  contents: read" in text
+    assert "  tests:" in text and "  rea:" in text
+    assert "needs: [tests]" in text
+    assert "ref: ${{ github.event.repository.default_branch }}" in text
+    assert 'git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"' in text
+    assert "from scripts.rea_readonly_scanner import scan_commit_diff" in text
+    assert "execution_authorized\": False" in text
+    assert "merge_deploy_authorized\": False" in text
+
+
+def test_rea_pr_scan_is_read_only_and_does_not_execute_pr_code():
+    rea = ROOT / ".github" / "workflows" / "rea-independent-verification.yml"
+    text = rea.read_text(encoding="utf-8")
+    trusted_job = text.split("  rea:\n", 1)[1]
+    assert "persist-credentials: true" in trusted_job
+    assert "python -m pytest" not in trusted_job
+    assert "AUTO_APPLY_PATCH" not in trusted_job or "'false'" in trusted_job
+    assert "scan_commit_diff(" in trusted_job
+    assert "pull_request_target" in text
