@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from core.obsidian import ObsidianVault
-from scripts.obsidian_mac_bridge import BridgeFailure, _validate_server_url, execute_local_job, run_bridge
+from scripts.obsidian_mac_bridge import BridgeFailure, _local_failure_diagnostic, _validate_server_url, execute_local_job, run_bridge
 
 
 def test_server_url_validation_allows_https_and_loopback_http():
@@ -158,6 +158,32 @@ def test_run_bridge_classifies_local_write_failure_without_sensitive_details(tmp
     assert completion_data["diagnostic_category"] == "vault_write_failed"
     assert completion_data["diagnostic_detail"] == "PermissionError"
 
+
+
+def test_write_job_rejection_is_not_misreported_as_filesystem_failure():
+    job = {
+        "id": 3,
+        "user_id": "U1",
+        "message": "Obsidianに保存 notes/safe.md: content",
+    }
+    category, reason = _local_failure_diagnostic(
+        job, {"success": False, "reason": "operation_rejected"}
+    )
+    assert category == "local_job_rejected"
+    assert reason == "operation_rejected"
+
+
+def test_write_job_filesystem_error_is_classified_precisely():
+    job = {
+        "id": 4,
+        "user_id": "U1",
+        "message": "Obsidianに保存 notes/safe.md: content",
+    }
+    category, reason = _local_failure_diagnostic(
+        job, {"success": False, "reason": "filesystem_error"}
+    )
+    assert category == "vault_write_failed"
+    assert reason == "filesystem_error"
 
 def test_execute_local_job_uses_the_guarded_agent(tmp_path, monkeypatch):
     vault = tmp_path / "vault"
