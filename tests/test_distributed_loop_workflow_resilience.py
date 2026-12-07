@@ -63,7 +63,7 @@ def test_rea_pr_verification_uses_trusted_base_workflow_and_scanner():
     rea = ROOT / ".github" / "workflows" / "rea-independent-verification.yml"
     text = rea.read_text(encoding="utf-8")
     assert "pull_request_target:" in text
-    assert "permissions:\n  contents: read" in text
+    assert "permissions:\n  actions: read\n  contents: read" in text
     assert "  tests:" in text and "  rea:" in text
     assert "needs: [tests]" in text
     assert "ref: ${{ github.event.repository.default_branch }}" in text

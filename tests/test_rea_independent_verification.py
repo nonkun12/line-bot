@@ -4,6 +4,7 @@ from core.rea_independent_verification import (
     WORKFLOW_PATH,
     evaluate_independent_verification_receipt,
 )
+from scripts.rea_candidate_dispatch_identity import resolve_candidate_dispatch_base
 
 SHA = "a" * 40
 BASE = "b" * 40
@@ -165,3 +166,85 @@ def test_receipt_run_id_and_pr_base_sha_are_bound_to_trusted_run():
     assert evaluate_independent_verification_receipt(
         receipt(base_sha="c" * 40), run(), expected_sha=SHA
     )["tests"] == "UNKNOWN"
+
+
+
+def candidate_source_run(**overrides):
+    value = {
+        "id": 456,
+        "status": "in_progress",
+        "conclusion": None,
+        "repository": {"full_name": "nonkun12/line-bot"},
+        "path": ".github/workflows/distributed-autonomous-loop.yml",
+        "event": "workflow_dispatch",
+        "head_branch": "main",
+        "head_sha": BASE,
+    }
+    value.update(overrides)
+    return value
+
+
+def test_candidate_dispatch_binds_numeric_branch_to_active_loop_run_and_parent_sha():
+    assert resolve_candidate_dispatch_base(
+        candidate_source_run(),
+        repository="nonkun12/line-bot",
+        branch="rea-candidate/456",
+        candidate_sha=SHA,
+        parent_sha=BASE,
+    ) == BASE
+
+
+def test_candidate_dispatch_accepts_completed_successful_source_run():
+    metadata = candidate_source_run(status="completed", conclusion="success")
+    assert resolve_candidate_dispatch_base(
+        metadata,
+        repository="nonkun12/line-bot",
+        branch="rea-candidate/456",
+        candidate_sha=SHA,
+        parent_sha=BASE,
+    ) == BASE
+
+
+def test_candidate_dispatch_rejects_wrong_source_run_identity_or_workflow():
+    cases = [
+        candidate_source_run(id=457),
+        candidate_source_run(repository={"full_name": "attacker/repo"}),
+        candidate_source_run(path="attacker.yml"),
+        candidate_source_run(head_branch="feature/untrusted"),
+        candidate_source_run(event="push"),
+        candidate_source_run(status="queued"),
+        candidate_source_run(status="completed", conclusion="failure"),
+    ]
+    for metadata in cases:
+        try:
+            resolve_candidate_dispatch_base(
+                metadata,
+                repository="nonkun12/line-bot",
+                branch="rea-candidate/456",
+                candidate_sha=SHA,
+                parent_sha=BASE,
+            )
+        except ValueError:
+            continue
+        raise AssertionError("untrusted source run metadata was accepted")
+
+
+def test_candidate_dispatch_rejects_branch_and_sha_mismatches():
+    cases = [
+        ("rea-candidate/0456", SHA, BASE),
+        ("rea-candidate/not-a-run", SHA, BASE),
+        ("rea-candidate/456", "not-a-sha", BASE),
+        ("rea-candidate/456", SHA, "c" * 40),
+    ]
+    for branch, candidate_sha, parent_sha in cases:
+        try:
+            resolve_candidate_dispatch_base(
+                candidate_source_run(),
+                repository="nonkun12/line-bot",
+                branch=branch,
+                candidate_sha=candidate_sha,
+                parent_sha=parent_sha,
+            )
+        except ValueError:
+            continue
+        raise AssertionError("mismatched candidate identity was accepted")
