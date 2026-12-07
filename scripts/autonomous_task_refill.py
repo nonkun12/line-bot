@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 from collections import Counter
 from pathlib import Path
@@ -110,6 +111,21 @@ def _is_model_free_task(task: dict, deterministic_targets: dict[str, str] | None
         return False
     paths = task["allowed_paths"]
     return len(paths) == 1 and deterministic_targets.get(task_id) == paths[0]
+
+
+def _runner_local_lfm3_available() -> bool:
+    """Permit model-required catalog tasks only on the verified runner-local LFM3 lane."""
+    return (
+        os.environ.get("RSI_MODEL_PROVIDER", "").strip().lower() == "ollama"
+        and os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower() == "distributed-loop"
+        and os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "").strip() == "lfm3:1.7b-qad-q4_0"
+        and os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "").strip() == "http://127.0.0.1:11434"
+        and os.environ.get("RSI_LOCAL_MODEL_PROTOCOL", "").strip().lower() == "ollama"
+    )
+
+
+def _is_executable_task(task: dict, deterministic_targets: dict[str, str] | None) -> bool:
+    return _is_model_free_task(task, deterministic_targets) or _runner_local_lfm3_available()
 
 
 
@@ -291,11 +307,11 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
     skipped_goal_blocked_ids = sorted(original_ids.intersection(goal_blocked_ids))
     skipped_model_free_existing = sorted(
         task["id"] for task in normalized_existing
-        if task["execution_approved"] and not _is_model_free_task(task, deterministic_targets)
+        if task["execution_approved"] and not _is_executable_task(task, deterministic_targets)
     )
     eligible_existing = [
         task for task in eligible_existing
-        if _is_model_free_task(task, deterministic_targets)
+        if _is_executable_task(task, deterministic_targets)
     ]
     priority_scores, history_counts = _history_priority(history_path, catalog_ids)
     eligible_additions = [
@@ -304,7 +320,7 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
         and task["id"] not in completed_ids
         and task["id"] not in ineligible_ids
         and task["execution_approved"]
-        and _is_model_free_task(task, deterministic_targets)
+        and _is_executable_task(task, deterministic_targets)
     ]
     # Stable sort: recurring failures first; ties preserve reviewed catalog order.
     catalog_order = {task["id"]: index for index, task in enumerate(normalized_catalog)}
