@@ -70,6 +70,10 @@ def validate_state(state: Any) -> dict:
         approval_id = task.get("approval_id")
         if not isinstance(approval_id, str) or not approval_id:
             raise QueueTransitionError("queue_task_approval_invalid")
+        instruction_sha256 = task.get("instruction_sha256")
+        if (not isinstance(instruction_sha256, str) or len(instruction_sha256) != 64
+                or any(char not in "0123456789abcdef" for char in instruction_sha256)):
+            raise QueueTransitionError("queue_task_instruction_digest_invalid")
         if task["status"] == "claimed":
             claimed.append(task_id)
     lease = state["active_lease"]
