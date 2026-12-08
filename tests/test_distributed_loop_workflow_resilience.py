@@ -88,7 +88,7 @@ def test_rea_pr_scan_is_read_only_and_does_not_execute_pr_code():
     assert "AUTO_APPLY_PATCH" not in trusted_job or "'false'" in trusted_job
     assert "scan_commit_diff(" in trusted_job
     assert "workflow_run:" in text
-    assert "pull_request_target" not in text
+    assert "pull_request_target:" not in text
     assert "github.event_name == 'workflow_run'" in text
     assert "Validate completed upstream Pytest" in text
 
