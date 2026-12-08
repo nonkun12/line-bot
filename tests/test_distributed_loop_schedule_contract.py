@@ -101,7 +101,7 @@ def test_orca_and_rea_handoffs_are_aligned_between_main_loop_and_v3():
     assert observer in main
     assert observer in scheduler
     assert "scripts/rea_verification_wait.py" in main
-    assert "scripts/rea_finalization_guard" in main
+    assert "python -m scripts.rea_finalization_guard" in main
     assert '"rea_handoff_status": "PENDING_CHILD_LOOP"' in scheduler
     assert '"rea_evidence_status": "PENDING_CHILD_LOOP"' in scheduler
     for flag in ("execution_authorized", "patch_authorized", "hold_clear_authorized", "merge_deploy_authorized"):
