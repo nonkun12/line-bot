@@ -94,6 +94,21 @@ def test_loop_v3_scheduler_is_the_only_active_30_minute_dispatcher():
     assert "scheduler-decision-${{ github.run_id }}" in text
 
 
+def test_orca_and_rea_handoffs_are_aligned_between_main_loop_and_v3():
+    main = WORKFLOW.read_text(encoding="utf-8")
+    scheduler = (ROOT / ".github" / "workflows" / "distributed-loop-v3-30m-scheduler.yml").read_text(encoding="utf-8")
+    observer = "python scripts/orca_github_phase1_observer.py"
+    assert observer in main
+    assert observer in scheduler
+    assert "scripts/rea_verification_wait.py" in main
+    assert "scripts/rea_finalization_guard" in main
+    assert '"rea_handoff_status": "PENDING_CHILD_LOOP"' in scheduler
+    assert '"rea_evidence_status": "PENDING_CHILD_LOOP"' in scheduler
+    for flag in ("execution_authorized", "patch_authorized", "hold_clear_authorized", "merge_deploy_authorized"):
+        assert f'"{flag}": False' in scheduler
+    assert '"execution_enabled": False' in scheduler
+    assert "not a dispatch gate" in scheduler
+
 def test_read_only_monitor_collects_v3_scheduler_runs():
     monitor = ROOT / ".github" / "workflows" / "distributed-loop-monitor.yml"
     text = monitor.read_text(encoding="utf-8")
