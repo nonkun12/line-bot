@@ -33,7 +33,7 @@ concurrency:
 jobs:
   tests:
     name: Validate submitted commit tests
-    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' && format('{0}', github.event.workflow_run.repository.id) == github.repository_id && format('{0}', github.event.workflow_run.pull_requests[0].base.repo.id) == github.repository_id && format('{0}', github.event.workflow_run.pull_requests[0].head.repo.id) == github.repository_id && github.event.workflow_run.pull_requests[0].base.ref == 'main') }}
+    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && format('{0}', github.event.workflow_run.repository.id) == github.repository_id && ((github.event.workflow_run.event == 'pull_request' && format('{0}', github.event.workflow_run.pull_requests[0].base.repo.id) == github.repository_id && format('{0}', github.event.workflow_run.pull_requests[0].head.repo.id) == github.repository_id && github.event.workflow_run.pull_requests[0].base.ref == 'main') || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')) ) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -50,17 +50,24 @@ jobs:
           EXPECTED_REPOSITORY_ID: ${{ github.repository_id }}
           UPSTREAM_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
           UPSTREAM_BASE_REF: ${{ github.event.workflow_run.pull_requests[0].base.ref }}
+          UPSTREAM_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           UPSTREAM_HEAD_REPOSITORY_ID: ${{ github.event.workflow_run.pull_requests[0].head.repo.id }}
           UPSTREAM_BASE_REPOSITORY_ID: ${{ github.event.workflow_run.pull_requests[0].base.repo.id }}
         run: |
           set -euo pipefail
-          test "$UPSTREAM_EVENT" = "pull_request"
           test "$UPSTREAM_CONCLUSION" = "success"
           test "$UPSTREAM_REPOSITORY_ID" = "$EXPECTED_REPOSITORY_ID"
-          [[ "$UPSTREAM_PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
-          test "$UPSTREAM_BASE_REF" = "main"
-          test "$UPSTREAM_HEAD_REPOSITORY_ID" = "$EXPECTED_REPOSITORY_ID"
-          test "$UPSTREAM_BASE_REPOSITORY_ID" = "$EXPECTED_REPOSITORY_ID"
+          if [ "$UPSTREAM_EVENT" = "pull_request" ]; then
+            [[ "$UPSTREAM_PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+            test "$UPSTREAM_BASE_REF" = "main"
+            test "$UPSTREAM_HEAD_REPOSITORY_ID" = "$EXPECTED_REPOSITORY_ID"
+            test "$UPSTREAM_BASE_REPOSITORY_ID" = "$EXPECTED_REPOSITORY_ID"
+          elif [ "$UPSTREAM_EVENT" = "push" ]; then
+            test "$UPSTREAM_HEAD_BRANCH" = "main"
+          else
+            echo "::error::Unsupported upstream Pytest event."
+            exit 1
+          fi
 
       - name: Checkout exact submitted commit
         if: ${{ github.event_name != 'workflow_run' }}
@@ -117,6 +124,7 @@ jobs:
         id: identity
         env:
           EVENT_NAME: ${{ github.event_name }}
+          UPSTREAM_EVENT: ${{ github.event.workflow_run.event }}
           EXPECTED_SHA: ${{ github.event.workflow_run.pull_requests[0].head.sha || github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
           PR_BASE_SHA: ${{ github.event.workflow_run.pull_requests[0].base.sha || github.event.pull_request.base.sha || '' }}
           PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number || github.event.pull_request.number || inputs.pr_number || '' }}
@@ -125,7 +133,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" = "pull_request_target" ] || [ "$EVENT_NAME" = "workflow_run" ]; then
+          if [ "$EVENT_NAME" = "pull_request_target" ] || { [ "$EVENT_NAME" = "workflow_run" ] && [ "$UPSTREAM_EVENT" = "pull_request" ]; }; then
             pr_json="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
             read -r pr_state pr_merged pr_base_ref pr_head_repo pr_head_sha base_sha < <(
               python -c 'import json,sys; p=json.load(sys.stdin); print(p["state"],str(bool(p.get("merged",False))).lower(),p["base"]["ref"],(p.get("head",{}).get("repo") or {}).get("full_name",""),p["head"]["sha"],p["base"]["sha"])' <<< "$pr_json"
@@ -182,6 +190,14 @@ jobs:
               echo "::error::REA dispatch must target a numeric rea-candidate branch or include a valid PR number."
               exit 1
             fi
+          elif [ "$EVENT_NAME" = "workflow_run" ] && [ "$UPSTREAM_EVENT" = "push" ]; then
+            if [ "$HEAD_BRANCH" != "main" ] || ! [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::Post-merge REA requires a trusted main-branch push SHA."
+              exit 1
+            fi
+            actual="$EXPECTED_SHA"
+            git fetch --no-tags origin "$actual"
+            base_sha="$(git rev-parse "$actual^")"
           else
             actual="$EXPECTED_SHA"
             if [[ "$HEAD_BRANCH" == rea-candidate/* ]]; then
