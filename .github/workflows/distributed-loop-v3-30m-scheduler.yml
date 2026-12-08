@@ -35,6 +35,27 @@ jobs:
           ref: main
           persist-credentials: false
 
+      - name: Collect Orca read-only state snapshot
+        id: orca_observer
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ORCA_STATE_BRANCH: orca-state
+          ORCA_STATE_PATH: state/queue.json
+        run: |
+          set -euo pipefail
+          # This is the same observer invoked by the child Loop; it is not a dispatch gate.
+          python scripts/orca_github_phase1_observer.py | tee orca-loop-observation.json
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+          data = json.loads(Path("orca-loop-observation.json").read_text(encoding="utf-8"))
+          state = data.get("state") if isinstance(data.get("state"), dict) else {}
+          print("status=" + str(data.get("observation_status", "BLOCKED")))
+          print("reason=" + str(data.get("reason", "observation_missing")))
+          print("state_ref_sha=" + str(data.get("state_ref_sha") or ""))
+          print("revision=" + str(state.get("revision", "")))
+          print("global_hold=" + str(state.get("global_hold", "UNKNOWN")).lower())
+          PY
       - name: Stop after consecutive scheduler failures
         id: circuit_breaker
         run: |
@@ -253,6 +274,11 @@ jobs:
           KILL_SWITCH_ACTIVE: ${{ steps.kill.outputs.kill_switch_active }}
           DISPATCH_OUTCOME: ${{ steps.dispatch.outcome }}
           CHILD_LOOP_RUN_ID: ${{ steps.dispatch.outputs.child_loop_run_id }}
+          ORCA_OBSERVATION_STATUS: ${{ steps.orca_observer.outputs.status || 'BLOCKED' }}
+          ORCA_OBSERVATION_REASON: ${{ steps.orca_observer.outputs.reason || 'observation_missing' }}
+          ORCA_STATE_REF_SHA: ${{ steps.orca_observer.outputs.state_ref_sha || '' }}
+          ORCA_STATE_REVISION: ${{ steps.orca_observer.outputs.revision || '' }}
+          ORCA_GLOBAL_HOLD: ${{ steps.orca_observer.outputs.global_hold || 'unknown' }}
         run: |
           python - <<'PY'
           import json
@@ -292,6 +318,24 @@ jobs:
               "kill_switch_active": os.environ.get("KILL_SWITCH_ACTIVE") == "true",
               "global_hold_state": os.environ.get("GLOBAL_HOLD_STATE") or ("CLEAR_CONFIGURED_NOT_INDEPENDENTLY_VERIFIED" if os.environ.get("GLOBAL_HOLD_DECISION") == "GLOBAL_HOLD_CLEAR" else "UNKNOWN"),
               "child_loop_run_id": os.environ.get("CHILD_LOOP_RUN_ID") or None,
+              # REA executes in the child Loop; scheduler records only the handoff.
+              "rea_handoff_status": "PENDING_CHILD_LOOP" if os.environ.get("CHILD_LOOP_RUN_ID") else "BLOCKED_OR_UNCONFIRMED",
+              "rea_evidence_status": "PENDING_CHILD_LOOP" if os.environ.get("CHILD_LOOP_RUN_ID") else "NOT_AVAILABLE",
+              "rea_authority": {
+                  "execution_authorized": False,
+                  "patch_authorized": False,
+                  "hold_clear_authorized": False,
+                  "merge_deploy_authorized": False,
+              },
+              "orca_observation": {
+                  "status": os.environ.get("ORCA_OBSERVATION_STATUS") or "BLOCKED",
+                  "reason": os.environ.get("ORCA_OBSERVATION_REASON") or "observation_missing",
+                  "state_ref_sha": os.environ.get("ORCA_STATE_REF_SHA") or None,
+                  "revision": int(os.environ["ORCA_STATE_REVISION"]) if os.environ.get("ORCA_STATE_REVISION", "").isdigit() else None,
+                  "global_hold": os.environ.get("ORCA_GLOBAL_HOLD") or "unknown",
+                  "execution_enabled": False,
+              },
+
               "skip_reason": os.environ.get("KILL_REASON") or None,
               "repository_visibility": os.environ.get("REPOSITORY_VISIBILITY") or None,
               "execution_approval": "DENY",
@@ -322,6 +366,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: scheduler-decision-${{ github.run_id }}-${{ github.run_attempt }}
-          path: scheduler-decision.json
+          path: |
+            scheduler-decision.json
+            orca-loop-observation.json
           if-no-files-found: error
           retention-days: 14
