@@ -1811,3 +1811,36 @@ def test_scheduler_dispatch_preserves_exact_catalog_instruction_for_approval(
 def test_safe_catalog_failure_reason_exposes_only_bounded_reason_codes(message, expected):
     exc = ValueError(message) if message else RuntimeError()
     assert loop._safe_catalog_failure_reason(exc) == expected
+
+
+def test_final_outcome_allows_skipped_recovery_persistence_for_verified_no_change_only():
+    assert loop.classify_final_outcome(
+        ["NO_CHANGE"],
+        loop_outcome="success",
+        publish_outcome="success",
+        state_outcome="success",
+        sheets_outcome="success",
+        recovery_outcome="skipped",
+    ) == ("COMPLETED", "required_gates_passed")
+
+
+def test_final_outcome_does_not_allow_skipped_recovery_persistence_for_pass():
+    assert loop.classify_final_outcome(
+        ["PASS"],
+        loop_outcome="success",
+        publish_outcome="success",
+        state_outcome="success",
+        sheets_outcome="success",
+        recovery_outcome="skipped",
+    ) == ("FAILED", "post_run_gate_failed:recovery_ai_persistence")
+
+
+def test_final_outcome_does_not_allow_skipped_recovery_persistence_for_mixed_results():
+    assert loop.classify_final_outcome(
+        ["NO_CHANGE", "PASS"],
+        loop_outcome="success",
+        publish_outcome="success",
+        state_outcome="success",
+        sheets_outcome="success",
+        recovery_outcome="skipped",
+    ) == ("FAILED", "post_run_gate_failed:recovery_ai_persistence")
