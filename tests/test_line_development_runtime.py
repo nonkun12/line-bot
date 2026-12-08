@@ -1888,3 +1888,20 @@ def test_observation_error_reports_bounded_validation_detail(monkeypatch, capsys
     assert "error_class=ValueError" in output
     assert "error_detail=memory field exceeds bounded length" in output
     assert len(output) < 300
+
+def test_generated_review_coverage_gap_id_uses_append_only_gate_without_prompt_phrases(monkeypatch):
+    task_id = "review-coverage-gap-36cec0c8b6"
+    chosen = "tests/test_line_development_worker_v2.py"
+    state = runtime.DevelopmentState(
+        client=object(),
+        instruction="Review the uncovered boundary and add one focused regression test.",
+        autonomous_task_id=task_id,
+        chosen=chosen,
+    )
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", '["tests/test_line_development_worker_v2.py"]')
+
+    assert runtime._is_review_coverage_gap_task(state, task_id)
+
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", '["tests/test_line_development_worker_v2.py", "core/unsafe.py"]')
+    assert not runtime._is_review_coverage_gap_task(state, task_id)

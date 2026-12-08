@@ -468,16 +468,6 @@ def _is_review_coverage_gap_task(state: DevelopmentState, task_id: str) -> bool:
         or os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower() not in {"minimal-mvp-loop", "distributed-loop"}
         or not state.chosen
         or not worker.is_test_path(state.chosen)
-        or (
-            not (
-                task_id == "review-coverage-gap-ebd1f95c95"
-                and state.chosen == "tests/test_line_development_worker_v2.py"
-            )
-            and (
-                "新しい回帰テストを1件追加" not in state.instruction
-                or "変更は指定テストファイル1つだけ" not in state.instruction
-            )
-        )
     ):
         return False
     try:
