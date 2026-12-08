@@ -228,3 +228,80 @@ def run_one(
         expected_base_sha=expected_base_sha,
         catalog=catalog,
     )
+
+def main() -> int:
+    """Workflow entrypoint; all missing production gates remain fail-closed."""
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--catalog", default=os.environ.get(
+        "AUTONOMOUS_LOOP_TASK_CATALOG", ".github/autonomous-loop-task-catalog.json"
+    ))
+    parser.add_argument("--state", default="/tmp/autonomous-loop-state.json")
+    parser.add_argument("--results", default="/tmp/minimal-autonomous-loop.jsonl")
+    parser.add_argument("--stop-file", default="/tmp/line-bot-autonomous-loop.stop")
+    parser.add_argument("--goal-state-output", default="/tmp/goal-autopilot-pending.json")
+    args = parser.parse_args()
+
+    try:
+        validate_execution_environment()
+        if os.environ.get("ORCA_WORKER_ENABLED", "").strip().lower() != "true":
+            raise GoalRuntimeAdapterError("orca_worker_not_enabled")
+        token = os.environ.get("GITHUB_TOKEN", "").strip()
+        repository = os.environ.get("GITHUB_REPOSITORY", "").strip()
+        base_sha = os.environ.get("GITHUB_SHA", "").strip()
+        run_id = os.environ.get("GITHUB_RUN_ID", "").strip()
+        raw_keys = os.environ.get("ORCA_APPROVAL_PUBLIC_KEYS_JSON", "")
+        if not token or not repository or not run_id:
+            raise GoalRuntimeAdapterError("github_runtime_identity_missing")
+        if len(base_sha) != 40 or any(ch not in "0123456789abcdef" for ch in base_sha):
+            raise GoalRuntimeAdapterError("github_base_sha_invalid")
+        try:
+            public_keys = json.loads(raw_keys)
+        except (TypeError, ValueError):
+            raise GoalRuntimeAdapterError("orca_approval_public_keys_invalid") from None
+        if not isinstance(public_keys, dict) or not public_keys:
+            raise GoalRuntimeAdapterError("orca_approval_public_keys_missing")
+
+        from scripts.orca_approval_verifier import build_ed25519_verifier
+        from scripts.orca_github_queue_store import GitHubQueueStateStore
+        from scripts.orca_queue_runtime import OrcaQueueRuntime
+
+        store = GitHubQueueStateStore(
+            token=token,
+            repository=repository,
+            branch=os.environ.get("ORCA_STATE_BRANCH", "orca-state"),
+            path=os.environ.get("ORCA_STATE_PATH", "state/queue.json"),
+        )
+        runtime = OrcaQueueRuntime(
+            store=store,
+            approval_verifier=build_ed25519_verifier(public_keys),
+        )
+        result = run_one(
+            runtime=runtime,
+            catalog_path=args.catalog,
+            state_path=args.state,
+            stop_file=args.stop_file,
+            goal_state_output=args.goal_state_output,
+            results_path=args.results,
+            owner="github-actions:" + os.environ.get("GITHUB_ACTOR", "unknown"),
+            run_id=run_id,
+            expected_base_sha=base_sha,
+        )
+        print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+        return 0
+    except Exception as exc:
+        reason = str(exc) if isinstance(exc, GoalRuntimeAdapterError) else "orca_goal_runtime_adapter_failed"
+        print(json.dumps({
+            "status": "BLOCKED",
+            "reason_code": reason[:120],
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "merge_deploy_authorized": False,
+        }, sort_keys=True))
+        return 80
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
