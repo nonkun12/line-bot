@@ -17,7 +17,7 @@ class ApprovalVerificationError(ValueError):
 
 _SIGNED_FIELDS = (
     "schema_version", "approval_id", "task_id", "base_sha",
-    "allowed_paths", "issued_at", "expires_at", "key_id",
+    "allowed_paths", "instruction_sha256", "issued_at", "expires_at", "key_id",
 )
 
 
@@ -76,9 +76,15 @@ def verify_ed25519_approval(
         if (not isinstance(path, str) or not path.startswith("tests/")
                 or ".." in path.split("/") or "*" in path or "\\" in path):
             raise ApprovalVerificationError("test_scope_only")
+    instruction_sha256 = approval["instruction_sha256"]
+    if (not isinstance(instruction_sha256, str)
+            or len(instruction_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in instruction_sha256)):
+        raise ApprovalVerificationError("instruction_sha256_invalid")
     if (approval["task_id"] != task.get("task_id")
             or base_sha != task.get("base_sha")
-            or paths != task.get("allowed_paths")):
+            or paths != task.get("allowed_paths")
+            or instruction_sha256 != task.get("instruction_sha256")):
         raise ApprovalVerificationError("approval_scope_mismatch")
 
     current = now or (clock() if clock else datetime.now(timezone.utc))
