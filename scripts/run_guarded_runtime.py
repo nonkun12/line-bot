@@ -147,10 +147,14 @@ def _verify_catalog_execution_approval(start_sha: str, instruction: str) -> dict
         "task_id": task_id,
         "base_sha": start_sha,
     }
-    # Catalog preapproval is not a global execution switch. Require an explicit
-    # repository-level opt-in before any scheduled/catalog-authorized task can run.
-    # Missing or malformed configuration remains fail-closed.
-    if os.environ.get("AUTONOMOUS_LOOP_EXECUTION_ENABLED", "").strip().casefold() != "true":
+    # Normal catalog tasks still require the explicit repository-level opt-in.
+    # The separate run-local test admission lane may proceed without that global
+    # switch because it is independently bound below to one allowlisted test file,
+    # one admitted task, the exact base SHA, and a digest-verified ephemeral catalog.
+    # This exception grants no authority to ordinary catalog tasks.
+    test_admission = os.environ.get("AUTONOMOUS_TEST_ADMISSION_POLICY", "").casefold() == "true"
+    global_opt_in = os.environ.get("AUTONOMOUS_LOOP_EXECUTION_ENABLED", "").strip().casefold() == "true"
+    if not global_opt_in and not test_admission:
         return blocked
 
     event_name = os.environ.get("GITHUB_EVENT_NAME", "")
