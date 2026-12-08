@@ -22,9 +22,11 @@ def empty_state(**overrides):
 
 def admitted(state=None, *, approval_id="approval-1", task_id="task-1", max_attempts=2):
     task = {"task_id": task_id, "base_sha": BASE,
-            "allowed_paths": ["tests/test_orca_queue_engine.py"], "max_attempts": max_attempts}
+            "allowed_paths": ["tests/test_orca_queue_engine.py"],
+            "instruction_sha256": "c" * 64, "max_attempts": max_attempts}
     approval = {"approval_id": approval_id, "task_id": task_id, "base_sha": BASE,
-                "allowed_paths": task["allowed_paths"], "expires_at": "2026-12-08T13:00:00Z",
+                "allowed_paths": task["allowed_paths"],
+                "instruction_sha256": task["instruction_sha256"], "expires_at": "2026-12-08T13:00:00Z",
                 "signature": "test-only"}
     return enqueue(state or empty_state(), task, approval,
                    approval_verifier=lambda _approval, _task: True, now=NOW)
@@ -33,18 +35,22 @@ def admitted(state=None, *, approval_id="approval-1", task_id="task-1", max_atte
 class OrcaQueueEngineTests(unittest.TestCase):
     def test_enqueue_requires_verified_scoped_unexpired_approval(self):
         state = empty_state()
-        task = {"task_id": "t", "base_sha": BASE, "allowed_paths": ["tests/test_x.py"]}
+        task = {"task_id": "t", "base_sha": BASE, "allowed_paths": ["tests/test_x.py"],
+                "instruction_sha256": "c" * 64}
         approval = {"approval_id": "a", "task_id": "t", "base_sha": BASE,
-                    "allowed_paths": task["allowed_paths"], "expires_at": "2026-12-08T13:00:00Z"}
+                    "allowed_paths": task["allowed_paths"],
+                    "instruction_sha256": task["instruction_sha256"], "expires_at": "2026-12-08T13:00:00Z"}
         with self.assertRaisesRegex(QueueTransitionError, "approval_verification_failed"):
             enqueue(state, task, approval, approval_verifier=lambda *_: False, now=NOW)
         self.assertEqual(state["tasks"], [])
 
     def test_enqueue_rejects_non_test_scope_and_replay(self):
         state = empty_state()
-        task = {"task_id": "t", "base_sha": BASE, "allowed_paths": ["scripts/run.py"]}
+        task = {"task_id": "t", "base_sha": BASE, "allowed_paths": ["scripts/run.py"],
+                "instruction_sha256": "c" * 64}
         approval = {"approval_id": "a", "task_id": "t", "base_sha": BASE,
-                    "allowed_paths": task["allowed_paths"], "expires_at": "2026-12-08T13:00:00Z"}
+                    "allowed_paths": task["allowed_paths"],
+                    "instruction_sha256": task["instruction_sha256"], "expires_at": "2026-12-08T13:00:00Z"}
         with self.assertRaisesRegex(QueueTransitionError, "test_scope_only"):
             enqueue(state, task, approval, approval_verifier=lambda *_: True, now=NOW)
         task["allowed_paths"] = ["tests/test_x.py"]
