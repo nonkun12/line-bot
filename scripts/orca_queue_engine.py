@@ -115,6 +115,7 @@ def enqueue(
     approval_id = approval.get("approval_id")
     base_sha = task.get("base_sha")
     paths = task.get("allowed_paths")
+    instruction_sha256 = task.get("instruction_sha256")
     if not isinstance(task_id, str) or not task_id.strip():
         raise QueueTransitionError("task_id_invalid")
     if any(item.get("task_id") == task_id for item in result["tasks"]):
@@ -130,7 +131,12 @@ def enqueue(
     for path in paths:
         if not isinstance(path, str) or not path.startswith("tests/") or ".." in path.split("/") or "*" in path:
             raise QueueTransitionError("test_scope_only")
-    if approval.get("task_id") != task_id or approval.get("base_sha") != base_sha or approval.get("allowed_paths") != paths:
+    if (not isinstance(instruction_sha256, str) or len(instruction_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in instruction_sha256)):
+        raise QueueTransitionError("instruction_sha256_invalid")
+    if (approval.get("task_id") != task_id or approval.get("base_sha") != base_sha
+            or approval.get("allowed_paths") != paths
+            or approval.get("instruction_sha256") != instruction_sha256):
         raise QueueTransitionError("approval_scope_mismatch")
     expiry = _parse_time(approval.get("expires_at"), "approval_expiry")
     if expiry <= current:
@@ -152,6 +158,7 @@ def enqueue(
         "approval_id": approval_id,
         "base_sha": base_sha,
         "allowed_paths": list(paths),
+        "instruction_sha256": instruction_sha256,
         "created_at": _iso(current),
         "updated_at": _iso(current),
     })
