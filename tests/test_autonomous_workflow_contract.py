@@ -122,6 +122,7 @@ def test_rea_handoff_ignores_push_runs_and_accepts_only_bound_active_loop_source
     assert '(source_status == "completed" and source_conclusion != "success")' in text
     assert 'parents[0].get("sha") != source_sha' in text
     assert 'row.get("base_sha") != source_sha' in text
+    assert 'receipt.get("schema_version") not in {1, 2}' in text
 
 
 def test_distributed_loop_refill_receives_only_the_verified_local_lfm3_lane():
