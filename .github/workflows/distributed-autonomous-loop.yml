@@ -475,6 +475,7 @@ jobs:
       - name: Load all existing issues for candidate deduplication
         if: success() && env.TRIGGER_MODE == 'normal' && env.TASK_DISCOVERY_ENABLED == 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           # Include closed issues too: candidate IDs are immutable and must not be re-issued.
