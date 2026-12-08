@@ -202,6 +202,9 @@ def run_one(
     current_sha: Callable[[], str] | None = None,
 ) -> dict[str, Any]:
     """Connect the durable Orca claim/lease to the real Goal Runtime worker."""
+    # Refuse before the durable claim so missing global attestations do not
+    # consume a one-time approval or strand an otherwise queued task.
+    validate_execution_environment()
     try:
         catalog = json.loads(Path(catalog_path).read_text(encoding="utf-8"))
     except (OSError, UnicodeError, ValueError):
