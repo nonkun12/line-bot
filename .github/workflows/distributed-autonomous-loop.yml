@@ -2057,8 +2057,8 @@ jobs:
             progress_preflight_diagnostic="QUEUE_PROGRESS_BLOCKED: queue_unreadable"
           elif [ ! -r /tmp/autonomous-loop-state.json ]; then
             progress_preflight_diagnostic="QUEUE_PROGRESS_BLOCKED: state_unreadable"
-          elif ! PYTHONPATH=. python -c 'import scripts.distributed_loop_queue_progress' >/dev/null 2>&1; then
-            progress_preflight_diagnostic="QUEUE_PROGRESS_BLOCKED: cli_import_failed"
+          elif ! PYTHONPATH=. python scripts/distributed_loop_queue_progress.py --help >/dev/null 2>/tmp/queue-progress-preflight-error.txt; then
+            progress_preflight_diagnostic="QUEUE_PROGRESS_BLOCKED: cli_entrypoint_failed"
           fi
           if [ -n "$progress_preflight_diagnostic" ]; then
             printf '%s\n' "$progress_preflight_diagnostic" > "$progress_output_file"
