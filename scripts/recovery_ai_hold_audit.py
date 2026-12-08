@@ -30,7 +30,7 @@ def audit_holds(catalog: dict, durable_state: dict) -> dict:
     if not isinstance(catalog, dict) or not isinstance(catalog.get("tasks"), list):
         raise ValueError("invalid_task_catalog")
     recovery = durable_state.get("recovery_ai")
-    if not isinstance(recovery, dict) or recovery.get("schema_version") != 1:
+    if not isinstance(recovery, dict) or (type(recovery.get("schema_version")) is not int or recovery.get("schema_version") != 1):
         raise ValueError("invalid_recovery_ai_state")
     recovery_tasks = recovery.get("tasks")
     if not isinstance(recovery_tasks, dict):
@@ -97,7 +97,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     report = audit_holds(_read_object(args.catalog), _read_object(args.state))
-    rendered = json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2) + "\\n"
+    rendered = json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2)
     if args.output:
         args.output.write_text(rendered, encoding="utf-8")
     else:
