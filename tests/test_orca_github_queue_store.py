@@ -76,7 +76,7 @@ def test_commit_writes_git_objects_and_updates_ref_non_force():
     result = store.commit(expected_ref_sha=BASE_SHA, new_state=changed)
     assert result == "e" * 40
     assert [method for method, _ in github.calls] == [
-        "GET", "GET", "GET", "POST", "GET", "POST", "POST", "PATCH",
+        "GET", "GET", "POST", "GET", "POST", "POST", "PATCH",
     ]
 
 
