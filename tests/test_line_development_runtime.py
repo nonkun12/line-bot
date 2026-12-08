@@ -1873,3 +1873,18 @@ def test_provider_block_reason_allows_only_local_lfm3_with_separate_gemma_review
     monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "github-actions")
     assert runtime._provider_block_reason("") == "free_openrouter_provider_not_configured"
+
+
+
+def test_observation_error_reports_bounded_validation_detail(monkeypatch, capsys):
+    def fail_cycle(*args, **kwargs):
+        raise ValueError("memory field exceeds bounded length")
+
+    monkeypatch.setattr(runtime, "run_self_improvement_cycle", fail_cycle)
+    monkeypatch.setattr(runtime, "ControlTower", lambda **kwargs: object())
+
+    assert runtime.observe_self_improvement(object(), "tests/example.py") is None
+    output = capsys.readouterr().out
+    assert "error_class=ValueError" in output
+    assert "error_detail=memory field exceeds bounded length" in output
+    assert len(output) < 300

@@ -359,9 +359,14 @@ def observe_self_improvement(
         return result
     except Exception as exc:
         # Improvement observation must never turn a validated development result
-        # into an unrelated deployment failure.
+        # into an unrelated deployment failure. ValueError messages in this path
+        # are bounded validation labels; preserve a short sanitized detail so a
+        # failed observation can be diagnosed without dumping arbitrary payloads.
+        detail = " ".join(str(exc).split())
+        detail = "".join(char for char in detail if char.isprintable())[:160]
+        diagnostic = f" error_detail={detail}" if detail else ""
         print(
-            f"[CONTROL-TOWER] status=observation_error error_class={type(exc).__name__}",
+            f"[CONTROL-TOWER] status=observation_error error_class={type(exc).__name__}{diagnostic}",
             flush=True,
         )
         return None
