@@ -3,6 +3,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "overnight-development.yml"
 REA_HANDOFF_WORKFLOW = ROOT / ".github" / "workflows" / "rea-verification-handoff.yml"
+LOOP_WORKFLOW = ROOT / ".github" / "workflows" / "distributed-autonomous-loop.yml"
 
 def test_autonomous_workflow_is_frozen_as_reusable_only():
     text = WORKFLOW.read_text(encoding="utf-8")
@@ -121,3 +122,16 @@ def test_rea_handoff_ignores_push_runs_and_accepts_only_bound_active_loop_source
     assert '(source_status == "completed" and source_conclusion != "success")' in text
     assert 'parents[0].get("sha") != source_sha' in text
     assert 'row.get("base_sha") != source_sha' in text
+
+
+def test_distributed_loop_refill_receives_only_the_verified_local_lfm3_lane():
+    text = LOOP_WORKFLOW.read_text(encoding="utf-8")
+    start = text.index("- name: Prepare bounded runtime task refill")
+    end = text.index("- name: Check whether the bounded runtime queue has work", start)
+    refill = text[start:end]
+    assert "RSI_MODEL_PROVIDER: ollama" in refill
+    assert "AUTONOMOUS_RUN_SOURCE: distributed-loop" in refill
+    assert "RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0" in refill
+    assert "RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434" in refill
+    assert "RSI_LOCAL_MODEL_PROTOCOL: ollama" in refill
+    assert text.index("- name: Start and verify local LFM3 inference") < start
