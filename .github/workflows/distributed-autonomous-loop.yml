@@ -871,11 +871,17 @@ jobs:
             python scripts/run_minimal_autonomous_loop.py "${loop_args[@]}"
           elif [ "${ORCA_WORKER_ENABLED:-false}" = "true" ]; then
             # Re-read authoritative STOP and Global HOLD before Orca claims a lease.
-            gh api "repos/${GITHUB_REPOSITORY}/issues/1786" > /tmp/orca-global-hold-control-issue.json
-            PYTHONPATH=. python -m scripts.rea_finalization_guard \
+            if ! gh api "repos/${GITHUB_REPOSITORY}/issues/1786" > /tmp/orca-global-hold-control-issue.json; then
+              echo "::error::Global HOLD issue could not be verified; Orca claim refused."
+              exit 80
+            fi
+            if ! PYTHONPATH=. python -m scripts.rea_finalization_guard \
               --issue-file /tmp/orca-global-hold-control-issue.json \
               --repo "${GITHUB_REPOSITORY}" \
-              --issue-number 1786
+              --issue-number 1786; then
+              echo "::error::Global HOLD or emergency STOP is active/unverified; Orca claim refused."
+              exit 80
+            fi
             export ORCA_GLOBAL_HOLD_CLEAR=true
             # Budget attestation is intentionally not synthesized here. The adapter
             # refuses to claim unless a separately verified budget proof is present.
