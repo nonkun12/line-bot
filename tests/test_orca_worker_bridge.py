@@ -250,7 +250,7 @@ def test_orca_claim_hands_exact_task_to_goal_runtime_and_completes_from_its_row(
         queued = json.loads(__import__("pathlib").Path(queue_path).read_text())
         assert queued["max_tasks_per_run"] == 1
         assert queued["tasks"][0]["id"] == "catalog-task-001"
-        args.results.write_text(json.dumps(result_row) + "\\n", encoding="utf-8")
+        args.results.write_text(json.dumps(result_row) + "\n", encoding="utf-8")
         return 0
 
     worker = GoalRuntimeWorker(
