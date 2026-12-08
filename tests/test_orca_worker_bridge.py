@@ -210,7 +210,7 @@ def test_bridge_rejects_catalog_path_scope_expansion():
         resolve_claimed_instruction(task, catalog, expected_base_sha=BASE_SHA)
 
 
-def test_orca_claim_runs_real_goal_runtime_adapter_and_completes_from_its_row(tmp_path, monkeypatch):
+def test_orca_claim_hands_exact_task_to_goal_runtime_and_completes_from_its_row(tmp_path, monkeypatch):
     import json
     from scripts import rea_control_tower_adapter
     from scripts.orca_goal_runtime_adapter import GoalRuntimeWorker
@@ -245,7 +245,7 @@ def test_orca_claim_runs_real_goal_runtime_adapter_and_completes_from_its_row(tm
     result_row["rea_artifact"] = {"status": "PASS"}
 
     def real_goal_runtime_entrypoint(args):
-        # The adapter supplies a one-task queue to the existing Goal Runtime entrypoint.
+        # Test the existing Goal Runtime entrypoint contract without executing code.
         queue_path = __import__("os").environ["AUTONOMOUS_LOOP_TASK_QUEUE"]
         queued = json.loads(__import__("pathlib").Path(queue_path).read_text())
         assert queued["max_tasks_per_run"] == 1
