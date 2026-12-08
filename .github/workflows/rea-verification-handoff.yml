@@ -174,7 +174,8 @@ jobs:
               ):
                   raise ValueError("verification_receipt_identity_invalid")
               if (
-                  row.get("produced_sha") != candidate_sha
+                  row.get("base_sha") != source_sha
+                  or row.get("produced_sha") != candidate_sha
                   or row.get("failure_reason") != "rea_artifact_hold"
                   or row.get("rea_artifact", {}).get("reason_code") != "verification_incomplete"
               ):
