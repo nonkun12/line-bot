@@ -41,6 +41,35 @@ def test_generates_bounded_deterministic_proposal_for_recurring_pattern():
     assert len(proposal.signals) == 2
 
 
+def test_proposal_task_resources_are_deterministically_capped_at_eight():
+    task_ids = tuple(f"task-{index}" for index in range(12))
+    analysis = ImprovementAnalysis(
+        total_signals=12,
+        failure_count=12,
+        repair_count=0,
+        recurring_patterns=(
+            ImprovementPattern(
+                key="timeout while running tests",
+                count=12,
+                signal_kinds=("failure",),
+                task_ids=task_ids,
+                example_detail="timeout while running tests",
+            ),
+        ),
+    )
+
+    proposals = generate_improvement_proposals(
+        analysis,
+        target_paths=("tests/test_runtime.py",),
+        max_proposals=1,
+    )
+
+    assert len(proposals) == 1
+    assert proposals[0].task is not None
+    assert proposals[0].task.resources == frozenset(task_ids[:8])
+    assert len(proposals[0].task.resources) <= 8
+
+
 def test_non_recurring_analysis_produces_no_proposal():
     analysis = ImprovementAnalysis(
         total_signals=1,
