@@ -1,0 +1,76 @@
+import base64
+from datetime import datetime, timezone
+
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from scripts.orca_approval_verifier import (
+    ApprovalVerificationError, build_ed25519_verifier, canonical_payload,
+    verify_ed25519_approval,
+)
+
+
+NOW = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
+TASK = {
+    "task_id": "task-1", "base_sha": "a" * 40,
+    "allowed_paths": ["tests/test_orca_queue_engine.py"],
+}
+
+
+def signed_approval():
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    approval = {
+        "schema_version": 1, "approval_id": "approval-1", "task_id": "task-1",
+        "base_sha": "a" * 40, "allowed_paths": list(TASK["allowed_paths"]),
+        "issued_at": "2026-12-08T11:59:00Z",
+        "expires_at": "2026-12-08T12:30:00Z", "key_id": "test-key",
+    }
+    approval["signature"] = base64.b64encode(
+        private.sign(canonical_payload({**approval, "signature": ""}))
+    ).decode("ascii")
+    return approval, {"test-key": base64.b64encode(public).decode("ascii")}
+
+
+def test_valid_ed25519_approval_is_accepted():
+    approval, keys = signed_approval()
+    assert verify_ed25519_approval(approval, TASK, keys, now=NOW) is True
+    assert build_ed25519_verifier(keys, clock=lambda: NOW)(approval, TASK) is True
+
+
+def test_signature_tampering_and_unknown_key_are_rejected():
+    approval, keys = signed_approval()
+    tampered = {**approval, "task_id": "other-task"}
+    with pytest.raises(ApprovalVerificationError):
+        verify_ed25519_approval(tampered, TASK, keys, now=NOW)
+    with pytest.raises(ApprovalVerificationError, match="approval_key_untrusted"):
+        verify_ed25519_approval(approval, TASK, {}, now=NOW)
+
+
+def test_expired_or_overlong_approval_is_rejected():
+    approval, keys = signed_approval()
+    expired = {**approval, "expires_at": "2026-12-08T11:59:59Z"}
+    with pytest.raises(ApprovalVerificationError, match="approval_expired_or_ttl_invalid"):
+        verify_ed25519_approval(expired, TASK, keys, now=NOW)
+    too_long = {**approval, "expires_at": "2026-12-08T13:30:00Z"}
+    with pytest.raises(ApprovalVerificationError, match="approval_expired_or_ttl_invalid"):
+        verify_ed25519_approval(too_long, TASK, keys, now=NOW)
+
+
+def test_non_test_scope_and_mismatched_task_are_rejected():
+    approval, keys = signed_approval()
+    outside = {**approval, "allowed_paths": ["scripts/worker.py"]}
+    with pytest.raises(ApprovalVerificationError, match="test_scope_only"):
+        verify_ed25519_approval(outside, {**TASK, "allowed_paths": ["scripts/worker.py"]}, keys, now=NOW)
+    with pytest.raises(ApprovalVerificationError, match="approval_scope_mismatch"):
+        verify_ed25519_approval(approval, {**TASK, "task_id": "other"}, keys, now=NOW)
+
+
+def test_malformed_signature_is_rejected():
+    approval, keys = signed_approval()
+    with pytest.raises(ApprovalVerificationError, match="approval_signature_invalid"):
+        verify_ed25519_approval({**approval, "signature": "not-base64"}, TASK, keys, now=NOW)
