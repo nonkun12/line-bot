@@ -22,11 +22,13 @@ def test_validate_snapshot_redacts_unknown_fields():
     assert len(clean["streams"]) == 1
 
 
-@pytest.mark.parametrize("captured", [None, "not-a-date", "2026-01-01T00:00:00",
-    (datetime.now(timezone.utc)-timedelta(minutes=6)).isoformat(),
-    (datetime.now(timezone.utc)+timedelta(minutes=2)).isoformat()])
+@pytest.mark.parametrize("captured", [None, "not-a-date", "2026-01-01T00:00:00", "stale", "future"])
 def test_validate_snapshot_rejects_invalid_or_stale_timestamps(captured):
     data = payload()
+    if captured == "stale":
+        captured = (datetime.now(timezone.utc)-timedelta(minutes=6)).isoformat()
+    elif captured == "future":
+        captured = (datetime.now(timezone.utc)+timedelta(minutes=2)).isoformat()
     data["captured_at"] = captured
     with pytest.raises(ValueError): validate_snapshot(data)
 
