@@ -925,7 +925,9 @@ jobs:
               exit 80
             fi
             export ORCA_GLOBAL_HOLD_CLEAR=true
-            export ORCA_BUDGET_EVIDENCE_VERIFIED=true
+            # Free Actions eligibility is not provider-budget evidence.
+            # Keep ORCA_BUDGET_EVIDENCE_VERIFIED unset until a separate
+            # auditable provider-budget attestation is supplied.
             PYTHONPATH=. python scripts/orca_goal_runtime_adapter.py \
               --catalog "${AUTONOMOUS_LOOP_TASK_CATALOG:-.github/autonomous-loop-task-catalog.json}" \
               --state /tmp/autonomous-loop-state.json \
