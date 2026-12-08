@@ -299,6 +299,18 @@ jobs:
           echo "Verified local-only LFM3 inference: lfm3:1.7b-qad-q4_0"
 
 
+      - name: Collect Orca read-only state snapshot
+        id: orca_observer
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ORCA_STATE_BRANCH: orca-state
+          ORCA_STATE_PATH: state/queue.json
+        run: |
+          set -euo pipefail
+          # Same GitHub-native, pinned-commit observer used by the V3 scheduler.
+          # Observation is informational only; it never authorizes or gates execution.
+          python scripts/orca_github_phase1_observer.py | tee /tmp/orca-loop-observation.json
+
       - name: Validate requested task limit
         env:
           REQUESTED_TASK_LIMIT: ${{ env.MAX_TASKS }}
@@ -1073,6 +1085,7 @@ jobs:
             /tmp/autonomous-loop-refill-report.json
             /tmp/rea-preflight-evaluations.jsonl
             /tmp/rea-hold-diagnostics.json
+            /tmp/orca-loop-observation.json
           if-no-files-found: warn
           retention-days: 30
 
