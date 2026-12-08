@@ -33,7 +33,7 @@ concurrency:
 jobs:
   tests:
     name: Validate submitted commit tests
-    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.repository.full_name == github.repository && github.event.workflow_run.pull_requests[0].base.repo.full_name == github.repository && github.event.workflow_run.pull_requests[0].head.repo.full_name == github.repository && github.event.workflow_run.pull_requests[0].base.ref == 'main') }}
+    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' && format('{0}', github.event.workflow_run.repository.id) == github.repository_id && format('{0}', github.event.workflow_run.pull_requests[0].base.repo.id) == github.repository_id && format('{0}', github.event.workflow_run.pull_requests[0].head.repo.id) == github.repository_id && github.event.workflow_run.pull_requests[0].base.ref == 'main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -46,21 +46,21 @@ jobs:
         env:
           UPSTREAM_EVENT: ${{ github.event.workflow_run.event }}
           UPSTREAM_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
-          UPSTREAM_REPOSITORY: ${{ github.event.workflow_run.repository.full_name }}
-          EXPECTED_REPOSITORY: ${{ github.repository }}
+          UPSTREAM_REPOSITORY_ID: ${{ github.event.workflow_run.repository.id }}
+          EXPECTED_REPOSITORY_ID: ${{ github.repository_id }}
           UPSTREAM_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
           UPSTREAM_BASE_REF: ${{ github.event.workflow_run.pull_requests[0].base.ref }}
-          UPSTREAM_HEAD_REPOSITORY: ${{ github.event.workflow_run.pull_requests[0].head.repo.full_name }}
-          UPSTREAM_BASE_REPOSITORY: ${{ github.event.workflow_run.pull_requests[0].base.repo.full_name }}
+          UPSTREAM_HEAD_REPOSITORY_ID: ${{ github.event.workflow_run.pull_requests[0].head.repo.id }}
+          UPSTREAM_BASE_REPOSITORY_ID: ${{ github.event.workflow_run.pull_requests[0].base.repo.id }}
         run: |
           set -euo pipefail
           test "$UPSTREAM_EVENT" = "pull_request"
           test "$UPSTREAM_CONCLUSION" = "success"
-          test "$UPSTREAM_REPOSITORY" = "$EXPECTED_REPOSITORY"
+          test "$UPSTREAM_REPOSITORY_ID" = "$EXPECTED_REPOSITORY_ID"
           [[ "$UPSTREAM_PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
           test "$UPSTREAM_BASE_REF" = "main"
-          test "$UPSTREAM_HEAD_REPOSITORY" = "$EXPECTED_REPOSITORY"
-          test "$UPSTREAM_BASE_REPOSITORY" = "$EXPECTED_REPOSITORY"
+          test "$UPSTREAM_HEAD_REPOSITORY_ID" = "$EXPECTED_REPOSITORY_ID"
+          test "$UPSTREAM_BASE_REPOSITORY_ID" = "$EXPECTED_REPOSITORY_ID"
 
       - name: Checkout exact submitted commit
         if: ${{ github.event_name != 'workflow_run' }}
