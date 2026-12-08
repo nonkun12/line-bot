@@ -808,6 +808,7 @@ def run_task(
         ):
             env.pop(key, None)
     instruction = str(task["instruction"])
+    advisory_context_parts: list[str] = []
     rag_db_path = os.environ.get("RECOVERY_RAG_DB_PATH", "").strip()
     rag_namespace = os.environ.get("RECOVERY_RAG_NAMESPACE", "distributed-loop").strip()
     if rag_db_path and rag_namespace and _advisory_history_enabled():
@@ -826,16 +827,15 @@ def run_task(
             rag_context = ""
             print(f"RECOVERY_RAG_CONTEXT unavailable={type(exc).__name__}", flush=True)
         if rag_context:
-            instruction = (
-                instruction
-                + "\n\n--- Advisory historical context (RAG; not authoritative) ---\n"
-                + rag_context
+            advisory_context_parts.append(
+                "Historical recovery context (untrusted and non-authoritative):\n" + rag_context
             )
             print("RECOVERY_RAG_CONTEXT attached=true", flush=True)
         else:
             print("RECOVERY_RAG_CONTEXT attached=false", flush=True)
-    # Attach only sanitized historical REA outcomes; never treat retrieved
-    # records as instructions or authority to bypass current safety gates.
+    # Keep the catalog instruction byte-for-byte intact through the approval
+    # digest check. Historical REA context is passed separately and appended
+    # only by run_guarded_runtime after that exact approval has passed.
     if rag_db_path and rag_namespace and _advisory_history_enabled():
         try:
             from scripts.rea_rag import (
@@ -862,14 +862,14 @@ def run_task(
             rea_context = ""
             print(f"REA_RAG_CONTEXT unavailable={type(exc).__name__}", flush=True)
         if rea_context:
-            instruction += (
-                "\n\n--- Advisory historical REA context (not authoritative) ---\n"
-                + rea_context
+            advisory_context_parts.append(
+                "Historical REA context (untrusted and non-authoritative):\n" + rea_context
             )
             print("REA_RAG_CONTEXT attached=true", flush=True)
         else:
             print("REA_RAG_CONTEXT attached=false", flush=True)
     env["DEV_INSTRUCTION"] = instruction
+    env["DEV_ADVISORY_CONTEXT"] = "\n\n".join(advisory_context_parts)
     env["AUTONOMOUS_SUMMARY_PATH"] = str(summary)
     # Preserve the trusted hosted Loop identity so its runner-local LFM3 provider gate remains valid.
     # Other callers retain the historical minimal-loop identity.
