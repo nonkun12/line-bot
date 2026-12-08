@@ -227,13 +227,41 @@ def test_ollama_json_schema_response_format_is_passed_as_format(monkeypatch):
     assert response.choices[0].message.content == '{"ok":true}'
 
 
+def test_ollama_json_object_response_format_maps_to_json_mode():
+    client = LocalModelClient("http://127.0.0.1:11434", "lfm3:local", "ollama")
+    captured = {}
+
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def read(self, _limit):
+            return json.dumps({"message": {"content": '{"ok":true}'}}).encode()
+
+    class Opener:
+        def open(self, req, timeout):
+            captured["payload"] = json.loads(req.data)
+            return Response()
+
+    client.opener = Opener()
+    response = client.chat.completions.create(
+        model="lfm3:local",
+        messages=[{"role": "user", "content": "Return JSON"}],
+        response_format={"type": "json_object"},
+    )
+
+    assert captured["payload"]["format"] == "json"
+    assert response.choices[0].message.content == '{"ok":true}'
+
+
 def test_ollama_rejects_unrecognized_structured_response_format():
     client = LocalModelClient("http://127.0.0.1:11434", "lfm3:local", "ollama")
     with pytest.raises(LocalModelError, match="response_format_unsupported"):
         client.chat.completions.create(
             model="lfm3:local",
             messages=[{"role": "user", "content": "json"}],
-            response_format={"type": "json_object"},
+            response_format={"type": "xml"},
         )
 
 
