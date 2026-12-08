@@ -2,6 +2,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "overnight-development.yml"
+REA_HANDOFF_WORKFLOW = ROOT / ".github" / "workflows" / "rea-verification-handoff.yml"
 
 def test_autonomous_workflow_is_frozen_as_reusable_only():
     text = WORKFLOW.read_text(encoding="utf-8")
@@ -106,3 +107,16 @@ def test_autonomous_workflow_is_not_triggered_directly():
     assert "workflow_dispatch:" not in event_block
     assert "push:" not in event_block
     assert "schedule:" not in event_block
+
+
+
+def test_rea_handoff_ignores_push_runs_and_accepts_only_bound_active_loop_sources():
+    text = REA_HANDOFF_WORKFLOW.read_text(encoding="utf-8")
+    assert "github.event.workflow_run.event == 'workflow_dispatch'" in text
+    assert 'source_run.get("path") != ".github/workflows/distributed-autonomous-loop.yml"' in text
+    assert 'source_run.get("head_branch") != "main"' in text
+    assert 'source_run.get("event") not in {"workflow_dispatch", "issue_comment"}' in text
+    assert 'source_status not in {"in_progress", "completed"}' in text
+    assert '(source_status == "in_progress" and source_conclusion not in (None, ""))' in text
+    assert '(source_status == "completed" and source_conclusion != "success")' in text
+    assert 'parents[0].get("sha") != source_sha' in text
