@@ -888,38 +888,38 @@ jobs:
             # private repositories require the explicit owner budget confirmation.
             # Any API, metadata, or policy uncertainty fails closed before claim.
             if ! python - <<'PY'
-            import json
-            import os
-            import urllib.error
-            import urllib.request
-            from scripts.github_actions_billing_guard import evaluate_actions_billing_guard
+          import json
+          import os
+          import urllib.error
+          import urllib.request
+          from scripts.github_actions_billing_guard import evaluate_actions_billing_guard
 
-            repository = os.environ.get("GITHUB_REPOSITORY", "")
-            token = os.environ.get("GITHUB_TOKEN", "")
-            if not repository or not token:
-                raise SystemExit("BILLING_GUARD=BLOCKED reason=github_context_missing")
-            request = urllib.request.Request(
-                "https://api.github.com/repos/" + repository,
-                headers={
-                    "Authorization": "Bearer " + token,
-                    "Accept": "application/vnd.github+json",
-                    "X-GitHub-Api-Version": "2022-11-28",
-                },
-            )
-            try:
-                with urllib.request.urlopen(request, timeout=10) as response:
-                    metadata = json.loads(response.read(1_000_000).decode("utf-8"))
-            except (urllib.error.URLError, TimeoutError, UnicodeError, json.JSONDecodeError):
-                raise SystemExit("BILLING_GUARD=BLOCKED reason=repository_metadata_unavailable")
-            decision = evaluate_actions_billing_guard(
-                repository_private=metadata.get("private"),
-                runner_label=os.environ.get("RUNNER_LABEL", ""),
-                owner_confirmed=os.environ.get("FREE_ONLY_BILLING_GUARD_CONFIRMED", ""),
-            )
-            print("BILLING_GUARD=" + decision["decision"])
-            if decision["dispatch"] != "true":
-                raise SystemExit("BILLING_GUARD=BLOCKED; Orca claim refused")
-            PY
+          repository = os.environ.get("GITHUB_REPOSITORY", "")
+          token = os.environ.get("GITHUB_TOKEN", "")
+          if not repository or not token:
+              raise SystemExit("BILLING_GUARD=BLOCKED reason=github_context_missing")
+          request = urllib.request.Request(
+              "https://api.github.com/repos/" + repository,
+              headers={
+                  "Authorization": "Bearer " + token,
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+              },
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=10) as response:
+                  metadata = json.loads(response.read(1_000_000).decode("utf-8"))
+          except (urllib.error.URLError, TimeoutError, UnicodeError, json.JSONDecodeError):
+              raise SystemExit("BILLING_GUARD=BLOCKED reason=repository_metadata_unavailable")
+          decision = evaluate_actions_billing_guard(
+              repository_private=metadata.get("private"),
+              runner_label=os.environ.get("RUNNER_LABEL", ""),
+              owner_confirmed=os.environ.get("FREE_ONLY_BILLING_GUARD_CONFIRMED", ""),
+          )
+          print("BILLING_GUARD=" + decision["decision"])
+          if decision["dispatch"] != "true":
+              raise SystemExit("BILLING_GUARD=BLOCKED; Orca claim refused")
+          PY
             then
               echo "::error::Free-only billing guard failed; Orca claim refused."
               exit 80
