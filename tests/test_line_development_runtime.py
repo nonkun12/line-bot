@@ -154,6 +154,67 @@ def test_review_coverage_gap_task_requires_exact_single_test_path(monkeypatch):
     assert not runtime._is_review_coverage_gap_task(state, task_id)
 
 
+def test_catalog_review_coverage_gap_task_uses_append_only_gate_without_prompt_phrases(monkeypatch):
+    task_id = "review-coverage-gap-ebd1f95c95"
+    chosen = "tests/test_line_development_worker_v2.py"
+    state = runtime.DevelopmentState(
+        client=object(),
+        instruction="既存の回帰テスト不足を補う",
+        autonomous_task_id=task_id,
+        chosen=chosen,
+    )
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", '["tests/test_line_development_worker_v2.py"]')
+
+    assert runtime._is_review_coverage_gap_task(state, task_id)
+
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", '["tests/test_line_development_worker_v2.py", "core/example.py"]')
+    assert not runtime._is_review_coverage_gap_task(state, task_id)
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", '["tests/test_other.py"]')
+    assert not runtime._is_review_coverage_gap_task(state, task_id)
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", '["tests/test_line_development_worker_v2.py"]')
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "manual")
+    assert not runtime._is_review_coverage_gap_task(state, task_id)
+
+
+def test_catalog_review_coverage_gap_implementer_uses_append_only_plan(monkeypatch):
+    task_id = "review-coverage-gap-ebd1f95c95"
+    chosen = "tests/test_line_development_worker_v2.py"
+    state = runtime.DevelopmentState(
+        client=object(),
+        instruction="既存の回帰テスト不足を補う",
+        autonomous_task_id=task_id,
+        chosen=chosen,
+    )
+    plan = {
+        "no_change": False,
+        "source": "append_only_review_task",
+        "changes": [{
+            "file": chosen,
+            "old": "def test_existing():\\n    pass\\n",
+            "new": "def test_existing():\\n    pass\\n\\ndef test_new():\\n    assert True\\n",
+        }],
+    }
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", '["tests/test_line_development_worker_v2.py"]')
+    monkeypatch.setattr(worker, "context_for", lambda path: "current test file")
+    monkeypatch.setattr(worker, "build_append_only_test_plan", lambda *args: (plan, ""))
+    monkeypatch.setattr(worker, "validate_plan", lambda *args: (True, chosen))
+    monkeypatch.setattr(worker, "apply_plan", lambda value: (True, "applied", [chosen]))
+
+    def forbidden_generic_plan(*args, **kwargs):
+        raise AssertionError("catalog review-gap task must not use generic plan generation")
+
+    monkeypatch.setattr(worker, "build_plan", forbidden_generic_plan)
+    result = runtime.DevelopmentExecutor(state).execute(
+        AgentTask("implementer", AgentRole.IMPLEMENTER, "Implement one reviewed regression test.")
+    )
+
+    assert result.success is True
+    assert result.summary == "guarded append-only regression test applied"
+    assert result.changed_resources == frozenset({chosen})
+
+
 def test_review_coverage_gap_implementer_uses_append_only_plan(monkeypatch):
     task_id = "review-coverage-gap-4f1b715515"
     chosen = "tests/test_stocks.py"
