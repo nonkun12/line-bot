@@ -138,7 +138,7 @@ class OrcaWorkerBridge:
     """Claim one approved task and complete it only after verified worker evidence."""
 
     def __init__(self, *, runtime, worker: Callable[[str, list[str]], dict[str, Any]]):
-        if not callable(worker):
+        if not callable(worker) and not callable(getattr(worker, "run_claimed_task", None)):
             raise ValueError("worker_callback_required")
         self.runtime = runtime
         self.worker = worker
