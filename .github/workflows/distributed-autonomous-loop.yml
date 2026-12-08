@@ -799,6 +799,11 @@ jobs:
         id: run_task
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+          ORCA_WORKER_ENABLED: ${{ vars.ORCA_WORKER_ENABLED || 'false' }}
+          ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
+          ORCA_STATE_BRANCH: orca-state
+          ORCA_STATE_PATH: state/queue.json
           RSI_MODEL_PROVIDER: ollama
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
           RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
@@ -864,6 +869,22 @@ jobs:
           set +e
           if [ "$TRIGGER_MODE" = "obsidian_incident" ]; then
             python scripts/run_minimal_autonomous_loop.py "${loop_args[@]}"
+          elif [ "${ORCA_WORKER_ENABLED:-false}" = "true" ]; then
+            # Re-read authoritative STOP and Global HOLD before Orca claims a lease.
+            gh api "repos/${GITHUB_REPOSITORY}/issues/1786" > /tmp/orca-global-hold-control-issue.json
+            PYTHONPATH=. python -m scripts.rea_finalization_guard \
+              --issue-file /tmp/orca-global-hold-control-issue.json \
+              --repo "${GITHUB_REPOSITORY}" \
+              --issue-number 1786
+            export ORCA_GLOBAL_HOLD_CLEAR=true
+            # Budget attestation is intentionally not synthesized here. The adapter
+            # refuses to claim unless a separately verified budget proof is present.
+            PYTHONPATH=. python scripts/orca_goal_runtime_adapter.py \
+              --catalog "${AUTONOMOUS_LOOP_TASK_CATALOG:-.github/autonomous-loop-task-catalog.json}" \
+              --state /tmp/autonomous-loop-state.json \
+              --results /tmp/minimal-autonomous-loop.jsonl \
+              --stop-file "$STOP_FILE" \
+              --goal-state-output /tmp/goal-autopilot-pending.json
           else
             # Defense in depth: do not trust the earlier admission step alone.
             # If namespace isolation is unavailable, clear the effective queue
