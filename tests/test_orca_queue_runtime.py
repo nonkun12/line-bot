@@ -29,11 +29,12 @@ def test_runtime_connects_verified_admission_claim_and_completion_to_store():
     task = {
         "task_id": "task-1", "base_sha": "b" * 40,
         "allowed_paths": ["tests/test_orca_queue_engine.py"],
+        "instruction_sha256": "c" * 64,
     }
     approval = {
         "approval_id": "approval-1", "task_id": "task-1",
         "base_sha": "b" * 40, "allowed_paths": task["allowed_paths"],
-        "expires_at": "2026-12-08T13:00:00Z",
+        "instruction_sha256": task["instruction_sha256"], "expires_at": "2026-12-08T13:00:00Z",
     }
     runtime.admit(task, approval, now=NOW)
     assert store.state["tasks"][0]["status"] == "queued"
@@ -53,9 +54,11 @@ def test_runtime_fails_closed_when_store_revision_conflicts():
         def commit(self, *, expected_ref_sha, new_state):
             raise RuntimeError("queue_state_ref_conflict")
     runtime = OrcaQueueRuntime(store=ConflictingStore(), approval_verifier=lambda *_: True)
-    task = {"task_id": "t", "base_sha": "b" * 40, "allowed_paths": ["tests/test_x.py"]}
+    task = {"task_id": "t", "base_sha": "b" * 40, "allowed_paths": ["tests/test_x.py"],
+            "instruction_sha256": "c" * 64}
     approval = {"approval_id": "a", "task_id": "t", "base_sha": "b" * 40,
-                "allowed_paths": task["allowed_paths"], "expires_at": "2026-12-08T13:00:00Z"}
+                "allowed_paths": task["allowed_paths"],
+                "instruction_sha256": task["instruction_sha256"], "expires_at": "2026-12-08T13:00:00Z"}
     try:
         runtime.admit(task, approval, now=NOW)
     except RuntimeError as exc:
