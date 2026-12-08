@@ -1,0 +1,114 @@
+import unittest
+from datetime import datetime, timezone, timedelta
+
+from scripts.orca_queue_engine import (
+    QueueTransitionError, claim, complete, enqueue, expire_lease, fail, validate_state,
+)
+
+
+NOW = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
+BASE = "a" * 40
+
+
+def empty_state(**overrides):
+    state = {
+        "schema_version": 1, "revision": 1, "global_hold": False,
+        "emergency_stop": False, "emergency_stop_event": None,
+        "tasks": [], "active_lease": None, "consumed_approval_ids": [],
+    }
+    state.update(overrides)
+    return state
+
+
+def admitted(state=None, *, approval_id="approval-1", task_id="task-1", max_attempts=2):
+    task = {"task_id": task_id, "base_sha": BASE,
+            "allowed_paths": ["tests/test_orca_queue_engine.py"], "max_attempts": max_attempts}
+    approval = {"approval_id": approval_id, "task_id": task_id, "base_sha": BASE,
+                "allowed_paths": task["allowed_paths"], "expires_at": "2026-12-08T13:00:00Z",
+                "signature": "test-only"}
+    return enqueue(state or empty_state(), task, approval,
+                   approval_verifier=lambda _approval, _task: True, now=NOW)
+
+
+class OrcaQueueEngineTests(unittest.TestCase):
+    def test_enqueue_requires_verified_scoped_unexpired_approval(self):
+        state = empty_state()
+        task = {"task_id": "t", "base_sha": BASE, "allowed_paths": ["tests/test_x.py"]}
+        approval = {"approval_id": "a", "task_id": "t", "base_sha": BASE,
+                    "allowed_paths": task["allowed_paths"], "expires_at": "2026-12-08T13:00:00Z"}
+        with self.assertRaisesRegex(QueueTransitionError, "approval_verification_failed"):
+            enqueue(state, task, approval, approval_verifier=lambda *_: False, now=NOW)
+        self.assertEqual(state["tasks"], [])
+
+    def test_enqueue_rejects_non_test_scope_and_replay(self):
+        state = empty_state()
+        task = {"task_id": "t", "base_sha": BASE, "allowed_paths": ["scripts/run.py"]}
+        approval = {"approval_id": "a", "task_id": "t", "base_sha": BASE,
+                    "allowed_paths": task["allowed_paths"], "expires_at": "2026-12-08T13:00:00Z"}
+        with self.assertRaisesRegex(QueueTransitionError, "test_scope_only"):
+            enqueue(state, task, approval, approval_verifier=lambda *_: True, now=NOW)
+        task["allowed_paths"] = ["tests/test_x.py"]
+        approval["allowed_paths"] = task["allowed_paths"]
+        once = enqueue(state, task, approval, approval_verifier=lambda *_: True, now=NOW)
+        with self.assertRaisesRegex(QueueTransitionError, "approval_replay_rejected"):
+            enqueue(once, {**task, "task_id": "t2"}, {**approval, "task_id": "t2"},
+                    approval_verifier=lambda *_: True, now=NOW)
+
+    def test_global_hold_and_emergency_stop_block_admission_and_claim(self):
+        for flags, reason in [({"global_hold": True}, "global_hold_active"),
+                              ({"emergency_stop": True}, "emergency_stop_active")]:
+            with self.assertRaisesRegex(QueueTransitionError, reason):
+                admitted(empty_state(**flags))
+        queued = admitted()
+        blocked = {**queued, "emergency_stop": True}
+        with self.assertRaisesRegex(QueueTransitionError, "emergency_stop_active"):
+            claim(blocked, owner="worker", run_id="run-1", now=NOW)
+
+    def test_claim_is_exclusive_and_complete_requires_matching_lease(self):
+        queued = admitted()
+        claimed, task = claim(queued, owner="worker", run_id="run-1", now=NOW)
+        self.assertEqual(task["attempts"], 1)
+        with self.assertRaisesRegex(QueueTransitionError, "active_lease_exists"):
+            claim(claimed, owner="other", run_id="run-2", now=NOW)
+        with self.assertRaisesRegex(QueueTransitionError, "lease_owner_mismatch"):
+            complete(claimed, task_id="task-1", owner="other", run_id="run-1", now=NOW)
+        done = complete(claimed, task_id="task-1", owner="worker", run_id="run-1", now=NOW)
+        self.assertEqual(done["tasks"][0]["status"], "done")
+        self.assertIsNone(done["active_lease"])
+
+    def test_retry_is_bounded_and_nonretryable_failure_is_terminal(self):
+        queued = admitted(max_attempts=2)
+        first, _ = claim(queued, owner="worker", run_id="run-1", now=NOW)
+        retried = fail(first, task_id="task-1", owner="worker", run_id="run-1", retryable=True, now=NOW)
+        self.assertEqual(retried["tasks"][0]["status"], "queued")
+        second, _ = claim(retried, owner="worker", run_id="run-2", now=NOW)
+        terminal = fail(second, task_id="task-1", owner="worker", run_id="run-2", retryable=True, now=NOW)
+        self.assertEqual(terminal["tasks"][0]["status"], "failed")
+
+    def test_global_hold_during_claimed_task_prevents_retry(self):
+        claimed, _ = claim(admitted(), owner="worker", run_id="run-1", now=NOW)
+        held = {**claimed, "global_hold": True}
+        terminal = fail(held, task_id="task-1", owner="worker", run_id="run-1", retryable=True, now=NOW)
+        self.assertEqual(terminal["tasks"][0]["status"], "failed")
+
+    def test_expired_lease_can_be_reclaimed_only_with_remaining_attempts(self):
+        claimed, _ = claim(admitted(), owner="worker", run_id="run-1", lease_seconds=30, now=NOW)
+        with self.assertRaisesRegex(QueueTransitionError, "lease_not_expired"):
+            expire_lease(claimed, now=NOW + timedelta(seconds=29))
+        recovered = expire_lease(claimed, now=NOW + timedelta(seconds=31))
+        self.assertEqual(recovered["tasks"][0]["status"], "queued")
+        self.assertIsNone(recovered["active_lease"])
+
+    def test_state_validation_rejects_two_claimed_or_invalid_revision(self):
+        invalid = empty_state(tasks=[{"task_id": "a", "status": "claimed"},
+                                     {"task_id": "b", "status": "claimed"}],
+                              active_lease={"task_id": "a", "owner": "w", "run_id": "r",
+                                            "expires_at": "2026-12-08T13:00:00Z"})
+        with self.assertRaisesRegex(QueueTransitionError, "active_lease_mismatch"):
+            validate_state(invalid)
+        with self.assertRaisesRegex(QueueTransitionError, "queue_revision_invalid"):
+            validate_state(empty_state(revision=True))
+
+
+if __name__ == "__main__":
+    unittest.main()
