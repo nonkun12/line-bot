@@ -100,10 +100,13 @@ class OrcaQueueEngineTests(unittest.TestCase):
         self.assertIsNone(recovered["active_lease"])
 
     def test_state_validation_rejects_two_claimed_or_invalid_revision(self):
-        invalid = empty_state(tasks=[{"task_id": "a", "status": "claimed"},
-                                     {"task_id": "b", "status": "claimed"}],
-                              active_lease={"task_id": "a", "owner": "w", "run_id": "r",
-                                            "expires_at": "2026-12-08T13:00:00Z"})
+        invalid = empty_state(tasks=[
+            {"task_id": "a", "status": "claimed", "attempts": 1, "max_attempts": 2,
+             "approval_id": "approval-a"},
+            {"task_id": "b", "status": "claimed", "attempts": 1, "max_attempts": 2,
+             "approval_id": "approval-b"},
+        ], active_lease={"task_id": "a", "owner": "w", "run_id": "r",
+                         "expires_at": "2026-12-08T13:00:00Z"})
         with self.assertRaisesRegex(QueueTransitionError, "active_lease_mismatch"):
             validate_state(invalid)
         with self.assertRaisesRegex(QueueTransitionError, "queue_revision_invalid"):
