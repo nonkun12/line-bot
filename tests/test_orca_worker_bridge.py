@@ -208,3 +208,113 @@ def test_bridge_rejects_catalog_path_scope_expansion():
     }
     with pytest.raises(OrcaWorkerBridgeError, match="task_path_scope_mismatch"):
         resolve_claimed_instruction(task, catalog, expected_base_sha=BASE_SHA)
+
+
+def test_orca_claim_runs_real_goal_runtime_adapter_and_completes_from_its_row(tmp_path, monkeypatch):
+    import json
+    from scripts import rea_control_tower_adapter
+    from scripts.orca_goal_runtime_adapter import GoalRuntimeWorker
+    from scripts.orca_worker_bridge import OrcaWorkerBridge
+
+    monkeypatch.setattr(
+        rea_control_tower_adapter, "publish_row_has_valid_gates",
+        lambda *_args, **_kwargs: True,
+    )
+    for key in (
+        "AUTONOMOUS_LOOP_EXECUTION_ENABLED",
+        "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY",
+        "AUTONOMOUS_TEST_ADMISSION_POLICY",
+        "ORCA_GLOBAL_HOLD_CLEAR",
+        "ORCA_BUDGET_EVIDENCE_VERIFIED",
+    ):
+        monkeypatch.setenv(key, "true")
+    monkeypatch.setenv("AUTO_APPLY_PATCH", "false")
+    monkeypatch.setenv("AUTO_DEPLOY", "false")
+    monkeypatch.setenv("CONTROL_TOWER_KILL_SWITCH", "false")
+    monkeypatch.setenv("GITHUB_SHA", BASE_SHA)
+
+    store, runtime, _, catalog = setup_bridge(lambda *_: pytest.fail("legacy worker must not run"))
+    catalog["tasks"][0]["execution_approved"] = True
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+
+    state_path = tmp_path / "autonomous-state.json"
+    state_path.write_text(json.dumps({"completed": []}), encoding="utf-8")
+    result_row = valid_receipt()["result"]
+    result_row["rea"] = {"gate": "PASS", "target_sha": BASE_SHA}
+    result_row["rea_artifact"] = {"status": "PASS"}
+
+    def real_goal_runtime_entrypoint(args):
+        # The adapter supplies a one-task queue to the existing Goal Runtime entrypoint.
+        queue_path = __import__("os").environ["AUTONOMOUS_LOOP_TASK_QUEUE"]
+        queued = json.loads(__import__("pathlib").Path(queue_path).read_text())
+        assert queued["max_tasks_per_run"] == 1
+        assert queued["tasks"][0]["id"] == "catalog-task-001"
+        args.results.write_text(json.dumps(result_row) + "\\n", encoding="utf-8")
+        return 0
+
+    worker = GoalRuntimeWorker(
+        catalog_path=catalog_path,
+        state_path=state_path,
+        stop_file=tmp_path / "stop",
+        goal_state_output=tmp_path / "goal-state.json",
+        results_path=tmp_path / "goal-results.jsonl",
+        runner=real_goal_runtime_entrypoint,
+        current_sha=lambda: BASE_SHA,
+    )
+    bridge = OrcaWorkerBridge(runtime=runtime, worker=worker)
+    result = bridge.run_one(
+        owner="goal-worker",
+        run_id="goal-run-1",
+        expected_base_sha=BASE_SHA,
+        catalog=catalog,
+        now=NOW,
+    )
+    assert result["status"] == "COMPLETED"
+    assert result["task_id"] == "catalog-task-001"
+    assert result["result_status"] == "PASS"
+    assert store.state["tasks"][0]["status"] == "done"
+    assert store.state["active_lease"] is None
+
+
+def test_goal_runtime_adapter_refuses_to_call_worker_without_sandbox_attestation(tmp_path, monkeypatch):
+    import json
+    from scripts.orca_goal_runtime_adapter import GoalRuntimeWorker, GoalRuntimeAdapterError
+    from scripts.orca_worker_bridge import OrcaWorkerBridge
+
+    for key in (
+        "AUTONOMOUS_LOOP_EXECUTION_ENABLED",
+        "AUTONOMOUS_TEST_ADMISSION_POLICY",
+        "ORCA_GLOBAL_HOLD_CLEAR",
+        "ORCA_BUDGET_EVIDENCE_VERIFIED",
+    ):
+        monkeypatch.setenv(key, "true")
+    monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY", "false")
+    monkeypatch.setenv("AUTO_APPLY_PATCH", "false")
+    monkeypatch.setenv("AUTO_DEPLOY", "false")
+    monkeypatch.setenv("CONTROL_TOWER_KILL_SWITCH", "false")
+    monkeypatch.setenv("GITHUB_SHA", BASE_SHA)
+
+    store, runtime, _, catalog = setup_bridge(lambda *_: pytest.fail("legacy worker must not run"))
+    catalog["tasks"][0]["execution_approved"] = True
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    called = []
+    worker = GoalRuntimeWorker(
+        catalog_path=catalog_path,
+        state_path=tmp_path / "state.json",
+        stop_file=tmp_path / "stop",
+        goal_state_output=tmp_path / "goal-state.json",
+        results_path=tmp_path / "results.jsonl",
+        runner=lambda _args: called.append(True) or 0,
+        current_sha=lambda: BASE_SHA,
+    )
+    bridge = OrcaWorkerBridge(runtime=runtime, worker=worker)
+    with pytest.raises(GoalRuntimeAdapterError, match="execution_gate_missing:autonomous_test_admission_sandbox_ready"):
+        bridge.run_one(
+            owner="goal-worker", run_id="goal-run-2",
+            expected_base_sha=BASE_SHA, catalog=catalog, now=NOW,
+        )
+    assert called == []
+    assert store.state["tasks"][0]["status"] == "failed"
+    assert store.state["active_lease"] is None
