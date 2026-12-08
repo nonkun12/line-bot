@@ -225,7 +225,16 @@ def classify_final_outcome(
         ("state", state_outcome),
         ("sheets", sheets_outcome),
     ]
-    if recovery_outcome is not None:
+    # A NO_CHANGE result has no candidate-bearing Recovery AI transition.
+    # The workflow intentionally skips durable Recovery AI writes in that case;
+    # accept only that exact skip while retaining the gate for every PASS/mixed run.
+    recovery_skip_is_safe = (
+        recovery_outcome == "skipped"
+        and bool(task_statuses)
+        and all(status == "NO_CHANGE" for status in task_statuses)
+        and loop_outcome == "success"
+    )
+    if recovery_outcome is not None and not recovery_skip_is_safe:
         gate_outcomes.append(("recovery_ai_persistence", recovery_outcome))
     failed_gates = [
         name for name, outcome in gate_outcomes
