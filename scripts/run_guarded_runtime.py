@@ -444,7 +444,7 @@ def _augment_with_advisory_context(instruction: str, context: str) -> str:
     budget = max(0, worker.MAX_INSTRUCTION_LENGTH - len(instruction) - len(header) - 4)
     if budget < 32:
         return instruction
-    return f"{instruction}\\n\\n{header}\\n{context.strip()[:budget]}"
+    return f"{instruction}\n\n{header}\n{context.strip()[:budget]}"
 
 
 def _record_hermes_execution(*, invoked: bool, used: bool, reason: str = "") -> None:
