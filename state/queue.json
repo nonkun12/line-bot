@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 0,
-  "global_hold": true,
+  "revision": 1,
+  "global_hold": false,
   "emergency_stop": false,
   "emergency_stop_event": null,
   "tasks": [],
