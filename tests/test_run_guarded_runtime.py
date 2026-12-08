@@ -38,7 +38,6 @@ def test_run_local_policy_catalog_requires_exact_task_path_and_base_sha(monkeypa
     monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_REPORT_PATH", report_path)
     monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_CATALOG_PATH", catalog_path)
     monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_POLICY", "true")
-    monkeypatch.setenv("AUTONOMOUS_LOOP_EXECUTION_ENABLED", "true")
     monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_CATALOG", str(catalog_path))
     monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
     monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps([test_path]))
@@ -99,7 +98,6 @@ def test_run_local_policy_catalog_accepts_only_scheduler_dispatch(monkeypatch, t
     monkeypatch.setenv("GITHUB_ACTOR", "github-actions[bot]")
 
     monkeypatch.setenv("AUTONOMOUS_POLICY_DISPATCH_SOURCE", "30m_scheduler")
-    monkeypatch.setenv("AUTONOMOUS_LOOP_EXECUTION_ENABLED", "true")
 
     result = guarded_runtime._verify_execution_approval(base_sha, instruction)
 
