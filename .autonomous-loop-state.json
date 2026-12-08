@@ -54,7 +54,8 @@
     "creator-critic-history-missing-file-empty-state-regression",
     "catalog-exhaustion-adapter-deduplicates-duplicate-findings-20261031",
     "catalog-exhaustion-analyzer-cli-test-20261102",
-    "queue-progress-rejects-whitespace-only-task-id-20261204"
+    "queue-progress-rejects-whitespace-only-task-id-20261204",
+    "review-coverage-gap-ebd1f95c95"
   ],
   "goal_autopilot": {
     "acceptance_criteria": [
