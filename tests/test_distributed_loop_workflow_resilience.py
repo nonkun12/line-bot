@@ -62,10 +62,16 @@ def test_catalog_execution_opt_in_is_explicit_and_defaults_disabled():
 def test_rea_pr_verification_uses_trusted_base_workflow_and_scanner():
     rea = ROOT / ".github" / "workflows" / "rea-independent-verification.yml"
     text = rea.read_text(encoding="utf-8")
-    assert "pull_request_target:" in text
-    assert "permissions:\n  actions: read\n  contents: read" in text
+    assert "workflow_run:" in text
+    assert "pull_request_target:" not in text
+    assert "permissions:\n  actions: read\n  contents: read\n  pull-requests: read" in text
+    assert 'workflows: ["Pytest"]' in text
+    assert "github.event.workflow_run.conclusion == 'success'" in text
+    assert "github.event.workflow_run.pull_requests[0].head.repo.full_name == github.repository" in text
+    assert "github.event.workflow_run.pull_requests[0].base.ref == 'main'" in text
     assert "  tests:" in text and "  rea:" in text
     assert "needs: [tests]" in text
+    assert "needs.tests.result == 'success'" in text
     assert "ref: ${{ github.event.repository.default_branch }}" in text
     assert 'git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"' in text
     assert "from scripts.rea_readonly_scanner import scan_commit_diff" in text
@@ -81,7 +87,10 @@ def test_rea_pr_scan_is_read_only_and_does_not_execute_pr_code():
     assert "python -m pytest" not in trusted_job
     assert "AUTO_APPLY_PATCH" not in trusted_job or "'false'" in trusted_job
     assert "scan_commit_diff(" in trusted_job
-    assert "pull_request_target" in text
+    assert "workflow_run:" in text
+    assert "pull_request_target:" not in text
+    assert "github.event_name == 'workflow_run'" in text
+    assert "Validate completed upstream Pytest" in text
 
 
 def test_distributed_loop_blocks_execution_when_sandbox_is_not_provisioned():

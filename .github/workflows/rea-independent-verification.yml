@@ -27,7 +27,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: rea-independent-verification-${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
+  group: rea-independent-verification-${{ github.event.workflow_run.pull_requests[0].head.sha || github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -66,7 +66,7 @@ jobs:
         if: ${{ github.event_name != 'workflow_run' }}
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
+          ref: ${{ github.event.workflow_run.pull_requests[0].head.sha || github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
           persist-credentials: false
       - name: Set up Python
         if: ${{ github.event_name != 'workflow_run' }}
@@ -117,7 +117,7 @@ jobs:
         id: identity
         env:
           EVENT_NAME: ${{ github.event_name }}
-          EXPECTED_SHA: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
+          EXPECTED_SHA: ${{ github.event.workflow_run.pull_requests[0].head.sha || github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
           PR_BASE_SHA: ${{ github.event.workflow_run.pull_requests[0].base.sha || github.event.pull_request.base.sha || '' }}
           PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number || github.event.pull_request.number || inputs.pr_number || '' }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch || github.event.pull_request.head.ref || github.ref_name }}
@@ -248,7 +248,7 @@ jobs:
       - name: Write SHA-bound REA receipt
         if: always()
         env:
-          EXPECTED_SHA: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
+          EXPECTED_SHA: ${{ github.event.workflow_run.pull_requests[0].head.sha || github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
           BASE_SHA: ${{ steps.identity.outputs.base_sha }}
           IDENTITY_OUTCOME: ${{ steps.identity.outcome }}
           TEST_OUTCOME: ${{ needs.tests.result }}
