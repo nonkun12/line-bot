@@ -55,7 +55,7 @@ jobs:
           test "$UPSTREAM_EVENT" = "pull_request"
           test "$UPSTREAM_CONCLUSION" = "success"
           test "$UPSTREAM_REPOSITORY" = "$EXPECTED_REPOSITORY"
-          test "$UPSTREAM_PR_NUMBER" =~ ^[1-9][0-9]*$
+          [[ "$UPSTREAM_PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
           test "$UPSTREAM_BASE_REF" = "main"
 
       - name: Checkout exact submitted commit
