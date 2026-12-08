@@ -15,6 +15,7 @@ NOW = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
 TASK = {
     "task_id": "task-1", "base_sha": "a" * 40,
     "allowed_paths": ["tests/test_orca_queue_engine.py"],
+    "instruction_sha256": "c" * 64,
 }
 
 
@@ -27,6 +28,7 @@ def signed_approval():
     approval = {
         "schema_version": 1, "approval_id": "approval-1", "task_id": "task-1",
         "base_sha": "a" * 40, "allowed_paths": list(TASK["allowed_paths"]),
+        "instruction_sha256": TASK["instruction_sha256"],
         "issued_at": "2026-12-08T11:59:00Z",
         "expires_at": "2026-12-08T12:30:00Z", "key_id": "test-key",
     }
@@ -68,6 +70,13 @@ def test_non_test_scope_and_mismatched_task_are_rejected():
         verify_ed25519_approval(outside, {**TASK, "allowed_paths": ["scripts/worker.py"]}, keys, now=NOW)
     with pytest.raises(ApprovalVerificationError, match="approval_scope_mismatch"):
         verify_ed25519_approval(approval, {**TASK, "task_id": "other"}, keys, now=NOW)
+
+
+def test_instruction_digest_mismatch_is_rejected():
+    approval, keys = signed_approval()
+    altered_task = {**TASK, "instruction_sha256": "d" * 64}
+    with pytest.raises(ApprovalVerificationError, match="approval_scope_mismatch"):
+        verify_ed25519_approval(approval, altered_task, keys, now=NOW)
 
 
 def test_malformed_signature_is_rejected():
