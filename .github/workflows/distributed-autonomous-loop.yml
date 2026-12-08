@@ -305,8 +305,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           ORCA_STATE_BRANCH: orca-state
           ORCA_STATE_PATH: state/queue.json
-          FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED || 'false' }}
-          RUNNER_LABEL: ubuntu-24.04
         run: |
           set -euo pipefail
           # Same GitHub-native, pinned-commit observer used by the V3 scheduler.
@@ -805,6 +803,8 @@ jobs:
           ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
           ORCA_STATE_BRANCH: orca-state
           ORCA_STATE_PATH: state/queue.json
+          FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED || 'false' }}
+          RUNNER_LABEL: ubuntu-24.04
           RSI_MODEL_PROVIDER: ollama
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
           RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
