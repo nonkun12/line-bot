@@ -277,10 +277,9 @@ def test_orca_claim_runs_real_goal_runtime_adapter_and_completes_from_its_row(tm
     assert store.state["active_lease"] is None
 
 
-def test_goal_runtime_adapter_refuses_to_call_worker_without_sandbox_attestation(tmp_path, monkeypatch):
+def test_goal_runtime_adapter_refuses_claim_without_sandbox_attestation(tmp_path, monkeypatch):
     import json
-    from scripts.orca_goal_runtime_adapter import GoalRuntimeWorker, GoalRuntimeAdapterError
-    from scripts.orca_worker_bridge import OrcaWorkerBridge
+    from scripts.orca_goal_runtime_adapter import run_one, GoalRuntimeAdapterError
 
     for key in (
         "AUTONOMOUS_LOOP_EXECUTION_ENABLED",
@@ -295,26 +294,23 @@ def test_goal_runtime_adapter_refuses_to_call_worker_without_sandbox_attestation
     monkeypatch.setenv("CONTROL_TOWER_KILL_SWITCH", "false")
     monkeypatch.setenv("GITHUB_SHA", BASE_SHA)
 
-    store, runtime, _, catalog = setup_bridge(lambda *_: pytest.fail("legacy worker must not run"))
+    store, runtime, _, catalog = setup_bridge(lambda *_: pytest.fail("worker must not run"))
     catalog["tasks"][0]["execution_approved"] = True
     catalog_path = tmp_path / "catalog.json"
     catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
-    called = []
-    worker = GoalRuntimeWorker(
-        catalog_path=catalog_path,
-        state_path=tmp_path / "state.json",
-        stop_file=tmp_path / "stop",
-        goal_state_output=tmp_path / "goal-state.json",
-        results_path=tmp_path / "results.jsonl",
-        runner=lambda _args: called.append(True) or 0,
-        current_sha=lambda: BASE_SHA,
-    )
-    bridge = OrcaWorkerBridge(runtime=runtime, worker=worker)
     with pytest.raises(GoalRuntimeAdapterError, match="execution_gate_missing:autonomous_test_admission_sandbox_ready"):
-        bridge.run_one(
-            owner="goal-worker", run_id="goal-run-2",
-            expected_base_sha=BASE_SHA, catalog=catalog, now=NOW,
+        run_one(
+            runtime=runtime,
+            catalog_path=catalog_path,
+            state_path=tmp_path / "state.json",
+            stop_file=tmp_path / "stop",
+            goal_state_output=tmp_path / "goal-state.json",
+            results_path=tmp_path / "results.jsonl",
+            owner="goal-worker",
+            run_id="goal-run-2",
+            expected_base_sha=BASE_SHA,
+            runner=lambda _args: pytest.fail("Goal Runtime must not start"),
+            current_sha=lambda: BASE_SHA,
         )
-    assert called == []
-    assert store.state["tasks"][0]["status"] == "failed"
+    assert store.state["tasks"][0]["status"] == "queued"
     assert store.state["active_lease"] is None
