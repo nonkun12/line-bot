@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   reconcile:
-    if: startsWith(github.event.workflow_run.head_branch, 'rea-candidate/')
+    if: github.event.workflow_run.event == 'workflow_dispatch' && startsWith(github.event.workflow_run.head_branch, 'rea-candidate/')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -119,14 +119,36 @@ jobs:
               source_run = api(
                   f"https://api.github.com/repos/{repo}/actions/runs/{source_run_id}"
               )
+              source_status = source_run.get("status")
+              source_conclusion = source_run.get("conclusion")
+              source_sha = source_run.get("head_sha")
               if (
                   source_run.get("id") != source_run_id
                   or source_run.get("repository", {}).get("full_name") != repo
                   or source_run.get("path") != ".github/workflows/distributed-autonomous-loop.yml"
-                  or source_run.get("status") != "completed"
-                  or source_run.get("conclusion") != "success"
+                  or source_run.get("head_branch") != "main"
+                  or source_run.get("event") not in {"workflow_dispatch", "issue_comment"}
+                  or source_status not in {"in_progress", "completed"}
+                  or (source_status == "in_progress" and source_conclusion not in (None, ""))
+                  or (source_status == "completed" and source_conclusion != "success")
+                  or not isinstance(source_sha, str)
+                  or not re.fullmatch(r"[0-9a-f]{40}", source_sha)
               ):
                   raise ValueError("trusted_candidate_source_run_metadata_mismatch")
+
+              # The candidate must be a direct child of the immutable source
+              # Loop commit. This safely permits the source run to still be
+              # in progress while it waits for this independent verification.
+              candidate_commit = api(
+                  f"https://api.github.com/repos/{repo}/commits/{candidate_sha}"
+              )
+              parents = candidate_commit.get("parents")
+              if (
+                  not isinstance(parents, list)
+                  or len(parents) != 1
+                  or parents[0].get("sha") != source_sha
+              ):
+                  raise ValueError("candidate_parent_source_sha_mismatch")
 
               receipt = artifact_json(
                   verify_run_id,
