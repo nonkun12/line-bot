@@ -8,7 +8,7 @@ and policy verifier before connecting this engine to a durable queue.
 from __future__ import annotations
 
 import copy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 
@@ -63,6 +63,13 @@ def validate_state(state: Any) -> dict:
         ids.add(task_id)
         if task.get("status") not in {"queued", "claimed", "done", "failed"}:
             raise QueueTransitionError("queue_task_status_invalid")
+        attempts = task.get("attempts")
+        max_attempts = task.get("max_attempts")
+        if type(attempts) is not int or attempts < 0 or type(max_attempts) is not int or not 1 <= max_attempts <= 3 or attempts > max_attempts:
+            raise QueueTransitionError("queue_task_attempts_invalid")
+        approval_id = task.get("approval_id")
+        if not isinstance(approval_id, str) or not approval_id:
+            raise QueueTransitionError("queue_task_approval_invalid")
         if task["status"] == "claimed":
             claimed.append(task_id)
     lease = state["active_lease"]
@@ -74,7 +81,10 @@ def validate_state(state: Any) -> dict:
         if not all(isinstance(lease.get(k), str) and lease[k] for k in ("owner", "run_id", "expires_at")):
             raise QueueTransitionError("active_lease_fields_invalid")
         _parse_time(lease["expires_at"], "lease_expiry")
-    if len(state["consumed_approval_ids"]) != len(set(state["consumed_approval_ids"])):
+    consumed = state["consumed_approval_ids"]
+    if not all(isinstance(item, str) and item for item in consumed):
+        raise QueueTransitionError("consumed_approval_id_invalid")
+    if len(consumed) != len(set(consumed)):
         raise QueueTransitionError("duplicate_consumed_approval_id")
     return state
 
@@ -177,7 +187,7 @@ def claim(
         "task_id": task["task_id"],
         "owner": owner,
         "run_id": run_id,
-        "expires_at": _iso(current.replace(microsecond=0) + __import__("datetime").timedelta(seconds=lease_seconds)),
+        "expires_at": _iso(current + timedelta(seconds=lease_seconds)),
     }
     result["active_lease"] = lease
     result["revision"] += 1
