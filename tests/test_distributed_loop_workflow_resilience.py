@@ -120,3 +120,14 @@ def test_distributed_loop_blocks_execution_when_sandbox_is_not_provisioned():
     assert 'policy.get("reason") == "sandbox_not_provisioned"' in final
     assert 'outcome, reason = "BLOCKED", "sandbox_not_provisioned"' in final
     assert "サンドボックス未準備のため実行キューを空にし" in final
+
+
+def test_rea_verifies_successful_main_push_after_merge_without_pr_lookup():
+    rea = ROOT / ".github" / "workflows" / "rea-independent-verification.yml"
+    text = rea.read_text(encoding="utf-8")
+    assert "github.event.workflow_run.event == 'push'" in text
+    assert "github.event.workflow_run.head_branch == 'main'" in text
+    assert 'elif [ "$UPSTREAM_EVENT" = "push" ]; then' in text
+    assert 'elif [ "$EVENT_NAME" = "workflow_run" ] && [ "$UPSTREAM_EVENT" = "push" ]; then' in text
+    assert 'base_sha="$(git rev-parse "$actual^")"' in text
+    assert "Post-merge REA requires a trusted main-branch push SHA." in text
