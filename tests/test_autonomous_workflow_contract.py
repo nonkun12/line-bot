@@ -120,3 +120,4 @@ def test_rea_handoff_ignores_push_runs_and_accepts_only_bound_active_loop_source
     assert '(source_status == "in_progress" and source_conclusion not in (None, ""))' in text
     assert '(source_status == "completed" and source_conclusion != "success")' in text
     assert 'parents[0].get("sha") != source_sha' in text
+    assert 'row.get("base_sha") != source_sha' in text
