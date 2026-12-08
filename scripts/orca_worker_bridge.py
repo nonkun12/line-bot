@@ -158,7 +158,15 @@ class OrcaWorkerBridge:
             instruction, allowed_paths = resolve_claimed_instruction(
                 task, catalog, expected_base_sha=expected_base_sha,
             )
-            receipt = self.worker(instruction, allowed_paths)
+            task_worker = getattr(self.worker, "run_claimed_task", None)
+            if callable(task_worker):
+                receipt = task_worker(
+                    task=task,
+                    instruction=instruction,
+                    allowed_paths=allowed_paths,
+                )
+            else:
+                receipt = self.worker(instruction, allowed_paths)
             result = validate_worker_receipt(task, receipt)
             self.runtime.complete(
                 task_id=task_id, owner=owner, run_id=run_id, now=now,
