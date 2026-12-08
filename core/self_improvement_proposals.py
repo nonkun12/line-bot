@@ -44,6 +44,14 @@ def generate_improvement_proposals(
         if not matched:
             matched = tuple(signals[-pattern.count:]) if signals else ()
         task_id = f"self-improvement:pattern:{pattern.key[:80]}"
+        # AgentTask intentionally caps resource fan-out at eight. Recurring
+        # patterns can aggregate many historical task IDs; retain a stable,
+        # bounded prefix rather than letting history break Control Tower.
+        task_resources = tuple(
+            resource
+            for resource in dict.fromkeys(pattern.task_ids)
+            if isinstance(resource, str) and resource.strip() and len(resource) <= 200
+        )[:8]
         task = AgentTask(
             task_id=task_id,
             role=AgentRole.DEBUGGER,
@@ -53,7 +61,7 @@ def generate_improvement_proposals(
                 "Do not modify protected configuration, secrets, workflows, or "
                 "self-improvement control files."
             ),
-            resources=frozenset(pattern.task_ids or {"runtime"}),
+            resources=frozenset(task_resources or ("runtime",)),
             priority=10,
         )
         proposals.append(
