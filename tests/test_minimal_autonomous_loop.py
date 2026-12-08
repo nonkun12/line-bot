@@ -1723,6 +1723,65 @@ def test_valid_model_provider_block_remains_blocked(monkeypatch, tmp_path: Path)
     assert result["gate_evidence"]["gate_name"] == "model_provider"
 
 
+def test_run_task_keeps_exact_instruction_and_passes_rag_as_advisory_context(monkeypatch, tmp_path):
+    task = {
+        "id": "review-coverage-gap-0123456789",
+        "instruction": "Append one reviewed pytest test.",
+        "allowed_paths": ["tests/test_minimal_autonomous_loop.py"],
+    }
+    sha = "a" * 40
+    captured = {}
+    monkeypatch.setattr(loop, "_git_head", lambda: sha)
+    monkeypatch.setattr(loop, "run_lfm3_shadow_advisory", lambda *args, **kwargs: None)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "issue_comment")
+    monkeypatch.setenv("AUTONOMOUS_POLICY_DISPATCH_SOURCE", "manual")
+    monkeypatch.setenv("RECOVERY_RAG_DB_PATH", str(tmp_path / "rag.sqlite3"))
+    monkeypatch.setenv("RECOVERY_RAG_NAMESPACE", "distributed-loop")
+    monkeypatch.setattr(
+        "scripts.recovery_rag.build_task_context",
+        lambda *args, **kwargs: "recovery history",
+    )
+    monkeypatch.setattr(
+        "scripts.rea_rag.build_rea_context",
+        lambda *args, **kwargs: "REA history",
+    )
+    monkeypatch.setattr(
+        "scripts.rea_rag.build_rea_regression_test_proposals",
+        lambda *args, **kwargs: "REA regression proposal",
+    )
+
+    def fake_popen(cmd, cwd, env, text, start_new_session):
+        captured.update(env)
+        Path(env["AUTONOMOUS_SUMMARY_PATH"]).write_text(json.dumps({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "status": "BLOCKED",
+            "exit_code": 83,
+            "base_sha": sha,
+            "produced_sha": sha,
+            "task_id": task["id"],
+            "run_nonce": env["AUTONOMOUS_RUN_NONCE"],
+            "failure_reason": "model_provider_gate:local_adapter_unavailable",
+            "gate_evidence": {
+                "gate": "BLOCKED", "gate_name": "model_provider",
+                "reason_code": "local_adapter_unavailable", "exit_code": 83,
+                "execution_authorized": False, "patch_authorized": False,
+                "hold_clear_authorized": False, "merge_deploy_authorized": False,
+            },
+        }), encoding="utf-8")
+        return _FakeProcess(env, lambda _: None, returncode=83)
+
+    monkeypatch.setattr(loop.subprocess, "Popen", fake_popen)
+    result = loop.run_task(task, 1, tmp_path / "stop", summary_dir=tmp_path)
+
+    assert captured["DEV_INSTRUCTION"] == task["instruction"]
+    assert "recovery history" in captured["DEV_ADVISORY_CONTEXT"]
+    assert "REA history" in captured["DEV_ADVISORY_CONTEXT"]
+    assert "REA regression proposal" in captured["DEV_ADVISORY_CONTEXT"]
+    assert result["instruction_sha256"] == hashlib.sha256(
+        task["instruction"].encode("utf-8")
+    ).hexdigest()
+
+
 @pytest.mark.parametrize(
     ("event_name", "policy_dispatch", "expected"),
     [

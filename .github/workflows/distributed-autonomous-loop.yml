@@ -418,6 +418,13 @@ jobs:
         env:
           SELECTED_TASK_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.selected_task_id || '' }}
           ISSUE_COMMENT_BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || '' }}
+          # Model-required catalog tasks are queueable only after the earlier
+          # runner-local LFM3 inference step has verified this exact free lane.
+          RSI_MODEL_PROVIDER: ollama
+          AUTONOMOUS_RUN_SOURCE: distributed-loop
+          RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
+          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
+          RSI_LOCAL_MODEL_PROTOCOL: ollama
         run: |
           set -euo pipefail
           if [ -z "$SELECTED_TASK_ID" ] && [ -n "$ISSUE_COMMENT_BODY" ]; then

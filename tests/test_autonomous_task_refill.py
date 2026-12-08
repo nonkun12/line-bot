@@ -71,6 +71,7 @@ def test_refill_admits_model_required_task_only_with_exact_runner_local_lfm3(mon
     monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
     monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
     monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
+    monkeypatch.setenv("LOCAL_MODEL_INFERENCE_VERIFIED", "true")
     output = tmp_path / "runtime.json"
 
     report = build_queue(queue, catalog, completed, output)
@@ -79,6 +80,27 @@ def test_refill_admits_model_required_task_only_with_exact_runner_local_lfm3(mon
     assert report["added_ids"] == ["model-required-ready"]
     assert report["skipped_catalog_model_required_ids"] == []
     assert [item["id"] for item in result["tasks"]] == ["model-required-ready"]
+
+
+
+def test_refill_blocks_model_required_task_until_local_lfm3_inference_is_verified(monkeypatch, tmp_path: Path):
+    task = _task("model-required-ready")
+    queue, catalog, completed = _inputs(tmp_path, candidates=[task])
+    monkeypatch.setattr(refill, "_deterministic_targets", lambda: {})
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "ollama")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
+    monkeypatch.setenv("LOCAL_MODEL_INFERENCE_VERIFIED", "false")
+    output = tmp_path / "runtime.json"
+
+    report = build_queue(queue, catalog, completed, output)
+
+    assert report["added_ids"] == []
+    assert report["skipped_catalog_model_required_ids"] == ["model-required-ready"]
+    assert json.loads(output.read_text(encoding="utf-8"))["tasks"] == []
+
 
 
 def test_refill_blocks_model_required_task_for_remote_or_unverified_provider(monkeypatch, tmp_path: Path):

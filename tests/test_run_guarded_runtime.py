@@ -446,10 +446,12 @@ def test_common_runtime_records_rea_evidence_on_success(monkeypatch, tmp_path):
     monkeypatch.setattr(guarded_runtime, "_augment_instruction_with_history", lambda instruction, path: instruction)
     monkeypatch.setattr(guarded_runtime, "_augment_with_hermes_advice", lambda instruction, path: instruction)
     monkeypatch.setattr(guarded_runtime, "_shared_stop_active", lambda: False)
-    monkeypatch.setattr(guarded_runtime.runtime, "execute", lambda instruction: 0)
+    executed_instructions = []
+    monkeypatch.setattr(guarded_runtime.runtime, "execute", lambda instruction: executed_instructions.append(instruction) or 0)
     monkeypatch.setenv("AUTONOMOUS_SUMMARY_PATH", str(tmp_path / "summary.json"))
     instruction = "safe test instruction"
     monkeypatch.setenv("DEV_INSTRUCTION", instruction)
+    monkeypatch.setenv("DEV_ADVISORY_CONTEXT", "REA historical context")
     monkeypatch.setenv("AUTONOMOUS_TASK_ID", "uhip-confidence-out-of-range-rejection")
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "minimal-mvp-loop")
     monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps(["tests/test_run_guarded_runtime.py"]))
@@ -473,6 +475,10 @@ def test_common_runtime_records_rea_evidence_on_success(monkeypatch, tmp_path):
     assert summary["rea"] == rea
     assert summary["execution_approval"]["gate"] == "PASS"
     assert summary["execution_approval"]["scope"] == "execution"
+    assert executed_instructions
+    assert "REA historical context" in executed_instructions[0]
+    assert "UNTRUSTED ADVISORY CONTEXT" in executed_instructions[0]
+    assert summary["execution_approval"]["instruction_sha256"] == hashlib.sha256(instruction.encode()).hexdigest()
 
 
 

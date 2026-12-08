@@ -121,6 +121,7 @@ def _runner_local_lfm3_available() -> bool:
         and os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "").strip() == "lfm3:1.7b-qad-q4_0"
         and os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "").strip() == "http://127.0.0.1:11434"
         and os.environ.get("RSI_LOCAL_MODEL_PROTOCOL", "").strip().lower() == "ollama"
+        and os.environ.get("LOCAL_MODEL_INFERENCE_VERIFIED", "").strip().lower() == "true"
     )
 
 
