@@ -887,7 +887,7 @@ jobs:
             # A public repository on a standard GitHub-hosted runner is free;
             # private repositories require the explicit owner budget confirmation.
             # Any API, metadata, or policy uncertainty fails closed before claim.
-            python - <<'PY'
+            if ! python - <<'PY'
             import json
             import os
             import urllib.error
@@ -920,6 +920,10 @@ jobs:
             if decision["dispatch"] != "true":
                 raise SystemExit("BILLING_GUARD=BLOCKED; Orca claim refused")
             PY
+            then
+              echo "::error::Free-only billing guard failed; Orca claim refused."
+              exit 80
+            fi
             export ORCA_GLOBAL_HOLD_CLEAR=true
             export ORCA_BUDGET_EVIDENCE_VERIFIED=true
             PYTHONPATH=. python scripts/orca_goal_runtime_adapter.py \
