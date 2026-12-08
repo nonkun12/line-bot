@@ -166,7 +166,7 @@ jobs:
               row = rows[0]
 
               if (
-                  receipt.get("schema_version") != 1
+                  receipt.get("schema_version") not in {1, 2}
                   or receipt.get("verified_sha") != candidate_sha
                   or receipt.get("run_id") != verify_run_id
                   or receipt.get("identity_outcome") != "SUCCESS"
