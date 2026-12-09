@@ -13,6 +13,7 @@ from scripts.orca_worker_bridge import (
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
 BASE_SHA = "b" * 40
+PRODUCED_SHA = "c" * 40
 INSTRUCTION = "tests/test_example.py のみに回帰テストを追加してください。"
 DIGEST = hashlib.sha256(INSTRUCTION.encode("utf-8")).hexdigest()
 
@@ -39,6 +40,27 @@ class MemoryStore:
         self.state = new_state
         self.sha = chr(ord(self.sha[0]) + 1) * 40
         return self.sha
+
+
+def valid_receipt(task_id="catalog-task-001"):
+    result = {
+        "task_id": task_id,
+        "status": "PASS",
+        "exit_code": 0,
+        "base_sha": BASE_SHA,
+        "produced_sha": PRODUCED_SHA,
+        "run_nonce": "d" * 32,
+        "recovery_ai": {"recorded": True},
+        "control_tower": {"orchestration": {"allow_continue": True}},
+        "rea_artifact": {"status": "PASS"},
+    }
+    return {
+        "task_id": task_id,
+        "base_sha": BASE_SHA,
+        "instruction_sha256": DIGEST,
+        "allowed_paths": ["tests/test_example.py"],
+        "result": result,
+    }
 
 
 def setup_bridge(worker):
@@ -90,18 +112,60 @@ def test_resolve_claimed_instruction_binds_exact_catalog_text_and_paths():
     ) == (INSTRUCTION, ["tests/test_example.py"])
 
 
-def test_bridge_claims_verifies_executes_and_completes_exact_task():
+def test_bridge_completes_only_after_identity_bound_rea_receipt(monkeypatch):
+    from scripts import rea_control_tower_adapter
+    monkeypatch.setattr(rea_control_tower_adapter, "publish_row_has_valid_gates", lambda *_args, **_kwargs: True)
     seen = []
     store, _, bridge, catalog = setup_bridge(
-        lambda instruction, paths: seen.append((instruction, paths)) is None or True
+        lambda instruction, paths: seen.append((instruction, paths)) or valid_receipt()
     )
     result = bridge.run_one(
         owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
         catalog=catalog, now=NOW,
     )
     assert result["status"] == "COMPLETED"
+    assert result["produced_sha"] == PRODUCED_SHA
     assert seen == [(INSTRUCTION, ["tests/test_example.py"])]
     assert store.state["tasks"][0]["status"] == "done"
+    assert store.state["active_lease"] is None
+
+
+def test_bridge_rejects_boolean_success_without_receipt(monkeypatch):
+    store, _, bridge, catalog = setup_bridge(lambda *_: True)
+    with pytest.raises(OrcaWorkerBridgeError, match="worker_receipt_invalid"):
+        bridge.run_one(
+            owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
+            catalog=catalog, now=NOW,
+        )
+    assert store.state["tasks"][0]["status"] == "failed"
+    assert store.state["active_lease"] is None
+
+
+def test_bridge_rejects_receipt_identity_substitution(monkeypatch):
+    from scripts import rea_control_tower_adapter
+    monkeypatch.setattr(rea_control_tower_adapter, "publish_row_has_valid_gates", lambda *_args, **_kwargs: True)
+    store, _, bridge, catalog = setup_bridge(lambda *_: valid_receipt("other-task"))
+    with pytest.raises(OrcaWorkerBridgeError, match="worker_receipt_identity_mismatch"):
+        bridge.run_one(
+            owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
+            catalog=catalog, now=NOW,
+        )
+    assert store.state["tasks"][0]["status"] == "failed"
+    assert store.state["active_lease"] is None
+
+
+def test_bridge_rejects_missing_rea_evidence_and_fails_closed(monkeypatch):
+    from scripts import rea_control_tower_adapter
+    monkeypatch.setattr(rea_control_tower_adapter, "publish_row_has_valid_gates", lambda *_args, **_kwargs: True)
+    receipt = valid_receipt()
+    receipt["result"]["rea_artifact"] = {"status": "BLOCKED"}
+    store, _, bridge, catalog = setup_bridge(lambda *_: receipt)
+    with pytest.raises(OrcaWorkerBridgeError, match="worker_rea_evidence_missing"):
+        bridge.run_one(
+            owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
+            catalog=catalog, now=NOW,
+        )
+    assert store.state["tasks"][0]["status"] == "failed"
     assert store.state["active_lease"] is None
 
 
@@ -144,3 +208,188 @@ def test_bridge_rejects_catalog_path_scope_expansion():
     }
     with pytest.raises(OrcaWorkerBridgeError, match="task_path_scope_mismatch"):
         resolve_claimed_instruction(task, catalog, expected_base_sha=BASE_SHA)
+
+
+def test_orca_claim_hands_exact_task_to_goal_runtime_and_completes_from_its_row(tmp_path, monkeypatch):
+    import json
+    from scripts import rea_control_tower_adapter
+    from scripts.orca_goal_runtime_adapter import GoalRuntimeWorker
+    from scripts.orca_worker_bridge import OrcaWorkerBridge
+
+    monkeypatch.setattr(
+        rea_control_tower_adapter, "publish_row_has_valid_gates",
+        lambda *_args, **_kwargs: True,
+    )
+    for key in (
+        "AUTONOMOUS_LOOP_EXECUTION_ENABLED",
+        "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY",
+        "AUTONOMOUS_TEST_ADMISSION_POLICY",
+        "ORCA_GLOBAL_HOLD_CLEAR",
+        "ORCA_BUDGET_EVIDENCE_VERIFIED",
+    ):
+        monkeypatch.setenv(key, "true")
+    monkeypatch.setenv("AUTO_APPLY_PATCH", "false")
+    monkeypatch.setenv("AUTO_DEPLOY", "false")
+    monkeypatch.setenv("CONTROL_TOWER_KILL_SWITCH", "false")
+    monkeypatch.setenv("GITHUB_SHA", BASE_SHA)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
+    monkeypatch.setenv("GITHUB_RUN_ID", "48210000000")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    from scripts.orca_budget_attestation import build_attestation
+    budget_evidence = build_attestation(
+        repository="nonkun12/line-bot",
+        repository_private=False,
+        runner_label="ubuntu-24.04",
+        owner_confirmed="false",
+        run_id="48210000000",
+        run_attempt="1",
+        base_sha=BASE_SHA,
+        provider="ollama",
+        model="lfm3:1.7b-qad-q4_0",
+        endpoint="http://127.0.0.1:11434",
+        inference_verified="true",
+    )
+    budget_path = tmp_path / "orca-budget-attestation.json"
+    budget_path.write_text(json.dumps(budget_evidence), encoding="utf-8")
+    monkeypatch.setenv("ORCA_BUDGET_ATTESTATION_PATH", str(budget_path))
+
+    store, runtime, _, catalog = setup_bridge(lambda *_: pytest.fail("legacy worker must not run"))
+    catalog["tasks"][0]["execution_approved"] = True
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+
+    state_path = tmp_path / "autonomous-state.json"
+    state_path.write_text(json.dumps({"completed": []}), encoding="utf-8")
+    result_row = valid_receipt()["result"]
+    result_row["rea"] = {"gate": "PASS", "target_sha": BASE_SHA}
+    result_row["rea_artifact"] = {"status": "PASS"}
+
+    def real_goal_runtime_entrypoint(args):
+        # Test the existing Goal Runtime entrypoint contract without executing code.
+        queue_path = __import__("os").environ["AUTONOMOUS_LOOP_TASK_QUEUE"]
+        queued = json.loads(__import__("pathlib").Path(queue_path).read_text())
+        assert queued["max_tasks_per_run"] == 1
+        assert queued["tasks"][0]["id"] == "catalog-task-001"
+        args.results.write_text(json.dumps(result_row) + "\n", encoding="utf-8")
+        return 0
+
+    worker = GoalRuntimeWorker(
+        catalog_path=catalog_path,
+        state_path=state_path,
+        stop_file=tmp_path / "stop",
+        goal_state_output=tmp_path / "goal-state.json",
+        results_path=tmp_path / "goal-results.jsonl",
+        runner=real_goal_runtime_entrypoint,
+        current_sha=lambda: BASE_SHA,
+    )
+    bridge = OrcaWorkerBridge(runtime=runtime, worker=worker)
+    result = bridge.run_one(
+        owner="goal-worker",
+        run_id="goal-run-1",
+        expected_base_sha=BASE_SHA,
+        catalog=catalog,
+        now=NOW,
+    )
+    assert result["status"] == "COMPLETED"
+    assert result["task_id"] == "catalog-task-001"
+    assert result["result_status"] == "PASS"
+    assert store.state["tasks"][0]["status"] == "done"
+    assert store.state["active_lease"] is None
+
+
+def test_goal_runtime_adapter_refuses_claim_without_sandbox_attestation(tmp_path, monkeypatch):
+    import json
+    from scripts.orca_goal_runtime_adapter import run_one, GoalRuntimeAdapterError
+
+    for key in (
+        "AUTONOMOUS_LOOP_EXECUTION_ENABLED",
+        "AUTONOMOUS_TEST_ADMISSION_POLICY",
+        "ORCA_GLOBAL_HOLD_CLEAR",
+        "ORCA_BUDGET_EVIDENCE_VERIFIED",
+    ):
+        monkeypatch.setenv(key, "true")
+    monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY", "false")
+    monkeypatch.setenv("AUTO_APPLY_PATCH", "false")
+    monkeypatch.setenv("AUTO_DEPLOY", "false")
+    monkeypatch.setenv("CONTROL_TOWER_KILL_SWITCH", "false")
+    monkeypatch.setenv("GITHUB_SHA", BASE_SHA)
+
+    store, runtime, _, catalog = setup_bridge(lambda *_: pytest.fail("worker must not run"))
+    catalog["tasks"][0]["execution_approved"] = True
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    with pytest.raises(GoalRuntimeAdapterError, match="execution_gate_missing:autonomous_test_admission_sandbox_ready"):
+        run_one(
+            runtime=runtime,
+            catalog_path=catalog_path,
+            state_path=tmp_path / "state.json",
+            stop_file=tmp_path / "stop",
+            goal_state_output=tmp_path / "goal-state.json",
+            results_path=tmp_path / "results.jsonl",
+            owner="goal-worker",
+            run_id="goal-run-2",
+            expected_base_sha=BASE_SHA,
+            runner=lambda _args: pytest.fail("Goal Runtime must not start"),
+            current_sha=lambda: BASE_SHA,
+        )
+    assert store.state["tasks"][0]["status"] == "queued"
+    assert store.state["active_lease"] is None
+
+
+def _set_orca_budget_gate_env(monkeypatch, evidence_path):
+    for key in (
+        "AUTONOMOUS_LOOP_EXECUTION_ENABLED",
+        "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY",
+        "AUTONOMOUS_TEST_ADMISSION_POLICY",
+        "ORCA_GLOBAL_HOLD_CLEAR",
+        "ORCA_BUDGET_EVIDENCE_VERIFIED",
+    ):
+        monkeypatch.setenv(key, "true")
+    monkeypatch.setenv("AUTO_APPLY_PATCH", "false")
+    monkeypatch.setenv("AUTO_DEPLOY", "false")
+    monkeypatch.setenv("CONTROL_TOWER_KILL_SWITCH", "false")
+    monkeypatch.setenv("ORCA_BUDGET_ATTESTATION_PATH", str(evidence_path))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
+    monkeypatch.setenv("GITHUB_RUN_ID", "48210000000")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    monkeypatch.setenv("GITHUB_SHA", BASE_SHA)
+
+
+def test_adapter_refuses_budget_gate_without_evidence_file(tmp_path, monkeypatch):
+    from scripts.orca_goal_runtime_adapter import (
+        GoalRuntimeAdapterError,
+        validate_execution_environment,
+    )
+
+    _set_orca_budget_gate_env(monkeypatch, tmp_path / "missing-budget-evidence.json")
+    with pytest.raises(GoalRuntimeAdapterError, match="budget_attestation_invalid"):
+        validate_execution_environment()
+
+
+def test_adapter_refuses_budget_evidence_bound_to_another_run(tmp_path, monkeypatch):
+    import json
+    from scripts.orca_budget_attestation import build_attestation
+    from scripts.orca_goal_runtime_adapter import (
+        GoalRuntimeAdapterError,
+        validate_execution_environment,
+    )
+
+    evidence = build_attestation(
+        repository="nonkun12/line-bot",
+        repository_private=False,
+        runner_label="ubuntu-24.04",
+        owner_confirmed="false",
+        run_id="48210000001",
+        run_attempt="1",
+        base_sha=BASE_SHA,
+        provider="ollama",
+        model="lfm3:1.7b-qad-q4_0",
+        endpoint="http://127.0.0.1:11434",
+        inference_verified="true",
+    )
+    evidence_path = tmp_path / "substituted-budget-evidence.json"
+    evidence_path.write_text(json.dumps(evidence), encoding="utf-8")
+    _set_orca_budget_gate_env(monkeypatch, evidence_path)
+
+    with pytest.raises(GoalRuntimeAdapterError, match="budget_attestation_invalid"):
+        validate_execution_environment()
