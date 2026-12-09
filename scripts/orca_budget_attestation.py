@@ -29,6 +29,23 @@ def _valid_sha(value: object) -> bool:
     return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}", value) is not None
 
 
+def _validate_loopback_endpoint(
+    endpoint: object, *, invalid_code: str, unsafe_code: str
+) -> None:
+    """Apply the same strict endpoint policy when creating and reading evidence."""
+    if not isinstance(endpoint, str):
+        raise BudgetAttestationError(invalid_code)
+    try:
+        parsed = urlsplit(endpoint)
+        port = parsed.port
+    except (TypeError, ValueError):
+        raise BudgetAttestationError(invalid_code) from None
+    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost"} or port != 11434:
+        raise BudgetAttestationError(invalid_code)
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise BudgetAttestationError(unsafe_code)
+
+
 def build_attestation(
     *,
     repository: str,
@@ -53,11 +70,11 @@ def build_attestation(
         raise BudgetAttestationError("runner_not_in_free_standard_allowlist")
     if provider != APPROVED_PROVIDER or model != APPROVED_MODEL:
         raise BudgetAttestationError("model_provider_not_approved")
-    parsed = urlsplit(endpoint)
-    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost"} or parsed.port != 11434:
-        raise BudgetAttestationError("model_endpoint_not_loopback")
-    if parsed.username or parsed.password or parsed.query or parsed.fragment:
-        raise BudgetAttestationError("model_endpoint_has_unsafe_components")
+    _validate_loopback_endpoint(
+        endpoint,
+        invalid_code="model_endpoint_not_loopback",
+        unsafe_code="model_endpoint_has_unsafe_components",
+    )
     if inference_verified.strip().lower() != "true":
         raise BudgetAttestationError("local_inference_not_verified")
 
@@ -124,10 +141,11 @@ def validate_attestation(
     )
     if billing["dispatch"] != "true" or evidence.get("billing_guard_decision") != billing["decision"]:
         raise BudgetAttestationError("attestation_billing_decision_invalid")
-    endpoint = evidence.get("endpoint")
-    parsed = urlsplit(endpoint) if isinstance(endpoint, str) else None
-    if not parsed or parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost"} or parsed.port != 11434:
-        raise BudgetAttestationError("attestation_endpoint_invalid")
+    _validate_loopback_endpoint(
+        evidence.get("endpoint"),
+        invalid_code="attestation_endpoint_invalid",
+        unsafe_code="attestation_endpoint_has_unsafe_components",
+    )
     return evidence
 
 
