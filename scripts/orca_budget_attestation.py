@@ -1,0 +1,152 @@
+"""Create and validate a run-bound, local-model budget attestation for Orca.
+
+The attestation covers provider inference spend only. GitHub Actions runner
+eligibility is evaluated separately by the repository's billing guard.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from scripts.github_actions_billing_guard import evaluate_actions_billing_guard
+
+SCHEMA = "orca-budget-attestation-v1"
+APPROVED_MODEL = "lfm3:1.7b-qad-q4_0"
+APPROVED_PROVIDER = "ollama"
+APPROVED_RUNNERS = {"ubuntu-24.04", "ubuntu-22.04", "ubuntu-latest", "ubuntu-slim"}
+
+
+class BudgetAttestationError(ValueError):
+    """The current run cannot prove the free local inference lane."""
+
+
+def _valid_sha(value: object) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}", value) is not None
+
+
+def build_attestation(
+    *,
+    repository: str,
+    repository_private: object,
+    runner_label: str,
+    owner_confirmed: str,
+    run_id: str,
+    run_attempt: str,
+    base_sha: str,
+    provider: str,
+    model: str,
+    endpoint: str,
+    inference_verified: str,
+) -> dict[str, object]:
+    if not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+        raise BudgetAttestationError("repository_identity_invalid")
+    if not isinstance(run_id, str) or not run_id.isdigit() or not isinstance(run_attempt, str) or not run_attempt.isdigit():
+        raise BudgetAttestationError("workflow_run_identity_invalid")
+    if int(run_id) <= 0 or int(run_attempt) <= 0 or not _valid_sha(base_sha):
+        raise BudgetAttestationError("workflow_commit_identity_invalid")
+    if runner_label not in APPROVED_RUNNERS:
+        raise BudgetAttestationError("runner_not_in_free_standard_allowlist")
+    if provider != APPROVED_PROVIDER or model != APPROVED_MODEL:
+        raise BudgetAttestationError("model_provider_not_approved")
+    parsed = urlsplit(endpoint)
+    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost"} or parsed.port != 11434:
+        raise BudgetAttestationError("model_endpoint_not_loopback")
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise BudgetAttestationError("model_endpoint_has_unsafe_components")
+    if inference_verified.strip().lower() != "true":
+        raise BudgetAttestationError("local_inference_not_verified")
+
+    billing = evaluate_actions_billing_guard(
+        repository_private=repository_private,
+        runner_label=runner_label,
+        owner_confirmed=owner_confirmed,
+    )
+    if billing["dispatch"] != "true":
+        raise BudgetAttestationError("actions_billing_guard_blocked")
+
+    return {
+        "schema": SCHEMA,
+        "repository": repository,
+        "run_id": run_id,
+        "run_attempt": run_attempt,
+        "base_sha": base_sha,
+        "runner_label": runner_label,
+        "billing_guard_decision": billing["decision"],
+        "provider": provider,
+        "model": model,
+        "endpoint": endpoint,
+        "local_inference_verified": True,
+        "provider_cost_usd": "0",
+        "cost_scope": "local_model_provider_inference_only",
+    }
+
+
+def validate_attestation(
+    evidence: object,
+    *,
+    repository: str,
+    run_id: str,
+    run_attempt: str,
+    base_sha: str,
+) -> dict[str, object]:
+    if not isinstance(evidence, dict):
+        raise BudgetAttestationError("attestation_invalid")
+    expected = {
+        "schema": SCHEMA,
+        "repository": repository,
+        "run_id": run_id,
+        "run_attempt": run_attempt,
+        "base_sha": base_sha,
+        "provider": APPROVED_PROVIDER,
+        "model": APPROVED_MODEL,
+        "local_inference_verified": True,
+        "provider_cost_usd": "0",
+        "cost_scope": "local_model_provider_inference_only",
+    }
+    if any(evidence.get(key) != value for key, value in expected.items()):
+        raise BudgetAttestationError("attestation_identity_or_scope_mismatch")
+    if evidence.get("runner_label") not in APPROVED_RUNNERS:
+        raise BudgetAttestationError("attestation_runner_invalid")
+    if evidence.get("billing_guard_decision") not in {
+        "FREE_PUBLIC_REPOSITORY_STANDARD_RUNNER",
+        "PRIVATE_REPOSITORY_OWNER_BUDGET_CONFIRMED",
+    }:
+        raise BudgetAttestationError("attestation_billing_decision_invalid")
+    endpoint = evidence.get("endpoint")
+    parsed = urlsplit(endpoint) if isinstance(endpoint, str) else None
+    if not parsed or parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost"} or parsed.port != 11434:
+        raise BudgetAttestationError("attestation_endpoint_invalid")
+    return evidence
+
+
+def main() -> int:
+    evidence_path = Path(os.environ.get("ORCA_BUDGET_ATTESTATION_PATH", "/tmp/orca-budget-attestation.json"))
+    evidence = build_attestation(
+        repository=os.environ.get("GITHUB_REPOSITORY", ""),
+        repository_private=os.environ.get("GITHUB_REPOSITORY_PRIVATE", "").lower() == "true"
+            if os.environ.get("GITHUB_REPOSITORY_PRIVATE", "").lower() in {"true", "false"} else None,
+        runner_label=os.environ.get("RUNNER_LABEL", ""),
+        owner_confirmed=os.environ.get("FREE_ONLY_BILLING_GUARD_CONFIRMED", ""),
+        run_id=os.environ.get("GITHUB_RUN_ID", ""),
+        run_attempt=os.environ.get("GITHUB_RUN_ATTEMPT", ""),
+        base_sha=os.environ.get("GITHUB_SHA", ""),
+        provider=os.environ.get("RSI_MODEL_PROVIDER", ""),
+        model=os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", ""),
+        endpoint=os.environ.get("RSI_LOCAL_MODEL_BASE_URL", ""),
+        inference_verified=os.environ.get("LOCAL_MODEL_INFERENCE_VERIFIED", ""),
+    )
+    evidence_path.write_text(json.dumps(evidence, sort_keys=True) + "\n", encoding="utf-8")
+    env_path = os.environ.get("GITHUB_ENV")
+    if env_path:
+        with open(env_path, "a", encoding="utf-8") as env_file:
+            env_file.write("ORCA_BUDGET_ATTESTATION_PATH=" + str(evidence_path) + "\n")
+            env_file.write("ORCA_BUDGET_EVIDENCE_VERIFIED=true\n")
+    print(json.dumps({"status": "PASS", "schema": SCHEMA, "evidence_path": str(evidence_path)}, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
