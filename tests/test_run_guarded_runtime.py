@@ -134,6 +134,7 @@ def test_run_local_policy_catalog_accepts_owner_one_task_issue_comment(monkeypat
         "repository": {"full_name": "nonkun12/line-bot"},
         "issue": {"pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2000"}},
         "comment": {
+            "user": {"login": "nonkun12"},
             "body": "/distributed-loop max_tasks=1",
             "author_association": "OWNER",
         },
@@ -196,6 +197,7 @@ def test_run_local_policy_catalog_rejects_non_owner_or_unbounded_issue_comment(
         "repository": {"full_name": "nonkun12/line-bot"},
         "issue": {"pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2000"}},
         "comment": {
+            "user": {"login": "nonkun12"},
             "body": comment_body,
             "author_association": author_association,
         },
