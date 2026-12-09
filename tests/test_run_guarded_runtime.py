@@ -107,6 +107,123 @@ def test_run_local_policy_catalog_accepts_only_scheduler_dispatch(monkeypatch, t
     assert result["scope"] == "run_local_test_policy"
 
 
+def test_run_local_policy_catalog_accepts_owner_one_task_issue_comment(monkeypatch, tmp_path):
+    from scripts.autonomous_task_target_allowlist import TARGETS
+
+    task_id = "review-coverage-gap-0123456789"
+    test_path = TARGETS[0][1]
+    base_sha = "c" * 40
+    instruction = "Append one deterministic pytest test."
+    report_path = tmp_path / "policy-report.json"
+    catalog_path = tmp_path / "policy-catalog.json"
+    event_path = tmp_path / "event.json"
+    report_path.write_text(json.dumps({
+        "status": "POLICY_ADMITTED",
+        "admitted_task_id": task_id,
+        "admitted_allowed_path": test_path,
+        "base_sha": base_sha,
+    }), encoding="utf-8")
+    catalog_path.write_text(json.dumps({"tasks": [{
+        "id": task_id,
+        "instruction": instruction,
+        "allowed_paths": [test_path],
+        "execution_approved": True,
+    }]}), encoding="utf-8")
+    event_path.write_text(json.dumps({
+        "sender": {"login": "nonkun12"},
+        "repository": {"full_name": "nonkun12/line-bot"},
+        "issue": {"pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2000"}},
+        "comment": {
+            "user": {"login": "nonkun12"},
+            "body": "/distributed-loop max_tasks=1",
+            "author_association": "OWNER",
+        },
+    }), encoding="utf-8")
+    _bind_policy_catalog_digest(report_path, catalog_path)
+    monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_REPORT_PATH", report_path)
+    monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_CATALOG_PATH", catalog_path)
+    monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_POLICY", "true")
+    monkeypatch.delenv("AUTONOMOUS_LOOP_EXECUTION_ENABLED", raising=False)
+    monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_CATALOG", str(catalog_path))
+    monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps([test_path]))
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "issue_comment")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_path))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
+    monkeypatch.setenv("GITHUB_ACTOR", "nonkun12")
+
+    result = guarded_runtime._verify_execution_approval(base_sha, instruction)
+
+    assert result["gate"] == "PASS"
+    assert result["execution_authorized"] is True
+    assert result["scope"] == "run_local_test_policy"
+    assert result["task_id"] == task_id
+
+
+@pytest.mark.parametrize(
+    ("author_association", "comment_body", "comment_user", "repository_name"),
+    [
+        ("MEMBER", "/distributed-loop max_tasks=1", "nonkun12", "nonkun12/line-bot"),
+        ("OWNER", "/distributed-loop max_tasks=2", "nonkun12", "nonkun12/line-bot"),
+        ("OWNER", "/distributed-loop max_tasks=1", "someone-else", "nonkun12/line-bot"),
+        ("OWNER", "/distributed-loop max_tasks=1", "nonkun12", "attacker/fork"),
+    ],
+)
+def test_run_local_policy_catalog_rejects_non_owner_or_unbounded_issue_comment(
+    monkeypatch, tmp_path, author_association, comment_body, comment_user, repository_name
+):
+    from scripts.autonomous_task_target_allowlist import TARGETS
+
+    task_id = "review-coverage-gap-0123456789"
+    test_path = TARGETS[0][1]
+    base_sha = "d" * 40
+    instruction = "Append one deterministic pytest test."
+    report_path = tmp_path / "policy-report.json"
+    catalog_path = tmp_path / "policy-catalog.json"
+    event_path = tmp_path / "event.json"
+    report_path.write_text(json.dumps({
+        "status": "POLICY_ADMITTED",
+        "admitted_task_id": task_id,
+        "admitted_allowed_path": test_path,
+        "base_sha": base_sha,
+    }), encoding="utf-8")
+    catalog_path.write_text(json.dumps({"tasks": [{
+        "id": task_id,
+        "instruction": instruction,
+        "allowed_paths": [test_path],
+        "execution_approved": True,
+    }]}), encoding="utf-8")
+    event_path.write_text(json.dumps({
+        "sender": {"login": "nonkun12"},
+        "repository": {"full_name": repository_name},
+        "issue": {"pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2000"}},
+        "comment": {
+            "user": {"login": comment_user},
+            "body": comment_body,
+            "author_association": author_association,
+        },
+    }), encoding="utf-8")
+    _bind_policy_catalog_digest(report_path, catalog_path)
+    monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_REPORT_PATH", report_path)
+    monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_CATALOG_PATH", catalog_path)
+    monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_POLICY", "true")
+    monkeypatch.delenv("AUTONOMOUS_LOOP_EXECUTION_ENABLED", raising=False)
+    monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_CATALOG", str(catalog_path))
+    monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps([test_path]))
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "issue_comment")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_path))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
+    monkeypatch.setenv("GITHUB_ACTOR", "nonkun12")
+
+    result = guarded_runtime._verify_execution_approval(base_sha, instruction)
+
+    assert result["gate"] == "BLOCKED"
+    assert result["execution_authorized"] is False
+
+
 def test_scheduler_dispatch_still_accepts_reviewed_catalog_task(monkeypatch, tmp_path):
     task_id = "reviewed-task"
     test_path = "tests/test_stocks.py"

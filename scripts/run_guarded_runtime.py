@@ -185,6 +185,28 @@ def _verify_catalog_execution_approval(start_sha: str, instruction: str) -> dict
             )
         except (OSError, UnicodeError, TypeError, ValueError):
             actor_valid = False
+    elif event_name == "issue_comment" and test_admission:
+        event_path = os.environ.get("GITHUB_EVENT_PATH", "").strip()
+        try:
+            event_payload = json.loads(Path(event_path).read_text(encoding="utf-8"))
+            repository = event_payload.get("repository") if isinstance(event_payload, dict) else None
+            issue = event_payload.get("issue") if isinstance(event_payload, dict) else None
+            comment = event_payload.get("comment") if isinstance(event_payload, dict) else None
+            comment_user = comment.get("user") if isinstance(comment, dict) else None
+            actor_valid = (
+                actor == "nonkun12"
+                and isinstance(repository, dict)
+                and repository.get("full_name") == "nonkun12/line-bot"
+                and isinstance(issue, dict)
+                and isinstance(issue.get("pull_request"), dict)
+                and isinstance(comment, dict)
+                and isinstance(comment_user, dict)
+                and comment_user.get("login") == actor
+                and comment.get("body") == "/distributed-loop max_tasks=1"
+                and comment.get("author_association") == "OWNER"
+            )
+        except (OSError, UnicodeError, TypeError, ValueError):
+            actor_valid = False
     else:
         actor_valid = False
     if (
@@ -317,6 +339,14 @@ def _verify_execution_approval(start_sha: str, instruction: str) -> dict[str, ob
     }
     event_name = os.environ.get("GITHUB_EVENT_NAME", "")
     if event_name == "schedule":
+        return _verify_catalog_execution_approval(start_sha, instruction)
+    if (
+        event_name == "issue_comment"
+        and os.environ.get("AUTONOMOUS_TEST_ADMISSION_POLICY", "").casefold() == "true"
+    ):
+        # The owner-only, one-task comment may use the run-local test admission
+        # lane; its report, catalog digest, task ID, base SHA, and test path are
+        # still independently verified by the catalog approval function.
         return _verify_catalog_execution_approval(start_sha, instruction)
     if event_name == "workflow_dispatch":
         # Select the scheduler-only preapproval path from the authenticated
