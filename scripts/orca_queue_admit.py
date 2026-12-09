@@ -20,7 +20,7 @@ class AdmissionError(ValueError):
 
 
 _ALLOWED_TASK_FIELDS = {
-    "task_id", "base_sha", "allowed_paths", "instruction_sha256", "max_attempts",
+    "task_id", "base_sha", "allowed_paths", "instruction_sha256",
 }
 
 
@@ -60,7 +60,9 @@ def admit_task(
 
     # OrcaQueueRuntime performs signature/scope/expiry/replay checks and the
     # one-time approval consumption in the same durable state transition.
-    return runtime.admit(task, approval)
+    # Retry policy is not part of the signed payload. Keep it fixed at one
+    # attempt instead of accepting an unsigned caller-controlled value.
+    return runtime.admit({**task, "max_attempts": 1}, approval)
 
 
 def _json_object_from_env(name: str) -> dict[str, Any]:
