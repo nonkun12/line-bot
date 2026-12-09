@@ -131,10 +131,10 @@ def test_run_local_policy_catalog_accepts_owner_one_task_issue_comment(monkeypat
     }]}), encoding="utf-8")
     event_path.write_text(json.dumps({
         "sender": {"login": "nonkun12"},
-        "repository": {"full_name": "nonkun12/line-bot"},
+        "repository": {"full_name": repository_name},
         "issue": {"pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2000"}},
         "comment": {
-            "user": {"login": "nonkun12"},
+            "user": {"login": comment_user},
             "body": "/distributed-loop max_tasks=1",
             "author_association": "OWNER",
         },
@@ -162,14 +162,16 @@ def test_run_local_policy_catalog_accepts_owner_one_task_issue_comment(monkeypat
 
 
 @pytest.mark.parametrize(
-    ("author_association", "comment_body"),
+    ("author_association", "comment_body", "comment_user", "repository_name"),
     [
-        ("MEMBER", "/distributed-loop max_tasks=1"),
-        ("OWNER", "/distributed-loop max_tasks=2"),
+        ("MEMBER", "/distributed-loop max_tasks=1", "nonkun12", "nonkun12/line-bot"),
+        ("OWNER", "/distributed-loop max_tasks=2", "nonkun12", "nonkun12/line-bot"),
+        ("OWNER", "/distributed-loop max_tasks=1", "someone-else", "nonkun12/line-bot"),
+        ("OWNER", "/distributed-loop max_tasks=1", "nonkun12", "attacker/fork"),
     ],
 )
 def test_run_local_policy_catalog_rejects_non_owner_or_unbounded_issue_comment(
-    monkeypatch, tmp_path, author_association, comment_body
+    monkeypatch, tmp_path, author_association, comment_body, comment_user, repository_name
 ):
     from scripts.autonomous_task_target_allowlist import TARGETS
 
