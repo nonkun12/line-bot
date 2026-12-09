@@ -10,6 +10,9 @@ on:
     branches:
       - "line-dev/**"
       - "rea-candidate/**"
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -136,7 +139,7 @@ jobs:
             PR_NUMBER="$(python -m scripts.rea_workflow_run_pr_resolver "$EXPECTED_SHA" "$GITHUB_REPOSITORY" <<< "$pr_json")"
             [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
           fi
-          if [ "$EVENT_NAME" = "pull_request_target" ] || { [ "$EVENT_NAME" = "workflow_run" ] && [ "$UPSTREAM_EVENT" = "pull_request" ]; }; then
+          if [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "pull_request_target" ] || { [ "$EVENT_NAME" = "workflow_run" ] && [ "$UPSTREAM_EVENT" = "pull_request" ]; }; then
             pr_json="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
             read -r pr_state pr_merged pr_base_ref pr_head_repo pr_head_sha base_sha < <(
               python -c 'import json,sys; p=json.load(sys.stdin); print(p["state"],str(bool(p.get("merged",False))).lower(),p["base"]["ref"],(p.get("head",{}).get("repo") or {}).get("full_name",""),p["head"]["sha"],p["base"]["sha"])' <<< "$pr_json"
