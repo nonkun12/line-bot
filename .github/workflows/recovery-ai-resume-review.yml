@@ -120,8 +120,8 @@ jobs:
                   ("task_id", "failure_run_id", "repair_sha", "pytest_run_id", "rea_run_id"),
                   values,
               ):
-                  out.write(f"{key}={value}\\n")
-              out.write("confirm_cause_fixed=true\\n")
+                  out.write(f"{key}={value}\n")
+              out.write("confirm_cause_fixed=true\n")
           PY
 
       - name: Checkout trusted workflow code
