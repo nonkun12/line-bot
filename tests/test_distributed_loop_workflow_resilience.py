@@ -72,7 +72,7 @@ def test_rea_pr_verification_uses_trusted_base_workflow_and_scanner():
     assert "github.repository_id" in text
     assert "pull_requests[0].head.repo.full_name" not in text
     assert "pull_requests[0].base.repo.full_name" not in text
-    assert 'p.get("base", {}).get("ref") == "main"' in text
+    assert 'p.get("base",{}).get("ref")=="main"' in text
     assert 'p.get("merged_at")' in text
     assert "github.event_name" in text and "github.event.workflow_run.event" in text
     assert "github.event.workflow_run.head_repository.id" in text
