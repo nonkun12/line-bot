@@ -27,7 +27,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: rea-independent-verification-${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
+  group: rea-independent-verification-${{ github.event_name }}-${{ github.event.workflow_run.event || 'none' }}-${{ github.event.workflow_run.head_branch || github.ref_name }}-${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -36,7 +36,7 @@ jobs:
     # PR-scoped candidate branches use <pr>-<sha> and are verified through workflow_dispatch.
     # Only numeric rea-candidate/<source-run-id> pushes are eligible for the push path;
     # otherwise a helper commit can be scanned as if it were the submitted candidate.
-    if: ${{ (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && format('{0}', github.event.workflow_run.repository.id) == github.repository_id && (github.event.workflow_run.event == 'pull_request' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))) ) && (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/rea-candidate/') || !contains(github.ref_name, '-')) }}
+    if: ${{ (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && format('{0}', github.event.workflow_run.repository.id) == github.repository_id && (github.event.workflow_run.event != 'pull_request' || format('{0}', github.event.workflow_run.head_repository.id) == github.repository_id) && (github.event.workflow_run.event == 'pull_request' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))) ) && (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/rea-candidate/') || !contains(github.ref_name, '-')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -133,7 +133,7 @@ jobs:
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_run" ] && [ "$UPSTREAM_EVENT" = "pull_request" ] && [ -z "$PR_NUMBER" ]; then
             pr_json="$(gh api "repos/$GITHUB_REPOSITORY/commits/$EXPECTED_SHA/pulls")"
-            PR_NUMBER="$(python -c 'import json,sys; sha,repo=sys.argv[1:]; ps=json.load(sys.stdin); m=[p for p in ps if p.get("head",{}).get("sha")==sha and p.get("base",{}).get("ref")=="main" and (p.get("head",{}).get("repo") or {}).get("full_name")==repo and (p.get("base",{}).get("repo") or {}).get("full_name")==repo and (p.get("state")=="open" or p.get("merged") is True)]; print(m[0]["number"] if len(m)==1 else "")' "$EXPECTED_SHA" "$GITHUB_REPOSITORY" <<< "$pr_json")"
+            PR_NUMBER="$(python -c 'import json,sys; sha,repo=sys.argv[1:]; ps=json.load(sys.stdin); m=[p for p in ps if p.get("head",{}).get("sha")==sha and p.get("base",{}).get("ref")=="main" and (p.get("head",{}).get("repo") or {}).get("full_name")==repo and (p.get("base",{}).get("repo") or {}).get("full_name")==repo and (p.get("state")=="open" or bool(p.get("merged_at")))]; print(m[0]["number"] if len(m)==1 else "")' "$EXPECTED_SHA" "$GITHUB_REPOSITORY" <<< "$pr_json")"
             [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
           fi
           if [ "$EVENT_NAME" = "pull_request_target" ] || { [ "$EVENT_NAME" = "workflow_run" ] && [ "$UPSTREAM_EVENT" = "pull_request" ]; }; then
