@@ -334,3 +334,62 @@ def test_goal_runtime_adapter_refuses_claim_without_sandbox_attestation(tmp_path
         )
     assert store.state["tasks"][0]["status"] == "queued"
     assert store.state["active_lease"] is None
+
+
+def _set_orca_budget_gate_env(monkeypatch, evidence_path):
+    for key in (
+        "AUTONOMOUS_LOOP_EXECUTION_ENABLED",
+        "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY",
+        "AUTONOMOUS_TEST_ADMISSION_POLICY",
+        "ORCA_GLOBAL_HOLD_CLEAR",
+        "ORCA_BUDGET_EVIDENCE_VERIFIED",
+    ):
+        monkeypatch.setenv(key, "true")
+    monkeypatch.setenv("AUTO_APPLY_PATCH", "false")
+    monkeypatch.setenv("AUTO_DEPLOY", "false")
+    monkeypatch.setenv("CONTROL_TOWER_KILL_SWITCH", "false")
+    monkeypatch.setenv("ORCA_BUDGET_ATTESTATION_PATH", str(evidence_path))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
+    monkeypatch.setenv("GITHUB_RUN_ID", "48210000000")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    monkeypatch.setenv("GITHUB_SHA", BASE_SHA)
+
+
+def test_adapter_refuses_budget_gate_without_evidence_file(tmp_path, monkeypatch):
+    from scripts.orca_goal_runtime_adapter import (
+        GoalRuntimeAdapterError,
+        validate_execution_environment,
+    )
+
+    _set_orca_budget_gate_env(monkeypatch, tmp_path / "missing-budget-evidence.json")
+    with pytest.raises(GoalRuntimeAdapterError, match="budget_attestation_invalid"):
+        validate_execution_environment()
+
+
+def test_adapter_refuses_budget_evidence_bound_to_another_run(tmp_path, monkeypatch):
+    import json
+    from scripts.orca_budget_attestation import build_attestation
+    from scripts.orca_goal_runtime_adapter import (
+        GoalRuntimeAdapterError,
+        validate_execution_environment,
+    )
+
+    evidence = build_attestation(
+        repository="nonkun12/line-bot",
+        repository_private=False,
+        runner_label="ubuntu-24.04",
+        owner_confirmed="false",
+        run_id="48210000001",
+        run_attempt="1",
+        base_sha=BASE_SHA,
+        provider="ollama",
+        model="lfm3:1.7b-qad-q4_0",
+        endpoint="http://127.0.0.1:11434",
+        inference_verified="true",
+    )
+    evidence_path = tmp_path / "substituted-budget-evidence.json"
+    evidence_path.write_text(json.dumps(evidence), encoding="utf-8")
+    _set_orca_budget_gate_env(monkeypatch, evidence_path)
+
+    with pytest.raises(GoalRuntimeAdapterError, match="budget_attestation_invalid"):
+        validate_execution_environment()
