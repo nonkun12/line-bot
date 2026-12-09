@@ -24,15 +24,6 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    env:
-      GITHUB_TOKEN: ${{ github.token }}
-      GITHUB_REPOSITORY: ${{ github.repository }}
-      GITHUB_SHA: ${{ github.sha }}
-      ORCA_STATE_BRANCH: orca-state
-      ORCA_STATE_PATH: state/queue.json
-      ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
-      ORCA_ADMISSION_TASK_JSON: ${{ inputs.task_json }}
-      ORCA_ADMISSION_APPROVAL_JSON: ${{ inputs.approval_json }}
     steps:
       - name: Checkout trusted main
         uses: actions/checkout@v4
@@ -50,4 +41,13 @@ jobs:
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
       - name: Verify admission inputs and persist one-time approval
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          ORCA_STATE_BRANCH: orca-state
+          ORCA_STATE_PATH: state/queue.json
+          ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
+          ORCA_ADMISSION_TASK_JSON: ${{ inputs.task_json }}
+          ORCA_ADMISSION_APPROVAL_JSON: ${{ inputs.approval_json }}
         run: python scripts/orca_queue_admit.py
