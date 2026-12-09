@@ -38,3 +38,22 @@ def test_review_registration_preserves_goal_hold_and_verifies_durable_readback()
     assert 'matching[0].get("status") not in {"HELD", "PENDING"}' in source
     assert "git show origin/autonomous-loop-state:.autonomous-loop-state.json" in source
     assert 'status.get("resume_requires_review") is not True' in source
+
+
+def test_resume_review_confirmation_accepts_owner_comment_without_workflow_dispatch_ui():
+    source = (ROOT / ".github" / "workflows" / "recovery-ai-resume-review.yml").read_text(encoding="utf-8")
+    assert "issue_comment:" in source
+    assert "github.event.comment.author_association == 'OWNER'" in source
+    assert "confirm_resume_review" in source
+    assert "confirm_cause_fixed=true" in source
+    assert "steps.request.outputs.repair_sha" in source
+    assert "workflow_dispatch:" in source
+
+
+def test_resume_review_comment_requires_exact_sha_bound_evidence_and_owner():
+    source = (ROOT / ".github" / "workflows" / "recovery-ai-resume-review.yml").read_text(encoding="utf-8")
+    assert 'os.environ.get("AUTHOR_ASSOCIATION") != "OWNER"' in source
+    assert r"[0-9a-f]{40}" in source
+    assert "len({failure_run_id, pytest_run_id, rea_run_id}) != 3" in source
+    assert "python scripts/verify_recovery_resume_evidence.py" in source
+    assert "python scripts/confirm_recovery_resume_review.py" in source
