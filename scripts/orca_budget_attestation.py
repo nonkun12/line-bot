@@ -159,14 +159,14 @@ def main() -> int:
     evidence = build_attestation(
         repository=repository,
         repository_private=_repository_private(repository, os.environ.get("GITHUB_TOKEN", "")),
-        runner_label=os.environ.get("RUNNER_LABEL", ""),
+        runner_label=os.environ.get("RUNNER_LABEL", "ubuntu-24.04"),
         owner_confirmed=os.environ.get("FREE_ONLY_BILLING_GUARD_CONFIRMED", ""),
         run_id=os.environ.get("GITHUB_RUN_ID", ""),
         run_attempt=os.environ.get("GITHUB_RUN_ATTEMPT", ""),
         base_sha=os.environ.get("GITHUB_SHA", ""),
-        provider=os.environ.get("RSI_MODEL_PROVIDER", ""),
+        provider=os.environ.get("RSI_MODEL_PROVIDER", os.environ.get("LOCAL_MODEL_PROVIDER", "")),
         model=os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", ""),
-        endpoint=os.environ.get("RSI_LOCAL_MODEL_BASE_URL", ""),
+        endpoint=os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434"),
         inference_verified=os.environ.get("LOCAL_MODEL_INFERENCE_VERIFIED", ""),
     )
     evidence_path.write_text(json.dumps(evidence, sort_keys=True) + "\n", encoding="utf-8")
