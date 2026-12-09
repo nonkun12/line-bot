@@ -55,5 +55,5 @@ def test_resume_review_comment_requires_exact_sha_bound_evidence_and_owner():
     assert 'os.environ.get("AUTHOR_ASSOCIATION") != "OWNER"' in source
     assert r"[0-9a-f]{40}" in source
     assert "len({failure_run_id, pytest_run_id, rea_run_id}) != 3" in source
-    assert "scripts.verify_recovery_resume_evidence.py" in source
-    assert "scripts.confirm_recovery_resume_review.py" in source
+    assert "python scripts/verify_recovery_resume_evidence.py" in source
+    assert "python scripts/confirm_recovery_resume_review.py" in source
