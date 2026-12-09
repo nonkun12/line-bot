@@ -1888,3 +1888,81 @@ def test_observation_error_reports_bounded_validation_detail(monkeypatch, capsys
     assert "error_class=ValueError" in output
     assert "error_detail=memory field exceeds bounded length" in output
     assert len(output) < 300
+
+
+def test_policy_admitted_review_gap_task_uses_append_only_gate(monkeypatch):
+    task_id = "review-coverage-gap-14d64a3a45"
+    chosen = "tests/test_line_development_worker_v2.py"
+    instruction = (
+        "自律ポリシー test-only-append-v1 による限定テストタスクです。"
+        f"{chosen} の末尾に、has_python_compile_failure (scripts/line_development_worker_v2.py:1190) "
+        "の境界条件を検証する新しいpytest test関数を1つだけ追記してください。"
+        "作業前に既存テスト・fixture・間接カバレッジを確認し、重複または不確実ならファイルを変更せずNO_CHANGEとして理由を報告してください。"
+        "既存の関数・assert・fixture・parametrize・classは変更、削除、改名、移動禁止。"
+        "変更可能なのは指定テストファイル1つだけで、実装コード・workflow・catalog・stateは禁止。"
+        "ネットワーク、シークレット、外部プロセス、マージ、デプロイは禁止。"
+        "テストは決定的かつローカルで完結させ、ファイル操作が必要ならpytestのtmp_path内に限定してください。"
+    )
+    state = runtime.DevelopmentState(
+        client=object(), instruction=instruction, autonomous_task_id=task_id, chosen=chosen,
+    )
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", '["tests/test_line_development_worker_v2.py"]')
+
+    assert runtime._is_policy_admitted_append_only_review_gap_task(state)
+    assert runtime._is_review_coverage_gap_task(state, task_id)
+
+    # Any missing policy boundary, wrong target, or expanded path scope rejects it.
+    unsafe = runtime.DevelopmentState(
+        client=object(), instruction=instruction.replace("実装コード・workflow・catalog・stateは禁止。", ""),
+        autonomous_task_id=task_id, chosen=chosen,
+    )
+    assert not runtime._is_review_coverage_gap_task(unsafe, task_id)
+    wrong_target = runtime.DevelopmentState(
+        client=object(), instruction=instruction, autonomous_task_id=task_id,
+        chosen="tests/test_other.py",
+    )
+    assert not runtime._is_review_coverage_gap_task(wrong_target, task_id)
+    monkeypatch.setenv(
+        "AUTONOMOUS_ALLOWED_PATHS",
+        '["tests/test_line_development_worker_v2.py", "core/line_development_runtime.py"]',
+    )
+    assert not runtime._is_review_coverage_gap_task(state, task_id)
+
+
+def test_policy_admitted_review_gap_implementer_uses_append_only_plan(monkeypatch):
+    task_id = "review-coverage-gap-14d64a3a45"
+    chosen = "tests/test_line_development_worker_v2.py"
+    instruction = (
+        "自律ポリシー test-only-append-v1 による限定テストタスクです。"
+        f"{chosen} の末尾に、has_python_compile_failure の境界条件を検証する"
+        "新しいpytest test関数を1つだけ追記してください。"
+        "作業前に既存テスト・fixture・間接カバレッジを確認し、重複または不確実ならファイルを変更せずNO_CHANGEとして理由を報告してください。"
+        "既存の関数・assert・fixture・parametrize・classは変更、削除、改名、移動禁止。"
+        "変更可能なのは指定テストファイル1つだけで、実装コード・workflow・catalog・stateは禁止。"
+        "ネットワーク、シークレット、外部プロセス、マージ、デプロイは禁止。"
+    )
+    state = runtime.DevelopmentState(
+        client=object(), instruction=instruction, autonomous_task_id=task_id, chosen=chosen,
+    )
+    plan = {
+        "no_change": False, "source": "append_only_review_task",
+        "changes": [{"file": chosen, "old": "def test_old():\\n    pass\\n",
+                     "new": "def test_old():\\n    pass\\n\\ndef test_new():\\n    assert True\\n"}],
+    }
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", '["tests/test_line_development_worker_v2.py"]')
+    monkeypatch.setattr(worker, "context_for", lambda path: "current test file")
+    monkeypatch.setattr(worker, "build_append_only_test_plan", lambda *args: (plan, ""))
+    monkeypatch.setattr(worker, "validate_plan", lambda *args: (True, chosen))
+    monkeypatch.setattr(worker, "apply_plan", lambda value: (True, "applied", [chosen]))
+
+    def forbidden_generic_plan(*args, **kwargs):
+        raise AssertionError("policy-admitted test-only tasks must not use generic JSON plan generation")
+
+    monkeypatch.setattr(worker, "build_plan", forbidden_generic_plan)
+    result = runtime.DevelopmentExecutor(state).execute(
+        AgentTask("implementer", AgentRole.IMPLEMENTER, "Implement one regression test")
+    )
+    assert result.success is True
+    assert state.plan["source"] == "append_only_review_task"

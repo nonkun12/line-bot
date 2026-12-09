@@ -461,23 +461,38 @@ def _autonomous_task_id_for_state(state: DevelopmentState) -> str:
 
 
 
+def _is_policy_admitted_append_only_review_gap_task(state: DevelopmentState) -> bool:
+    """Recognize the exact run-local test-only admission contract, not generic prose."""
+    instruction = state.instruction
+    return (
+        bool(state.chosen)
+        and instruction.startswith("自律ポリシー test-only-append-v1 による限定テストタスクです。")
+        and f"{state.chosen} の末尾に、" in instruction
+        and "新しいpytest test関数を1つだけ追記してください。" in instruction
+        and "作業前に既存テスト・fixture・間接カバレッジを確認し、重複または不確実ならファイルを変更せずNO_CHANGEとして理由を報告してください。" in instruction
+        and "既存の関数・assert・fixture・parametrize・classは変更、削除、改名、移動禁止。" in instruction
+        and "変更可能なのは指定テストファイル1つだけで、実装コード・workflow・catalog・stateは禁止。" in instruction
+        and "ネットワーク、シークレット、外部プロセス、マージ、デプロイは禁止。" in instruction
+    )
+
+
 def _is_review_coverage_gap_task(state: DevelopmentState, task_id: str) -> bool:
     """Allow append-only generation only for catalog-scoped review-gap test tasks."""
+    legacy_review_gap = (
+        task_id == "review-coverage-gap-ebd1f95c95"
+        and state.chosen == "tests/test_line_development_worker_v2.py"
+    )
+    catalog_review_gap = (
+        "新しい回帰テストを1件追加" in state.instruction
+        and "変更は指定テストファイル1つだけ" in state.instruction
+    )
+    policy_admitted_review_gap = _is_policy_admitted_append_only_review_gap_task(state)
     if (
-        not task_id.startswith("review-coverage-gap-")
+        not re.fullmatch(r"review-coverage-gap-[a-f0-9]{10}", task_id)
         or os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower() not in {"minimal-mvp-loop", "distributed-loop"}
         or not state.chosen
         or not worker.is_test_path(state.chosen)
-        or (
-            not (
-                task_id == "review-coverage-gap-ebd1f95c95"
-                and state.chosen == "tests/test_line_development_worker_v2.py"
-            )
-            and (
-                "新しい回帰テストを1件追加" not in state.instruction
-                or "変更は指定テストファイル1つだけ" not in state.instruction
-            )
-        )
+        or not (legacy_review_gap or catalog_review_gap or policy_admitted_review_gap)
     ):
         return False
     try:
