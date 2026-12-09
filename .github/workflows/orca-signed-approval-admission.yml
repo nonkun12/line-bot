@@ -1,0 +1,53 @@
+name: Orca Signed Approval Admission
+
+on:
+  workflow_dispatch:
+    inputs:
+      task_json:
+        description: 'Task identity JSON (task_id, base_sha, allowed_paths, instruction_sha256; no unsigned retry policy)'
+        required: true
+        type: string
+      approval_json:
+        description: 'Ed25519-signed approval JSON for exactly this task'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: orca-signed-approval-admission
+  cancel-in-progress: false
+
+jobs:
+  admit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      GITHUB_SHA: ${{ github.sha }}
+      ORCA_STATE_BRANCH: orca-state
+      ORCA_STATE_PATH: state/queue.json
+      ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
+      ORCA_ADMISSION_TASK_JSON: ${{ inputs.task_json }}
+      ORCA_ADMISSION_APPROVAL_JSON: ${{ inputs.approval_json }}
+    steps:
+      - name: Checkout trusted main
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
+      - name: Verify admission inputs and persist one-time approval
+        run: python scripts/orca_queue_admit.py
