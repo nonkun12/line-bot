@@ -121,10 +121,15 @@ def validate_resume_evidence(
     ):
         raise ValueError("pytest workflow reference invalid")
 
+    # A workflow_run-triggered REA executes from the trusted default branch.
+    # Its Actions run head_sha identifies that workflow context, not the PR
+    # candidate; the SHA-bound receipt is the authoritative scanned target.
     _check_run(
         rea_run, run_id=rea_run_id, workflow_path=REA_WORKFLOW,
-        conclusion="success", expected_sha=repair_sha,
+        conclusion="success",
     )
+    if rea_run.get("event") != "workflow_run" or rea_run.get("head_branch") != "main":
+        raise ValueError("REA run is not a trusted default-branch workflow_run")
     finding_count = rea_receipt.get("rea_finding_count")
     diff_digest = rea_receipt.get("rea_diff_sha256")
     if (
