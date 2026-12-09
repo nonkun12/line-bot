@@ -230,13 +230,14 @@ class _Message:
 
 
 class _Choice:
-    def __init__(self, content):
+    def __init__(self, content, finish_reason=None):
         self.message = _Message(content)
+        self.finish_reason = finish_reason
 
 
 class _Response:
-    def __init__(self, content):
-        self.choices = [_Choice(content)]
+    def __init__(self, content, finish_reason=None):
+        self.choices = [_Choice(content, finish_reason)]
 
 
 class _Completions:
@@ -249,6 +250,8 @@ class _Completions:
         response = self.responses.pop(0)
         if isinstance(response, Exception):
             raise response
+        if isinstance(response, tuple):
+            return _Response(*response)
         return _Response(response)
 
 
@@ -256,6 +259,35 @@ class _Client:
     def __init__(self, responses):
         self.completions = _Completions(responses)
         self.chat = type("Chat", (), {"completions": self.completions})()
+
+
+def test_guarded_ask_escalates_token_budget_only_after_length_truncation():
+    client = _Client([
+        ('{"partial":', "length"),
+        ('{"still_partial":', "length"),
+        ('{"file":null}', "stop"),
+    ])
+
+    content = guarded_ask(client, "return JSON", "select a file", max_tokens=2048)
+
+    assert json.loads(content) == {"file": None}
+    assert [call["max_completion_tokens"] for call in client.completions.calls] == [
+        2048, 4096, 8192
+    ]
+
+
+def test_guarded_ask_does_not_escalate_budget_for_non_length_invalid_json():
+    client = _Client([
+        ("not json", "stop"),
+        ('{"file":null}', "stop"),
+    ])
+
+    content = guarded_ask(client, "return JSON", "select a file", max_tokens=2048)
+
+    assert json.loads(content) == {"file": None}
+    assert [call["max_completion_tokens"] for call in client.completions.calls] == [
+        2048, 2048
+    ]
 
 
 def test_guarded_ask_retries_invalid_json_and_returns_object():
