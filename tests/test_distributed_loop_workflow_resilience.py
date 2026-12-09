@@ -67,12 +67,12 @@ def test_rea_pr_verification_uses_trusted_base_workflow_and_scanner():
     assert "permissions:\n  actions: read\n  contents: read\n  pull-requests: read" in text
     assert 'workflows: ["Pytest"]' in text
     assert "github.event.workflow_run.conclusion == 'success'" in text
-    assert "github.event.workflow_run.pull_requests[0].head.repo.id" in text
-    assert "github.event.workflow_run.pull_requests[0].base.repo.id" in text
+    assert 'repos/$GITHUB_REPOSITORY/commits/$UPSTREAM_HEAD_SHA/pulls' in text
+    assert 'github.event.workflow_run.head_sha' in text
     assert "github.repository_id" in text
     assert "pull_requests[0].head.repo.full_name" not in text
     assert "pull_requests[0].base.repo.full_name" not in text
-    assert "github.event.workflow_run.pull_requests[0].base.ref == 'main'" in text
+    assert 'pr.get("base", {}).get("ref") == "main"' in text
     assert "  tests:" in text and "  rea:" in text
     assert "needs: [tests]" in text
     assert "needs.tests.result == 'success'" in text
