@@ -799,6 +799,12 @@ jobs:
         id: run_task
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          ORCA_WORKER_ENABLED: ${{ vars.ORCA_WORKER_ENABLED || 'false' }}
+          ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
+          ORCA_STATE_BRANCH: orca-state
+          ORCA_STATE_PATH: state/queue.json
+          FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED || 'false' }}
+          RUNNER_LABEL: ubuntu-24.04
           RSI_MODEL_PROVIDER: ollama
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
           RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
@@ -864,6 +870,65 @@ jobs:
           set +e
           if [ "$TRIGGER_MODE" = "obsidian_incident" ]; then
             python scripts/run_minimal_autonomous_loop.py "${loop_args[@]}"
+          elif [ "${ORCA_WORKER_ENABLED:-false}" = "true" ]; then
+            # Re-check the authoritative emergency STOP / Global HOLD before claim.
+            if ! gh api "repos/${GITHUB_REPOSITORY}/issues/1786" > /tmp/orca-global-hold-control-issue.json; then
+              echo "::error::Global HOLD issue could not be verified; Orca claim refused."
+              exit 80
+            fi
+            if ! PYTHONPATH=. python -m scripts.rea_finalization_guard \
+              --issue-file /tmp/orca-global-hold-control-issue.json \
+              --repo "${GITHUB_REPOSITORY}" \
+              --issue-number 1786; then
+              echo "::error::Global HOLD or emergency STOP is active/unverified; Orca claim refused."
+              exit 80
+            fi
+            # Independently re-evaluate the repository/runner billing gate before claim.
+            if ! python - <<'PY'
+          import json
+          import os
+          import urllib.error
+          import urllib.request
+          from scripts.github_actions_billing_guard import evaluate_actions_billing_guard
+
+          repository = os.environ.get("GITHUB_REPOSITORY", "")
+          token = os.environ.get("GITHUB_TOKEN", "")
+          if not repository or not token:
+              raise SystemExit("BILLING_GUARD=BLOCKED reason=github_context_missing")
+          request = urllib.request.Request(
+              "https://api.github.com/repos/" + repository,
+              headers={"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
+                       "X-GitHub-Api-Version": "2022-11-28"},
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=10) as response:
+                  metadata = json.loads(response.read(1_000_000).decode("utf-8"))
+          except (urllib.error.URLError, TimeoutError, UnicodeError, json.JSONDecodeError):
+              raise SystemExit("BILLING_GUARD=BLOCKED reason=repository_metadata_unavailable")
+          decision = evaluate_actions_billing_guard(
+              repository_private=metadata.get("private"),
+              runner_label=os.environ.get("RUNNER_LABEL", ""),
+              owner_confirmed=os.environ.get("FREE_ONLY_BILLING_GUARD_CONFIRMED", ""),
+          )
+          print("BILLING_GUARD=" + decision["decision"])
+          if decision["dispatch"] != "true":
+              raise SystemExit("BILLING_GUARD=BLOCKED; Orca claim refused")
+          PY
+            then
+              echo "::error::Free-only billing guard failed; Orca claim refused."
+              exit 80
+            fi
+            # Produce a run/attempt/SHA-bound local Ollama budget attestation.
+            PYTHONPATH=. python scripts/orca_budget_attestation.py
+            export ORCA_BUDGET_EVIDENCE_VERIFIED=true
+            export ORCA_BUDGET_ATTESTATION_PATH=/tmp/orca-budget-attestation.json
+            export ORCA_GLOBAL_HOLD_CLEAR=true
+            PYTHONPATH=. python scripts/orca_goal_runtime_adapter.py \
+              --catalog "${AUTONOMOUS_LOOP_TASK_CATALOG:-.github/autonomous-loop-task-catalog.json}" \
+              --state /tmp/autonomous-loop-state.json \
+              --results /tmp/minimal-autonomous-loop.jsonl \
+              --stop-file "$STOP_FILE" \
+              --goal-state-output /tmp/goal-autopilot-pending.json
           else
             # Defense in depth: do not trust the earlier admission step alone.
             # If namespace isolation is unavailable, clear the effective queue
