@@ -209,7 +209,12 @@ def build_sandbox_command(
         # bubblewrap drops back to the original runner UID/GID before exec.
         sudo, "-n", prlimit, "--nproc=64", "--cpu=180", "--fsize=1048576",
         "--as=4294967296", "--", bwrap,
-        "--die-with-parent", "--new-session", "--unshare-all",
+        "--die-with-parent", "--new-session",
+        # A user namespace is required by bubblewrap before --uid/--gid can
+        # switch to the original runner identity. Keep the other namespaces
+        # explicit rather than using --unshare-all (which may include userns
+        # defaults that hosted runners restrict).
+        "--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup",
         "--uid", str(os.getuid()), "--gid", str(os.getgid()),
         "--tmpfs", "/",
         "--dir", "/proc", "--proc", "/proc",

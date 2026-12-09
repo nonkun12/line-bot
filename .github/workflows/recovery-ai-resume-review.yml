@@ -1,6 +1,8 @@
 name: Recovery AI Resume Review Confirmation
 
 on:
+  issue_comment:
+    types: [created]
   workflow_dispatch:
     inputs:
       task_id:
@@ -32,6 +34,8 @@ on:
 permissions:
   actions: read
   contents: write
+  issues: read
+  pull-requests: read
 
 concurrency:
   group: distributed-autonomous-loop
@@ -39,9 +43,87 @@ concurrency:
 
 jobs:
   confirm-resume-review:
+    if: >-
+      (
+        github.event_name == 'workflow_dispatch'
+      ) ||
+      (
+        github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request &&
+        github.event.comment.author_association == 'OWNER' &&
+        startsWith(github.event.comment.body, '/distributed-loop confirm_resume_review ')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Validate request source and extract exact evidence identifiers
+        id: request
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          COMMENT_BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || '' }}
+          AUTHOR_ASSOCIATION: ${{ github.event_name == 'issue_comment' && github.event.comment.author_association || '' }}
+          TASK_ID_INPUT: ${{ inputs.task_id || '' }}
+          FAILURE_RUN_ID_INPUT: ${{ inputs.failure_run_id || '' }}
+          REPAIR_SHA_INPUT: ${{ inputs.repair_sha || '' }}
+          PYTEST_RUN_ID_INPUT: ${{ inputs.pytest_run_id || '' }}
+          REA_RUN_ID_INPUT: ${{ inputs.rea_run_id || '' }}
+          CAUSE_FIXED_INPUT: ${{ inputs.confirm_cause_fixed || 'false' }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          import re
+
+          if os.environ["EVENT_NAME"] == "issue_comment":
+              if os.environ.get("AUTHOR_ASSOCIATION") != "OWNER":
+                  raise SystemExit("only repository owner may confirm resume review")
+              pattern = (
+                  r"/distributed-loop confirm_resume_review "
+                  r"task_id=([A-Za-z0-9._-]{1,100}) "
+                  r"failure_run_id=([0-9]{1,20}) "
+                  r"repair_sha=([0-9a-f]{40}) "
+                  r"pytest_run_id=([0-9]{1,20}) "
+                  r"rea_run_id=([0-9]{1,20}) "
+                  r"confirm_cause_fixed=true"
+              )
+              match = re.fullmatch(pattern, os.environ.get("COMMENT_BODY", ""))
+              if not match:
+                  raise SystemExit("invalid resume-review confirmation command")
+              values = match.groups()
+          elif os.environ["EVENT_NAME"] == "workflow_dispatch":
+              values = (
+                  os.environ.get("TASK_ID_INPUT", ""),
+                  os.environ.get("FAILURE_RUN_ID_INPUT", ""),
+                  os.environ.get("REPAIR_SHA_INPUT", ""),
+                  os.environ.get("PYTEST_RUN_ID_INPUT", ""),
+                  os.environ.get("REA_RUN_ID_INPUT", ""),
+              )
+              if os.environ.get("CAUSE_FIXED_INPUT", "").lower() != "true":
+                  raise SystemExit("explicit cause-fixed confirmation is required")
+          else:
+              raise SystemExit("unsupported event source")
+          task_id, failure_run_id, repair_sha, pytest_run_id, rea_run_id = values
+          checks = (
+              (task_id, r"[A-Za-z0-9._-]{1,100}", "task ID"),
+              (failure_run_id, r"[0-9]{1,20}", "failure run ID"),
+              (repair_sha, r"[0-9a-f]{40}", "repair SHA"),
+              (pytest_run_id, r"[0-9]{1,20}", "Pytest run ID"),
+              (rea_run_id, r"[0-9]{1,20}", "REA run ID"),
+          )
+          for value, pattern, label in checks:
+              if not re.fullmatch(pattern, value):
+                  raise SystemExit(f"invalid {label}")
+          if len({failure_run_id, pytest_run_id, rea_run_id}) != 3:
+              raise SystemExit("run IDs must be distinct")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              for key, value in zip(
+                  ("task_id", "failure_run_id", "repair_sha", "pytest_run_id", "rea_run_id"),
+                  values,
+              ):
+                  out.write(f"{key}={value}\n")
+              out.write("confirm_cause_fixed=true\n")
+          PY
+
       - name: Checkout trusted workflow code
         uses: actions/checkout@v4
         with:
@@ -50,12 +132,12 @@ jobs:
 
       - name: Validate exact evidence identifiers and human confirmation
         env:
-          TASK_ID: ${{ inputs.task_id }}
-          FAILURE_RUN_ID: ${{ inputs.failure_run_id }}
-          REPAIR_SHA: ${{ inputs.repair_sha }}
-          PYTEST_RUN_ID: ${{ inputs.pytest_run_id }}
-          REA_RUN_ID: ${{ inputs.rea_run_id }}
-          CONFIRM_CAUSE_FIXED: ${{ inputs.confirm_cause_fixed }}
+          TASK_ID: ${{ steps.request.outputs.task_id }}
+          FAILURE_RUN_ID: ${{ steps.request.outputs.failure_run_id }}
+          REPAIR_SHA: ${{ steps.request.outputs.repair_sha }}
+          PYTEST_RUN_ID: ${{ steps.request.outputs.pytest_run_id }}
+          REA_RUN_ID: ${{ steps.request.outputs.rea_run_id }}
+          CONFIRM_CAUSE_FIXED: ${{ steps.request.outputs.confirm_cause_fixed }}
         run: |
           set -euo pipefail
           [[ "$TASK_ID" =~ ^[A-Za-z0-9._-]{1,100}$ ]]
@@ -92,9 +174,9 @@ jobs:
       - name: Fetch GitHub run metadata and exact evidence artifacts
         env:
           GH_TOKEN: ${{ github.token }}
-          FAILURE_RUN_ID: ${{ inputs.failure_run_id }}
-          PYTEST_RUN_ID: ${{ inputs.pytest_run_id }}
-          REA_RUN_ID: ${{ inputs.rea_run_id }}
+          FAILURE_RUN_ID: ${{ steps.request.outputs.failure_run_id }}
+          PYTEST_RUN_ID: ${{ steps.request.outputs.pytest_run_id }}
+          REA_RUN_ID: ${{ steps.request.outputs.rea_run_id }}
         run: |
           set -euo pipefail
           root=/tmp/recovery-resume-evidence
@@ -110,12 +192,12 @@ jobs:
 
       - name: Verify task-scoped failure, SHA-bound tests, and REA evidence
         env:
-          TASK_ID: ${{ inputs.task_id }}
-          REPAIR_SHA: ${{ inputs.repair_sha }}
-          FAILURE_RUN_ID: ${{ inputs.failure_run_id }}
-          PYTEST_RUN_ID: ${{ inputs.pytest_run_id }}
-          REA_RUN_ID: ${{ inputs.rea_run_id }}
-          CONFIRM_CAUSE_FIXED: ${{ inputs.confirm_cause_fixed }}
+          TASK_ID: ${{ steps.request.outputs.task_id }}
+          REPAIR_SHA: ${{ steps.request.outputs.repair_sha }}
+          FAILURE_RUN_ID: ${{ steps.request.outputs.failure_run_id }}
+          PYTEST_RUN_ID: ${{ steps.request.outputs.pytest_run_id }}
+          REA_RUN_ID: ${{ steps.request.outputs.rea_run_id }}
+          CONFIRM_CAUSE_FIXED: ${{ steps.request.outputs.confirm_cause_fixed }}
         run: |
           set -euo pipefail
           confirm_args=()
@@ -135,21 +217,34 @@ jobs:
             --pytest-receipt-file /tmp/recovery-resume-evidence/pytest/pytest-verification.json \
             --rea-run-file /tmp/recovery-resume-evidence/rea-run.json \
             --rea-receipt-file /tmp/recovery-resume-evidence/rea/rea-independent-verification.json \
+            --evidence-output /tmp/recovery-resume-evidence/verified-resume-evidence.json \
             "${confirm_args[@]}"
 
       - name: Confirm and verify review in durable state
         env:
-          TASK_ID: ${{ inputs.task_id }}
+          TASK_ID: ${{ steps.request.outputs.task_id }}
+          REPAIR_SHA: ${{ steps.request.outputs.repair_sha }}
+          FAILURE_RUN_ID: ${{ steps.request.outputs.failure_run_id }}
+          PYTEST_RUN_ID: ${{ steps.request.outputs.pytest_run_id }}
+          REA_RUN_ID: ${{ steps.request.outputs.rea_run_id }}
         run: |
           set -euo pipefail
           PYTHONPATH="$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}" python scripts/confirm_recovery_resume_review.py \
             --state-file /tmp/recovery-review-state/.autonomous-loop-state.json \
-            --task-id "$TASK_ID"
+            --task-id "$TASK_ID" \
+            --repair-sha "$REPAIR_SHA" \
+            --failure-run-id "$FAILURE_RUN_ID" \
+            --pytest-run-id "$PYTEST_RUN_ID" \
+            --rea-run-id "$REA_RUN_ID"
 
       - name: Commit verified state update
         env:
           GH_TOKEN: ${{ github.token }}
-          TASK_ID: ${{ inputs.task_id }}
+          TASK_ID: ${{ steps.request.outputs.task_id }}
+          REPAIR_SHA: ${{ steps.request.outputs.repair_sha }}
+          FAILURE_RUN_ID: ${{ steps.request.outputs.failure_run_id }}
+          PYTEST_RUN_ID: ${{ steps.request.outputs.pytest_run_id }}
+          REA_RUN_ID: ${{ steps.request.outputs.rea_run_id }}
         run: |
           set -euo pipefail
           git -C /tmp/recovery-review-state config user.name "github-actions[bot]"
@@ -166,6 +261,7 @@ jobs:
           git show "origin/autonomous-loop-state:.autonomous-loop-state.json" > /tmp/recovery-review-readback.json
           python - "$TASK_ID" <<'PY'
           import json
+          import os
           import sys
           from pathlib import Path
           task_id = sys.argv[1]
@@ -174,7 +270,12 @@ jobs:
           if (not isinstance(record, dict) or record.get("held") is not False
                   or record.get("resume_requires_review") is not False
                   or not isinstance(record.get("resume_reviewed_at"), str)
-                  or not record["resume_reviewed_at"]):
+                  or not record["resume_reviewed_at"]
+                  or record.get("resume_reviewed_evidence_status") != "VERIFIED"
+                  or record.get("resume_reviewed_repair_sha") != os.environ["REPAIR_SHA"]
+                  or record.get("resume_reviewed_failure_run_id") != int(os.environ["FAILURE_RUN_ID"])
+                  or record.get("resume_reviewed_pytest_run_id") != int(os.environ["PYTEST_RUN_ID"])
+                  or record.get("resume_reviewed_rea_run_id") != int(os.environ["REA_RUN_ID"])):
               raise SystemExit("durable review confirmation read-back failed")
           print("Durable Recovery AI resume-review confirmation verified.")
           PY

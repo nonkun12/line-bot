@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import datetime as dt
 import hashlib
 import json
 import os
@@ -23,6 +24,72 @@ POLICY_VERSION = "test-only-append-v1"
 TASK_ID = re.compile(r"^review-coverage-gap-[a-f0-9]{10}$")
 FUNCTION = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$")
 FINGERPRINT = re.compile(r"^[a-f0-9]{64}$")
+
+# One owner-reviewed task may be re-admitted once after its explicit resume
+# review. This exception is intentionally pinned to the exact task identity.
+REVIEWED_REENTRY_TASK_ID = "review-coverage-gap-14d64a3a45"
+REVIEWED_REENTRY_REPAIR_SHA = "c1a5a83cf631e2d2065342fbb1815cfbf910507d"
+REVIEWED_REENTRY_FAILURE_RUN_ID = 48227906614
+REVIEWED_REENTRY_PYTEST_RUN_ID = 48249557525
+REVIEWED_REENTRY_REA_RUN_ID = 48249891484
+
+
+def _is_reviewed_reentry(task_id: str, record: object) -> bool:
+    if task_id != REVIEWED_REENTRY_TASK_ID or not isinstance(record, dict):
+        return False
+    if (
+        record.get("held") is not False
+        or record.get("resume_requires_review") is not False
+        or type(record.get("consecutive_failures")) is not int
+        or record.get("consecutive_failures") != 0
+        or type(record.get("same_fingerprint_attempts")) is not int
+        or record.get("same_fingerprint_attempts") != 1
+        or record.get("hold_category") != "invalid_task"
+        or record.get("hold_reason") != "non_repairable_failure"
+        or record.get("last_decision_action") != "HOLD"
+        or record.get("last_decision_reason") != "non_repairable_failure"
+        or record.get("resume_reviewed_evidence_status") != "VERIFIED"
+        or record.get("resume_reviewed_repair_sha") != REVIEWED_REENTRY_REPAIR_SHA
+        or type(record.get("resume_reviewed_failure_run_id")) is not int
+        or record.get("resume_reviewed_failure_run_id") != REVIEWED_REENTRY_FAILURE_RUN_ID
+        or type(record.get("resume_reviewed_pytest_run_id")) is not int
+        or record.get("resume_reviewed_pytest_run_id") != REVIEWED_REENTRY_PYTEST_RUN_ID
+        or type(record.get("resume_reviewed_rea_run_id")) is not int
+        or record.get("resume_reviewed_rea_run_id") != REVIEWED_REENTRY_REA_RUN_ID
+    ):
+        return False
+    fingerprints = record.get("fingerprints")
+    last_fingerprint = record.get("last_fingerprint")
+    if (
+        not isinstance(fingerprints, list)
+        or not fingerprints
+        or not all(isinstance(item, str) and FINGERPRINT.fullmatch(item) for item in fingerprints)
+        or not isinstance(last_fingerprint, str)
+        or not FINGERPRINT.fullmatch(last_fingerprint)
+        or last_fingerprint not in fingerprints
+    ):
+        return False
+
+    def _timestamp(name: str) -> dt.datetime | None:
+        value = record.get(name)
+        if not isinstance(value, str) or not value:
+            return None
+        try:
+            parsed = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo is not None else None
+
+    resumed_at = _timestamp("resumed_at")
+    reviewed_at = _timestamp("resume_reviewed_at")
+    updated_at = _timestamp("updated_at")
+    return bool(
+        resumed_at
+        and reviewed_at
+        and updated_at
+        and reviewed_at >= resumed_at
+        and reviewed_at >= updated_at
+    )
 
 
 def _safe_repo_file(root: Path, relative: str) -> Path:
@@ -111,6 +178,7 @@ def build_policy_admission(
     catalog: object,
     state: object,
     repo_root: Path,
+    candidate_task_id: str | None = None,
 ) -> dict[str, Any]:
     if not isinstance(queue, dict) or not isinstance(queue.get("tasks"), list):
         raise ValueError("runtime_queue_invalid")
@@ -209,10 +277,29 @@ def build_policy_admission(
         if type(recovery_record.get("held", False)) is not bool or type(recovery_record.get("resume_requires_review", False)) is not bool:
             raise ValueError("recovery_task_flags_invalid")
     registered = set(catalog_ids)
-    excluded = registered | set(queued_ids) | completed | set(recovery_tasks) | goal_registered_ids
+    reviewed_reentry_ids = {
+        task_id for task_id, record in recovery_tasks.items()
+        if _is_reviewed_reentry(task_id, record)
+    }
+    if candidate_task_id is not None and (
+        not isinstance(candidate_task_id, str)
+        or not TASK_ID.fullmatch(candidate_task_id)
+        or candidate_task_id not in reviewed_reentry_ids
+    ):
+        result["reason"] = "requested_reentry_not_reviewed"
+        return {"queue": base_queue, "catalog": base_catalog, "review_report": base_report, "report": result}
+    excluded = (
+        registered | set(queued_ids) | completed
+        | (set(recovery_tasks) - reviewed_reentry_ids)
+        | goal_registered_ids
+    )
     validated = None
     selected_index = None
     for index, candidate in enumerate(candidates):
+        if candidate_task_id is not None and (
+            not isinstance(candidate, dict) or candidate.get("id") != candidate_task_id
+        ):
+            continue
         # Invalid/stale candidates are skipped, never partially admitted.
         try:
             spec = _validate_candidate(candidate, repo_root)
@@ -223,7 +310,11 @@ def build_policy_admission(
         validated, selected_index = spec, index
         break
     if validated is None or selected_index is None:
-        result["reason"] = "no_candidate_passed_current_source_and_state_validation"
+        result["reason"] = (
+            "requested_candidate_not_found_or_invalid"
+            if candidate_task_id is not None
+            else "no_candidate_passed_current_source_and_state_validation"
+        )
         return {"queue": base_queue, "catalog": base_catalog, "review_report": base_report, "report": result}
 
     # Runtime-only approval: the tracked catalog and durable task state are untouched.
@@ -273,13 +364,17 @@ def main() -> int:
     parser.add_argument("--output-catalog", type=Path, required=True)
     parser.add_argument("--output-review-report", type=Path, required=True)
     parser.add_argument("--output-report", type=Path, required=True)
+    parser.add_argument("--candidate-task-id")
     args = parser.parse_args()
     try:
         analyzer = read_json(args.report)
         queue = read_json(args.queue)
         catalog = read_json(args.catalog)
         state = read_json(args.state)
-        result = build_policy_admission(analyzer, queue, catalog, state, args.repo_root)
+        result = build_policy_admission(
+            analyzer, queue, catalog, state, args.repo_root,
+            candidate_task_id=args.candidate_task_id,
+        )
         _write_json(args.output_queue, result["queue"])
         _write_json(args.output_catalog, result["catalog"])
         _write_json(args.output_review_report, result["review_report"])
