@@ -76,6 +76,8 @@ def build_attestation(
         "run_attempt": run_attempt,
         "base_sha": base_sha,
         "runner_label": runner_label,
+        "repository_private": repository_private,
+        "owner_budget_confirmed": owner_confirmed.strip().lower() == "true",
         "billing_guard_decision": billing["decision"],
         "provider": provider,
         "model": model,
@@ -110,12 +112,17 @@ def validate_attestation(
     }
     if any(evidence.get(key) != value for key, value in expected.items()):
         raise BudgetAttestationError("attestation_identity_or_scope_mismatch")
-    if evidence.get("runner_label") not in APPROVED_RUNNERS:
-        raise BudgetAttestationError("attestation_runner_invalid")
-    if evidence.get("billing_guard_decision") not in {
-        "FREE_PUBLIC_REPOSITORY_STANDARD_RUNNER",
-        "PRIVATE_REPOSITORY_OWNER_BUDGET_CONFIRMED",
-    }:
+    runner_label = evidence.get("runner_label")
+    repository_private = evidence.get("repository_private")
+    owner_confirmed = evidence.get("owner_budget_confirmed")
+    if runner_label not in APPROVED_RUNNERS or type(repository_private) is not bool or type(owner_confirmed) is not bool:
+        raise BudgetAttestationError("attestation_billing_inputs_invalid")
+    billing = evaluate_actions_billing_guard(
+        repository_private=repository_private,
+        runner_label=runner_label,
+        owner_confirmed="true" if owner_confirmed else "false",
+    )
+    if billing["dispatch"] != "true" or evidence.get("billing_guard_decision") != billing["decision"]:
         raise BudgetAttestationError("attestation_billing_decision_invalid")
     endpoint = evidence.get("endpoint")
     parsed = urlsplit(endpoint) if isinstance(endpoint, str) else None
