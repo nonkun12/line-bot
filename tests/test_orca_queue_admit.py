@@ -172,8 +172,7 @@ def test_admission_entrypoint_integrates_real_signature_and_one_time_queue_persi
     }
     replay_approval["signature"] = base64.b64encode(
         private_key.sign(canonical_payload({
-            key: value for key, value in replay_approval.items()
-            if key != "signature"
+            **replay_approval, "signature": "",
         }))
     ).decode("ascii")
     replay_catalog = {
