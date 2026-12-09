@@ -51,6 +51,51 @@ def test_rejects_non_loopback_or_wrong_port(endpoint):
         build(endpoint=endpoint)
 
 
+@pytest.mark.parametrize("endpoint", [
+    "http://user:pass@127.0.0.1:11434",
+    "http://127.0.0.1:11434?token=secret",
+    "http://127.0.0.1:11434#fragment",
+])
+def test_rejects_unsafe_endpoint_components_when_building(endpoint):
+    with pytest.raises(BudgetAttestationError, match="model_endpoint_has_unsafe_components"):
+        build(endpoint=endpoint)
+
+
+@pytest.mark.parametrize("endpoint", [
+    "http://user:pass@127.0.0.1:11434",
+    "http://127.0.0.1:11434?token=secret",
+    "http://127.0.0.1:11434#fragment",
+])
+def test_rejects_tampered_unsafe_endpoint_components_when_validating(endpoint):
+    evidence = build()
+    evidence["endpoint"] = endpoint
+    with pytest.raises(BudgetAttestationError, match="attestation_endpoint_has_unsafe_components"):
+        validate_attestation(
+            evidence,
+            repository="nonkun12/line-bot",
+            run_id="48210000000",
+            run_attempt="1",
+            base_sha=BASE,
+        )
+
+
+@pytest.mark.parametrize("endpoint", [
+    "http://127.0.0.1:not-a-port",
+    "http://[invalid-ipv6:11434",
+])
+def test_rejects_malformed_endpoint_when_validating(endpoint):
+    evidence = build()
+    evidence["endpoint"] = endpoint
+    with pytest.raises(BudgetAttestationError, match="attestation_endpoint_invalid"):
+        validate_attestation(
+            evidence,
+            repository="nonkun12/line-bot",
+            run_id="48210000000",
+            run_attempt="1",
+            base_sha=BASE,
+        )
+
+
 def test_rejects_missing_real_inference():
     with pytest.raises(BudgetAttestationError, match="local_inference_not_verified"):
         build(inference_verified="false")
