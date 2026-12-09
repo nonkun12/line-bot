@@ -39,7 +39,7 @@ def test_admitted_runtime_task_is_reduced_to_exact_one_task(tmp_path):
 def test_rejects_unbound_or_tampered_evidence(tmp_path,mutation):
     run,state,log=fixture(tmp_path); task_id=TASK
     if mutation=="wrong_id": task_id="review-coverage-gap-aaaaaaaaaa"
-    elif mutation=="wrong_sha": run["head_sha"]="a"*40
+    elif mutation=="wrong_run_id": run["id"]=48227906615\n    elif mutation=="wrong_sha": run["head_sha"]="a"*40
     elif mutation=="wrong_policy":
         p=tmp_path/"autonomous-loop-policy-admission.json"; d=json.loads(p.read_text()); d["policy_version"]="other"; p.write_text(json.dumps(d))
     elif mutation=="catalog_digest":
@@ -59,4 +59,4 @@ def test_rejects_duplicate_task_id_in_runtime_queue(tmp_path):
     run,state,log=fixture(tmp_path); p=tmp_path/"autonomous-loop-policy-runtime-queue.json"
     d=json.loads(p.read_text()); d["tasks"].append(dict(d["tasks"][0])); p.write_text(json.dumps(d))
     with pytest.raises(ValueError,match="exactly one"):
-        verify_runtime_task_admission(task_id=TASK,failure_run=run,failure_log=log,durable_state=state,artifact_dir=tmp_path)
+        verify_runtime_task_admission(task_id=TASK,expected_failure_run_id=48227906614,failure_run=run,failure_log=log,durable_state=state,artifact_dir=tmp_path)
