@@ -126,8 +126,8 @@ def test_stale_fingerprint_is_not_admitted(tmp_path):
 def _reviewed_reentry_inputs(tmp_path: Path):
     source_path = "scripts/line_development_worker_v2.py"
     test_path = "tests/test_line_development_worker_v2.py"
-    source_text = "def has_python_compile_failure(value):\\n    return value\\n"
-    test_text = "def test_existing_worker_behavior():\\n    assert True\\n"
+    source_text = "def has_python_compile_failure(value):\n    return value\n"
+    test_text = "def test_existing_worker_behavior():\n    assert True\n"
     source = tmp_path / source_path
     test = tmp_path / test_path
     source.parent.mkdir(parents=True, exist_ok=True)
@@ -136,8 +136,8 @@ def _reviewed_reentry_inputs(tmp_path: Path):
     test.write_text(test_text, encoding="utf-8")
     task_id = "review-coverage-gap-14d64a3a45"
     fingerprint = hashlib.sha256(
-        f"{source_path}\\0has_python_compile_failure\\0{1}\\0"
-        f"{hashlib.sha256(source_text.encode()).hexdigest()}\\0"
+        f"{source_path}\0has_python_compile_failure\0{1}\0"
+        f"{hashlib.sha256(source_text.encode()).hexdigest()}\0"
         f"{hashlib.sha256(test_text.encode()).hexdigest()}".encode()
     ).hexdigest()
     report = {
@@ -204,8 +204,6 @@ def test_owner_reviewed_exact_task_can_reenter_once_with_fresh_fingerprint(tmp_p
 
 
 def test_reviewed_reentry_fails_closed_when_review_or_resume_evidence_is_invalid(tmp_path):
-    import copy
-
     invalid_records = [
         {"held": True},
         {"resume_requires_review": True},
@@ -214,11 +212,12 @@ def test_reviewed_reentry_fails_closed_when_review_or_resume_evidence_is_invalid
         {"same_fingerprint_attempts": 2},
         {"last_fingerprint": "not-a-fingerprint"},
     ]
-    for patch in invalid_records:
-        report, queue, catalog, state, _, _ = _reviewed_reentry_inputs(tmp_path / str(len(patch)))
+    for index, patch in enumerate(invalid_records):
+        case_root = tmp_path / str(index)
+        report, queue, catalog, state, _, _ = _reviewed_reentry_inputs(case_root)
         record = state["recovery_ai"]["tasks"]["review-coverage-gap-14d64a3a45"]
         record.update(patch)
-        result = build_policy_admission(report, queue, catalog, state, tmp_path / str(len(patch)))
+        result = build_policy_admission(report, queue, catalog, state, case_root)
         assert result["report"]["status"] == "POLICY_SKIPPED"
         assert result["queue"]["tasks"] == []
         assert catalog["tasks"] == []
