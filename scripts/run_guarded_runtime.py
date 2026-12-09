@@ -189,13 +189,19 @@ def _verify_catalog_execution_approval(start_sha: str, instruction: str) -> dict
         event_path = os.environ.get("GITHUB_EVENT_PATH", "").strip()
         try:
             event_payload = json.loads(Path(event_path).read_text(encoding="utf-8"))
+            repository = event_payload.get("repository") if isinstance(event_payload, dict) else None
             issue = event_payload.get("issue") if isinstance(event_payload, dict) else None
             comment = event_payload.get("comment") if isinstance(event_payload, dict) else None
+            comment_user = comment.get("user") if isinstance(comment, dict) else None
             actor_valid = (
                 actor == "nonkun12"
+                and isinstance(repository, dict)
+                and repository.get("full_name") == "nonkun12/line-bot"
                 and isinstance(issue, dict)
                 and isinstance(issue.get("pull_request"), dict)
                 and isinstance(comment, dict)
+                and isinstance(comment_user, dict)
+                and comment_user.get("login") == actor
                 and comment.get("body") == "/distributed-loop max_tasks=1"
                 and comment.get("author_association") == "OWNER"
             )
