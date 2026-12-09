@@ -236,7 +236,7 @@ def test_confirm_review_keeps_goal_held_when_catalog_definition_mismatches(tmp_p
     before = state_path.read_bytes()
 
     with pytest.raises(RecoveryStateError, match="not exactly approved"):
-        confirm_in_durable_state(state_path, task_id, catalog_path=catalog_path)
+        confirm_in_durable_state(state_path, task_id, catalog_path=catalog_path, **REVIEW_EVIDENCE)
 
     assert state_path.read_bytes() == before
 
@@ -256,7 +256,7 @@ def test_confirm_review_preserves_exact_approved_goal_task_already_pending(tmp_p
     catalog_path.write_text(json.dumps({"tasks": [{"id": task_id, "execution_approved": True,
         "instruction": "approved instruction", "allowed_paths": ["tests/test_example.py"]}]}), encoding="utf-8")
 
-    confirm_in_durable_state(state_path, task_id, catalog_path=catalog_path)
+    confirm_in_durable_state(state_path, task_id, catalog_path=catalog_path, **REVIEW_EVIDENCE)
 
     durable = json.loads(state_path.read_text(encoding="utf-8"))
     records = durable["goal_autopilot"]["tasks"]
