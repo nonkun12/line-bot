@@ -53,6 +53,8 @@ def test_held_task_resume_is_removed_from_normal_loop_and_is_review_only():
     assert "- name: Resume one explicitly approved held task" not in workflow
     assert "scripts.confirm_recovery_resume_review" not in workflow
     assert "scripts.resume_held_task" in review
-    assert "--queue .github/autonomous-loop-task-catalog.json" in review
+    assert "--queue /tmp/runtime-task-resume-evidence/autonomous-loop-policy-runtime-queue.json" in review
+    assert "scripts/verify_runtime_task_resume_identity.py" in review
+    assert "failure_run_id" in review
     assert "--cause-fixed" in review
     assert "resume_requires_review" in review
