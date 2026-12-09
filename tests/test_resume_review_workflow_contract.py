@@ -26,6 +26,13 @@ def test_review_registration_is_pending_only_and_never_runs_refill_or_task():
     assert "DURABLE_REVIEW_PENDING" in source
 
 
+def test_review_registration_uses_supported_run_artifact_listing_endpoint():
+    source = REVIEW.read_text(encoding="utf-8")
+    assert 'actions/runs/$FAILURE_RUN_ID/artifacts?per_page=100' in source
+    assert '/attempts/$attempt/artifacts' not in source
+    assert 'item["workflow_run"].get("id") == run_id' in source
+
+
 def test_review_registration_preserves_goal_hold_and_verifies_durable_readback():
     source = REVIEW.read_text(encoding="utf-8")
     assert 'matching[0].get("status") not in {"HELD", "PENDING"}' in source
