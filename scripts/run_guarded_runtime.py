@@ -27,6 +27,7 @@ from scripts import line_development_worker_v2 as worker
 
 
 MAX_COMPLETION_TOKENS = 4096
+MAX_RETRY_COMPLETION_TOKENS = 8192
 
 
 def guarded_ask(
@@ -39,6 +40,7 @@ def guarded_ask(
     """Request a JSON object and retry up to two times for unusable provider output."""
     last_error = "unknown JSON failure"
     effective_max_completion_tokens = max_tokens if max_tokens is not None else max_completion_tokens
+    current_max_completion_tokens = effective_max_completion_tokens
     for attempt in range(3):
         retry_system = system
         if attempt == 1:
@@ -53,7 +55,7 @@ def guarded_ask(
                     {"role": "user", "content": user},
                 ],
                 temperature=0.0,
-                max_completion_tokens=effective_max_completion_tokens,
+                max_completion_tokens=current_max_completion_tokens,
                 reasoning_effort="low",
                 include_reasoning=False,
                 response_format={"type": "json_object"},
@@ -74,6 +76,11 @@ def guarded_ask(
         choice = response.choices[0]
         content = choice.message.content or ""
         finish_reason = getattr(choice, "finish_reason", "") or "unknown"
+        if finish_reason == "length" and attempt < 2:
+            current_max_completion_tokens = min(
+                MAX_RETRY_COMPLETION_TOKENS,
+                max(current_max_completion_tokens + 1, current_max_completion_tokens * 2),
+            )
         if not content.strip():
             last_error = f"empty response (finish_reason={finish_reason})"
             print(f"[guarded_ask] empty provider output: finish_reason={finish_reason}", flush=True)
