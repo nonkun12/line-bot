@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import sysconfig
+import tempfile
 from pathlib import Path
 
 
@@ -318,6 +319,34 @@ def build_sandbox_command(
     return args
 
 
+def _sandbox_copy_ignore(directory: str, names: list[str]) -> set[str]:
+    ignored = {
+        ".git", ".pytest_cache", "__pycache__", ".mypy_cache",
+        ".ruff_cache", ".tox", ".venv", "venv",
+    }
+    return {
+        name for name in names
+        if name in ignored or name.startswith(".venv-")
+    }
+
+
+def _make_staged_repository_readable(root: Path) -> None:
+    # GitHub's workspace parents can be mode 0700. Bubblewrap's privileged
+    # mount setup cannot reliably traverse that host path, so stage a private
+    # read-only source snapshot under /tmp with traversable directory modes.
+    for current, directories, files in os.walk(root, topdown=True, followlinks=False):
+        current_path = Path(current)
+        current_path.chmod(current_path.stat().st_mode | 0o555)
+        for name in directories:
+            path = current_path / name
+            if not path.is_symlink():
+                path.chmod(path.stat().st_mode | 0o555)
+        for name in files:
+            path = current_path / name
+            if not path.is_symlink():
+                path.chmod(path.stat().st_mode | 0o444)
+
+
 def run_sandboxed_pytest(
     repository: str | Path,
     test_path: str,
@@ -325,11 +354,29 @@ def run_sandboxed_pytest(
     timeout: int = 900,
     python: str = sys.executable,
 ) -> subprocess.CompletedProcess[str]:
-    command = build_sandbox_command(repository, test_path, python=python)
+    source_root = Path(repository).resolve(strict=True)
+    if not source_root.is_dir():
+        raise SandboxError("repository_not_directory")
     try:
-        return subprocess.run(
-            command, cwd=repository, text=True, capture_output=True,
-            timeout=timeout, env={"PATH": os.defpath, "LANG": "C"},
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
+        with tempfile.TemporaryDirectory(prefix="autonomous-test-sandbox-", dir="/tmp") as staging:
+            staging_root = Path(staging)
+            staging_root.chmod(0o755)
+            staged_repository = staging_root / "repo"
+            shutil.copytree(
+                source_root,
+                staged_repository,
+                symlinks=True,
+                ignore=_sandbox_copy_ignore,
+            )
+            _make_staged_repository_readable(staged_repository)
+            command = build_sandbox_command(
+                staged_repository, test_path, python=python
+            )
+            return subprocess.run(
+                command, cwd=staged_repository, text=True, capture_output=True,
+                timeout=timeout, env={"PATH": os.defpath, "LANG": "C"},
+            )
+    except SandboxError:
+        raise
+    except (OSError, shutil.Error, subprocess.SubprocessError) as exc:
         raise SandboxError(f"sandbox_launch_failed:{type(exc).__name__}") from None
