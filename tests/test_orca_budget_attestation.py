@@ -81,3 +81,16 @@ def test_rejects_replayed_or_substituted_run_identity():
             run_attempt="1",
             base_sha=BASE,
         )
+
+
+def test_rejects_billing_decision_inconsistent_with_repository_visibility():
+    evidence = build()
+    evidence["repository_private"] = True
+    with pytest.raises(BudgetAttestationError, match="attestation_billing_decision_invalid"):
+        validate_attestation(
+            evidence,
+            repository="nonkun12/line-bot",
+            run_id="48210000000",
+            run_attempt="1",
+            base_sha=BASE,
+        )
