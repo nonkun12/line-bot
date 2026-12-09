@@ -447,7 +447,7 @@ jobs:
           set -euo pipefail
           if [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]resume_task_id=([A-Za-z0-9._-]{1,100})[[:space:]]confirm_cause_fixed=true[[:space:]]reviewed=true$ ]]; then
             # A reviewed re-entry starts empty; policy admission pins the exact candidate.
-            printf '%s\\n' '{"version":1,"max_tasks_per_run":1,"tasks":[]}' > /tmp/autonomous-loop-runtime-queue.json
+            printf '%s\n' '{"version":1,"max_tasks_per_run":1,"tasks":[]}' > /tmp/autonomous-loop-runtime-queue.json
             echo "AUTONOMOUS_LOOP_TASK_QUEUE=/tmp/autonomous-loop-runtime-queue.json" >> "$GITHUB_ENV"
             exit 0
           fi
