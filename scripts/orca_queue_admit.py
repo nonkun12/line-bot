@@ -13,6 +13,7 @@ from typing import Any
 from scripts.orca_approval_verifier import build_ed25519_verifier
 from scripts.orca_github_queue_store import GitHubQueueStateStore
 from scripts.orca_queue_runtime import OrcaQueueRuntime
+from scripts.orca_state_branch_guard import require_protected_branch
 
 
 class AdmissionError(ValueError):
@@ -94,6 +95,11 @@ def main() -> int:
         base_sha = os.environ.get("GITHUB_SHA", "").strip()
         if not token or not repository:
             raise AdmissionError("admission_github_identity_missing")
+        require_protected_branch(
+            repository=repository,
+            branch=os.environ.get("ORCA_STATE_BRANCH", "orca-state"),
+            token=token,
+        )
         store = GitHubQueueStateStore(
             token=token,
             repository=repository,
