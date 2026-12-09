@@ -145,8 +145,8 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FAILURE_RUN_ID" > "$root/failure-run.json"
           attempt="$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); a=d.get("run_attempt"); assert type(a) is int and a > 0; print(a)' "$root/failure-run.json")"
           gh run view "$FAILURE_RUN_ID" --attempt "$attempt" --log > "$root/failure-run.log"
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FAILURE_RUN_ID/attempts/$attempt/artifacts" > "$root/attempt-artifacts.json"
-          artifact_id="$(python - "$root/attempt-artifacts.json" "$FAILURE_RUN_ID" <<'PY'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FAILURE_RUN_ID/artifacts?per_page=100" > "$root/run-artifacts.json"
+          artifact_id="$(python - $root/run-artifacts.json "$FAILURE_RUN_ID" <<'PY'
           import json
           import sys
           data = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -154,7 +154,7 @@ jobs:
           expected = f"minimal-autonomous-loop-{run_id}"
           artifacts = data.get("artifacts")
           if not isinstance(artifacts, list):
-              raise SystemExit("attempt artifact listing is invalid")
+              raise SystemExit("run artifact listing is invalid")
           matches = [
               item for item in artifacts
               if isinstance(item, dict)
