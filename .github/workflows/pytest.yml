@@ -15,6 +15,7 @@ on:
       - 'tox.ini'
       - 'tests/fixtures/rag_retrieval_eval.json'
       - '.github/workflows/pytest.yml'
+      - '.github/workflows/**'
 
   # Stacked feature-branch PRs must also run the full suite.
   pull_request:

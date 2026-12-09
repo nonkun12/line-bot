@@ -27,7 +27,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: rea-independent-verification-${{ github.event.workflow_run.pull_requests[0].head.sha || github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
+  group: rea-independent-verification-${{ github.event_name }}-${{ github.event.workflow_run.event || 'none' }}-${{ github.event.workflow_run.head_branch || github.ref_name }}-${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -36,7 +36,7 @@ jobs:
     # PR-scoped candidate branches use <pr>-<sha> and are verified through workflow_dispatch.
     # Only numeric rea-candidate/<source-run-id> pushes are eligible for the push path;
     # otherwise a helper commit can be scanned as if it were the submitted candidate.
-    if: ${{ (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && format('{0}', github.event.workflow_run.repository.id) == github.repository_id && ((github.event.workflow_run.event == 'pull_request' && format('{0}', github.event.workflow_run.pull_requests[0].base.repo.id) == github.repository_id && format('{0}', github.event.workflow_run.pull_requests[0].head.repo.id) == github.repository_id && github.event.workflow_run.pull_requests[0].base.ref == 'main') || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')) )) && (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/rea-candidate/') || !contains(github.ref_name, '-')) }}
+    if: ${{ (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && format('{0}', github.event.workflow_run.repository.id) == github.repository_id && (github.event.workflow_run.event != 'pull_request' || format('{0}', github.event.workflow_run.head_repository.id) == github.repository_id) && (github.event.workflow_run.event == 'pull_request' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))) ) && (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/rea-candidate/') || !contains(github.ref_name, '-')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -51,22 +51,17 @@ jobs:
           UPSTREAM_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           UPSTREAM_REPOSITORY_ID: ${{ github.event.workflow_run.repository.id }}
           EXPECTED_REPOSITORY_ID: ${{ github.repository_id }}
-          UPSTREAM_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
-          UPSTREAM_BASE_REF: ${{ github.event.workflow_run.pull_requests[0].base.ref }}
           UPSTREAM_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
-          UPSTREAM_HEAD_REPOSITORY_ID: ${{ github.event.workflow_run.pull_requests[0].head.repo.id }}
-          UPSTREAM_BASE_REPOSITORY_ID: ${{ github.event.workflow_run.pull_requests[0].base.repo.id }}
+          UPSTREAM_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           test "$UPSTREAM_CONCLUSION" = "success"
           test "$UPSTREAM_REPOSITORY_ID" = "$EXPECTED_REPOSITORY_ID"
           if [ "$UPSTREAM_EVENT" = "pull_request" ]; then
-            [[ "$UPSTREAM_PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
-            test "$UPSTREAM_BASE_REF" = "main"
-            test "$UPSTREAM_HEAD_REPOSITORY_ID" = "$EXPECTED_REPOSITORY_ID"
-            test "$UPSTREAM_BASE_REPOSITORY_ID" = "$EXPECTED_REPOSITORY_ID"
+            [[ "$UPSTREAM_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
           elif [ "$UPSTREAM_EVENT" = "push" ]; then
             test "$UPSTREAM_HEAD_BRANCH" = "main"
+            [[ "$UPSTREAM_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
           else
             echo "::error::Unsupported upstream Pytest event."
             exit 1
@@ -76,7 +71,7 @@ jobs:
         if: ${{ github.event_name != 'workflow_run' }}
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.pull_requests[0].head.sha || github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
+          ref: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
           persist-credentials: false
       - name: Set up Python
         if: ${{ github.event_name != 'workflow_run' }}
@@ -128,14 +123,19 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           UPSTREAM_EVENT: ${{ github.event.workflow_run.event }}
-          EXPECTED_SHA: ${{ github.event.workflow_run.pull_requests[0].head.sha || github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
-          PR_BASE_SHA: ${{ github.event.workflow_run.pull_requests[0].base.sha || github.event.pull_request.base.sha || '' }}
-          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number || github.event.pull_request.number || inputs.pr_number || '' }}
+          EXPECTED_SHA: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number || '' }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch || github.event.pull_request.head.ref || github.ref_name }}
           PUSH_BEFORE_SHA: ${{ github.event.before || '' }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_run" ] && [ "$UPSTREAM_EVENT" = "pull_request" ] && [ -z "$PR_NUMBER" ]; then
+            pr_json="$(gh api "repos/$GITHUB_REPOSITORY/commits/$EXPECTED_SHA/pulls")"
+            PR_NUMBER="$(python -m scripts.rea_workflow_run_pr_resolver "$EXPECTED_SHA" "$GITHUB_REPOSITORY" <<< "$pr_json")"
+            [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          fi
           if [ "$EVENT_NAME" = "pull_request_target" ] || { [ "$EVENT_NAME" = "workflow_run" ] && [ "$UPSTREAM_EVENT" = "pull_request" ]; }; then
             pr_json="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
             read -r pr_state pr_merged pr_base_ref pr_head_repo pr_head_sha base_sha < <(
@@ -267,7 +267,7 @@ jobs:
       - name: Write SHA-bound REA receipt
         if: always()
         env:
-          EXPECTED_SHA: ${{ github.event.workflow_run.pull_requests[0].head.sha || github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
+          EXPECTED_SHA: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
           BASE_SHA: ${{ steps.identity.outputs.base_sha }}
           IDENTITY_OUTCOME: ${{ steps.identity.outcome }}
           TEST_OUTCOME: ${{ needs.tests.result }}
