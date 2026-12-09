@@ -21,6 +21,7 @@ on:
         type: boolean
 
 permissions:
+  actions: read
   contents: write
   issues: read
   pull-requests: read
