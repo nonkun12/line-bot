@@ -6,6 +6,14 @@ from scripts.confirm_recovery_resume_review import confirm_in_durable_state
 from scripts.recovery_ai import RecoveryStore, RecoveryStateError
 
 
+REVIEW_EVIDENCE = {
+    "repair_sha": "c1a5a83cf631e2d2065342fbb1815cfbf910507d",
+    "failure_run_id": 48227906614,
+    "pytest_run_id": 48249557525,
+    "rea_run_id": 48249891484,
+}
+
+
 def _state_with_pending_review(path):
     recovery_path = path.parent / "recovery-source.json"
     store = RecoveryStore(recovery_path)
@@ -24,13 +32,18 @@ def _state_with_pending_review(path):
 def test_confirm_review_updates_durable_state_and_preserves_other_fields(tmp_path):
     state_path = tmp_path / ".autonomous-loop-state.json"
     _state_with_pending_review(state_path)
-    confirm_in_durable_state(state_path, "task-a")
+    confirm_in_durable_state(state_path, "task-a", **REVIEW_EVIDENCE)
 
     durable = json.loads(state_path.read_text(encoding="utf-8"))
     record = durable["recovery_ai"]["tasks"]["task-a"]
     assert record["held"] is False
     assert record["resume_requires_review"] is False
     assert record["resume_reviewed_at"]
+    assert record["resume_reviewed_evidence_status"] == "VERIFIED"
+    assert record["resume_reviewed_repair_sha"] == REVIEW_EVIDENCE["repair_sha"]
+    assert record["resume_reviewed_failure_run_id"] == REVIEW_EVIDENCE["failure_run_id"]
+    assert record["resume_reviewed_pytest_run_id"] == REVIEW_EVIDENCE["pytest_run_id"]
+    assert record["resume_reviewed_rea_run_id"] == REVIEW_EVIDENCE["rea_run_id"]
     assert durable["completed"] == []
     assert durable["recovery_rag"] == []
 
@@ -44,7 +57,7 @@ def test_confirm_review_updates_local_recovery_state_with_durable_state(tmp_path
         encoding="utf-8",
     )
 
-    confirm_in_durable_state(state_path, "task-a", recovery_path)
+    confirm_in_durable_state(state_path, "task-a", recovery_path, **REVIEW_EVIDENCE)
 
     durable = json.loads(state_path.read_text(encoding="utf-8"))["recovery_ai"]
     local = json.loads(recovery_path.read_text(encoding="utf-8"))
@@ -71,7 +84,7 @@ def test_confirm_review_rejects_unknown_task_without_mutating_state(tmp_path):
     before = state_path.read_bytes()
 
     with pytest.raises(ValueError, match="explicitly resumed"):
-        confirm_in_durable_state(state_path, "missing-task")
+        confirm_in_durable_state(state_path, "missing-task", **REVIEW_EVIDENCE)
 
     assert state_path.read_bytes() == before
 
@@ -151,11 +164,12 @@ def test_main_passes_cli_paths_and_task_id_to_confirmation(
     task_id = "task-cli-review"
     called = {}
 
-    def capture_confirmation(state_path, received_task_id, recovery_state_path=None, catalog_path=None):
+    def capture_confirmation(state_path, received_task_id, recovery_state_path=None, catalog_path=None, **evidence):
         called["state_path"] = state_path
         called["task_id"] = received_task_id
         called["recovery_state_path"] = recovery_state_path
         called["catalog_path"] = catalog_path
+        called["evidence"] = evidence
 
     monkeypatch.setattr(
         sys,
@@ -175,6 +189,7 @@ def test_main_passes_cli_paths_and_task_id_to_confirmation(
     assert confirm_recovery_resume_review.main() == 0
     assert called["state_path"] == str(state_file)
     assert called["task_id"] == task_id
+    assert called["evidence"] == REVIEW_EVIDENCE
 
 
 def test_confirm_review_releases_only_exact_approved_goal_task_to_pending(tmp_path):
@@ -192,7 +207,7 @@ def test_confirm_review_releases_only_exact_approved_goal_task_to_pending(tmp_pa
     catalog_path.write_text(json.dumps({"tasks": [{"id": task_id, "execution_approved": True,
         "instruction": "approved instruction", "allowed_paths": ["tests/test_example.py"]}]}), encoding="utf-8")
 
-    confirm_in_durable_state(state_path, task_id, catalog_path=catalog_path)
+    confirm_in_durable_state(state_path, task_id, catalog_path=catalog_path, **REVIEW_EVIDENCE)
 
     durable = json.loads(state_path.read_text(encoding="utf-8"))
     records = durable["goal_autopilot"]["tasks"]

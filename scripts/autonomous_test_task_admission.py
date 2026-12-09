@@ -28,6 +28,10 @@ FINGERPRINT = re.compile(r"^[a-f0-9]{64}$")
 # One owner-reviewed task may be re-admitted once after its explicit resume
 # review. This exception is intentionally pinned to the exact task identity.
 REVIEWED_REENTRY_TASK_ID = "review-coverage-gap-14d64a3a45"
+REVIEWED_REENTRY_REPAIR_SHA = "c1a5a83cf631e2d2065342fbb1815cfbf910507d"
+REVIEWED_REENTRY_FAILURE_RUN_ID = 48227906614
+REVIEWED_REENTRY_PYTEST_RUN_ID = 48249557525
+REVIEWED_REENTRY_REA_RUN_ID = 48249891484
 
 
 def _is_reviewed_reentry(task_id: str, record: object) -> bool:
@@ -44,6 +48,14 @@ def _is_reviewed_reentry(task_id: str, record: object) -> bool:
         or record.get("hold_reason") != "non_repairable_failure"
         or record.get("last_decision_action") != "HOLD"
         or record.get("last_decision_reason") != "non_repairable_failure"
+        or record.get("resume_reviewed_evidence_status") != "VERIFIED"
+        or record.get("resume_reviewed_repair_sha") != REVIEWED_REENTRY_REPAIR_SHA
+        or type(record.get("resume_reviewed_failure_run_id")) is not int
+        or record.get("resume_reviewed_failure_run_id") != REVIEWED_REENTRY_FAILURE_RUN_ID
+        or type(record.get("resume_reviewed_pytest_run_id")) is not int
+        or record.get("resume_reviewed_pytest_run_id") != REVIEWED_REENTRY_PYTEST_RUN_ID
+        or type(record.get("resume_reviewed_rea_run_id")) is not int
+        or record.get("resume_reviewed_rea_run_id") != REVIEWED_REENTRY_REA_RUN_ID
     ):
         return False
     fingerprints = record.get("fingerprints")
