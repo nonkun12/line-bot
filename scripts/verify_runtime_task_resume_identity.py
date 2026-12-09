@@ -53,12 +53,14 @@ def verify_runtime_task_identity(
         raise ValueError("runtime task ID is outside the admitted task class")
     if type(failure_run_id) is not int or failure_run_id < 1:
         raise ValueError("failure run ID is invalid")
+    attempt = failure_run.get("run_attempt")
     if (failure_run.get("id") != failure_run_id
+            or type(attempt) is not int or attempt < 1
             or failure_run.get("path") != WORKFLOW
             or failure_run.get("conclusion") != "failure"
             or not isinstance(failure_run.get("repository"), dict)
             or failure_run["repository"].get("full_name") != REPOSITORY):
-        raise ValueError("failed workflow run identity mismatch")
+        raise ValueError("failed workflow run identity or attempt mismatch")
     base_sha = _sha(failure_run.get("head_sha"), "failed run SHA")
 
     if (runtime_queue.get("version") != 1
