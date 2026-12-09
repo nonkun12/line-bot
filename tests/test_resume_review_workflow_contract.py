@@ -6,14 +6,16 @@ LOOP = ROOT / ".github" / "workflows" / "distributed-autonomous-loop.yml"
 REVIEW = ROOT / ".github" / "workflows" / "register-resume-review.yml"
 
 
-def test_resume_requests_cannot_enter_the_normal_loop_execution_job():
+def test_resume_requests_enter_only_through_owner_reviewed_exact_task_command():
     source = LOOP.read_text(encoding="utf-8")
-    job = source.split("jobs:\n", 1)[1].split("    runs-on:", 1)[0]
+    job = source.split("jobs:\\n", 1)[1].split("    runs-on:", 1)[0]
     assert "github.event.inputs.resume_task_id == ''" in job
-    assert "startsWith(github.event.comment.body, '/distributed-loop resume_task_id=')" not in job
-    assert "Resume one explicitly approved held task" not in source
+    assert "startsWith(github.event.comment.body, '/distributed-loop resume_task_id=')" in job
+    assert "github.event.comment.author_association == 'OWNER'" in job
+    assert "confirm_cause_fixed=true" in source
+    assert "reviewed=true" in source
+    assert "--candidate-task-id" in source
     assert "scripts.confirm_recovery_resume_review" not in source
-
 
 def test_review_registration_is_pending_only_and_never_runs_refill_or_task():
     source = REVIEW.read_text(encoding="utf-8")

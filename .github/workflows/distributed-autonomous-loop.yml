@@ -142,13 +142,19 @@ jobs:
       (
         github.event_name == 'issue_comment' &&
         github.event.issue.pull_request &&
+        startsWith(github.event.comment.body, '/distributed-loop resume_task_id=') &&
+        github.event.comment.author_association == 'OWNER'
+      ) ||
+      (
+        github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request &&
         (github.event.comment.body == '/distributed-loop' ||
          github.event.comment.body == '/distributed-loop max_tasks=1' ||
          github.event.comment.body == '/distributed-loop max_tasks=2' ||
          github.event.comment.body == '/distributed-loop max_tasks=3' ||
          github.event.comment.body == '/distributed-loop max_tasks=4' ||
-         (startsWith(github.event.comment.body, '/distributed-loop task_id=') ||
-         startsWith(github.event.comment.body, '/distributed-loop execute_task_id='))) &&
+         startsWith(github.event.comment.body, '/distributed-loop task_id=') ||
+         startsWith(github.event.comment.body, '/distributed-loop execute_task_id=')) &&
         (
           github.event.comment.author_association == 'OWNER' ||
           github.event.comment.author_association == 'MEMBER' ||
@@ -439,6 +445,12 @@ jobs:
           RSI_LOCAL_MODEL_PROTOCOL: ollama
         run: |
           set -euo pipefail
+          if [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]resume_task_id=([A-Za-z0-9._-]{1,100})[[:space:]]confirm_cause_fixed=true[[:space:]]reviewed=true$ ]]; then
+            # A reviewed re-entry starts empty; policy admission pins the exact candidate.
+            printf '%s\\n' '{"version":1,"max_tasks_per_run":1,"tasks":[]}' > /tmp/autonomous-loop-runtime-queue.json
+            echo "AUTONOMOUS_LOOP_TASK_QUEUE=/tmp/autonomous-loop-runtime-queue.json" >> "$GITHUB_ENV"
+            exit 0
+          fi
           if [ -z "$SELECTED_TASK_ID" ] && [ -n "$ISSUE_COMMENT_BODY" ]; then
             if [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]task_id=([a-z0-9][a-z0-9._-]{2,99})$ ]] ||
                [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]execute_task_id=([a-z0-9][a-z0-9._-]{2,99})[[:space:]]confirm_execution=true[[:space:]]reviewed=true$ ]]; then
@@ -656,6 +668,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           POLICY_DISPATCH_SOURCE: ${{ github.event_name == 'schedule' && 'schedule' || inputs.policy_dispatch || 'manual' }}
+          ISSUE_COMMENT_BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || '' }}
         run: |
           set -euo pipefail
           POLICY_QUEUE=/tmp/autonomous-loop-policy-runtime-queue.json
@@ -707,6 +720,10 @@ jobs:
             printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_SKIPPED","reason":"%s","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' "$reason" > "$POLICY_REPORT"
           # Admission remains run-local, sandbox-gated, and STOP-gated.
           elif [ -s /tmp/catalog-exhaustion-report.json ] && python -c 'from core.emergency_stop import get_status; import os; raise SystemExit(1 if get_status(os.environ.get("AI_REPORT_GITHUB_REPO", "nonkun12/line-bot"), os.environ["GITHUB_TOKEN"]) else 0)'; then
+            admission_args=()
+            if [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]resume_task_id=([A-Za-z0-9._-]{1,100})[[:space:]]confirm_cause_fixed=true[[:space:]]reviewed=true$ ]]; then
+              admission_args+=(--candidate-task-id "${BASH_REMATCH[1]}")
+            fi
             if ! python -m scripts.autonomous_test_task_admission \
               --repo-root . \
               --report /tmp/catalog-exhaustion-report.json \
@@ -716,7 +733,8 @@ jobs:
               --output-queue "$POLICY_QUEUE" \
               --output-catalog "$POLICY_CATALOG" \
               --output-review-report "$REVIEW_REPORT" \
-              --output-report "$POLICY_REPORT"; then
+              --output-report "$POLICY_REPORT" \
+              "${admission_args[@]}"; then
               cp /tmp/autonomous-loop-runtime-queue.json "$POLICY_QUEUE"
               cp .github/autonomous-loop-task-catalog.json "$POLICY_CATALOG"
               cp /tmp/catalog-exhaustion-report.json "$REVIEW_REPORT"
