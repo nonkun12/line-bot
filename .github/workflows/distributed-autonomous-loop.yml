@@ -1874,6 +1874,9 @@ jobs:
             --local-recovery-state /tmp/recovery-ai-state.json \
             --results /tmp/minimal-autonomous-loop.jsonl \
             --verify-only
+          # Candidate discovery consumes the canonical read-back path. Publish the
+          # failure-specific file there only after its independent read-back check passes.
+          cp /tmp/recovery-ai-failure-readback.json /tmp/recovery-ai-state-readback.json
 
       - name: Advisory Creator-Critic review for failed or repaired tasks
         id: creator_critic
