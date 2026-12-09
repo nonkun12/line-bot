@@ -121,3 +121,104 @@ def test_stale_fingerprint_is_not_admitted(tmp_path):
     assert result["report"]["status"] == "POLICY_SKIPPED"
     assert result["queue"]["tasks"] == []
     assert catalog["tasks"] == []
+
+
+def _reviewed_reentry_inputs(tmp_path: Path):
+    source_path = "scripts/line_development_worker_v2.py"
+    test_path = "tests/test_line_development_worker_v2.py"
+    source_text = "def has_python_compile_failure(value):\\n    return value\\n"
+    test_text = "def test_existing_worker_behavior():\\n    assert True\\n"
+    source = tmp_path / source_path
+    test = tmp_path / test_path
+    source.parent.mkdir(parents=True, exist_ok=True)
+    test.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text(source_text, encoding="utf-8")
+    test.write_text(test_text, encoding="utf-8")
+    task_id = "review-coverage-gap-14d64a3a45"
+    fingerprint = hashlib.sha256(
+        f"{source_path}\\0has_python_compile_failure\\0{1}\\0"
+        f"{hashlib.sha256(source_text.encode()).hexdigest()}\\0"
+        f"{hashlib.sha256(test_text.encode()).hexdigest()}".encode()
+    ).hexdigest()
+    report = {
+        "status": "REVIEW_REQUIRED",
+        "candidate_count": 1,
+        "safety": {
+            "read_only": True,
+            "requires_human_review": True,
+            "candidates_executable": False,
+        },
+        "candidates": [{
+            "id": task_id,
+            "target_test": test_path,
+            "source_function": "has_python_compile_failure",
+            "evidence": f"{source_path}:1",
+            "fingerprint": fingerprint,
+            "status": "REVIEW_REQUIRED",
+        }],
+    }
+    queue = {"max_tasks_per_run": 4, "tasks": []}
+    catalog = {"max_additions_per_run": 4, "tasks": []}
+    state = {
+        "completed": [],
+        "recovery_ai": {
+            "schema_version": 1,
+            "checkpoint": {},
+            "tasks": {
+                task_id: {
+                    "consecutive_failures": 0,
+                    "fingerprints": ["b" * 64],
+                    "held": False,
+                    "hold_category": "invalid_task",
+                    "hold_reason": "non_repairable_failure",
+                    "last_decision_action": "HOLD",
+                    "last_decision_reason": "non_repairable_failure",
+                    "last_fingerprint": "b" * 64,
+                    "resume_requires_review": False,
+                    "resume_reviewed_at": "2026-12-09T11:27:53.289242+00:00",
+                    "resumed_at": "2026-12-09T08:51:11.458549+00:00",
+                    "same_fingerprint_attempts": 1,
+                    "updated_at": "2026-12-09T04:26:31.579884+00:00",
+                }
+            },
+        },
+    }
+    return report, queue, catalog, state, task_id, test_path
+
+
+def test_owner_reviewed_exact_task_can_reenter_once_with_fresh_fingerprint(tmp_path):
+    report, queue, catalog, state, task_id, test_path = _reviewed_reentry_inputs(tmp_path)
+
+    result = build_policy_admission(report, queue, catalog, state, tmp_path)
+
+    assert result["report"]["status"] == "POLICY_ADMITTED"
+    assert result["report"]["admitted_task_id"] == task_id
+    assert result["report"]["admitted_allowed_path"] == test_path
+    assert result["queue"]["max_tasks_per_run"] == 1
+    assert [item["id"] for item in result["queue"]["tasks"]] == [task_id]
+    assert result["catalog"]["tasks"][0]["execution_approved"] is True
+    assert result["catalog"]["tasks"][0]["allowed_paths"] == [test_path]
+    assert result["report"]["durable_state_modified"] is False
+    assert result["report"]["persistent_catalog_modified"] is False
+    assert state["recovery_ai"]["tasks"][task_id]["held"] is False
+
+
+def test_reviewed_reentry_fails_closed_when_review_or_resume_evidence_is_invalid(tmp_path):
+    import copy
+
+    invalid_records = [
+        {"held": True},
+        {"resume_requires_review": True},
+        {"resume_reviewed_at": "not-a-timestamp"},
+        {"consecutive_failures": 1},
+        {"same_fingerprint_attempts": 2},
+        {"last_fingerprint": "not-a-fingerprint"},
+    ]
+    for patch in invalid_records:
+        report, queue, catalog, state, _, _ = _reviewed_reentry_inputs(tmp_path / str(len(patch)))
+        record = state["recovery_ai"]["tasks"]["review-coverage-gap-14d64a3a45"]
+        record.update(patch)
+        result = build_policy_admission(report, queue, catalog, state, tmp_path / str(len(patch)))
+        assert result["report"]["status"] == "POLICY_SKIPPED"
+        assert result["queue"]["tasks"] == []
+        assert catalog["tasks"] == []
