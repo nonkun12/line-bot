@@ -51,6 +51,40 @@ def test_rejects_non_loopback_or_wrong_port(endpoint):
         build(endpoint=endpoint)
 
 
+@pytest.mark.parametrize("endpoint", [
+    "http://user@127.0.0.1:11434",
+    "http://user:pass@127.0.0.1:11434",
+    "http://127.0.0.1:11434/?token=x",
+    "http://127.0.0.1:11434/#fragment",
+    "http://127.0.0.1:bad",
+    "http://[::1]:11434",
+])
+def test_rejects_unsafe_endpoint_components_during_build(endpoint):
+    with pytest.raises(BudgetAttestationError):
+        build(endpoint=endpoint)
+
+
+@pytest.mark.parametrize("endpoint", [
+    "http://user@127.0.0.1:11434",
+    "http://user:pass@127.0.0.1:11434",
+    "http://127.0.0.1:11434/?token=x",
+    "http://127.0.0.1:11434/#fragment",
+    "http://127.0.0.1:bad",
+    "http://[::1]:11434",
+])
+def test_rejects_tampered_endpoint_components_during_validation(endpoint):
+    evidence = build()
+    evidence["endpoint"] = endpoint
+    with pytest.raises(BudgetAttestationError):
+        validate_attestation(
+            evidence,
+            repository="nonkun12/line-bot",
+            run_id="48210000000",
+            run_attempt="1",
+            base_sha=BASE,
+        )
+
+
 def test_rejects_missing_real_inference():
     with pytest.raises(BudgetAttestationError, match="local_inference_not_verified"):
         build(inference_verified="false")
