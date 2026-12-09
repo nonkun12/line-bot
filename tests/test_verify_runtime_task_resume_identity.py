@@ -59,7 +59,8 @@ def _valid():
         "runtime_catalog": catalog, "runtime_catalog_bytes": catalog_bytes,
         "admission": admission, "result_rows": [result],
         "failure_run": {
-            "id": 77, "path": ".github/workflows/distributed-autonomous-loop.yml",
+            "id": 77, "run_attempt": 1,
+            "path": ".github/workflows/distributed-autonomous-loop.yml",
             "conclusion": "failure", "head_sha": BASE_SHA,
             "repository": {"full_name": "nonkun12/line-bot"},
         },
@@ -83,6 +84,8 @@ def test_exact_policy_runtime_task_identity_is_verified_without_authority():
     ("mutate", "message"),
     [
         (lambda d: d.update(failure_run_id=78), "failed workflow run identity"),
+        (lambda d: d["failure_run"].update(run_attempt=0), "failed workflow run identity or attempt"),
+        (lambda d: d["failure_run"].pop("run_attempt"), "failed workflow run identity or attempt"),
         (lambda d: d["runtime_queue"]["tasks"][0].update(
             allowed_paths=["tests/test_line_development_worker_v2.py", "core/unsafe.py"]
         ), "differs from its admitted catalog"),
