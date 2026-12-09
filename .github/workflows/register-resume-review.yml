@@ -10,6 +10,10 @@ on:
         description: Exact held task ID to register for review
         required: true
         type: string
+      failure_run_id:
+        description: Failed distributed-loop run containing the run-local policy admission evidence
+        required: true
+        type: string
       confirm_cause_fixed:
         description: Confirm the underlying cause is fixed
         required: true
@@ -17,6 +21,7 @@ on:
         type: boolean
 
 permissions:
+  actions: read
   contents: write
   issues: read
   pull-requests: read
@@ -31,6 +36,7 @@ jobs:
       (
         github.event_name == 'workflow_dispatch' &&
         inputs.task_id != '' &&
+        inputs.failure_run_id != '' &&
         inputs.confirm_cause_fixed == true
       ) ||
       (
@@ -63,6 +69,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           COMMENT_BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || '' }}
           TASK_ID_INPUT: ${{ inputs.task_id || '' }}
+          FAILURE_RUN_ID_INPUT: ${{ inputs.failure_run_id || '' }}
           CAUSE_FIXED_INPUT: ${{ inputs.confirm_cause_fixed || 'false' }}
         run: |
           set -euo pipefail
@@ -73,22 +80,26 @@ jobs:
           event = os.environ.get("EVENT_NAME", "")
           if event == "issue_comment":
               match = re.fullmatch(
-                  r"/distributed-loop request_resume_review task_id=([A-Za-z0-9._-]{1,100}) confirm_cause_fixed=true",
+                  r"/distributed-loop request_resume_review task_id=([A-Za-z0-9._-]{1,100}) failure_run_id=([0-9]{1,20}) confirm_cause_fixed=true",
                   os.environ.get("COMMENT_BODY", ""),
               )
               if not match:
                   raise SystemExit("invalid review-only request syntax")
-              task_id = match.group(1)
+              task_id, failure_run_id = match.groups()
           elif event == "workflow_dispatch":
               task_id = os.environ.get("TASK_ID_INPUT", "")
               if not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", task_id):
                   raise SystemExit("invalid task ID")
+              failure_run_id = os.environ.get("FAILURE_RUN_ID_INPUT", "")
+              if not re.fullmatch(r"[0-9]{1,20}", failure_run_id) or int(failure_run_id) < 1:
+                  raise SystemExit("invalid failure run ID")
               if os.environ.get("CAUSE_FIXED_INPUT", "false").lower() != "true":
                   raise SystemExit("explicit cause-fixed confirmation is required")
           else:
               raise SystemExit("unsupported event")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write("task_id=" + task_id + "\n")
+              out.write("failure_run_id=" + failure_run_id + "\n")
           PY
 
       - name: Load durable state branch
@@ -122,15 +133,71 @@ jobs:
           )
           PY
 
+      - name: Verify run-local policy task identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TASK_ID: ${{ steps.request.outputs.task_id }}
+          FAILURE_RUN_ID: ${{ steps.request.outputs.failure_run_id }}
+        run: |
+          set -euo pipefail
+          root=/tmp/runtime-task-resume-evidence
+          mkdir -p "$root"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FAILURE_RUN_ID" > "$root/failure-run.json"
+          attempt="$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); a=d.get("run_attempt"); assert type(a) is int and a > 0; print(a)' "$root/failure-run.json")"
+          gh run view "$FAILURE_RUN_ID" --attempt "$attempt" --log > "$root/failure-run.log"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FAILURE_RUN_ID/attempts/$attempt/artifacts" > "$root/attempt-artifacts.json"
+          artifact_id="$(python - "$root/attempt-artifacts.json" "$FAILURE_RUN_ID" <<'PY'
+          import json
+          import sys
+          data = json.load(open(sys.argv[1], encoding="utf-8"))
+          run_id = int(sys.argv[2])
+          expected = f"minimal-autonomous-loop-{run_id}"
+          artifacts = data.get("artifacts")
+          if not isinstance(artifacts, list):
+              raise SystemExit("attempt artifact listing is invalid")
+          matches = [
+              item for item in artifacts
+              if isinstance(item, dict)
+              and item.get("name") == expected
+              and item.get("expired") is False
+              and isinstance(item.get("id"), int)
+              and isinstance(item.get("workflow_run"), dict)
+              and item["workflow_run"].get("id") == run_id
+          ]
+          if len(matches) != 1:
+              raise SystemExit("exact run-attempt evidence artifact missing or ambiguous")
+          print(matches[0]["id"])
+          PY
+          )"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > "$root/failure-artifact.zip"
+          unzip -q "$root/failure-artifact.zip" -d "$root"
+          for file in autonomous-loop-policy-runtime-queue.json autonomous-loop-policy-runtime-catalog.json autonomous-loop-policy-admission.json minimal-autonomous-loop.jsonl; do
+            test -s "$root/$file" || {
+              echo "::error::Required run-local admission artifact is missing: $file"
+              exit 1
+            }
+          done
+          PYTHONPATH="$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}" python scripts/verify_runtime_task_resume_identity.py \
+            --task-id "$TASK_ID" \
+            --failure-run-id "$FAILURE_RUN_ID" \
+            --runtime-queue "$root/autonomous-loop-policy-runtime-queue.json" \
+            --runtime-catalog "$root/autonomous-loop-policy-runtime-catalog.json" \
+            --admission "$root/autonomous-loop-policy-admission.json" \
+            --results-jsonl "$root/minimal-autonomous-loop.jsonl" \
+            --failure-run "$root/failure-run.json" \
+            --failure-log "$root/failure-run.log" \
+            --durable-state /tmp/autonomous-loop-state.json
+
       - name: Register pending review only
         env:
           TASK_ID: ${{ steps.request.outputs.task_id }}
+          FAILURE_RUN_ID: ${{ steps.request.outputs.failure_run_id }}
         run: |
           set -euo pipefail
           python -m scripts.resume_held_task \
             --state /tmp/autonomous-loop-state.json \
             --recovery-state /tmp/recovery-ai-state.json \
-            --queue .github/autonomous-loop-task-catalog.json \
+            --queue /tmp/runtime-task-resume-evidence/autonomous-loop-policy-runtime-queue.json \
             --task-id "$TASK_ID" \
             --cause-fixed
           python - <<'PY'
