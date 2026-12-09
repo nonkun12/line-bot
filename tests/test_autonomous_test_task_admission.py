@@ -176,6 +176,11 @@ def _reviewed_reentry_inputs(tmp_path: Path):
                     "last_fingerprint": "b" * 64,
                     "resume_requires_review": False,
                     "resume_reviewed_at": "2026-12-09T11:27:53.289242+00:00",
+                    "resume_reviewed_evidence_status": "VERIFIED",
+                    "resume_reviewed_repair_sha": "c1a5a83cf631e2d2065342fbb1815cfbf910507d",
+                    "resume_reviewed_failure_run_id": 48227906614,
+                    "resume_reviewed_pytest_run_id": 48249557525,
+                    "resume_reviewed_rea_run_id": 48249891484,
                     "resumed_at": "2026-12-09T08:51:11.458549+00:00",
                     "same_fingerprint_attempts": 1,
                     "updated_at": "2026-12-09T04:26:31.579884+00:00",
@@ -211,6 +216,11 @@ def test_reviewed_reentry_fails_closed_when_review_or_resume_evidence_is_invalid
         {"consecutive_failures": 1},
         {"same_fingerprint_attempts": 2},
         {"last_fingerprint": "not-a-fingerprint"},
+        {"resume_reviewed_repair_sha": "0" * 40},
+        {"resume_reviewed_evidence_status": "MISSING"},
+        {"resume_reviewed_failure_run_id": 1},
+        {"resume_reviewed_pytest_run_id": 1},
+        {"resume_reviewed_rea_run_id": 1},
     ]
     for index, patch in enumerate(invalid_records):
         case_root = tmp_path / str(index)

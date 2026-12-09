@@ -159,10 +159,19 @@ def test_missing_human_confirmation_is_rejected():
         validate_resume_evidence(**data)
 
 
-def test_task_must_be_pending_post_resume_review():
+def test_task_must_be_pending_or_previously_reviewed_without_evidence_binding():
     data = _valid_inputs()
-    data["durable_state"]["recovery_ai"]["tasks"][TASK_ID]["resume_requires_review"] = False
-    with pytest.raises(ValueError, match="awaiting post-resume review"):
+    record = data["durable_state"]["recovery_ai"]["tasks"][TASK_ID]
+    record["resume_requires_review"] = False
+    with pytest.raises(ValueError, match="not awaiting or eligible"):
+        validate_resume_evidence(**data)
+
+    record["resume_reviewed_at"] = "2026-12-09T11:27:53.289242+00:00"
+    result = validate_resume_evidence(**data)
+    assert result["repair_sha"] == REPAIR_SHA
+
+    record["resume_reviewed_evidence_status"] = "VERIFIED"
+    with pytest.raises(ValueError, match="not awaiting or eligible"):
         validate_resume_evidence(**data)
 
 

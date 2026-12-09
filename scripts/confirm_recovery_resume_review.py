@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -15,7 +16,17 @@ def confirm_in_durable_state(
     task_id: str,
     recovery_state_path: str | Path | None = None,
     catalog_path: str | Path | None = None,
+    *,
+    repair_sha: str,
+    failure_run_id: int,
+    pytest_run_id: int,
+    rea_run_id: int,
 ) -> None:
+    if (not isinstance(repair_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", repair_sha)
+            or any(type(value) is not int or value < 1 for value in
+                   (failure_run_id, pytest_run_id, rea_run_id))
+            or len({failure_run_id, pytest_run_id, rea_run_id}) != 3):
+        raise RecoveryStateError("verified resume evidence identifiers invalid")
     path = Path(state_path)
     try:
         state = json.loads(path.read_text(encoding="utf-8"))
@@ -74,9 +85,36 @@ def confirm_in_durable_state(
             os.fsync(handle.fileno())
 
         store = RecoveryStore(temp_recovery)
-        store.confirm_resume_review(task_id, reviewed=True)
-        updated_recovery = json.loads(
-            Path(temp_recovery).read_text(encoding="utf-8")
+        current_record = recovery.get("tasks", {}).get(task_id)
+        if not isinstance(current_record, dict):
+            raise ValueError("task must be explicitly resumed before review")
+        if current_record.get("resume_requires_review") is True:
+            store.confirm_resume_review(task_id, reviewed=True)
+            updated_recovery = json.loads(
+                Path(temp_recovery).read_text(encoding="utf-8")
+            )
+        elif (current_record.get("resume_requires_review") is False
+              and isinstance(current_record.get("resume_reviewed_at"), str)
+              and current_record.get("resume_reviewed_at")
+              and "resume_reviewed_evidence_status" not in current_record):
+            # Backfill verified proof for a review already completed before this
+            # evidence-binding field existed; preserve the original review time.
+            updated_recovery = json.loads(json.dumps(recovery))
+        else:
+            raise RecoveryStateError("task is not pending review or eligible for evidence backfill")
+        reviewed_record = updated_recovery["tasks"].get(task_id)
+        if not isinstance(reviewed_record, dict):
+            raise RecoveryStateError("reviewed Recovery AI task record missing")
+        reviewed_record.update({
+            "resume_reviewed_evidence_status": "VERIFIED",
+            "resume_reviewed_repair_sha": repair_sha,
+            "resume_reviewed_failure_run_id": failure_run_id,
+            "resume_reviewed_pytest_run_id": pytest_run_id,
+            "resume_reviewed_rea_run_id": rea_run_id,
+        })
+        Path(temp_recovery).write_text(
+            json.dumps(updated_recovery, ensure_ascii=False, sort_keys=True) + "\n",
+            encoding="utf-8",
         )
         state["recovery_ai"] = updated_recovery
         if goal_record is not None and goal_record.get("status") == "HELD":
@@ -124,6 +162,11 @@ def confirm_in_durable_state(
             or status.get("resume_requires_review") is not False
             or not isinstance(status.get("resume_reviewed_at"), str)
             or not status["resume_reviewed_at"]
+            or status.get("resume_reviewed_evidence_status") != "VERIFIED"
+            or status.get("resume_reviewed_repair_sha") != repair_sha
+            or status.get("resume_reviewed_failure_run_id") != failure_run_id
+            or status.get("resume_reviewed_pytest_run_id") != pytest_run_id
+            or status.get("resume_reviewed_rea_run_id") != rea_run_id
         ):
             raise RecoveryStateError("resume review read-back verification failed")
         if goal_record is not None:
@@ -148,9 +191,18 @@ def main() -> int:
     parser.add_argument("--task-id", required=True)
     parser.add_argument("--recovery-state-file")
     parser.add_argument("--catalog-file")
+    parser.add_argument("--repair-sha", required=True)
+    parser.add_argument("--failure-run-id", required=True, type=int)
+    parser.add_argument("--pytest-run-id", required=True, type=int)
+    parser.add_argument("--rea-run-id", required=True, type=int)
     args = parser.parse_args()
     try:
-        confirm_in_durable_state(args.state_file, args.task_id, args.recovery_state_file, getattr(args, "catalog_file", None))
+        confirm_in_durable_state(
+            args.state_file, args.task_id, args.recovery_state_file,
+            getattr(args, "catalog_file", None), repair_sha=args.repair_sha,
+            failure_run_id=args.failure_run_id, pytest_run_id=args.pytest_run_id,
+            rea_run_id=args.rea_run_id,
+        )
     except (RecoveryStateError, ValueError) as exc:
         print(f"Recovery AI resume review blocked: {type(exc).__name__}")
         return 1

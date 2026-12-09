@@ -82,8 +82,16 @@ def validate_resume_evidence(
     record = tasks.get(task_id) if isinstance(tasks, dict) else None
     if not isinstance(record, dict):
         raise ValueError("durable task recovery record missing")
-    if record.get("held") is not False or record.get("resume_requires_review") is not True:
-        raise ValueError("task is not awaiting post-resume review")
+    review_pending = record.get("held") is False and record.get("resume_requires_review") is True
+    review_completed_unbound = (
+        record.get("held") is False
+        and record.get("resume_requires_review") is False
+        and isinstance(record.get("resume_reviewed_at"), str)
+        and bool(record.get("resume_reviewed_at"))
+        and "resume_reviewed_evidence_status" not in record
+    )
+    if not (review_pending or review_completed_unbound):
+        raise ValueError("task is not awaiting or eligible for evidence backfill")
     fingerprint = record.get("last_fingerprint")
     if not isinstance(fingerprint, str) or not FINGERPRINT_RE.fullmatch(fingerprint):
         raise ValueError("durable failure fingerprint missing or invalid")
@@ -186,6 +194,7 @@ def main() -> int:
     parser.add_argument("--pytest-receipt-file", required=True)
     parser.add_argument("--rea-run-file", required=True)
     parser.add_argument("--rea-receipt-file", required=True)
+    parser.add_argument("--evidence-output", required=True)
     args = parser.parse_args()
 
     try:
@@ -207,6 +216,9 @@ def main() -> int:
     except (OSError, UnicodeError, ValueError) as exc:
         print(f"Recovery resume evidence blocked: {type(exc).__name__}: {exc}")
         return 1
+    output_path = Path(args.evidence_output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(result, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(result, sort_keys=True))
     return 0
 
