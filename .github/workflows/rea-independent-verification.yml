@@ -71,7 +71,7 @@ jobs:
         if: ${{ github.event_name != 'workflow_run' }}
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.pull_requests[0].head.sha || github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
+          ref: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
           persist-credentials: false
       - name: Set up Python
         if: ${{ github.event_name != 'workflow_run' }}
