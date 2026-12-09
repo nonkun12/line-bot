@@ -130,12 +130,17 @@ jobs:
           UPSTREAM_EVENT: ${{ github.event.workflow_run.event }}
           EXPECTED_SHA: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
-          PR_NUMBER: ${{ steps.upstream.outputs.pr_number || github.event.pull_request.number || inputs.pr_number || '' }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number || '' }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch || github.event.pull_request.head.ref || github.ref_name }}
           PUSH_BEFORE_SHA: ${{ github.event.before || '' }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_run" ] && [ "$UPSTREAM_EVENT" = "pull_request" ] && [ -z "$PR_NUMBER" ]; then
+            pr_json="$(gh api "repos/$GITHUB_REPOSITORY/commits/$EXPECTED_SHA/pulls")"
+            PR_NUMBER="$(python -c 'import json,sys; sha,repo=sys.argv[1:]; ps=json.load(sys.stdin); m=[p for p in ps if p.get("head",{}).get("sha")==sha and p.get("base",{}).get("ref")=="main" and (p.get("head",{}).get("repo") or {}).get("full_name")==repo and (p.get("base",{}).get("repo") or {}).get("full_name")==repo and (p.get("state")=="open" or p.get("merged") is True)]; print(m[0]["number"] if len(m)==1 else "")' "$EXPECTED_SHA" "$GITHUB_REPOSITORY" <<< "$pr_json")"
+            [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          fi
           if [ "$EVENT_NAME" = "pull_request_target" ] || { [ "$EVENT_NAME" = "workflow_run" ] && [ "$UPSTREAM_EVENT" = "pull_request" ]; }; then
             pr_json="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
             read -r pr_state pr_merged pr_base_ref pr_head_repo pr_head_sha base_sha < <(
