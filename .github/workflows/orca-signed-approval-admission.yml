@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       task_json:
-        description: 'Task identity JSON (task_id, base_sha, allowed_paths, instruction_sha256, optional max_attempts)'
+        description: 'Task identity JSON (task_id, base_sha, allowed_paths, instruction_sha256; no unsigned retry policy)'
         required: true
         type: string
       approval_json:
