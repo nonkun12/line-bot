@@ -73,7 +73,8 @@ def test_rea_pr_verification_uses_trusted_base_workflow_and_scanner():
     assert "pull_requests[0].head.repo.full_name" not in text
     assert "pull_requests[0].base.repo.full_name" not in text
     assert "python -m scripts.rea_workflow_run_pr_resolver" in text
-    assert 'p.get("merged_at")' in text
+    resolver = (ROOT / "scripts" / "rea_workflow_run_pr_resolver.py").read_text(encoding="utf-8")
+    assert "merged_at" in resolver and "select_pr_number" in resolver
     assert "github.event_name" in text and "github.event.workflow_run.event" in text
     assert "github.event.workflow_run.head_repository.id" in text
     assert "  tests:" in text and "  rea:" in text
