@@ -8,7 +8,7 @@ REVIEW = ROOT / ".github" / "workflows" / "register-resume-review.yml"
 
 def test_resume_requests_enter_only_through_owner_reviewed_exact_task_command():
     source = LOOP.read_text(encoding="utf-8")
-    job = source.split("jobs:\\n", 1)[1].split("    runs-on:", 1)[0]
+    job = source.split("jobs:\n", 1)[1].split("    runs-on:", 1)[0]
     assert "github.event.inputs.resume_task_id == ''" in job
     assert "startsWith(github.event.comment.body, '/distributed-loop resume_task_id=')" in job
     assert "github.event.comment.author_association == 'OWNER'" in job
