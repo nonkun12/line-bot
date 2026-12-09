@@ -33,7 +33,10 @@ concurrency:
 jobs:
   tests:
     name: Validate submitted commit tests
-    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && format('{0}', github.event.workflow_run.repository.id) == github.repository_id && ((github.event.workflow_run.event == 'pull_request' && format('{0}', github.event.workflow_run.pull_requests[0].base.repo.id) == github.repository_id && format('{0}', github.event.workflow_run.pull_requests[0].head.repo.id) == github.repository_id && github.event.workflow_run.pull_requests[0].base.ref == 'main') || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')) ) }}
+    # PR-scoped candidate branches use <pr>-<sha> and are verified through workflow_dispatch.
+    # Only numeric rea-candidate/<source-run-id> pushes are eligible for the push path;
+    # otherwise a helper commit can be scanned as if it were the submitted candidate.
+    if: ${{ (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && format('{0}', github.event.workflow_run.repository.id) == github.repository_id && ((github.event.workflow_run.event == 'pull_request' && format('{0}', github.event.workflow_run.pull_requests[0].base.repo.id) == github.repository_id && format('{0}', github.event.workflow_run.pull_requests[0].head.repo.id) == github.repository_id && github.event.workflow_run.pull_requests[0].base.ref == 'main') || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')) )) && (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/rea-candidate/') || !contains(github.ref_name, '-')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
