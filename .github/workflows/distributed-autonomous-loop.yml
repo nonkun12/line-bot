@@ -443,6 +443,7 @@ jobs:
           RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
           RSI_LOCAL_MODEL_PROTOCOL: ollama
+          RSI_LOCAL_MODEL_TIMEOUT: "120"
         run: |
           set -euo pipefail
           if [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]resume_task_id=([A-Za-z0-9._-]{1,100})[[:space:]]confirm_cause_fixed=true[[:space:]]reviewed=true$ ]]; then

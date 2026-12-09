@@ -72,7 +72,9 @@ def generate_improvement_proposals(
                     "failure pattern. Reproduce it and add a regression test before "
                     "changing behavior."
                 ),
-                signals=matched,
+                # Historical pattern matches may exceed the proposal's
+                # bounded eight-signal contract. Keep the newest evidence only.
+                signals=matched[-8:],
                 task=task,
             )
         )

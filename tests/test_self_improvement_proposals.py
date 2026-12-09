@@ -70,6 +70,34 @@ def test_proposal_task_resources_are_deterministically_capped_at_eight():
     assert len(proposals[0].task.resources) <= 8
 
 
+def test_proposal_signals_are_capped_at_eight_for_large_history():
+    signals = tuple(
+        ImprovementSignal("failure", f"task-{index}", "timeout while running tests")
+        for index in range(12)
+    )
+    analysis = ImprovementAnalysis(
+        total_signals=12,
+        failure_count=12,
+        repair_count=0,
+        recurring_patterns=(
+            ImprovementPattern(
+                key="timeout while running tests",
+                count=12,
+                signal_kinds=("failure",),
+                task_ids=tuple(f"task-{index}" for index in range(12)),
+                example_detail="timeout while running tests",
+            ),
+        ),
+    )
+    proposal = generate_improvement_proposals(
+        analysis, signals, target_paths=("tests/test_runtime.py",), max_proposals=1
+    )[0]
+    assert len(proposal.signals) == 8
+    assert tuple(signal.task_id for signal in proposal.signals) == tuple(
+        f"task-{index}" for index in range(4, 12)
+    )
+
+
 def test_non_recurring_analysis_produces_no_proposal():
     analysis = ImprovementAnalysis(
         total_signals=1,
