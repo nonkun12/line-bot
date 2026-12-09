@@ -85,10 +85,23 @@ def confirm_in_durable_state(
             os.fsync(handle.fileno())
 
         store = RecoveryStore(temp_recovery)
-        store.confirm_resume_review(task_id, reviewed=True)
-        updated_recovery = json.loads(
-            Path(temp_recovery).read_text(encoding="utf-8")
-        )
+        current_record = recovery.get("tasks", {}).get(task_id)
+        if not isinstance(current_record, dict):
+            raise RecoveryStateError("reviewed Recovery AI task record missing")
+        if current_record.get("resume_requires_review") is True:
+            store.confirm_resume_review(task_id, reviewed=True)
+            updated_recovery = json.loads(
+                Path(temp_recovery).read_text(encoding="utf-8")
+            )
+        elif (current_record.get("resume_requires_review") is False
+              and isinstance(current_record.get("resume_reviewed_at"), str)
+              and current_record.get("resume_reviewed_at")
+              and "resume_reviewed_evidence_status" not in current_record):
+            # Backfill verified proof for a review already completed before this
+            # evidence-binding field existed; preserve the original review time.
+            updated_recovery = json.loads(json.dumps(recovery))
+        else:
+            raise RecoveryStateError("task is not pending review or eligible for evidence backfill")
         reviewed_record = updated_recovery["tasks"].get(task_id)
         if not isinstance(reviewed_record, dict):
             raise RecoveryStateError("reviewed Recovery AI task record missing")

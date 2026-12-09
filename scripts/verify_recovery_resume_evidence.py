@@ -82,8 +82,16 @@ def validate_resume_evidence(
     record = tasks.get(task_id) if isinstance(tasks, dict) else None
     if not isinstance(record, dict):
         raise ValueError("durable task recovery record missing")
-    if record.get("held") is not False or record.get("resume_requires_review") is not True:
-        raise ValueError("task is not awaiting post-resume review")
+    review_pending = record.get("held") is False and record.get("resume_requires_review") is True
+    review_completed_unbound = (
+        record.get("held") is False
+        and record.get("resume_requires_review") is False
+        and isinstance(record.get("resume_reviewed_at"), str)
+        and bool(record.get("resume_reviewed_at"))
+        and "resume_reviewed_evidence_status" not in record
+    )
+    if not (review_pending or review_completed_unbound):
+        raise ValueError("task is not awaiting or eligible for evidence backfill")
     fingerprint = record.get("last_fingerprint")
     if not isinstance(fingerprint, str) or not FINGERPRINT_RE.fullmatch(fingerprint):
         raise ValueError("durable failure fingerprint missing or invalid")

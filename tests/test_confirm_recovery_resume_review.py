@@ -272,3 +272,25 @@ def test_confirm_review_preserves_exact_approved_goal_task_already_pending(tmp_p
     assert records[1]["status"] == "HELD"
     assert durable["recovery_ai"]["tasks"][task_id]["held"] is False
     assert durable["recovery_ai"]["tasks"][task_id]["resume_requires_review"] is False
+
+
+def test_confirm_review_backfills_evidence_for_already_reviewed_record(tmp_path):
+    state_path = tmp_path / ".autonomous-loop-state.json"
+    _state_with_pending_review(state_path)
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    record = state["recovery_ai"]["tasks"]["task-a"]
+    record["resume_requires_review"] = False
+    record["resume_reviewed_at"] = "2026-12-09T11:27:53.289242+00:00"
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+
+    confirm_in_durable_state(state_path, "task-a", **REVIEW_EVIDENCE)
+
+    durable = json.loads(state_path.read_text(encoding="utf-8"))
+    reviewed = durable["recovery_ai"]["tasks"]["task-a"]
+    assert reviewed["resume_requires_review"] is False
+    assert reviewed["resume_reviewed_at"] == "2026-12-09T11:27:53.289242+00:00"
+    assert reviewed["resume_reviewed_evidence_status"] == "VERIFIED"
+    assert reviewed["resume_reviewed_repair_sha"] == REVIEW_EVIDENCE["repair_sha"]
+    assert reviewed["resume_reviewed_failure_run_id"] == REVIEW_EVIDENCE["failure_run_id"]
+    assert reviewed["resume_reviewed_pytest_run_id"] == REVIEW_EVIDENCE["pytest_run_id"]
+    assert reviewed["resume_reviewed_rea_run_id"] == REVIEW_EVIDENCE["rea_run_id"]
