@@ -73,7 +73,7 @@ def test_confirm_review_rejects_mismatched_local_recovery_state(tmp_path):
 
     before = state_path.read_bytes()
     with pytest.raises(RecoveryStateError, match="state mismatch"):
-        confirm_in_durable_state(state_path, "task-a", recovery_path)
+        confirm_in_durable_state(state_path, "task-a", recovery_path, **REVIEW_EVIDENCE)
 
     assert state_path.read_bytes() == before
 
@@ -95,7 +95,7 @@ def test_confirm_review_rejects_corrupt_durable_state(tmp_path):
     before = state_path.read_bytes()
 
     with pytest.raises(RecoveryStateError, match="unreadable"):
-        confirm_in_durable_state(state_path, "task-a")
+        confirm_in_durable_state(state_path, "task-a", **REVIEW_EVIDENCE)
 
     assert state_path.read_bytes() == before
 
@@ -178,6 +178,10 @@ def test_main_passes_cli_paths_and_task_id_to_confirmation(
             "confirm_recovery_resume_review",
             "--state-file", str(state_file),
             "--task-id", task_id,
+            "--repair-sha", REVIEW_EVIDENCE["repair_sha"],
+            "--failure-run-id", str(REVIEW_EVIDENCE["failure_run_id"]),
+            "--pytest-run-id", str(REVIEW_EVIDENCE["pytest_run_id"]),
+            "--rea-run-id", str(REVIEW_EVIDENCE["rea_run_id"]),
         ],
     )
     monkeypatch.setattr(
