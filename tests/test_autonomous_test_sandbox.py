@@ -170,3 +170,44 @@ def test_missing_sandbox_runtime_fails_closed(tmp_path, monkeypatch):
     monkeypatch.setattr(sandbox.shutil, "which", lambda name: None)
     with pytest.raises(SandboxError, match="runtime_unavailable"):
         build_sandbox_command(root, "tests/test_x.py")
+
+
+
+def test_run_sandboxed_pytest_stages_repository_under_traversable_tmp_path(
+    monkeypatch, tmp_path
+):
+    root = tmp_path / "repo"
+    tests = root / "tests"
+    tests.mkdir(parents=True)
+    target = tests / "test_one.py"
+    target.write_text("def test_ok(): pass\\n", encoding="utf-8")
+    git_dir = root / ".git"
+    git_dir.mkdir()
+    (git_dir / "private-marker").write_text("not needed by pytest", encoding="utf-8")
+    observed = {}
+
+    def fake_build(repository, test_path, *, python=sys.executable):
+        staged = Path(repository)
+        observed["staged"] = staged
+        assert staged != root.resolve()
+        assert staged.is_relative_to(Path("/tmp"))
+        assert (staged / test_path).read_text(encoding="utf-8") == (
+            "def test_ok(): pass\\n"
+        )
+        assert not (staged / ".git").exists()
+        return ["fake-sandbox-command"]
+
+    def fake_run(command, **kwargs):
+        observed["cwd"] = Path(kwargs["cwd"])
+        return subprocess.CompletedProcess(
+            command, 0, stdout="1 passed", stderr=""
+        )
+
+    monkeypatch.setattr(sandbox, "build_sandbox_command", fake_build)
+    monkeypatch.setattr(sandbox.subprocess, "run", fake_run)
+
+    result = sandbox.run_sandboxed_pytest(root, "tests/test_one.py", timeout=30)
+
+    assert result.returncode == 0
+    assert observed["cwd"] == observed["staged"]
+    assert not observed["staged"].exists()
