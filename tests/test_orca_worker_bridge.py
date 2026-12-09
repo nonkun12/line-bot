@@ -232,6 +232,26 @@ def test_orca_claim_hands_exact_task_to_goal_runtime_and_completes_from_its_row(
     monkeypatch.setenv("AUTO_DEPLOY", "false")
     monkeypatch.setenv("CONTROL_TOWER_KILL_SWITCH", "false")
     monkeypatch.setenv("GITHUB_SHA", BASE_SHA)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
+    monkeypatch.setenv("GITHUB_RUN_ID", "48210000000")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    from scripts.orca_budget_attestation import build_attestation
+    budget_evidence = build_attestation(
+        repository="nonkun12/line-bot",
+        repository_private=False,
+        runner_label="ubuntu-24.04",
+        owner_confirmed="false",
+        run_id="48210000000",
+        run_attempt="1",
+        base_sha=BASE_SHA,
+        provider="ollama",
+        model="lfm3:1.7b-qad-q4_0",
+        endpoint="http://127.0.0.1:11434",
+        inference_verified="true",
+    )
+    budget_path = tmp_path / "orca-budget-attestation.json"
+    budget_path.write_text(json.dumps(budget_evidence), encoding="utf-8")
+    monkeypatch.setenv("ORCA_BUDGET_ATTESTATION_PATH", str(budget_path))
 
     store, runtime, _, catalog = setup_bridge(lambda *_: pytest.fail("legacy worker must not run"))
     catalog["tasks"][0]["execution_approved"] = True
