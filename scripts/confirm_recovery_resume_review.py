@@ -87,7 +87,7 @@ def confirm_in_durable_state(
         store = RecoveryStore(temp_recovery)
         current_record = recovery.get("tasks", {}).get(task_id)
         if not isinstance(current_record, dict):
-            raise RecoveryStateError("reviewed Recovery AI task record missing")
+            raise ValueError("task must be explicitly resumed before review")
         if current_record.get("resume_requires_review") is True:
             store.confirm_resume_review(task_id, reviewed=True)
             updated_recovery = json.loads(
