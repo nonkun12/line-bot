@@ -151,6 +151,7 @@ jobs:
           test -s "$root/artifact/autonomous-loop-policy-runtime-catalog.json"
           PYTHONPATH="$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}" python scripts/verify_runtime_task_resume_admission.py \
             --task-id "$TASK_ID" \
+            --failure-run-id "$FAILURE_RUN_ID" \
             --failure-run-file "$root/failure-run.json" \
             --failure-log-file "$root/failure-run.log" \
             --state-file /tmp/autonomous-loop-state.json \
