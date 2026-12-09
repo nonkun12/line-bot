@@ -150,12 +150,12 @@ def test_real_sandbox_denies_host_writes_credentials_sockets_and_network(monkeyp
     result = run_sandboxed_pytest(root, "tests/test_boundary.py", timeout=120)
     assert result.returncode == 0, (
         result.stdout + result.stderr
-        + "\\nprobe_stdout=" + probe_result.stdout
-        + "\\nprobe_stderr=" + probe_result.stderr
-        + "\\npython=" + repr(sys.executable)
+        + "\nprobe_stdout=" + probe_result.stdout
+        + "\nprobe_stderr=" + probe_result.stderr
+        + "\npython=" + repr(sys.executable)
         + " prefix=" + repr(sys.prefix)
         + " resolved=" + repr(str(Path(sys.executable).resolve()))
-        + "\\ncommand=" + repr(command)
+        + "\ncommand=" + repr(command)
     )
     assert not host_marker.exists()
     assert "must-not-cross-boundary" not in result.stdout + result.stderr
@@ -180,7 +180,7 @@ def test_run_sandboxed_pytest_stages_repository_under_traversable_tmp_path(
     tests = root / "tests"
     tests.mkdir(parents=True)
     target = tests / "test_one.py"
-    target.write_text("def test_ok(): pass\\n", encoding="utf-8")
+    target.write_text("def test_ok(): pass\n", encoding="utf-8")
     git_dir = root / ".git"
     git_dir.mkdir()
     (git_dir / "private-marker").write_text("not needed by pytest", encoding="utf-8")
@@ -192,7 +192,7 @@ def test_run_sandboxed_pytest_stages_repository_under_traversable_tmp_path(
         assert staged != root.resolve()
         assert staged.is_relative_to(Path("/tmp"))
         assert (staged / test_path).read_text(encoding="utf-8") == (
-            "def test_ok(): pass\\n"
+            "def test_ok(): pass\n"
         )
         assert not (staged / ".git").exists()
         return ["fake-sandbox-command"]
