@@ -210,10 +210,11 @@ def build_sandbox_command(
         sudo, "-n", prlimit, "--nproc=64", "--cpu=180", "--fsize=1048576",
         "--as=4294967296", "--", bwrap,
         "--die-with-parent", "--new-session",
-        # sudo already supplies mount privileges. Avoid a user namespace here:
-        # hosted runners can deny its UID mapping access to the workspace source.
-        # Keep network/process/IPC/UTS/cgroup isolation and drop to runner UID/GID.
-        "--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup",
+        # A user namespace is required by bubblewrap before --uid/--gid can
+        # switch to the original runner identity. Keep the other namespaces
+        # explicit rather than using --unshare-all (which may include userns
+        # defaults that hosted runners restrict).
+        "--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup",
         "--uid", str(os.getuid()), "--gid", str(os.getgid()),
         "--tmpfs", "/",
         "--dir", "/proc", "--proc", "/proc",
