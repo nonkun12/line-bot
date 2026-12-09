@@ -20,7 +20,7 @@ def _json(path: Path) -> dict[str, Any]:
         raise ValueError(f"invalid evidence object: {path.name}")
     return value
 
-def verify_runtime_task_admission(*, task_id: str, failure_run: dict[str, Any],
+def verify_runtime_task_admission(*, task_id: str, expected_failure_run_id: int, failure_run: dict[str, Any],
         failure_log: str, durable_state: dict[str, Any], artifact_dir: str | Path) -> dict[str, Any]:
     if not TASK_RE.fullmatch(task_id):
         raise ValueError("runtime task ID is not an admitted review-gap ID")
@@ -28,7 +28,7 @@ def verify_runtime_task_admission(*, task_id: str, failure_run: dict[str, Any],
     if (failure_run.get("path") != WORKFLOW or failure_run.get("conclusion") != "failure"
         or failure_run.get("event") not in {"workflow_dispatch", "schedule"}
         or not isinstance(repository, dict) or repository.get("full_name") != REPOSITORY
-        or type(failure_run.get("id")) is not int or type(failure_run.get("run_attempt")) is not int
+        or type(failure_run.get("id")) is not int or failure_run.get("id") != expected_failure_run_id\n        or type(failure_run.get("run_attempt")) is not int
         or failure_run["run_attempt"] < 1 or not SHA_RE.fullmatch(failure_run.get("head_sha", ""))):
         raise ValueError("failure run provenance is invalid")
     recovery = durable_state.get("recovery_ai")
@@ -88,12 +88,12 @@ def verify_runtime_task_admission(*, task_id: str, failure_run: dict[str, Any],
 
 def main() -> int:
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--task-id",required=True); p.add_argument("--failure-run-file",required=True)
+    p.add_argument("--task-id",required=True); p.add_argument("--failure-run-id",required=True,type=int); p.add_argument("--failure-run-file",required=True)
     p.add_argument("--failure-log-file",required=True); p.add_argument("--state-file",required=True)
     p.add_argument("--artifact-dir",required=True); p.add_argument("--output-queue",required=True)
     a=p.parse_args()
     try:
-        result=verify_runtime_task_admission(task_id=a.task_id,failure_run=_json(Path(a.failure_run_file)),
+        result=verify_runtime_task_admission(task_id=a.task_id,expected_failure_run_id=a.failure_run_id,failure_run=_json(Path(a.failure_run_file)),
             failure_log=Path(a.failure_log_file).read_text(encoding="utf-8"),
             durable_state=_json(Path(a.state_file)),artifact_dir=a.artifact_dir)
         Path(a.output_queue).write_text(json.dumps(result,ensure_ascii=False,sort_keys=True)+"\n",encoding="utf-8")
