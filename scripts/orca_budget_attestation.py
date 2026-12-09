@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import urllib.error
+import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -122,12 +124,34 @@ def validate_attestation(
     return evidence
 
 
+def _repository_private(repository: str, token: str) -> bool:
+    if not repository or not token:
+        raise BudgetAttestationError("github_repository_context_missing")
+    request = urllib.request.Request(
+        "https://api.github.com/repos/" + repository,
+        headers={
+            "Authorization": "Bearer " + token,
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            payload = json.loads(response.read(1_000_000).decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, UnicodeError, json.JSONDecodeError):
+        raise BudgetAttestationError("github_repository_metadata_unavailable") from None
+    private = payload.get("private") if isinstance(payload, dict) else None
+    if type(private) is not bool:
+        raise BudgetAttestationError("github_repository_visibility_unverifiable")
+    return private
+
+
 def main() -> int:
     evidence_path = Path(os.environ.get("ORCA_BUDGET_ATTESTATION_PATH", "/tmp/orca-budget-attestation.json"))
+    repository = os.environ.get("GITHUB_REPOSITORY", "")
     evidence = build_attestation(
-        repository=os.environ.get("GITHUB_REPOSITORY", ""),
-        repository_private=os.environ.get("GITHUB_REPOSITORY_PRIVATE", "").lower() == "true"
-            if os.environ.get("GITHUB_REPOSITORY_PRIVATE", "").lower() in {"true", "false"} else None,
+        repository=repository,
+        repository_private=_repository_private(repository, os.environ.get("GITHUB_TOKEN", "")),
         runner_label=os.environ.get("RUNNER_LABEL", ""),
         owner_confirmed=os.environ.get("FREE_ONLY_BILLING_GUARD_CONFIRMED", ""),
         run_id=os.environ.get("GITHUB_RUN_ID", ""),
