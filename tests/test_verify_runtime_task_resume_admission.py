@@ -32,10 +32,10 @@ def fixture(root):
 
 def test_admitted_runtime_task_is_reduced_to_exact_one_task(tmp_path):
     run,state,log=fixture(tmp_path)
-    result=verify_runtime_task_admission(task_id=TASK,failure_run=run,failure_log=log,durable_state=state,artifact_dir=tmp_path)
+    result=verify_runtime_task_admission(task_id=TASK,expected_failure_run_id=48227906614,failure_run=run,failure_log=log,durable_state=state,artifact_dir=tmp_path)
     assert result["tasks"]==[{"id":TASK,"instruction":INSTRUCTION,"allowed_paths":[PATH],"execution_approved":True}]
 
-@pytest.mark.parametrize("mutation",["wrong_id","wrong_sha","wrong_policy","catalog_digest","path_expansion","instruction_change","approval_removed","not_held","fingerprint_mismatch"])
+@pytest.mark.parametrize("mutation",["wrong_id","wrong_run_id","wrong_sha","wrong_policy","catalog_digest","path_expansion","instruction_change","approval_removed","not_held","fingerprint_mismatch"])
 def test_rejects_unbound_or_tampered_evidence(tmp_path,mutation):
     run,state,log=fixture(tmp_path); task_id=TASK
     if mutation=="wrong_id": task_id="review-coverage-gap-aaaaaaaaaa"
@@ -53,7 +53,7 @@ def test_rejects_unbound_or_tampered_evidence(tmp_path,mutation):
     elif mutation=="not_held": state["recovery_ai"]["tasks"][TASK]["held"]=False
     elif mutation=="fingerprint_mismatch": log=log.replace(FP,"0"*64)
     with pytest.raises(ValueError):
-        verify_runtime_task_admission(task_id=task_id,failure_run=run,failure_log=log,durable_state=state,artifact_dir=tmp_path)
+        verify_runtime_task_admission(task_id=task_id,expected_failure_run_id=48227906614,failure_run=run,failure_log=log,durable_state=state,artifact_dir=tmp_path)
 
 def test_rejects_duplicate_task_id_in_runtime_queue(tmp_path):
     run,state,log=fixture(tmp_path); p=tmp_path/"autonomous-loop-policy-runtime-queue.json"
