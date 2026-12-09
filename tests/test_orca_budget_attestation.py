@@ -1,0 +1,83 @@
+import pytest
+
+from scripts.orca_budget_attestation import (
+    BudgetAttestationError,
+    build_attestation,
+    validate_attestation,
+)
+
+BASE = "a" * 40
+
+
+def build(**overrides):
+    values = {
+        "repository": "nonkun12/line-bot",
+        "repository_private": False,
+        "runner_label": "ubuntu-24.04",
+        "owner_confirmed": "false",
+        "run_id": "48210000000",
+        "run_attempt": "1",
+        "base_sha": BASE,
+        "provider": "ollama",
+        "model": "lfm3:1.7b-qad-q4_0",
+        "endpoint": "http://127.0.0.1:11434",
+        "inference_verified": "true",
+    }
+    values.update(overrides)
+    return build_attestation(**values)
+
+
+def test_attestation_is_bound_to_run_sha_and_local_provider():
+    evidence = build()
+    assert evidence["schema"] == "orca-budget-attestation-v1"
+    assert evidence["provider_cost_usd"] == "0"
+    assert evidence["cost_scope"] == "local_model_provider_inference_only"
+    assert validate_attestation(
+        evidence,
+        repository="nonkun12/line-bot",
+        run_id="48210000000",
+        run_attempt="1",
+        base_sha=BASE,
+    ) == evidence
+
+
+@pytest.mark.parametrize("endpoint", [
+    "https://api.example.com:11434",
+    "http://0.0.0.0:11434",
+    "http://127.0.0.1:11435",
+])
+def test_rejects_non_loopback_or_wrong_port(endpoint):
+    with pytest.raises(BudgetAttestationError, match="model_endpoint_not_loopback"):
+        build(endpoint=endpoint)
+
+
+def test_rejects_missing_real_inference():
+    with pytest.raises(BudgetAttestationError, match="local_inference_not_verified"):
+        build(inference_verified="false")
+
+
+def test_rejects_nonstandard_runner():
+    with pytest.raises(BudgetAttestationError, match="runner_not_in_free_standard_allowlist"):
+        build(runner_label="ubuntu-24.04-8core")
+
+
+def test_rejects_nonapproved_model_or_provider():
+    with pytest.raises(BudgetAttestationError, match="model_provider_not_approved"):
+        build(model="paid-provider-model")
+
+
+def test_rejects_unverified_repository_billing_context():
+    with pytest.raises(BudgetAttestationError, match="actions_billing_guard_blocked"):
+        build(repository_private=None)
+
+
+def test_rejects_replayed_or_substituted_run_identity():
+    evidence = build()
+    with pytest.raises(BudgetAttestationError, match="attestation_identity_or_scope_mismatch"):
+        validate_attestation(
+            evidence,
+            repository="nonkun12/line-bot",
+            run_id="48210000001",
+            run_attempt="1",
+            base_sha=BASE,
+        )
