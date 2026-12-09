@@ -165,10 +165,32 @@ def test_admission_entrypoint_integrates_real_signature_and_one_time_queue_persi
     assert store.state["tasks"][0]["approval_id"] == approval["approval_id"]
     assert store.state["consumed_approval_ids"] == [approval["approval_id"]]
 
+    replay_task = {**task, "task_id": "task-admit-2"}
+    replay_approval = {
+        **approval,
+        "task_id": replay_task["task_id"],
+    }
+    replay_approval["signature"] = base64.b64encode(
+        private_key.sign(canonical_payload({
+            key: value for key, value in replay_approval.items()
+            if key != "signature"
+        }))
+    ).decode("ascii")
+    replay_catalog = {
+        "tasks": [
+            *catalog["tasks"],
+            {
+                "id": replay_task["task_id"],
+                "instruction": INSTRUCTION,
+                "allowed_paths": replay_task["allowed_paths"],
+                "execution_approved": True,
+            },
+        ]
+    }
     with pytest.raises(ValueError, match="approval_replay_rejected"):
         admit_task(
-            task=task, approval=approval, catalog=catalog,
-            runtime=runtime, expected_base_sha=task["base_sha"],
+            task=replay_task, approval=replay_approval, catalog=replay_catalog,
+            runtime=runtime, expected_base_sha=replay_task["base_sha"],
         )
     assert len(store.state["tasks"]) == 1
 
