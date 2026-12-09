@@ -45,7 +45,9 @@ def test_admit_task_persists_only_catalog_bound_approved_task():
         runtime=runtime, expected_base_sha=BASE_SHA,
     )
     assert result == "f" * 40
-    assert runtime.calls == [(TASK, APPROVAL)]
+    assert len(runtime.calls) == 1
+    assert runtime.calls[0][0] == {**TASK, "max_attempts": 1}
+    assert runtime.calls[0][1] == APPROVAL
 
 
 @pytest.mark.parametrize("change,reason", [
@@ -58,6 +60,16 @@ def test_admit_task_rejects_scope_mismatch_before_store_write(change, reason):
     with pytest.raises(AdmissionError, match=reason):
         admit_task(
             task={**TASK, **change}, approval=APPROVAL, catalog=CATALOG,
+            runtime=runtime, expected_base_sha=BASE_SHA,
+        )
+    assert runtime.calls == []
+
+
+def test_admit_task_rejects_unsigned_caller_controlled_retry_limit():
+    runtime = RecordingRuntime()
+    with pytest.raises(AdmissionError, match="admission_task_fields_invalid"):
+        admit_task(
+            task={**TASK, "max_attempts": 3}, approval=APPROVAL, catalog=CATALOG,
             runtime=runtime, expected_base_sha=BASE_SHA,
         )
     assert runtime.calls == []
