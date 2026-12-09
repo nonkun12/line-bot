@@ -133,7 +133,7 @@ jobs:
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_run" ] && [ "$UPSTREAM_EVENT" = "pull_request" ] && [ -z "$PR_NUMBER" ]; then
             pr_json="$(gh api "repos/$GITHUB_REPOSITORY/commits/$EXPECTED_SHA/pulls")"
-            PR_NUMBER="$(python -c 'import json,sys; sha,repo=sys.argv[1:]; ps=json.load(sys.stdin); m=[p for p in ps if p.get("head",{}).get("sha")==sha and p.get("base",{}).get("ref")=="main" and (p.get("head",{}).get("repo") or {}).get("full_name")==repo and (p.get("base",{}).get("repo") or {}).get("full_name")==repo and (p.get("state")=="open" or bool(p.get("merged_at")))]; print(m[0]["number"] if len(m)==1 else "")' "$EXPECTED_SHA" "$GITHUB_REPOSITORY" <<< "$pr_json")"
+            PR_NUMBER="$(python -m scripts.rea_workflow_run_pr_resolver "$EXPECTED_SHA" "$GITHUB_REPOSITORY" <<< "$pr_json")"
             [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
           fi
           if [ "$EVENT_NAME" = "pull_request_target" ] || { [ "$EVENT_NAME" = "workflow_run" ] && [ "$UPSTREAM_EVENT" = "pull_request" ]; }; then
