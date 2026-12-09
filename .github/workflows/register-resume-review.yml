@@ -143,8 +143,34 @@ jobs:
           root=/tmp/runtime-task-resume-evidence
           mkdir -p "$root"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FAILURE_RUN_ID" > "$root/failure-run.json"
-          gh run view "$FAILURE_RUN_ID" --log > "$root/failure-run.log"
-          gh run download "$FAILURE_RUN_ID" --name "minimal-autonomous-loop-$FAILURE_RUN_ID" --dir "$root"
+          attempt="$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); a=d.get("run_attempt"); assert type(a) is int and a > 0; print(a)' "$root/failure-run.json")"
+          gh run view "$FAILURE_RUN_ID" --attempt "$attempt" --log > "$root/failure-run.log"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FAILURE_RUN_ID/attempts/$attempt/artifacts" > "$root/attempt-artifacts.json"
+          artifact_id="$(python - "$root/attempt-artifacts.json" "$FAILURE_RUN_ID" <<'PY'
+          import json
+          import sys
+          data = json.load(open(sys.argv[1], encoding="utf-8"))
+          run_id = int(sys.argv[2])
+          expected = f"minimal-autonomous-loop-{run_id}"
+          artifacts = data.get("artifacts")
+          if not isinstance(artifacts, list):
+              raise SystemExit("attempt artifact listing is invalid")
+          matches = [
+              item for item in artifacts
+              if isinstance(item, dict)
+              and item.get("name") == expected
+              and item.get("expired") is False
+              and isinstance(item.get("id"), int)
+              and isinstance(item.get("workflow_run"), dict)
+              and item["workflow_run"].get("id") == run_id
+          ]
+          if len(matches) != 1:
+              raise SystemExit("exact run-attempt evidence artifact missing or ambiguous")
+          print(matches[0]["id"])
+          PY
+          )"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > "$root/failure-artifact.zip"
+          unzip -q "$root/failure-artifact.zip" -d "$root"
           for file in autonomous-loop-policy-runtime-queue.json autonomous-loop-policy-runtime-catalog.json autonomous-loop-policy-admission.json minimal-autonomous-loop.jsonl; do
             test -s "$root/$file" || {
               echo "::error::Required run-local admission artifact is missing: $file"
