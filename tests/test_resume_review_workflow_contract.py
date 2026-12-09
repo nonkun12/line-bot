@@ -39,7 +39,7 @@ def test_review_registration_preserves_goal_hold_and_verifies_durable_readback()
     assert "git show origin/autonomous-loop-state:.autonomous-loop-state.json" in source
     assert 'status.get("resume_requires_review") is not True' in source
 
-\n
+
 def test_resume_review_confirmation_accepts_owner_comment_without_workflow_dispatch_ui():
     source = (ROOT / ".github" / "workflows" / "recovery-ai-resume-review.yml").read_text(encoding="utf-8")
     assert "issue_comment:" in source
