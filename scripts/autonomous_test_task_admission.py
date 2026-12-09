@@ -178,6 +178,7 @@ def build_policy_admission(
     catalog: object,
     state: object,
     repo_root: Path,
+    candidate_task_id: str | None = None,
 ) -> dict[str, Any]:
     if not isinstance(queue, dict) or not isinstance(queue.get("tasks"), list):
         raise ValueError("runtime_queue_invalid")
@@ -280,6 +281,13 @@ def build_policy_admission(
         task_id for task_id, record in recovery_tasks.items()
         if _is_reviewed_reentry(task_id, record)
     }
+    if candidate_task_id is not None and (
+        not isinstance(candidate_task_id, str)
+        or not TASK_ID.fullmatch(candidate_task_id)
+        or candidate_task_id not in reviewed_reentry_ids
+    ):
+        result["reason"] = "requested_reentry_not_reviewed"
+        return {"queue": base_queue, "catalog": base_catalog, "review_report": base_report, "report": result}
     excluded = (
         registered | set(queued_ids) | completed
         | (set(recovery_tasks) - reviewed_reentry_ids)
@@ -288,6 +296,10 @@ def build_policy_admission(
     validated = None
     selected_index = None
     for index, candidate in enumerate(candidates):
+        if candidate_task_id is not None and (
+            not isinstance(candidate, dict) or candidate.get("id") != candidate_task_id
+        ):
+            continue
         # Invalid/stale candidates are skipped, never partially admitted.
         try:
             spec = _validate_candidate(candidate, repo_root)
@@ -298,7 +310,11 @@ def build_policy_admission(
         validated, selected_index = spec, index
         break
     if validated is None or selected_index is None:
-        result["reason"] = "no_candidate_passed_current_source_and_state_validation"
+        result["reason"] = (
+            "requested_candidate_not_found_or_invalid"
+            if candidate_task_id is not None
+            else "no_candidate_passed_current_source_and_state_validation"
+        )
         return {"queue": base_queue, "catalog": base_catalog, "review_report": base_report, "report": result}
 
     # Runtime-only approval: the tracked catalog and durable task state are untouched.
@@ -348,13 +364,17 @@ def main() -> int:
     parser.add_argument("--output-catalog", type=Path, required=True)
     parser.add_argument("--output-review-report", type=Path, required=True)
     parser.add_argument("--output-report", type=Path, required=True)
+    parser.add_argument("--candidate-task-id")
     args = parser.parse_args()
     try:
         analyzer = read_json(args.report)
         queue = read_json(args.queue)
         catalog = read_json(args.catalog)
         state = read_json(args.state)
-        result = build_policy_admission(analyzer, queue, catalog, state, args.repo_root)
+        result = build_policy_admission(
+            analyzer, queue, catalog, state, args.repo_root,
+            candidate_task_id=args.candidate_task_id,
+        )
         _write_json(args.output_queue, result["queue"])
         _write_json(args.output_catalog, result["catalog"])
         _write_json(args.output_review_report, result["review_report"])

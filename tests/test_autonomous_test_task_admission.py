@@ -194,7 +194,9 @@ def _reviewed_reentry_inputs(tmp_path: Path):
 def test_owner_reviewed_exact_task_can_reenter_once_with_fresh_fingerprint(tmp_path):
     report, queue, catalog, state, task_id, test_path = _reviewed_reentry_inputs(tmp_path)
 
-    result = build_policy_admission(report, queue, catalog, state, tmp_path)
+    result = build_policy_admission(
+        report, queue, catalog, state, tmp_path, candidate_task_id=task_id
+    )
 
     assert result["report"]["status"] == "POLICY_ADMITTED"
     assert result["report"]["admitted_task_id"] == task_id
@@ -206,6 +208,20 @@ def test_owner_reviewed_exact_task_can_reenter_once_with_fresh_fingerprint(tmp_p
     assert result["report"]["durable_state_modified"] is False
     assert result["report"]["persistent_catalog_modified"] is False
     assert state["recovery_ai"]["tasks"][task_id]["held"] is False
+
+
+def test_requested_reentry_id_must_match_verified_review_record(tmp_path):
+    report, queue, catalog, state, _, _ = _reviewed_reentry_inputs(tmp_path)
+
+    result = build_policy_admission(
+        report, queue, catalog, state, tmp_path,
+        candidate_task_id="review-coverage-gap-not-approved",
+    )
+
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["reason"] == "requested_reentry_not_reviewed"
+    assert result["queue"]["tasks"] == []
+    assert catalog["tasks"] == []
 
 
 def test_reviewed_reentry_fails_closed_when_review_or_resume_evidence_is_invalid(tmp_path):
