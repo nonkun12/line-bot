@@ -919,6 +919,11 @@
         "last_fingerprint": "b29eb57299f546a22d3fbdd88cab5a12d3cc8e745fdc95f07c0b6feb04a17c25",
         "resume_requires_review": false,
         "resume_reviewed_at": "2026-12-09T11:27:53.289242+00:00",
+        "resume_reviewed_evidence_status": "VERIFIED",
+        "resume_reviewed_failure_run_id": 48227906614,
+        "resume_reviewed_pytest_run_id": 48249557525,
+        "resume_reviewed_rea_run_id": 48249891484,
+        "resume_reviewed_repair_sha": "c1a5a83cf631e2d2065342fbb1815cfbf910507d",
         "resumed_at": "2026-12-09T08:51:11.458549+00:00",
         "same_fingerprint_attempts": 1,
         "updated_at": "2026-12-09T04:26:31.579884+00:00"
