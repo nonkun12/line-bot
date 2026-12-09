@@ -29,7 +29,7 @@ def test_command_uses_empty_root_and_never_mounts_host_root_or_target_writable(t
 
     assert "--tmpfs /" in joined
     assert "--clearenv" in command
-    for namespace_flag in ("--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup"):
+    for namespace_flag in ("--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup"):
         assert namespace_flag in command
     assert "--unshare-all" not in command
     assert command[:2] == [shutil.which("sudo"), "-n"]
