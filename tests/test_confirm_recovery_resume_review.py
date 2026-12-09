@@ -112,6 +112,10 @@ def test_main_blocks_corrupt_durable_state_without_mutating_file(
         state_file=str(state_path),
         task_id="task-a",
         recovery_state_file=None,
+        repair_sha=REVIEW_EVIDENCE["repair_sha"],
+        failure_run_id=REVIEW_EVIDENCE["failure_run_id"],
+        pytest_run_id=REVIEW_EVIDENCE["pytest_run_id"],
+        rea_run_id=REVIEW_EVIDENCE["rea_run_id"],
     )
     monkeypatch.setattr(
         module_globals["argparse"].ArgumentParser,
@@ -139,6 +143,10 @@ def test_main_blocks_unknown_task_with_value_error_without_mutating_file(
         state_file=str(state_path),
         task_id="missing-task",
         recovery_state_file=None,
+        repair_sha=REVIEW_EVIDENCE["repair_sha"],
+        failure_run_id=REVIEW_EVIDENCE["failure_run_id"],
+        pytest_run_id=REVIEW_EVIDENCE["pytest_run_id"],
+        rea_run_id=REVIEW_EVIDENCE["rea_run_id"],
     )
     monkeypatch.setattr(
         module_globals["argparse"].ArgumentParser,
