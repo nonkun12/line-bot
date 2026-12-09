@@ -28,7 +28,8 @@ def verify_runtime_task_admission(*, task_id: str, expected_failure_run_id: int,
     if (failure_run.get("path") != WORKFLOW or failure_run.get("conclusion") != "failure"
         or failure_run.get("event") not in {"workflow_dispatch", "schedule"}
         or not isinstance(repository, dict) or repository.get("full_name") != REPOSITORY
-        or type(failure_run.get("id")) is not int or failure_run.get("id") != expected_failure_run_id\n        or type(failure_run.get("run_attempt")) is not int
+        or type(failure_run.get("id")) is not int or failure_run.get("id") != expected_failure_run_id
+        or type(failure_run.get("run_attempt")) is not int
         or failure_run["run_attempt"] < 1 or not SHA_RE.fullmatch(failure_run.get("head_sha", ""))):
         raise ValueError("failure run provenance is invalid")
     recovery = durable_state.get("recovery_ai")
