@@ -70,7 +70,9 @@ def _valid_inputs():
             "path": ".github/workflows/rea-independent-verification.yml",
             "conclusion": "success",
             "repository": {"full_name": "nonkun12/line-bot"},
-            "head_sha": REPAIR_SHA,
+            "head_sha": "c" * 40,
+            "event": "workflow_run",
+            "head_branch": "main",
         },
         "rea_receipt": {
             "schema_version": 2,
@@ -89,6 +91,25 @@ def _valid_inputs():
             "merge_deploy_authorized": False,
         },
     }
+
+
+def test_rea_workflow_run_accepts_default_branch_sha_when_receipt_binds_candidate():
+    data = _valid_inputs()
+    data["rea_run"]["head_sha"] = "e" * 40
+    result = validate_resume_evidence(**data)
+    assert result["status"] == "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW"
+    assert result["repair_sha"] == REPAIR_SHA
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("event", "push"), ("head_branch", "feature/untrusted")],
+)
+def test_rea_run_must_be_workflow_run_on_default_branch(field, value):
+    data = _valid_inputs()
+    data["rea_run"][field] = value
+    with pytest.raises(ValueError, match="trusted default-branch workflow_run"):
+        validate_resume_evidence(**data)
 
 
 def test_exact_task_failure_and_matching_test_rea_receipts_are_accepted():
@@ -110,7 +131,6 @@ def test_exact_task_failure_and_matching_test_rea_receipts_are_accepted():
         (("pytest_receipt", "run_id"), 999, "pytest receipt"),
         (("pytest_receipt", "verified_sha"), "e" * 40, "pytest receipt"),
         (("pytest_receipt", "test_success"), False, "pytest receipt"),
-        (("rea_run", "head_sha"), "e" * 40, "commit SHA mismatch"),
         (("rea_receipt", "risk"), "UNKNOWN", "REA receipt"),
         (("rea_receipt", "risk"), "HIGH", "REA receipt"),
         (("rea_receipt", "test_outcome"), "FAILURE", "REA receipt"),
