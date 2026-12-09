@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts import autonomous_test_sandbox as sandbox
 from scripts.autonomous_test_sandbox import (
     SandboxError,
     build_sandbox_command,
