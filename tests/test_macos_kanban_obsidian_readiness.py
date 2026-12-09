@@ -1,5 +1,6 @@
 import json
 import os
+import stat
 import sqlite3
 from pathlib import Path
 
@@ -80,39 +81,11 @@ def test_load_env_file_ignores_comments_and_strips_quotes(tmp_path: Path):
     }
 
 
+
 def test_write_report_appends_jsonl_replaces_latest_and_restricts_permissions(
     monkeypatch, tmp_path: Path
 ):
-    import json
-    import os
-    import stat
-
     log_dir = tmp_path / "private" / "audit"
-    log_file = log_dir / "readiness.jsonl"
-    latest_file = log_dir / "readiness-latest.json"
-    monkeypatch.setattr(readiness, "LOG_DIR", log_dir)
-    monkeypatch.setattr(readiness, "LOG_FILE", log_file)
-    monkeypatch.setattr(readiness, "LATEST_FILE", latest_file)
-
-    first_report = {"overall": "WARN", "checks": [{"name": "first"}]}
-    latest_report = {"overall": "PASS", "checks": [{"name": "second"}]}
-
-    readiness.write_report(first_report)
-    readiness.write_report(latest_report)
-
-    lines = log_file.read_text(encoding="utf-8").splitlines()
-    assert [json.loads(line) for line in lines] == [first_report, latest_report]
-    assert json.loads(latest_file.read_text(encoding="utf-8")) == latest_report
-    assert not latest_file.with_suffix(".json.tmp").exists()
-
-    if os.name == "posix":
-        assert stat.S_IMODE(log_dir.stat().st_mode) == 0o700
-        assert stat.S_IMODE(log_file.stat().st_mode) == 0o600
-        assert stat.S_IMODE(latest_file.stat().st_mode) == 0o600
-
-
-def test_write_report_appends_jsonl_replaces_latest_and_sets_private_modes(monkeypatch, tmp_path: Path):
-    log_dir = tmp_path / "state"
     log_file = log_dir / "readiness.jsonl"
     latest_file = log_dir / "readiness-latest.json"
     monkeypatch.setattr(readiness, "LOG_DIR", log_dir)
@@ -130,8 +103,6 @@ def test_write_report_appends_jsonl_replaces_latest_and_sets_private_modes(monke
     assert not latest_file.with_suffix(".json.tmp").exists()
 
     if os.name == "posix":
-        import stat
-
         assert stat.S_IMODE(log_dir.stat().st_mode) == 0o700
         assert stat.S_IMODE(log_file.stat().st_mode) == 0o600
         assert stat.S_IMODE(latest_file.stat().st_mode) == 0o600
