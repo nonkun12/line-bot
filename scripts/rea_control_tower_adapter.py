@@ -243,14 +243,28 @@ def publish_row_has_valid_gates(row: object, *, expected_sha: str) -> bool:
     if not isinstance(control_tower, dict) or control_tower.get("recorded") is not True:
         return False
     orchestration = control_tower.get("orchestration")
+    if not isinstance(orchestration, dict):
+        return False
+    common = (
+        orchestration.get("phase") == "REPORT"
+        and orchestration.get("task_id") == task_id
+        and orchestration.get("repair_executed") is False
+    )
+    if status == "NO_CHANGE":
+        # A verified no-change result is a terminal observation, not a
+        # successful task completion and never permits continuation.
+        return (
+            common
+            and orchestration.get("next_action") == "REPORT_NO_CHANGE"
+            and orchestration.get("reason_code") == "verified_no_change"
+            and orchestration.get("allow_continue") is False
+            and base_sha == produced_sha
+        )
     return (
-        isinstance(orchestration, dict)
-        and orchestration.get("phase") == "REPORT"
+        common
         and orchestration.get("next_action") == "REPORT_VERIFIED_SUCCESS"
         and orchestration.get("reason_code") == "verified_success"
         and orchestration.get("allow_continue") is True
-        and orchestration.get("task_id") == task_id
-        and orchestration.get("repair_executed") is False
     )
 
 def _blocked(reason_code: str) -> dict[str, Any]:
