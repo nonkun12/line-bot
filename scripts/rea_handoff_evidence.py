@@ -81,19 +81,67 @@ def validate_independent_diff_evidence(
 
 
 def validate_candidate_row_identity(row: object, *, expected_base_sha: str, expected_target_sha: str) -> str:
-    """Validate the single source task row and return its nonce."""
+    """Validate the single provisional, approval-bound task row and return its nonce."""
     if not isinstance(row, dict):
         raise ValueError("candidate_evidence_row_invalid")
     task_id = row.get("task_id")
     nonce = row.get("run_nonce")
+    rea = row.get("rea_artifact")
+    recovery = row.get("recovery_ai")
+    control_tower = row.get("control_tower")
+    orchestration = control_tower.get("orchestration") if isinstance(control_tower, dict) else None
+    approval = row.get("execution_approval")
+    consumption = approval.get("consumption") if isinstance(approval, dict) else None
+    instruction_digest = row.get("instruction_sha256")
+    paths_digest = row.get("allowed_paths_sha256")
     if (
         not isinstance(task_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", task_id)
+        or row.get("status") != "BLOCKED"
+        or type(row.get("exit_code")) is not int or row.get("exit_code") != 1
+        or row.get("failure_reason") != "rea_artifact_hold"
         or row.get("base_sha") != expected_base_sha
         or row.get("produced_sha") != expected_target_sha
         or not isinstance(nonce, str) or not _NONCE_RE.fullmatch(nonce)
-        or row.get("failure_reason") != "rea_artifact_hold"
-        or not isinstance(row.get("rea_artifact"), dict)
-        or row["rea_artifact"].get("reason_code") != "verification_incomplete"
+        or row.get("provisional") is not True
+        or row.get("finalization_state") != "PROVISIONAL"
+        or row.get("task_completed") is not False
+        or not isinstance(rea, dict)
+        or rea.get("status") != "HOLD"
+        or rea.get("reason_code") != "verification_incomplete"
+        or rea.get("tests") not in {"UNKNOWN", "NOT_RUN"}
+        or rea.get("risk") not in {"LOW", "MEDIUM"}
+        or rea.get("diff_scan") != "PASS"
+        or rea.get("stop_state") != "INACTIVE"
+        or rea.get("hold_state") != "CLEAR"
+        or type(rea.get("changed_file_count")) is not int or rea["changed_file_count"] < 1
+        or any(rea.get(key) is not False for key in (
+            "execution_authorized", "patch_authorized", "hold_clear_authorized", "merge_deploy_authorized"
+        ))
+        or not isinstance(recovery, dict)
+        or recovery.get("recorded") is not False
+        or recovery.get("status") != "PROVISIONAL"
+        or not isinstance(control_tower, dict)
+        or control_tower.get("recorded") is not False
+        or not isinstance(orchestration, dict)
+        or orchestration.get("phase") != "PROVISIONAL"
+        or orchestration.get("allow_continue") is not False
+        or orchestration.get("repair_executed") is not False
+        or not isinstance(approval, dict)
+        or approval.get("gate") != "PASS"
+        or approval.get("execution_authorized") is not True
+        or approval.get("scope") != "execution"
+        or approval.get("task_id") != task_id
+        or approval.get("base_sha") != expected_base_sha
+        or not isinstance(instruction_digest, str) or not _HEX64_RE.fullmatch(instruction_digest)
+        or not isinstance(paths_digest, str) or not _HEX64_RE.fullmatch(paths_digest)
+        or approval.get("instruction_sha256") != instruction_digest
+        or approval.get("allowed_paths_sha256") != paths_digest
+        or not isinstance(consumption, dict)
+        or consumption.get("gate") != "PASS"
+        or consumption.get("reason_code") != "approval_consumed_once"
+        or consumption.get("marker_sha") != expected_base_sha
+        or not isinstance(consumption.get("marker_ref"), str)
+        or not re.fullmatch(r"refs/heads/rsi-approval-consumed/[0-9a-f]{64}", consumption["marker_ref"])
     ):
         raise ValueError("candidate_evidence_identity_invalid")
     return nonce
