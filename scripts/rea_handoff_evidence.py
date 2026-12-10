@@ -202,11 +202,13 @@ def validate_orca_lease_binding(
         raise ValueError("orca_lease_task_state_mismatch")
     try:
         expiry = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
-        current = now or datetime.now(timezone.utc)
-        if expiry.tzinfo is None or current.tzinfo is None or expiry <= current:
-            raise ValueError("orca_lease_expired")
     except (TypeError, ValueError, OverflowError):
         raise ValueError("orca_lease_expiry_invalid") from None
+    current = now or datetime.now(timezone.utc)
+    if expiry.tzinfo is None or current.tzinfo is None:
+        raise ValueError("orca_lease_expiry_invalid")
+    if expiry <= current:
+        raise ValueError("orca_lease_expired")
     return {
         "task_id": task_id,
         "base_sha": base_sha,
