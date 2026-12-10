@@ -294,7 +294,7 @@ def claim(
     task["updated_at"] = _iso(current)
     expires_at = _iso(current + timedelta(seconds=lease_seconds))
     lease_id = hashlib.sha256(
-        "\\0".join((
+        "\0".join((
             task["task_id"], owner, run_id, expires_at,
             str(task["attempts"]), task["base_sha"],
         )).encode("utf-8")
