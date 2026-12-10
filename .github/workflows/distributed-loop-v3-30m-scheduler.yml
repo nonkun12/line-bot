@@ -12,7 +12,7 @@ on:
   schedule:
     # Run twice per hour away from common top-of-hour GitHub Actions congestion.
     # The cooldown below remains the authoritative duplicate-dispatch guard.
-    - cron: "19,49 * * * *"
+    - cron: "17,47 * * * *"
   workflow_dispatch:
 
 permissions:
