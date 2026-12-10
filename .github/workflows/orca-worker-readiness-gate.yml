@@ -2,6 +2,12 @@ name: Orca Worker Readiness Gate
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/orca-worker-readiness-gate.yml'
+      - 'scripts/orca_state_branch_guard.py'
 
 # This workflow is intentionally read-only. It never claims queue work,
 # consumes approvals, invokes Goal Runtime, applies patches, merges, or deploys.
@@ -14,7 +20,7 @@ concurrency:
 
 jobs:
   readiness:
-    if: github.repository == 'nonkun12/line-bot' && github.ref == 'refs/heads/main'
+    if: github.repository == 'nonkun12/line-bot' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main'))
     runs-on: ubuntu-slim
     timeout-minutes: 2
     permissions:
@@ -39,7 +45,6 @@ jobs:
           python - <<'PY'
           import json
           import os
-          import sys
           from scripts.orca_state_branch_guard import (
               OrcaStateBranchGuardError,
               require_protected_branch,
