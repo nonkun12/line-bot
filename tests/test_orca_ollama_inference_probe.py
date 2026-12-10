@@ -38,6 +38,7 @@ def test_run_probe_requires_real_model_and_completed_response(monkeypatch):
     ).hexdigest()
     assert len(calls) == 2
     assert calls[1][1]["model"] == probe.MODEL
+    assert calls[1][1]["think"] is False
 
 
 @pytest.mark.parametrize(
