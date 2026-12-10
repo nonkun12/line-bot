@@ -283,3 +283,36 @@ def test_admission_entrypoint_does_not_persist_a_tampered_signature():
         )
     assert store.state["tasks"] == []
     assert store.state["consumed_approval_ids"] == []
+
+
+def test_admission_script_imports_package_when_invoked_like_workflow(tmp_path):
+    import json
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[1]
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "PYTHONPATH": ".",
+        "ORCA_ADMISSION_TASK_JSON": "{}",
+        "ORCA_ADMISSION_APPROVAL_JSON": "{}",
+        "ORCA_APPROVAL_PUBLIC_KEYS_JSON": "{}",
+        "GITHUB_REPOSITORY": "nonkun12/line-bot",
+        "GITHUB_SHA": "a" * 40,
+        "GITHUB_TOKEN": "",
+    }
+    completed = subprocess.run(
+        [sys.executable, "scripts/orca_queue_admit.py"],
+        cwd=repo_root,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == 2
+    assert "ModuleNotFoundError" not in completed.stderr
+    output = json.loads(completed.stdout.strip().splitlines()[-1])
+    assert output["status"] == "BLOCKED"
+    assert output["reason_code"] == "admission_github_identity_missing"
