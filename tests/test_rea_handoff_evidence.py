@@ -18,7 +18,9 @@ class ReaHandoffEvidenceTests(unittest.TestCase):
             "schema_version": 2, "run_id": 42, "run_attempt": 2,
             "verified_sha": self.target, "base_sha": self.base,
             "identity_outcome": "SUCCESS", "test_outcome": "SUCCESS",
-            "risk": "LOW", "rea_diff_sha256": "c" * 64,
+            "risk": "LOW", "rea_finding_count": 0,
+            "risk_basis": "trusted_default_branch_scanner_read_only_commit_diff_scan",
+            "rea_diff_sha256": "c" * 64,
             "execution_authorized": False, "patch_authorized": False,
             "hold_clear_authorized": False, "merge_deploy_authorized": False,
         }
@@ -36,7 +38,9 @@ class ReaHandoffEvidenceTests(unittest.TestCase):
 
     def validate(self, receipt=None, scan=None, run=None):
         return validate_independent_diff_evidence(
-            receipt or self.receipt, scan or self.scan, run or self.run,
+            self.receipt if receipt is None else receipt,
+            self.scan if scan is None else scan,
+            self.run if run is None else run,
             expected_run_id=42, expected_base_sha=self.base,
             expected_target_sha=self.target,
         )
@@ -68,6 +72,15 @@ class ReaHandoffEvidenceTests(unittest.TestCase):
         scan["capabilities"]["executes_project_code"] = True
         with self.assertRaisesRegex(ValueError, "capabilities"):
             self.validate(scan=scan)
+
+    def test_rejects_missing_receipt_fields_and_wrong_run_metadata(self):
+        for receipt in ({}, {**self.receipt, "rea_finding_count": 1},
+                        {**self.receipt, "risk": "MEDIUM"},
+                        {**self.receipt, "risk_basis": "untrusted"}):
+            with self.subTest(receipt=receipt), self.assertRaises(ValueError):
+                self.validate(receipt=receipt)
+        with self.assertRaises(ValueError):
+            self.validate(run={"id": 43, "run_attempt": 2})
 
     def test_rejects_any_authority_flag_not_explicitly_false(self):
         for field in ("execution_authorized", "patch_authorized", "hold_clear_authorized", "merge_deploy_authorized"):
