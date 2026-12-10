@@ -73,7 +73,7 @@ jobs:
               raise SystemExit("local_model_inference_not_verified")
           print("LOCAL_MODEL_INFERENCE_VERIFIED=true")
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-              env.write("LOCAL_MODEL_INFERENCE_VERIFIED=true\n")
+              env.write("LOCAL_MODEL_INFERENCE_VERIFIED=true\\n")
           PY
 
       - name: Build run-bound free-only budget attestation
@@ -93,6 +93,6 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: orca-budget-attestation-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/orca-budget-attestation.json
+          path: /tmp/orca-budget-attestation.json
           if-no-files-found: error
           retention-days: 7
