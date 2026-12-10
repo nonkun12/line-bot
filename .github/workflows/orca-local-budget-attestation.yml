@@ -44,18 +44,32 @@ jobs:
         run: |
           set -euo pipefail
           curl --fail --silent --show-error https://ollama.com/install.sh | sh
+          # Persist the standard install locations for subsequent Actions steps.
+          echo "/usr/local/bin" >> "$GITHUB_PATH"
+          echo "/usr/bin" >> "$GITHUB_PATH"
+          for candidate in /usr/local/bin/ollama /usr/bin/ollama /bin/ollama; do
+            if [ -x "$candidate" ]; then
+              echo "OLLAMA_BIN=$candidate" >> "$GITHUB_ENV"
+              "$candidate" --version
+              exit 0
+            fi
+          done
+          echo "::error::ollama_binary_not_found_after_install"
+          ls -la /usr/local/bin /usr/bin 2>/dev/null | grep -i ollama || true
+          exit 1
 
       - name: Start local Ollama and verify real LFM inference
         id: inference
         shell: bash
         run: |
           set -euo pipefail
+          test -x "$OLLAMA_BIN"
           # The Linux installer may register/start a system service. Stop it
           # before launching one explicitly so the port owner is deterministic.
           sudo systemctl stop ollama.service >/dev/null 2>&1 || true
           pkill -x ollama >/dev/null 2>&1 || true
           sleep 2
-          nohup env OLLAMA_HOST=127.0.0.1:11434 ollama serve > "${RUNNER_TEMP}/ollama.log" 2>&1 &
+          nohup env OLLAMA_HOST=127.0.0.1:11434 "$OLLAMA_BIN" serve > "${RUNNER_TEMP}/ollama.log" 2>&1 &
           echo $! > "${RUNNER_TEMP}/ollama.pid"
 
           ready=false
@@ -78,7 +92,7 @@ jobs:
             exit 1
           fi
 
-          timeout 18m ollama pull "$RSI_LOCAL_TASK_MODEL_NAME"
+          timeout 18m "$OLLAMA_BIN" pull "$RSI_LOCAL_TASK_MODEL_NAME"
           curl --connect-timeout 5 --max-time 600 --fail --silent --show-error \
             http://127.0.0.1:11434/api/generate \
             -H 'Content-Type: application/json' \
@@ -93,7 +107,7 @@ jobs:
               raise SystemExit("local_model_inference_not_verified")
           print("LOCAL_MODEL_INFERENCE_VERIFIED=true")
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-              env.write("LOCAL_MODEL_INFERENCE_VERIFIED=true\n")
+              env.write("LOCAL_MODEL_INFERENCE_VERIFIED=true" + chr(10))
           PY
 
       - name: Build run-bound free-only budget attestation
