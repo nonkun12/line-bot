@@ -8,6 +8,7 @@ and policy verifier before connecting this engine to a durable queue.
 from __future__ import annotations
 
 import copy
+import hashlib
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
@@ -61,8 +62,55 @@ def validate_state(state: Any) -> dict:
         if not isinstance(task_id, str) or not task_id.strip() or task_id in ids:
             raise QueueTransitionError("queue_task_identity_invalid")
         ids.add(task_id)
-        if task.get("status") not in {"queued", "claimed", "done", "failed"}:
+        if task.get("status") not in {"queued", "claimed", "review_pending", "done", "failed"}:
             raise QueueTransitionError("queue_task_status_invalid")
+        if task.get("status") == "review_pending":
+            evidence = task.get("review_evidence")
+            if not isinstance(evidence, dict):
+                raise QueueTransitionError("review_pending_evidence_missing")
+            if (
+                evidence.get("schema_version") != 1
+                or evidence.get("status") != "VERIFIED_PENDING_REVIEW"
+                or evidence.get("task_id") != task_id
+                or evidence.get("base_sha") != task.get("base_sha")
+                or not isinstance(evidence.get("produced_sha"), str)
+                or len(evidence["produced_sha"]) != 40
+                or any(c not in "0123456789abcdef" for c in evidence["produced_sha"])
+                or not isinstance(evidence.get("run_nonce"), str)
+                or len(evidence["run_nonce"]) != 32
+                or any(c not in "0123456789abcdef" for c in evidence["run_nonce"])
+                or type(evidence.get("source_run_id")) is not int
+                or evidence["source_run_id"] <= 0
+                or type(evidence.get("source_run_attempt")) is not int
+                or evidence["source_run_attempt"] <= 0
+                or type(evidence.get("verification_run_id")) is not int
+                or evidence["verification_run_id"] <= 0
+                or type(evidence.get("verification_run_attempt")) is not int
+                or evidence["verification_run_attempt"] <= 0
+                or evidence.get("candidate_branch") != "rea-candidate/" + str(evidence.get("source_run_id"))
+                or not all(
+                    isinstance(evidence.get(key), str)
+                    and len(evidence[key]) == 64
+                    and all(ch in "0123456789abcdef" for ch in evidence[key])
+                    for key in ("candidate_evidence_sha256", "receipt_sha256")
+                )
+                or not isinstance(evidence.get("lease_id"), str)
+                or len(evidence["lease_id"]) != 64
+                or any(ch not in "0123456789abcdef" for ch in evidence["lease_id"])
+                or not isinstance(evidence.get("lease_owner"), str)
+                or not evidence["lease_owner"]
+                or not isinstance(evidence.get("lease_run_id"), str)
+                or not evidence["lease_run_id"]
+                or not isinstance(evidence.get("lease_expires_at"), str)
+                or evidence.get("human_review_required") is not True
+                or evidence.get("completion_authorized") is not False
+                or any(evidence.get(key) is not False for key in (
+                    "execution_authorized", "patch_authorized",
+                    "hold_clear_authorized", "recovery_ai_resume_authorized",
+                    "merge_deploy_authorized",
+                ))
+            ):
+                raise QueueTransitionError("review_pending_evidence_invalid")
         attempts = task.get("attempts")
         max_attempts = task.get("max_attempts")
         if type(attempts) is not int or attempts < 0 or type(max_attempts) is not int or not 1 <= max_attempts <= 3 or attempts > max_attempts:
@@ -87,6 +135,13 @@ def validate_state(state: Any) -> dict:
             raise QueueTransitionError("active_lease_mismatch")
         if not all(isinstance(lease.get(k), str) and lease[k] for k in ("owner", "run_id", "expires_at")):
             raise QueueTransitionError("active_lease_fields_invalid")
+        lease_id = lease.get("lease_id")
+        if lease_id is not None and (
+            not isinstance(lease_id, str)
+            or len(lease_id) != 64
+            or any(char not in "0123456789abcdef" for char in lease_id)
+        ):
+            raise QueueTransitionError("active_lease_id_invalid")
         _parse_time(lease["expires_at"], "lease_expiry")
     consumed = state["consumed_approval_ids"]
     if not all(isinstance(item, str) and item for item in consumed):
@@ -237,11 +292,19 @@ def claim(
     task["status"] = "claimed"
     task["attempts"] += 1
     task["updated_at"] = _iso(current)
+    expires_at = _iso(current + timedelta(seconds=lease_seconds))
+    lease_id = hashlib.sha256(
+        "\0".join((
+            task["task_id"], owner, run_id, expires_at,
+            str(task["attempts"]), task["base_sha"],
+        )).encode("utf-8")
+    ).hexdigest()
     lease = {
+        "lease_id": lease_id,
         "task_id": task["task_id"],
         "owner": owner,
         "run_id": run_id,
-        "expires_at": _iso(current + timedelta(seconds=lease_seconds)),
+        "expires_at": expires_at,
     }
     result["active_lease"] = lease
     result["revision"] += 1
@@ -264,6 +327,53 @@ def complete(state: dict, *, task_id: str, owner: str, run_id: str, now: datetim
     result = copy.deepcopy(state)
     task = _leased_task(result, task_id, owner, run_id, current)
     task["status"] = "done"
+    task["updated_at"] = _iso(current)
+    result["active_lease"] = None
+    result["revision"] += 1
+    validate_state(result)
+    return result
+
+
+def mark_review_pending(
+    state: dict,
+    *,
+    task_id: str,
+    owner: str,
+    run_id: str,
+    evidence: dict,
+    now: datetime | None = None,
+) -> dict:
+    """Release the exact active lease into a non-completed human-review state."""
+    current = _now(now)
+    validate_state(state)
+    result = copy.deepcopy(state)
+    task = _leased_task(result, task_id, owner, run_id, current)
+    if not isinstance(evidence, dict):
+        raise QueueTransitionError("review_pending_evidence_invalid")
+    lease = result["active_lease"]
+    lease_id = lease.get("lease_id")
+    if not isinstance(lease_id, str) or len(lease_id) != 64 or any(char not in "0123456789abcdef" for char in lease_id):
+        raise QueueTransitionError("review_pending_lease_identity_missing")
+    bound = {
+        **copy.deepcopy(evidence),
+        "lease_id": lease_id,
+        "schema_version": 1,
+        "status": "VERIFIED_PENDING_REVIEW",
+        "task_id": task_id,
+        "base_sha": task.get("base_sha"),
+        "lease_owner": owner,
+        "lease_run_id": run_id,
+        "lease_expires_at": lease["expires_at"],
+        "human_review_required": True,
+        "completion_authorized": False,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+    task["status"] = "review_pending"
+    task["review_evidence"] = bound
     task["updated_at"] = _iso(current)
     result["active_lease"] = None
     result["revision"] += 1

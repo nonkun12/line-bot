@@ -173,3 +173,48 @@ def test_runtime_persists_expired_terminal_lease_when_queue_is_empty():
     assert store.state["tasks"][0]["status"] == "failed"
     assert store.state["active_lease"] is None
     assert store.state["revision"] == previous_revision + 1
+
+
+def test_runtime_persists_verified_pending_review_with_same_lease_identity():
+    store = MemoryStore()
+    runtime = OrcaQueueRuntime(store=store, approval_verifier=lambda *_: True)
+    task = {
+        "task_id": "review-task", "base_sha": "b" * 40,
+        "allowed_paths": ["tests/test_orca_queue_engine.py"],
+        "instruction_sha256": "c" * 64,
+    }
+    approval = {
+        "approval_id": "review-approval", "task_id": "review-task",
+        "base_sha": task["base_sha"], "allowed_paths": task["allowed_paths"],
+        "instruction_sha256": task["instruction_sha256"],
+        "expires_at": "2026-12-08T13:00:00Z",
+    }
+    runtime.admit(task, approval, now=NOW)
+    runtime.claim(owner="worker", run_id="source-run-123", now=NOW)
+    lease_id = store.state["active_lease"]["lease_id"]
+    revision_before = store.state["revision"]
+
+    evidence = {
+        "produced_sha": "d" * 40,
+        "run_nonce": "e" * 32,
+        "source_run_id": 123,
+        "source_run_attempt": 1,
+        "verification_run_id": 456,
+        "verification_run_attempt": 1,
+        "candidate_branch": "rea-candidate/123",
+        "candidate_evidence_sha256": "f" * 64,
+        "receipt_sha256": "a" * 64,
+    }
+    runtime.mark_review_pending(
+        task_id="review-task", owner="worker", run_id="source-run-123",
+        evidence=evidence, now=NOW,
+    )
+
+    persisted = store.state["tasks"][0]
+    assert persisted["status"] == "review_pending"
+    assert persisted["review_evidence"]["lease_id"] == lease_id
+    assert persisted["review_evidence"]["lease_owner"] == "worker"
+    assert persisted["review_evidence"]["lease_run_id"] == "source-run-123"
+    assert persisted["review_evidence"]["completion_authorized"] is False
+    assert store.state["active_lease"] is None
+    assert store.state["revision"] == revision_before + 1

@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone, timedelta
 
 from scripts.orca_queue_engine import (
-    QueueTransitionError, claim, complete, enqueue, expire_lease, fail, validate_state,
+    QueueTransitionError, claim, complete, enqueue, expire_lease, fail, mark_review_pending, validate_state,
 )
 
 
@@ -143,6 +143,84 @@ class OrcaQueueEngineTests(unittest.TestCase):
             validate_state(invalid)
         with self.assertRaisesRegex(QueueTransitionError, "queue_revision_invalid"):
             validate_state(empty_state(revision=True))
+
+
+    def _review_evidence(self):
+        return {
+            "produced_sha": "b" * 40,
+            "run_nonce": "d" * 32,
+            "source_run_id": 12345,
+            "source_run_attempt": 2,
+            "verification_run_id": 67890,
+            "verification_run_attempt": 1,
+            "candidate_branch": "rea-candidate/12345",
+            "candidate_evidence_sha256": "e" * 64,
+            "receipt_sha256": "f" * 64,
+        }
+
+    def test_verified_pending_review_releases_lease_without_completing_task(self):
+        claimed, _ = claim(
+            admitted(), owner="worker", run_id="run-1",
+            approval_verifier=lambda *_: True, now=NOW,
+        )
+        pending = mark_review_pending(
+            claimed, task_id="task-1", owner="worker", run_id="run-1",
+            evidence=self._review_evidence(), now=NOW,
+        )
+        task = pending["tasks"][0]
+        self.assertEqual(task["status"], "review_pending")
+        self.assertEqual(task["review_evidence"]["status"], "VERIFIED_PENDING_REVIEW")
+        self.assertRegex(task["review_evidence"]["lease_id"], r"^[0-9a-f]{64}$")
+        self.assertEqual(task["review_evidence"]["lease_owner"], "worker")
+        self.assertEqual(task["review_evidence"]["lease_run_id"], "run-1")
+        self.assertTrue(task["review_evidence"]["human_review_required"])
+        self.assertFalse(task["review_evidence"]["completion_authorized"])
+        self.assertIsNone(pending["active_lease"])
+        with self.assertRaisesRegex(QueueTransitionError, "lease_owner_mismatch"):
+            complete(pending, task_id="task-1", owner="worker", run_id="run-1", now=NOW)
+        self.assertEqual(pending["tasks"][0]["status"], "review_pending")
+
+    def test_review_pending_requires_exact_unexpired_lease(self):
+        claimed, _ = claim(
+            admitted(), owner="worker", run_id="run-1",
+            approval_verifier=lambda *_: True, now=NOW,
+        )
+        with self.assertRaisesRegex(QueueTransitionError, "lease_owner_mismatch"):
+            mark_review_pending(
+                claimed, task_id="task-1", owner="other", run_id="run-1",
+                evidence=self._review_evidence(), now=NOW,
+            )
+        with self.assertRaisesRegex(QueueTransitionError, "lease_expired"):
+            mark_review_pending(
+                claimed, task_id="task-1", owner="worker", run_id="run-1",
+                evidence=self._review_evidence(), now=NOW + timedelta(seconds=2700),
+            )
+
+    def test_review_pending_rejects_missing_or_mismatched_evidence(self):
+        claimed, _ = claim(
+            admitted(), owner="worker", run_id="run-1",
+            approval_verifier=lambda *_: True, now=NOW,
+        )
+        for change in (
+            {"source_run_attempt": None},
+            {"verification_run_id": 0},
+            {"candidate_branch": "rea-candidate/99999"},
+            {"receipt_sha256": "not-a-digest"},
+        ):
+            evidence = self._review_evidence()
+            evidence.update(change)
+            with self.subTest(change=change):
+                with self.assertRaisesRegex(QueueTransitionError, "review_pending_evidence_invalid"):
+                    mark_review_pending(
+                        claimed, task_id="task-1", owner="worker", run_id="run-1",
+                        evidence=evidence, now=NOW,
+                    )
+
+    def test_state_validation_rejects_review_pending_without_bound_evidence(self):
+        queued = admitted()
+        queued["tasks"][0]["status"] = "review_pending"
+        with self.assertRaisesRegex(QueueTransitionError, "review_pending_evidence_missing"):
+            validate_state(queued)
 
 
 if __name__ == "__main__":

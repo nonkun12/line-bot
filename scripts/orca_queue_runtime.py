@@ -11,6 +11,7 @@ from scripts.orca_queue_engine import (
     enqueue as transition_enqueue,
     expire_lease as transition_expire_lease,
     fail as transition_fail,
+    mark_review_pending as transition_mark_review_pending,
 )
 
 
@@ -67,6 +68,18 @@ class OrcaQueueRuntime:
         ref, state = self.store.load()
         changed = transition_complete(
             state, task_id=task_id, owner=owner, run_id=run_id, now=now,
+        )
+        return self.store.commit(expected_ref_sha=ref, new_state=changed)
+
+    def mark_review_pending(
+        self, *, task_id: str, owner: str, run_id: str,
+        evidence: dict, now: datetime | None = None,
+    ) -> str:
+        """Persist verified-but-not-approved evidence and release its exact lease."""
+        ref, state = self.store.load()
+        changed = transition_mark_review_pending(
+            state, task_id=task_id, owner=owner, run_id=run_id,
+            evidence=evidence, now=now,
         )
         return self.store.commit(expected_ref_sha=ref, new_state=changed)
 
