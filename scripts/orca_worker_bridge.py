@@ -152,12 +152,25 @@ class OrcaWorkerBridge:
         catalog: dict[str, Any],
         now=None,
     ) -> dict[str, Any]:
-        _, task = self.runtime.claim(owner=owner, run_id=run_id, now=now)
+        preflight_result: dict[str, Any] = {}
+
+        def validate_before_claim(candidate: dict[str, Any]) -> bool:
+            instruction, paths = resolve_claimed_instruction(
+                candidate, catalog, expected_base_sha=expected_base_sha,
+            )
+            preflight_result["instruction"] = instruction
+            preflight_result["allowed_paths"] = paths
+            return True
+
+        # Catalog identity, base SHA, instruction digest, and path scope are
+        # checked inside the queue read/transition, before attempts or lease.
+        _, task = self.runtime.claim(
+            owner=owner, run_id=run_id, task_validator=validate_before_claim, now=now,
+        )
         task_id = task.get("task_id")
         try:
-            instruction, allowed_paths = resolve_claimed_instruction(
-                task, catalog, expected_base_sha=expected_base_sha,
-            )
+            instruction = preflight_result["instruction"]
+            allowed_paths = preflight_result["allowed_paths"]
             task_worker = getattr(self.worker, "run_claimed_task", None)
             if callable(task_worker):
                 receipt = task_worker(

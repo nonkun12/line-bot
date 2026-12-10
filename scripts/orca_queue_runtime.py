@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from scripts.orca_queue_engine import (
+    QueueTransitionError,
     claim as transition_claim,
     complete as transition_complete,
     enqueue as transition_enqueue,
@@ -14,7 +15,12 @@ from scripts.orca_queue_engine import (
 
 
 class OrcaQueueRuntime:
-    """One-read/one-transition/one-CAS-write runtime; conflicts are never retried."""
+    """CAS-backed queue runtime; expired-lease recovery may commit before claim.
+
+    Each state transition is persisted independently and conflicts are never retried.
+    A claim that first recovers an expired lease can therefore perform two CAS writes:
+    one for durable recovery, then one for the new claim.
+    """
 
     def __init__(self, *, store, approval_verifier: Callable[[dict, dict], bool]):
         if not callable(approval_verifier):
@@ -30,13 +36,27 @@ class OrcaQueueRuntime:
         )
         return self.store.commit(expected_ref_sha=ref, new_state=changed)
 
-    def claim(self, *, owner: str, run_id: str, lease_seconds: int = 300,
+    def claim(self, *, owner: str, run_id: str, lease_seconds: int = 2700,
+              task_validator: Callable[[dict], bool] | None = None,
               now: datetime | None = None) -> tuple[str, dict]:
         ref, state = self.store.load()
+        # Persist expiry recovery even when no queued task remains. Otherwise a
+        # queue_empty exception would discard the recovery transition and leave
+        # the stale lease permanently active.
+        if state.get("active_lease") is not None:
+            try:
+                recovered = transition_expire_lease(state, now=now)
+            except QueueTransitionError as exc:
+                if str(exc) != "lease_not_expired":
+                    raise
+            else:
+                self.store.commit(expected_ref_sha=ref, new_state=recovered)
+                ref, state = self.store.load()
         changed, task = transition_claim(
             state, owner=owner, run_id=run_id,
             lease_seconds=lease_seconds,
             approval_verifier=self.approval_verifier,
+            task_validator=task_validator,
             now=now,
         )
         commit_sha = self.store.commit(expected_ref_sha=ref, new_state=changed)

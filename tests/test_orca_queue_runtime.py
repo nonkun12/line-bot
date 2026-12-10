@@ -122,3 +122,54 @@ def test_runtime_rejects_tampered_signed_approval_at_claim_time():
 
     assert store.state["tasks"][0]["status"] == "queued"
     assert store.state["active_lease"] is None
+
+def test_runtime_claim_recovers_expired_lease_before_reclaim():
+    from datetime import timedelta
+    from scripts.orca_queue_engine import enqueue, claim
+
+    store = MemoryStore()
+    runtime = OrcaQueueRuntime(store=store, approval_verifier=lambda *_: True)
+    task = {"task_id": "lease-task", "base_sha": "b" * 40,
+            "allowed_paths": ["tests/test_orca_queue_engine.py"],
+            "instruction_sha256": "c" * 64}
+    approval = {"approval_id": "lease-approval", "task_id": "lease-task",
+                "base_sha": task["base_sha"], "allowed_paths": task["allowed_paths"],
+                "instruction_sha256": task["instruction_sha256"],
+                "expires_at": "2026-12-08T13:00:00Z"}
+    runtime.admit(task, approval, now=NOW)
+    runtime.claim(owner="stalled-worker", run_id="run-old", lease_seconds=30, now=NOW)
+    previous_revision = store.state["revision"]
+    _, reclaimed = runtime.claim(owner="worker-2", run_id="run-new",
+                                 now=NOW + timedelta(seconds=31))
+    assert reclaimed["task_id"] == "lease-task"
+    assert reclaimed["attempts"] == 2
+    assert store.state["active_lease"]["owner"] == "worker-2"
+    assert store.state["revision"] == previous_revision + 2
+
+
+def test_runtime_persists_expired_terminal_lease_when_queue_is_empty():
+    from datetime import timedelta
+
+    store = MemoryStore()
+    runtime = OrcaQueueRuntime(store=store, approval_verifier=lambda *_: True)
+    task = {"task_id": "terminal-lease", "base_sha": "b" * 40,
+            "allowed_paths": ["tests/test_orca_queue_engine.py"],
+            "instruction_sha256": "c" * 64, "max_attempts": 1}
+    approval = {"approval_id": "terminal-approval", "task_id": "terminal-lease",
+                "base_sha": task["base_sha"], "allowed_paths": task["allowed_paths"],
+                "instruction_sha256": task["instruction_sha256"],
+                "expires_at": "2026-12-08T13:00:00Z"}
+    runtime.admit(task, approval, now=NOW)
+    runtime.claim(owner="stalled-worker", run_id="run-old", lease_seconds=30, now=NOW)
+    previous_revision = store.state["revision"]
+
+    try:
+        runtime.claim(owner="worker-2", run_id="run-new", now=NOW + timedelta(seconds=31))
+    except ValueError as exc:
+        assert "queue_empty" in str(exc)
+    else:
+        raise AssertionError("terminal expired task must not be reclaimed")
+
+    assert store.state["tasks"][0]["status"] == "failed"
+    assert store.state["active_lease"] is None
+    assert store.state["revision"] == previous_revision + 1

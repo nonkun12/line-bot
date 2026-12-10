@@ -177,7 +177,8 @@ def test_bridge_rejects_catalog_instruction_substitution_and_fails_task_closed()
             owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
             catalog=catalog, now=NOW,
         )
-    assert store.state["tasks"][0]["status"] == "failed"
+    assert store.state["tasks"][0]["status"] == "queued"
+    assert store.state["tasks"][0]["attempts"] == 0
     assert store.state["active_lease"] is None
 
 
@@ -188,7 +189,8 @@ def test_bridge_rejects_wrong_base_sha_before_worker_execution():
             owner="worker-1", run_id="run-1", expected_base_sha="c" * 40,
             catalog=catalog, now=NOW,
         )
-    assert store.state["tasks"][0]["status"] == "failed"
+    assert store.state["tasks"][0]["status"] == "queued"
+    assert store.state["tasks"][0]["attempts"] == 0
     assert store.state["active_lease"] is None
 
 
