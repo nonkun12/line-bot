@@ -73,12 +73,12 @@ jobs:
           rendered = json.dumps(result, sort_keys=True)
           print(rendered)
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-              summary.write("# Orca Worker Readiness\\n\\n")
-              summary.write(f"- Status: **{result['status']}**\\n")
-              summary.write(f"- Reason: `{result['reason']}`\\n")
-              summary.write("- Worker execution: **disabled**\\n")
-              summary.write("- Queue claim / approval consumption: **false**\\n")
-              summary.write("- Patch / deploy authorization: **false**\\n")
+              summary.write("# Orca Worker Readiness\n\n")
+              summary.write(f"- Status: **{result['status']}**\n")
+              summary.write(f"- Reason: `{result['reason']}`\n")
+              summary.write("- Worker execution: **disabled**\n")
+              summary.write("- Queue claim / approval consumption: **false**\n")
+              summary.write("- Patch / deploy authorization: **false**\n")
           PY
       - name: Assert no execution capability was enabled
         run: |
