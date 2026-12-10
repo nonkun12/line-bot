@@ -107,7 +107,13 @@ jobs:
           PY
 
       - name: Build run-bound free-only budget attestation
-        run: python scripts/orca_budget_attestation.py
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Executing a script by path sets sys.path[0] to scripts/, which
+          # breaks its absolute scripts.* imports. Add the checkout root.
+          PYTHONPATH="$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}" \
+            python scripts/orca_budget_attestation.py
 
       - name: Assert evidence-only safety boundary
         shell: bash

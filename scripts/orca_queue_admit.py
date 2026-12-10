@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from datetime import datetime
 from typing import Any
 
 from scripts.orca_approval_verifier import build_ed25519_verifier
@@ -28,6 +29,7 @@ _ALLOWED_TASK_FIELDS = {
 def admit_task(
     *, task: dict[str, Any], approval: dict[str, Any], catalog: dict[str, Any],
     runtime: OrcaQueueRuntime, expected_base_sha: str,
+    now: datetime | None = None,
 ) -> str:
     """Validate catalog identity and signed scope, then perform one durable CAS admission."""
     if not isinstance(task, dict) or set(task) - _ALLOWED_TASK_FIELDS:
@@ -63,7 +65,7 @@ def admit_task(
     # one-time approval consumption in the same durable state transition.
     # Retry policy is not part of the signed payload. Keep it fixed at one
     # attempt instead of accepting an unsigned caller-controlled value.
-    return runtime.admit({**task, "max_attempts": 1}, approval)
+    return runtime.admit({**task, "max_attempts": 1}, approval, now=now)
 
 
 def _json_object_from_env(name: str) -> dict[str, Any]:
