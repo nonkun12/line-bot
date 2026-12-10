@@ -28,6 +28,9 @@ jobs:
       RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
       RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
       ORCA_BUDGET_ATTESTATION_PATH: ${{ runner.temp }}/orca-budget-attestation.json
+      ORCA_WORKER_ENABLED: 'false'
+      AUTO_APPLY_PATCH: 'false'
+      AUTO_DEPLOY: 'false'
     steps:
       - name: Checkout trusted main
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -63,12 +66,13 @@ jobs:
             > "${RUNNER_TEMP}/orca-inference.json"
           python - <<'PY'
           import json
+          import os
           from pathlib import Path
-          result = json.loads(Path("${RUNNER_TEMP}/orca-inference.json").read_text(encoding="utf-8"))
+          result = json.loads((Path(os.environ["RUNNER_TEMP"]) / "orca-inference.json").read_text(encoding="utf-8"))
           if result.get("done") is not True or not isinstance(result.get("response"), str) or not result["response"].strip():
               raise SystemExit("local_model_inference_not_verified")
           print("LOCAL_MODEL_INFERENCE_VERIFIED=true")
-          with open("${GITHUB_ENV}", "a", encoding="utf-8") as env:
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
               env.write("LOCAL_MODEL_INFERENCE_VERIFIED=true\\n")
           PY
 
@@ -78,9 +82,10 @@ jobs:
       - name: Assert evidence-only safety boundary
         shell: bash
         run: |
-          test "$ORCA_WORKER_ENABLED" != 'true'
-          test "$AUTO_APPLY_PATCH" != 'true'
-          test "$AUTO_DEPLOY" != 'true'
+          set -euo pipefail
+          test "$ORCA_WORKER_ENABLED" = 'false'
+          test "$AUTO_APPLY_PATCH" = 'false'
+          test "$AUTO_DEPLOY" = 'false'
           test -s "$ORCA_BUDGET_ATTESTATION_PATH"
           python -m json.tool "$ORCA_BUDGET_ATTESTATION_PATH"
 
