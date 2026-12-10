@@ -604,7 +604,7 @@ def test_verified_no_change_is_terminal_and_does_not_complete_goal_task(tmp_path
             "task_id": "approved-test-task", "status": "NO_CHANGE", "exit_code": 0,
             "base_sha": "a" * 40, "produced_sha": "a" * 40, "run_nonce": "d" * 32,
         }
-        results.write_text(json.dumps(row) + "\\n", encoding="utf-8")
+        results.write_text(json.dumps(row) + "\n", encoding="utf-8")
         return SimpleNamespace(returncode=0)
 
     monkeypatch.setattr(bridge.subprocess, "run", fake_run)
