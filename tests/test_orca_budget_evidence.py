@@ -100,7 +100,23 @@ class BudgetEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(BudgetEvidenceError, "budget_attestation_for_current_sha_missing"):
             self.load(responses)
 
-    def test_rejects_non_dispatch_event(self):
+    def test_accepts_successful_main_push_and_matching_artifact(self):
+        responses = [
+            json.dumps({"workflow_runs": [run_record(event="push")]}).encode(),
+            json.dumps({"artifacts": [artifact_record()]}).encode(),
+            ARCHIVE,
+        ]
+        with patch(
+            "scripts.orca_budget_evidence.validate_attestation",
+            return_value={"verified": True},
+        ) as validate:
+            result, calls = self.load(responses)
+        self.assertEqual(result["status"], "VERIFIED")
+        self.assertEqual(result["run_id"], str(RUN_ID))
+        self.assertEqual(len(calls), 3)
+        validate.assert_called_once()
+
+    def test_rejects_unsupported_event(self):
         responses = [json.dumps({"workflow_runs": [run_record(event="schedule")]}).encode()]
         with self.assertRaisesRegex(BudgetEvidenceError, "budget_attestation_for_current_sha_missing"):
             self.load(responses)
