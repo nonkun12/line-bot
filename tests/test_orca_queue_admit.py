@@ -33,7 +33,7 @@ class RecordingRuntime:
     def __init__(self):
         self.calls = []
 
-    def admit(self, task, approval):
+    def admit(self, task, approval, *, now=None):
         self.calls.append((task, approval))
         return "f" * 40
 
@@ -170,7 +170,7 @@ def test_admission_entrypoint_integrates_real_signature_and_one_time_queue_persi
 
     result = admit_task(
         task=task, approval=approval, catalog=catalog,
-        runtime=runtime, expected_base_sha=task["base_sha"],
+        runtime=runtime, expected_base_sha=task["base_sha"], now=now
     )
     assert result == "f" * 40
     assert store.state["tasks"][0]["status"] == "queued"
@@ -201,7 +201,7 @@ def test_admission_entrypoint_integrates_real_signature_and_one_time_queue_persi
     with pytest.raises(ValueError, match="approval_replay_rejected"):
         admit_task(
             task=replay_task, approval=replay_approval, catalog=replay_catalog,
-            runtime=runtime, expected_base_sha=replay_task["base_sha"],
+            runtime=runtime, expected_base_sha=replay_task["base_sha"], now=now
         )
     assert len(store.state["tasks"]) == 1
 
@@ -279,7 +279,7 @@ def test_admission_entrypoint_does_not_persist_a_tampered_signature():
     with pytest.raises(ValueError, match="approval_verification_failed"):
         admit_task(
             task=task, approval=approval, catalog=catalog,
-            runtime=runtime, expected_base_sha=task["base_sha"],
+            runtime=runtime, expected_base_sha=task["base_sha"], now=now
         )
     assert store.state["tasks"] == []
     assert store.state["consumed_approval_ids"] == []
