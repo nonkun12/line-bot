@@ -302,3 +302,24 @@ def test_prepare_rea_evidence_duplicate_finding_ids_block():
         result = prepare_rea_evidence(".", expected_sha=SHA)
     assert result["gate"] == "BLOCKED"
     assert result["reason_code"] == "rea_finding_schema_invalid"
+
+
+def test_no_change_publish_gate_accepts_only_terminal_noncontinuing_report():
+    row = _valid_publish_row()
+    row["status"] = "NO_CHANGE"
+    row["produced_sha"] = SHA
+    row["recovery_ai"]["status"] = "NO_CHANGE"
+    row["recovery_ai"]["evidence"]["produced_sha"] = SHA
+    orchestration = row["control_tower"]["orchestration"]
+    orchestration.update(
+        next_action="REPORT_NO_CHANGE",
+        reason_code="verified_no_change",
+        allow_continue=False,
+    )
+    assert publish_row_has_valid_gates(row, expected_sha=SHA)
+
+    orchestration["allow_continue"] = True
+    assert not publish_row_has_valid_gates(row, expected_sha=SHA)
+    orchestration["allow_continue"] = False
+    orchestration["next_action"] = "REPORT_VERIFIED_SUCCESS"
+    assert not publish_row_has_valid_gates(row, expected_sha=SHA)
