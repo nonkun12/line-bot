@@ -247,4 +247,3 @@ def test_reviewed_reentry_fails_closed_when_review_or_resume_evidence_is_invalid
         assert result["report"]["status"] == "POLICY_SKIPPED"
         assert result["queue"]["tasks"] == []
         assert catalog["tasks"] == []
-
