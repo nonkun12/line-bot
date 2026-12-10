@@ -73,7 +73,7 @@ jobs:
               raise SystemExit("local_model_inference_not_verified")
           print("LOCAL_MODEL_INFERENCE_VERIFIED=true")
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-              env.write("LOCAL_MODEL_INFERENCE_VERIFIED=true\\n")
+              env.write("LOCAL_MODEL_INFERENCE_VERIFIED=true\n")
           PY
 
       - name: Build run-bound free-only budget attestation
