@@ -2,6 +2,7 @@
 import base64
 import json
 import unittest
+import urllib.error
 from datetime import datetime, timezone
 from unittest.mock import patch
 
@@ -119,6 +120,26 @@ class BudgetEvidenceTests(unittest.TestCase):
         ]
         with self.assertRaisesRegex(BudgetEvidenceError, "budget_artifact_expired"):
             self.load(responses)
+
+    def test_reports_safe_http_status_for_artifact_download_failure(self):
+        responses = [
+            json.dumps({"workflow_runs": [run_record()]}).encode(),
+            json.dumps({"artifacts": [artifact_record()]}).encode(),
+        ]
+
+        def opener(request, timeout):
+            if responses:
+                return Response(responses.pop(0))
+            raise urllib.error.HTTPError(request.full_url, 403, "forbidden", {}, None)
+
+        with self.assertRaisesRegex(BudgetEvidenceError, "budget_artifact_download_http_403"):
+            load_latest_budget_evidence(
+                token="token",
+                repository="nonkun12/line-bot",
+                expected_sha=SHA,
+                opener=opener,
+                now=NOW,
+            )
 
     def test_rejects_invalid_zip(self):
         responses = [
