@@ -1,0 +1,98 @@
+name: Orca Local Model Budget Attestation
+
+on:
+  workflow_dispatch:
+
+# Evidence-only: no queue writes, task claims, approval consumption, patches,
+# commits, merges, deployments, or Worker/Goal Runtime execution.
+permissions:
+  contents: read
+
+concurrency:
+  group: orca-local-budget-attestation
+  cancel-in-progress: false
+
+jobs:
+  attest:
+    if: github.repository == 'nonkun12/line-bot' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      RUNNER_LABEL: ubuntu-24.04
+      FREE_ONLY_BILLING_GUARD_CONFIRMED: 'false'
+      RSI_MODEL_PROVIDER: ollama
+      RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
+      RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
+      ORCA_BUDGET_ATTESTATION_PATH: /tmp/orca-budget-attestation.json
+      ORCA_WORKER_ENABLED: 'false'
+      AUTO_APPLY_PATCH: 'false'
+      AUTO_DEPLOY: 'false'
+    steps:
+      - name: Checkout trusted main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Install Ollama on the standard public-repository runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error https://ollama.com/install.sh | sh
+
+      - name: Start local Ollama and verify real LFM inference
+        id: inference
+        shell: bash
+        run: |
+          set -euo pipefail
+          ollama serve > "${RUNNER_TEMP}/ollama.log" 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:11434/api/tags >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:11434/api/tags >/dev/null
+          ollama pull "$RSI_LOCAL_TASK_MODEL_NAME"
+          curl --fail --silent --show-error \
+            http://127.0.0.1:11434/api/generate \
+            -H 'Content-Type: application/json' \
+            -d '{"model":"lfm3:1.7b-qad-q4_0","prompt":"Reply with the single word READY.","stream":false}' \
+            > "${RUNNER_TEMP}/orca-inference.json"
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          result = json.loads((Path(os.environ["RUNNER_TEMP"]) / "orca-inference.json").read_text(encoding="utf-8"))
+          if result.get("done") is not True or not isinstance(result.get("response"), str) or not result["response"].strip():
+              raise SystemExit("local_model_inference_not_verified")
+          print("LOCAL_MODEL_INFERENCE_VERIFIED=true")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write("LOCAL_MODEL_INFERENCE_VERIFIED=true\n")
+          PY
+
+      - name: Build run-bound free-only budget attestation
+        run: python scripts/orca_budget_attestation.py
+
+      - name: Assert evidence-only safety boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$ORCA_WORKER_ENABLED" = 'false'
+          test "$AUTO_APPLY_PATCH" = 'false'
+          test "$AUTO_DEPLOY" = 'false'
+          test -s "$ORCA_BUDGET_ATTESTATION_PATH"
+          python -m json.tool "$ORCA_BUDGET_ATTESTATION_PATH"
+
+      - name: Retain attestation evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: orca-budget-attestation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/orca-budget-attestation.json
+          if-no-files-found: error
+          retention-days: 7
