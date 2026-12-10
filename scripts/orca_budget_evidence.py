@@ -103,7 +103,7 @@ def load_latest_budget_evidence(
     matching = [
         run for run in runs
         if isinstance(run, dict)
-        and run.get("event") == "workflow_dispatch"
+        and run.get("event") in {"workflow_dispatch", "push"}
         and run.get("head_branch") == "main"
         and run.get("head_sha") == expected_sha
         and run.get("status") == "completed"
