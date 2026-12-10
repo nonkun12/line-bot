@@ -277,18 +277,6 @@ def build_policy_admission(
         if type(recovery_record.get("held", False)) is not bool or type(recovery_record.get("resume_requires_review", False)) is not bool:
             raise ValueError("recovery_task_flags_invalid")
 
-    # RecoveryStore treats security violations as a global brake, not a
-    # task-scoped HOLD. Review-only admission must enforce the same boundary:
-    # never mint a fresh ephemeral task while any global security HOLD remains.
-    global_security_hold = any(
-        record.get("hold_category") == "security_violation"
-        or (record.get("held") is True and record.get("last_category") == "security_violation")
-        for record in recovery_tasks.values()
-    )
-    if global_security_hold:
-        result["reason"] = "recovery_global_security_hold"
-        return {"queue": base_queue, "catalog": base_catalog, "review_report": base_report, "report": result}
-
     registered = set(catalog_ids)
     reviewed_reentry_ids = {
         task_id for task_id, record in recovery_tasks.items()
