@@ -105,6 +105,32 @@ class OrcaQueueEngineTests(unittest.TestCase):
         self.assertEqual(recovered["tasks"][0]["status"], "queued")
         self.assertIsNone(recovered["active_lease"])
 
+    def test_claim_recovers_expired_lease_and_preflights_before_new_claim(self):
+        queued = admitted(max_attempts=2)
+        first, _ = claim(queued, owner="worker-1", run_id="run-1",
+                         lease_seconds=30, approval_verifier=lambda *_: True, now=NOW)
+        calls = []
+        recovered, task = claim(
+            first, owner="worker-2", run_id="run-2",
+            approval_verifier=lambda *_: True,
+            task_validator=lambda candidate: calls.append(candidate["task_id"]) or True,
+            now=NOW + timedelta(seconds=31),
+        )
+        self.assertEqual(calls, ["task-1"])
+        self.assertEqual(task["attempts"], 2)
+        self.assertEqual(recovered["tasks"][0]["status"], "claimed")
+        self.assertEqual(recovered["active_lease"]["owner"], "worker-2")
+        self.assertEqual(recovered["revision"], first["revision"] + 1)
+
+    def test_claim_preflight_rejection_does_not_consume_attempt_or_lease(self):
+        queued = admitted()
+        with self.assertRaisesRegex(QueueTransitionError, "claim_task_preflight_rejected"):
+            claim(queued, owner="worker", run_id="run-1",
+                  task_validator=lambda _candidate: False, now=NOW)
+        self.assertEqual(queued["tasks"][0]["attempts"], 0)
+        self.assertEqual(queued["tasks"][0]["status"], "queued")
+        self.assertIsNone(queued["active_lease"])
+
     def test_state_validation_rejects_two_claimed_or_invalid_revision(self):
         invalid = empty_state(tasks=[
             {"task_id": "a", "status": "claimed", "attempts": 1, "max_attempts": 2,

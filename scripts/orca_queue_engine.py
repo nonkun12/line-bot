@@ -181,21 +181,42 @@ def claim(
     *,
     owner: str,
     run_id: str,
-    lease_seconds: int = 300,
+    lease_seconds: int = 2700,
     approval_verifier: Callable[[dict, dict], bool] | None = None,
+    task_validator: Callable[[dict], bool] | None = None,
     now: datetime | None = None,
 ) -> tuple[dict, dict]:
     current = _now(now)
     result = _copy_open_state(state, current)
     if not isinstance(owner, str) or not owner.strip() or not isinstance(run_id, str) or not run_id.strip():
         raise QueueTransitionError("claim_identity_invalid")
-    if type(lease_seconds) is not int or not 30 <= lease_seconds <= 900:
+    if type(lease_seconds) is not int or not 30 <= lease_seconds <= 3600:
         raise QueueTransitionError("lease_duration_invalid")
-    if result["active_lease"] is not None:
-        raise QueueTransitionError("active_lease_exists")
+    # Recover an expired lease in the same state transition as the next claim.
+    # This keeps the durable revision monotonic with one CAS write.
+    lease = result["active_lease"]
+    if lease is not None:
+        if _parse_time(lease["expires_at"], "lease_expiry") > current:
+            raise QueueTransitionError("active_lease_exists")
+        expired_task = next(item for item in result["tasks"] if item["task_id"] == lease["task_id"])
+        retry_allowed = (
+            expired_task["attempts"] < expired_task["max_attempts"]
+            and not result["global_hold"]
+            and not result["emergency_stop"]
+        )
+        expired_task["status"] = "queued" if retry_allowed else "failed"
+        expired_task["updated_at"] = _iso(current)
+        result["active_lease"] = None
     task = next((item for item in result["tasks"] if item["status"] == "queued"), None)
     if task is None:
         raise QueueTransitionError("queue_empty")
+    if task_validator is not None:
+        if not callable(task_validator):
+            raise QueueTransitionError("claim_task_validator_invalid")
+        # The validator runs before attempts, lease, or durable state are changed.
+        # Its exception is deliberately allowed to propagate to the caller.
+        if task_validator(copy.deepcopy(task)) is not True:
+            raise QueueTransitionError("claim_task_preflight_rejected")
     if not callable(approval_verifier):
         raise QueueTransitionError("claim_approval_verifier_required")
     approval = task.get("approval")
