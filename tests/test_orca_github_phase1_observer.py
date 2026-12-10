@@ -4,6 +4,7 @@ import unittest
 import urllib.error
 from unittest.mock import patch
 
+from scripts.orca_budget_evidence import BudgetEvidenceError
 from scripts.orca_github_phase1_observer import (
     ObservationError,
     observe,
@@ -117,7 +118,7 @@ class Phase1ObserverTests(unittest.TestCase):
     def test_missing_budget_evidence_fails_closed_before_observation(self):
         def unused_opener(_request, timeout):
             raise AssertionError("state must not be read without verified budget evidence")
-        with patch("scripts.orca_github_phase1_observer.load_latest_budget_evidence", side_effect=Exception("budget_attestation_for_current_sha_missing")):
+        with patch("scripts.orca_github_phase1_observer.load_latest_budget_evidence", side_effect=BudgetEvidenceError("budget_attestation_for_current_sha_missing")):
             result = observe(token="token", repository="owner/repo", expected_sha="a" * 40, opener=unused_opener)
         self.assertEqual(result["budget_evidence"], "MISSING")
         self.assertEqual(result["execution_gate"], "BLOCKED")
