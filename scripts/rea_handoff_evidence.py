@@ -40,7 +40,8 @@ def validate_independent_diff_evidence(
         or receipt.get("base_sha") != expected_base_sha
         or receipt.get("identity_outcome") != "SUCCESS"
         or receipt.get("test_outcome") != "SUCCESS"
-        or receipt.get("risk") not in {"LOW", "MEDIUM"}
+        or receipt.get("risk") != "LOW"
+        or receipt.get("risk_basis") != "trusted_default_branch_scanner_read_only_commit_diff_scan"
     ):
         raise ValueError("verification_receipt_identity_invalid")
     findings = diff_scan.get("findings")
@@ -56,6 +57,7 @@ def validate_independent_diff_evidence(
         or not isinstance(diff_sha, str) or not _HEX64_RE.fullmatch(diff_sha)
         or receipt.get("rea_diff_sha256") != diff_sha
         or diff_scan.get("risk") != receipt.get("risk")
+        or receipt.get("rea_finding_count") != 0
         or type(finding_count) is not int or finding_count != 0
         or not isinstance(findings, list) or findings
     ):
