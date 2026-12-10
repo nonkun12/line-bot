@@ -155,6 +155,11 @@ jobs:
                   f"rea-independent-verification-{verify_run_id}",
                   "rea-independent-verification.json",
               )
+              diff_scan = artifact_json(
+                  verify_run_id,
+                  f"rea-independent-verification-{verify_run_id}",
+                  "rea-diff-scan.json",
+              )
               row_artifact = artifact_text(
                   source_run_id,
                   f"rea-candidate-evidence-{source_run_id}",
@@ -166,13 +171,34 @@ jobs:
               row = rows[0]
 
               if (
-                  receipt.get("schema_version") not in {1, 2}
+                  receipt.get("schema_version") != 2
                   or receipt.get("verified_sha") != candidate_sha
                   or receipt.get("run_id") != verify_run_id
+                  or receipt.get("run_attempt") != verify_run.get("run_attempt")
                   or receipt.get("identity_outcome") != "SUCCESS"
                   or receipt.get("base_sha") != row.get("base_sha")
+                  or receipt.get("test_outcome") != "SUCCESS"
+                  or receipt.get("risk") not in {"LOW", "MEDIUM"}
               ):
                   raise ValueError("verification_receipt_identity_invalid")
+              if (
+                  diff_scan.get("schema_version") != 1
+                  or diff_scan.get("scanner") != "rea-readonly-diff"
+                  or diff_scan.get("complete") is not True
+                  or diff_scan.get("status") not in {"PASS", "FINDINGS"}
+                  or diff_scan.get("base_sha") != source_sha
+                  or diff_scan.get("target_sha") != candidate_sha
+                  or not isinstance(diff_scan.get("diff_sha256"), str)
+                  or not re.fullmatch(r"[0-9a-f]{64}", diff_scan["diff_sha256"])
+                  or receipt.get("rea_diff_sha256") != diff_scan.get("diff_sha256")
+                  or diff_scan.get("risk") != receipt.get("risk")
+                  or type(diff_scan.get("findings_count")) is not int
+                  or diff_scan.get("findings_count") < 0
+                  or diff_scan.get("findings_count") != len(diff_scan.get("findings", []))
+              ):
+                  raise ValueError("independent_diff_scan_identity_invalid")
+              if diff_scan.get("status") != "PASS" or diff_scan.get("findings_count") != 0:
+                  raise ValueError("independent_diff_scan_has_findings")
               if (
                   row.get("base_sha") != source_sha
                   or row.get("produced_sha") != candidate_sha
@@ -186,28 +212,43 @@ jobs:
               )):
                   raise ValueError("verification_authority_violation")
 
+              run_nonce = row.get("run_nonce")
+              if not isinstance(run_nonce, str) or not re.fullmatch(r"[0-9a-f]{32}", run_nonce):
+                  raise ValueError("candidate_run_nonce_invalid")
               result.update({
                   "source_run_id": source_run_id,
+                  "source_run_attempt": source_run.get("run_attempt"),
                   "task_id": row.get("task_id"),
+                  "base_sha": source_sha,
+                  "produced_sha": candidate_sha,
+                  "run_nonce": run_nonce,
                   "candidate_sha": candidate_sha,
                   "verification_run_id": verify_run_id,
+                  "verification_run_attempt": verify_run.get("run_attempt"),
                   "test_outcome": receipt.get("test_outcome", "UNKNOWN"),
                   "risk": receipt.get("risk", "UNKNOWN"),
+                  "diff_sha256": diff_scan["diff_sha256"],
+                  "diff_scan_sha256": hashlib.sha256(
+                      json.dumps(diff_scan, sort_keys=True, separators=(",", ":")).encode()
+                  ).hexdigest(),
                   "candidate_evidence_sha256": hashlib.sha256(
                       row_artifact.encode("utf-8")
                   ).hexdigest(),
                   "receipt_sha256": hashlib.sha256(
                       json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode()
                   ).hexdigest(),
+                  "execution_authorized": False,
+                  "patch_authorized": False,
+                  "hold_clear_authorized": False,
+                  "merge_deploy_authorized": False,
               })
-              # Passing tests do not establish low risk. The current receipt
-              # deliberately reports UNKNOWN, so promotion remains blocked.
-              if receipt.get("test_outcome") == "SUCCESS" and receipt.get("risk") in {"LOW", "MEDIUM"}:
-                  result.update(gate="REVIEW_REQUIRED", reason_code="independent_tests_pass_risk_requires_rea")
-              elif receipt.get("test_outcome") != "SUCCESS":
-                  result.update(gate="BLOCKED", reason_code="independent_tests_not_passed")
-              else:
-                  result.update(gate="HOLD", reason_code="risk_unknown_no_promotion")
+              # A clean deterministic diff scan is evidence for human review only.
+              # It does not prove the original Recovery AI / Control Tower gates,
+              # identify a durable Orca lease, clear HOLD, or authorize completion.
+              result.update(
+                  gate="REVIEW_REQUIRED",
+                  reason_code="independent_diff_scan_passed_human_review_required",
+              )
           except Exception as exc:
               # Emit only a bounded reason code, never tokens, paths, or raw API errors.
               if result["reason_code"] == "verification_evidence_unavailable":
