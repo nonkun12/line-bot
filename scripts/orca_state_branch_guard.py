@@ -1,4 +1,10 @@
-"""Fail-closed guard requiring GitHub protection on Orca's durable state branch."""
+"""Fail-closed guard requiring GitHub protection on Orca's durable state branch.
+
+Use the branch metadata endpoint: its protected field covers branch
+protection and active rulesets, and is readable with Contents: read. The
+separate /protection endpoint requires Administration: read, which the
+workflow GITHUB_TOKEN cannot grant.
+"""
 from __future__ import annotations
 
 import json
