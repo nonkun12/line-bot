@@ -15,6 +15,32 @@ WORKFLOW_ID = 447966139
 MAX_ARTIFACT_BYTES = 1_000_000
 
 
+class _SafeArtifactRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follow HTTPS artifact redirects without forwarding GitHub credentials."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        source = urllib.parse.urlsplit(req.full_url)
+        target = urllib.parse.urlsplit(newurl)
+        if target.scheme != "https" or not target.hostname:
+            return None
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is None:
+            return None
+        if (source.hostname or "").lower() != target.hostname.lower():
+            for header_map in (redirected.headers, redirected.unredirected_hdrs):
+                for key in list(header_map):
+                    if key.lower() == "authorization":
+                        del header_map[key]
+        return redirected
+
+
+def _open_artifact_download(request, timeout):
+    # GitHub's artifact API redirects to short-lived HTTPS object storage.
+    # Never forward the GitHub bearer token to that different host.
+    opener = urllib.request.build_opener(_SafeArtifactRedirectHandler())
+    return opener.open(request, timeout=timeout)
+
+
 class BudgetEvidenceError(ValueError):
     """Budget evidence is absent, stale, unsafe, or does not match this run."""
 
@@ -59,7 +85,8 @@ def _get_zip(url: str, token: str, opener: Callable) -> bytes:
         method="GET",
     )
     try:
-        with opener(request, timeout=30) as response:
+        download_opener = _open_artifact_download if opener is urllib.request.urlopen else opener
+        with download_opener(request, timeout=30) as response:
             raw = response.read(MAX_ARTIFACT_BYTES + 1)
     except urllib.error.HTTPError as exc:
         # Keep diagnostics actionable without exposing response bodies, signed
