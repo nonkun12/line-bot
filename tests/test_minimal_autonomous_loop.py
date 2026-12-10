@@ -1370,14 +1370,17 @@ def test_orchestrator_gates_successful_loop_on_exact_evidence(monkeypatch, tmp_p
         },
     )
 
-    # A verified NO_CHANGE is recorded, but it is not a successful Loop
-    # cycle and must never authorize continuation.
-    assert loop.main() == 1
+    # Verified NO_CHANGE is reported as a clean terminal outcome. It is not
+    # counted as a completed task and must not be rewritten as a Recovery AI failure.
+    assert loop.main() == 0
     rows = [json.loads(line) for line in results.read_text(encoding="utf-8").splitlines()]
     assert len(rows) == 1
+    assert rows[0]["status"] == "NO_CHANGE"
+    assert rows[0]["failure_reason"] == "no_change"
     assert rows[0]["rea"] == rea
     assert rows[0]["recovery_ai"]["evidence"] == recovery_evidence
-    assert rows[0]["control_tower"]["orchestration"]["reason_code"] == "recovery_action_missing_or_unknown"
+    assert rows[0]["control_tower"]["orchestration"]["reason_code"] == "verified_no_change"
+    assert rows[0]["control_tower"]["orchestration"]["next_action"] == "REPORT_NO_CHANGE"
     assert rows[0]["control_tower"]["orchestration"]["allow_continue"] is False
 
 
