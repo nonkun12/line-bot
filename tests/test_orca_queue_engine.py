@@ -170,6 +170,9 @@ class OrcaQueueEngineTests(unittest.TestCase):
         task = pending["tasks"][0]
         self.assertEqual(task["status"], "review_pending")
         self.assertEqual(task["review_evidence"]["status"], "VERIFIED_PENDING_REVIEW")
+        self.assertRegex(task["review_evidence"]["lease_id"], r"^[0-9a-f]{64}$")
+        self.assertEqual(task["review_evidence"]["lease_owner"], "worker")
+        self.assertEqual(task["review_evidence"]["lease_run_id"], "run-1")
         self.assertTrue(task["review_evidence"]["human_review_required"])
         self.assertFalse(task["review_evidence"]["completion_authorized"])
         self.assertIsNone(pending["active_lease"])
