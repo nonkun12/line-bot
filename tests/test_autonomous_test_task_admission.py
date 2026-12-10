@@ -247,3 +247,22 @@ def test_reviewed_reentry_fails_closed_when_review_or_resume_evidence_is_invalid
         assert result["report"]["status"] == "POLICY_SKIPPED"
         assert result["queue"]["tasks"] == []
         assert catalog["tasks"] == []
+
+
+def test_global_security_hold_blocks_all_ephemeral_candidate_admission(tmp_path):
+    report, queue, catalog, state, _, _ = _inputs(tmp_path)
+    state["recovery_ai"]["tasks"]["security-incident"] = {
+        "held": True,
+        "resume_requires_review": False,
+        "hold_category": "security_violation",
+        "last_category": "security_violation",
+    }
+
+    result = build_policy_admission(report, queue, catalog, state, tmp_path)
+
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["reason"] == "recovery_global_security_hold"
+    assert result["queue"]["tasks"] == []
+    assert result["catalog"]["tasks"] == []
+    assert result["report"]["held_tasks_resumed"] is False
+    assert state["recovery_ai"]["tasks"]["security-incident"]["held"] is True
