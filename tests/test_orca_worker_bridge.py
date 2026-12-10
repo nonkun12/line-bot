@@ -42,26 +42,64 @@ class MemoryStore:
         return self.sha
 
 
-def valid_receipt(task_id="catalog-task-001"):
-    result = {
+def valid_result(task_id="catalog-task-001"):
+    run_nonce = "d" * 32
+    return {
         "task_id": task_id,
         "status": "PASS",
         "exit_code": 0,
         "base_sha": BASE_SHA,
         "produced_sha": PRODUCED_SHA,
-        "run_nonce": "d" * 32,
-        "recovery_ai": {"recorded": True},
-        "control_tower": {"orchestration": {"allow_continue": True}},
+        "run_nonce": run_nonce,
+        "recovery_ai": {
+            "recorded": True,
+            "verified": True,
+            "status": "PASS",
+            "evidence": {
+                "task_id": task_id,
+                "base_sha": BASE_SHA,
+                "produced_sha": PRODUCED_SHA,
+                "run_nonce": run_nonce,
+            },
+        },
+        "control_tower": {
+            "recorded": True,
+            "orchestration": {
+                "phase": "REPORT",
+                "next_action": "REPORT_VERIFIED_SUCCESS",
+                "reason_code": "verified_success",
+                "allow_continue": True,
+                "task_id": task_id,
+                "repair_executed": False,
+            },
+        },
+        "rea": {
+            "gate": "PASS",
+            "mode": "OBSERVE_ONLY",
+            "target_sha": BASE_SHA,
+            "scanner_status": "PASS",
+            "finding_count": 0,
+            "critical_count": 0,
+            "blocking_count": 0,
+            "findings_truncated": False,
+            "findings": [],
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "merge_deploy_authorized": False,
+        },
         "rea_artifact": {"status": "PASS"},
     }
+
+
+def valid_receipt(task_id="catalog-task-001"):
     return {
         "task_id": task_id,
         "base_sha": BASE_SHA,
         "instruction_sha256": DIGEST,
         "allowed_paths": ["tests/test_example.py"],
-        "result": result,
+        "result": valid_result(task_id),
     }
-
 
 def setup_bridge(worker):
     store = MemoryStore()
@@ -112,9 +150,7 @@ def test_resolve_claimed_instruction_binds_exact_catalog_text_and_paths():
     ) == (INSTRUCTION, ["tests/test_example.py"])
 
 
-def test_bridge_completes_only_after_identity_bound_rea_receipt(monkeypatch):
-    from scripts import rea_control_tower_adapter
-    monkeypatch.setattr(rea_control_tower_adapter, "publish_row_has_valid_gates", lambda *_args, **_kwargs: True)
+def test_bridge_completes_only_after_identity_bound_rea_receipt():
     seen = []
     store, _, bridge, catalog = setup_bridge(
         lambda instruction, paths: seen.append((instruction, paths)) or valid_receipt()
@@ -141,9 +177,7 @@ def test_bridge_rejects_boolean_success_without_receipt(monkeypatch):
     assert store.state["active_lease"] is None
 
 
-def test_bridge_rejects_receipt_identity_substitution(monkeypatch):
-    from scripts import rea_control_tower_adapter
-    monkeypatch.setattr(rea_control_tower_adapter, "publish_row_has_valid_gates", lambda *_args, **_kwargs: True)
+def test_bridge_rejects_receipt_identity_substitution():
     store, _, bridge, catalog = setup_bridge(lambda *_: valid_receipt("other-task"))
     with pytest.raises(OrcaWorkerBridgeError, match="worker_receipt_identity_mismatch"):
         bridge.run_one(
@@ -154,9 +188,7 @@ def test_bridge_rejects_receipt_identity_substitution(monkeypatch):
     assert store.state["active_lease"] is None
 
 
-def test_bridge_rejects_missing_rea_evidence_and_fails_closed(monkeypatch):
-    from scripts import rea_control_tower_adapter
-    monkeypatch.setattr(rea_control_tower_adapter, "publish_row_has_valid_gates", lambda *_args, **_kwargs: True)
+def test_bridge_rejects_missing_rea_evidence_and_fails_closed():
     receipt = valid_receipt()
     receipt["result"]["rea_artifact"] = {"status": "BLOCKED"}
     store, _, bridge, catalog = setup_bridge(lambda *_: receipt)
@@ -214,14 +246,9 @@ def test_bridge_rejects_catalog_path_scope_expansion():
 
 def test_orca_claim_hands_exact_task_to_goal_runtime_and_completes_from_its_row(tmp_path, monkeypatch):
     import json
-    from scripts import rea_control_tower_adapter
     from scripts.orca_goal_runtime_adapter import GoalRuntimeWorker
     from scripts.orca_worker_bridge import OrcaWorkerBridge
 
-    monkeypatch.setattr(
-        rea_control_tower_adapter, "publish_row_has_valid_gates",
-        lambda *_args, **_kwargs: True,
-    )
     for key in (
         "AUTONOMOUS_LOOP_EXECUTION_ENABLED",
         "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY",
@@ -262,9 +289,7 @@ def test_orca_claim_hands_exact_task_to_goal_runtime_and_completes_from_its_row(
 
     state_path = tmp_path / "autonomous-state.json"
     state_path.write_text(json.dumps({"completed": []}), encoding="utf-8")
-    result_row = valid_receipt()["result"]
-    result_row["rea"] = {"gate": "PASS", "target_sha": BASE_SHA}
-    result_row["rea_artifact"] = {"status": "PASS"}
+    result_row = valid_result()
 
     def real_goal_runtime_entrypoint(args):
         # Test the existing Goal Runtime entrypoint contract without executing code.
