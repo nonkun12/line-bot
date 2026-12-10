@@ -61,8 +61,20 @@ def _get_zip(url: str, token: str, opener: Callable) -> bytes:
     try:
         with opener(request, timeout=30) as response:
             raw = response.read(MAX_ARTIFACT_BYTES + 1)
-    except Exception:
-        raise BudgetEvidenceError("budget_artifact_download_failed") from None
+    except urllib.error.HTTPError as exc:
+        # Keep diagnostics actionable without exposing response bodies, signed
+        # redirect URLs, or credentials in the observer's public job log.
+        raise BudgetEvidenceError(f"budget_artifact_download_http_{exc.code}") from None
+    except urllib.error.URLError as exc:
+        reason = exc.reason
+        reason_type = type(reason).__name__
+        raise BudgetEvidenceError(
+            f"budget_artifact_download_transport_{reason_type}"
+        ) from None
+    except Exception as exc:
+        raise BudgetEvidenceError(
+            f"budget_artifact_download_transport_{type(exc).__name__}"
+        ) from None
     if len(raw) > MAX_ARTIFACT_BYTES:
         raise BudgetEvidenceError("budget_artifact_too_large")
     return raw
