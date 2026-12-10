@@ -70,6 +70,9 @@ def validate_state(state: Any) -> dict:
         approval_id = task.get("approval_id")
         if not isinstance(approval_id, str) or not approval_id:
             raise QueueTransitionError("queue_task_approval_invalid")
+        approval = task.get("approval")
+        if not isinstance(approval, dict) or approval.get("approval_id") != approval_id:
+            raise QueueTransitionError("queue_task_signed_approval_missing")
         instruction_sha256 = task.get("instruction_sha256")
         if (not isinstance(instruction_sha256, str) or len(instruction_sha256) != 64
                 or any(char not in "0123456789abcdef" for char in instruction_sha256)):
@@ -160,6 +163,7 @@ def enqueue(
         "attempts": 0,
         "max_attempts": max_attempts,
         "approval_id": approval_id,
+        "approval": copy.deepcopy(approval),
         "base_sha": base_sha,
         "allowed_paths": list(paths),
         "instruction_sha256": instruction_sha256,
@@ -178,6 +182,7 @@ def claim(
     owner: str,
     run_id: str,
     lease_seconds: int = 300,
+    approval_verifier: Callable[[dict, dict], bool] | None = None,
     now: datetime | None = None,
 ) -> tuple[dict, dict]:
     current = _now(now)
@@ -191,6 +196,23 @@ def claim(
     task = next((item for item in result["tasks"] if item["status"] == "queued"), None)
     if task is None:
         raise QueueTransitionError("queue_empty")
+    if not callable(approval_verifier):
+        raise QueueTransitionError("claim_approval_verifier_required")
+    approval = task.get("approval")
+    verification_task = {
+        "task_id": task.get("task_id"),
+        "base_sha": task.get("base_sha"),
+        "allowed_paths": task.get("allowed_paths"),
+        "instruction_sha256": task.get("instruction_sha256"),
+    }
+    try:
+        verified = approval_verifier(approval, verification_task)
+    except Exception:
+        raise QueueTransitionError("claim_approval_verification_failed") from None
+    if verified is not True:
+        raise QueueTransitionError("claim_approval_verification_failed")
+    if approval.get("approval_id") != task.get("approval_id"):
+        raise QueueTransitionError("claim_approval_identity_mismatch")
     task["status"] = "claimed"
     task["attempts"] += 1
     task["updated_at"] = _iso(current)
