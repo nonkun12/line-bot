@@ -56,7 +56,8 @@
     "catalog-exhaustion-analyzer-cli-test-20261102",
     "queue-progress-rejects-whitespace-only-task-id-20261204",
     "review-coverage-gap-ebd1f95c95",
-    "review-coverage-gap-789bcd61f5"
+    "review-coverage-gap-789bcd61f5",
+    "review-coverage-gap-34fe184134"
   ],
   "goal_autopilot": {
     "acceptance_criteria": [
