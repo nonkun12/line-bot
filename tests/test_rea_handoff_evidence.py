@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+import copy
+import unittest
+
+from scripts.rea_handoff_evidence import (
+    validate_candidate_row_identity,
+    validate_independent_diff_evidence,
+)
+
+
+class ReaHandoffEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.base = "a" * 40
+        self.target = "b" * 40
+        self.run = {"id": 42, "run_attempt": 2}
+        self.receipt = {
+            "schema_version": 2, "run_id": 42, "run_attempt": 2,
+            "verified_sha": self.target, "base_sha": self.base,
+            "identity_outcome": "SUCCESS", "test_outcome": "SUCCESS",
+            "risk": "LOW", "rea_diff_sha256": "c" * 64,
+            "execution_authorized": False, "patch_authorized": False,
+            "hold_clear_authorized": False, "merge_deploy_authorized": False,
+        }
+        self.scan = {
+            "schema_version": 1, "scanner": "rea-readonly-diff",
+            "complete": True, "status": "PASS", "base_sha": self.base,
+            "target_sha": self.target, "diff_sha256": "c" * 64,
+            "risk": "LOW", "findings_count": 0, "findings": [],
+            "capabilities": {
+                "read_only": True, "executes_project_code": False,
+                "runs_tests": False, "network_access": False,
+                "patches_tasks_hold_merge_deploy": False,
+            },
+        }
+
+    def validate(self, receipt=None, scan=None, run=None):
+        return validate_independent_diff_evidence(
+            receipt or self.receipt, scan or self.scan, run or self.run,
+            expected_run_id=42, expected_base_sha=self.base,
+            expected_target_sha=self.target,
+        )
+
+    def test_accepts_full_sha_bound_scan_and_returns_digest(self):
+        self.assertEqual(len(self.validate()), 64)
+
+    def test_rejects_wrong_run_attempt_or_sha(self):
+        for field, value in (
+            ("run_attempt", 1), ("verified_sha", self.base),
+            ("base_sha", self.target), ("rea_diff_sha256", "d" * 64),
+        ):
+            receipt = copy.deepcopy(self.receipt)
+            receipt[field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.validate(receipt=receipt)
+
+    def test_rejects_incomplete_findings_and_unsafe_capabilities(self):
+        for field, value in (
+            ("complete", False), ("status", "FINDINGS"),
+            ("findings", [{"severity": "LOW"}]), ("findings_count", 1),
+            ("target_sha", self.base),
+        ):
+            scan = copy.deepcopy(self.scan)
+            scan[field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.validate(scan=scan)
+        scan = copy.deepcopy(self.scan)
+        scan["capabilities"]["executes_project_code"] = True
+        with self.assertRaisesRegex(ValueError, "capabilities"):
+            self.validate(scan=scan)
+
+    def test_rejects_any_authority_flag_not_explicitly_false(self):
+        for field in ("execution_authorized", "patch_authorized", "hold_clear_authorized", "merge_deploy_authorized"):
+            receipt = copy.deepcopy(self.receipt)
+            receipt[field] = True
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.validate(receipt=receipt)
+
+    def test_candidate_row_requires_task_sha_nonce_and_expected_hold(self):
+        row = {
+            "task_id": "task-1", "base_sha": self.base,
+            "produced_sha": self.target, "run_nonce": "d" * 32,
+            "failure_reason": "rea_artifact_hold",
+            "rea_artifact": {"reason_code": "verification_incomplete"},
+        }
+        self.assertEqual(validate_candidate_row_identity(
+            row, expected_base_sha=self.base, expected_target_sha=self.target,
+        ), "d" * 32)
+        row["run_nonce"] = "invalid"
+        with self.assertRaises(ValueError):
+            validate_candidate_row_identity(
+                row, expected_base_sha=self.base, expected_target_sha=self.target,
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
