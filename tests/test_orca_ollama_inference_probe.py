@@ -15,7 +15,7 @@ def test_run_probe_requires_real_model_and_completed_response(monkeypatch):
         if url.endswith("/api/tags"):
             return {"models": [{
                 "name": probe.MODEL,
-                "digest": "sha256:" + "a" * 64,
+                "digest": "a" * 64,
             }]}
         return {
             "model": probe.MODEL,
@@ -32,7 +32,7 @@ def test_run_probe_requires_real_model_and_completed_response(monkeypatch):
     )
     assert result["schema"] == probe.SCHEMA
     assert result["local_inference_verified"] is True
-    assert result["model_digest"] == "sha256:" + "a" * 64
+    assert result["model_digest"] == "a" * 64
     assert result["response_sha256"] == hashlib.sha256(
         b"ORCA_LOCAL_INFERENCE_OK"
     ).hexdigest()
@@ -95,7 +95,7 @@ def test_run_probe_rejects_incomplete_inference(monkeypatch):
         if url.endswith("/api/tags"):
             return {"models": [{
                 "name": probe.MODEL,
-                "digest": "sha256:" + "a" * 64,
+                "digest": "a" * 64,
             }]}
         return {"model": probe.MODEL, "done": False, "message": {"content": "partial"}}
 
