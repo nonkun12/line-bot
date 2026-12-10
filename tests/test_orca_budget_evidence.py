@@ -59,6 +59,43 @@ def artifact_record(**overrides):
     return value
 
 
+class ArtifactRedirectBoundaryTests(unittest.TestCase):
+    def test_strips_authorization_on_cross_host_https_redirect(self):
+        from scripts.orca_budget_evidence import _SafeArtifactRedirectHandler
+
+        request = urllib.request.Request(
+            "https://api.github.com/repos/nonkun12/line-bot/actions/artifacts/1/zip",
+            headers={"Authorization": "Bearer secret"},
+        )
+        redirected = _SafeArtifactRedirectHandler().redirect_request(
+            request, None, 302, "Found", {}, "https://artifact-storage.example/signed.zip"
+        )
+        self.assertNotIn("Authorization", redirected.headers)
+        self.assertNotIn("Authorization", redirected.unredirected_hdrs)
+
+    def test_preserves_authorization_for_same_host_redirect(self):
+        from scripts.orca_budget_evidence import _SafeArtifactRedirectHandler
+
+        request = urllib.request.Request(
+            "https://api.github.com/repos/nonkun12/line-bot/actions/artifacts/1/zip",
+            headers={"Authorization": "Bearer secret"},
+        )
+        redirected = _SafeArtifactRedirectHandler().redirect_request(
+            request, None, 302, "Found", {},
+            "https://api.github.com/repos/nonkun12/line-bot/actions/artifacts/1/zip?download=1",
+        )
+        self.assertEqual(redirected.headers.get("Authorization"), "Bearer secret")
+
+    def test_rejects_insecure_artifact_redirect(self):
+        from scripts.orca_budget_evidence import _SafeArtifactRedirectHandler
+
+        request = urllib.request.Request("https://api.github.com/artifact", headers={"Authorization": "Bearer secret"})
+        redirected = _SafeArtifactRedirectHandler().redirect_request(
+            request, None, 302, "Found", {}, "http://artifact-storage.example/file.zip"
+        )
+        self.assertIsNone(redirected)
+
+
 class BudgetEvidenceTests(unittest.TestCase):
     def load(self, responses):
         calls = []
