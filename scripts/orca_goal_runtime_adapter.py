@@ -16,6 +16,7 @@ from typing import Any, Callable
 from unittest.mock import patch
 
 from scripts.orca_budget_attestation import BudgetAttestationError, validate_attestation
+from scripts.orca_state_branch_guard import require_protected_branch
 
 
 class GoalRuntimeAdapterError(RuntimeError):
@@ -276,6 +277,11 @@ def main() -> int:
             raise GoalRuntimeAdapterError("github_runtime_identity_missing")
         if len(base_sha) != 40 or any(ch not in "0123456789abcdef" for ch in base_sha):
             raise GoalRuntimeAdapterError("github_base_sha_invalid")
+        require_protected_branch(
+            repository=repository,
+            branch=os.environ.get("ORCA_STATE_BRANCH", "orca-state"),
+            token=token,
+        )
         try:
             public_keys = json.loads(raw_keys)
         except (TypeError, ValueError):
