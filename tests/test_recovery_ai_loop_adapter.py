@@ -65,7 +65,7 @@ def test_success_without_current_run_identity_is_held(tmp_path):
     assert RecoveryStore(path).task_status("task-a")["consecutive_failures"] == 1
 
 
-def test_verified_no_change_is_success_not_a_failure(tmp_path):
+def test_verified_no_change_does_not_reset_failure_streak(tmp_path):
     path = tmp_path / "recovery.json"
     store = RecoveryStore(path)
     store.record_failure("task-a", "timeout")
@@ -73,11 +73,28 @@ def test_verified_no_change_is_success_not_a_failure(tmp_path):
         "task_id": "task-a", "status": "NO_CHANGE", "exit_code": 0, "failure_reason": "no_change",
         "base_sha": "a" * 40, "produced_sha": "a" * 40, "run_nonce": "b" * 32
     })
-    # RAG advisory metadata may be added without changing the stable outcome contract.
+    # NO_CHANGE is reported with exact identity but is not persisted as success.
     assert result["recorded"] is True
     assert result["status"] == "NO_CHANGE"
     assert result["verified"] is True
-    assert store.task_status("task-a")["consecutive_failures"] == 0
+    assert result["state_updated"] is False
+    assert store.task_status("task-a")["consecutive_failures"] == 1
+
+
+def test_verified_no_change_preserves_existing_hold(tmp_path):
+    path = tmp_path / "recovery.json"
+    store = RecoveryStore(path)
+    store.record_failure("task-a", "security_violation")
+    before = store.task_status("task-a")
+    result = record_loop_outcome(path, {
+        "task_id": "task-a", "status": "NO_CHANGE", "exit_code": 0, "failure_reason": "no_change",
+        "base_sha": "a" * 40, "produced_sha": "a" * 40, "run_nonce": "b" * 32
+    })
+    after = store.task_status("task-a")
+    assert result["status"] == "NO_CHANGE"
+    assert result["state_updated"] is False
+    assert after == before
+    assert after["held"] is True
 
 
 def test_state_write_failure_fails_closed_and_preserves_previous_state(tmp_path, monkeypatch):
