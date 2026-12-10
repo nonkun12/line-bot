@@ -23,6 +23,8 @@ jobs:
     env:
       GITHUB_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
+      GITHUB_SHA: ${{ github.sha }}
+      PYTHONPATH: ${{ github.workspace }}
       ORCA_STATE_BRANCH: orca-state
       ORCA_STATE_PATH: state/queue.json
     steps:
