@@ -129,7 +129,7 @@ def test_rea_handoff_ignores_push_runs_and_accepts_only_bound_active_loop_source
     validator = (ROOT / "scripts" / "rea_handoff_evidence.py").read_text(encoding="utf-8")
     assert 'receipt.get("schema_version") != 2' in validator
     assert 'diff_scan.get("status") != "PASS"' in validator
-    assert 'diff_scan.get("findings_count") != 0' in validator
+    assert 'finding_count != 0' in validator
     assert 'verification_run.get("run_attempt")' in validator
     assert 'patches_tasks_hold_merge_deploy' in validator
 
