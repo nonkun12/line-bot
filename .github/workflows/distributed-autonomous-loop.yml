@@ -315,7 +315,7 @@ jobs:
           set -euo pipefail
           # Same GitHub-native, pinned-commit observer used by the V3 scheduler.
           # Observation is informational only; it never authorizes or gates execution.
-          python scripts/orca_github_phase1_observer.py | tee /tmp/orca-loop-observation.json
+          PYTHONPATH=. python scripts/orca_github_phase1_observer.py | tee /tmp/orca-loop-observation.json
 
       - name: Validate requested task limit
         env:
