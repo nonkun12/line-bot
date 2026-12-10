@@ -588,3 +588,35 @@ def test_goal_resume_cannot_bypass_recovery_ai_hold(tmp_path, monkeypatch):
     row = json.loads(results.read_text(encoding="utf-8").splitlines()[-1])
     assert row["status"] == "BLOCKED"
     assert row["failure_reason"] == "goal_bridge_recovery_hold_requires_explicit_review"
+
+
+def test_verified_no_change_is_terminal_and_does_not_complete_goal_task(tmp_path, monkeypatch):
+    queue, catalog, state, results, stop = _inputs(tmp_path)
+    monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_QUEUE", str(queue))
+    monkeypatch.setattr(bridge, "ROOT", tmp_path)
+    monkeypatch.setattr(
+        bridge, "_valid_success",
+        lambda row, task_id: row.get("task_id") == task_id and row.get("status") == "NO_CHANGE",
+    )
+
+    def fake_run(command, *, cwd, env, check):
+        row = {
+            "task_id": "approved-test-task", "status": "NO_CHANGE", "exit_code": 0,
+            "base_sha": "a" * 40, "produced_sha": "a" * 40, "run_nonce": "d" * 32,
+        }
+        results.write_text(json.dumps(row) + "\n", encoding="utf-8")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(bridge.subprocess, "run", fake_run)
+    goal_output = tmp_path / "goal-pending.json"
+    args = SimpleNamespace(
+        catalog=catalog, state=state, results=results, stop_file=stop,
+        goal_state_output=goal_output, max_tasks=1,
+    )
+
+    assert bridge.run(args) == 0
+    saved = json.loads(state.read_text(encoding="utf-8"))
+    goal = json.loads(goal_output.read_text(encoding="utf-8"))
+    assert saved["completed"] == []
+    assert goal["tasks"][0]["status"] == "PENDING"
+    assert goal["acceptance_criteria"][0]["verified"] is False

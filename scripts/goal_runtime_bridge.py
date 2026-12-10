@@ -129,7 +129,18 @@ def _valid_success(row: dict[str, Any], task_id: str) -> bool:
     rea_artifact = row.get("rea_artifact")
     if not isinstance(recovery, dict) or recovery.get("recorded") is not True:
         return False
-    if not isinstance(orchestration, dict) or orchestration.get("allow_continue") is not True:
+    if not isinstance(orchestration, dict):
+        return False
+    if row.get("status") == "PASS":
+        if orchestration.get("allow_continue") is not True:
+            return False
+    elif not (
+        orchestration.get("phase") == "REPORT"
+        and orchestration.get("next_action") == "REPORT_NO_CHANGE"
+        and orchestration.get("reason_code") == "verified_no_change"
+        and orchestration.get("allow_continue") is False
+        and row.get("produced_sha") == row.get("base_sha")
+    ):
         return False
     if not isinstance(rea_artifact, dict) or rea_artifact.get("status") not in {"PASS", "NO_CHANGE"}:
         return False
@@ -554,6 +565,16 @@ def run(args: argparse.Namespace) -> int:
                 # A provisional REA candidate is not a completed Goal task.
                 # Return the run-local claim to PENDING while the workflow
                 # performs the exact verifier handoff and guarded finalization.
+                _reconcile_claimed_tasks(store, claimed_this_run, goal_output)
+                return 0
+            if (
+                row is not None
+                and child.returncode == 0
+                and row.get("status") == "NO_CHANGE"
+                and _valid_success(row, selected["task_id"])
+            ):
+                # NO_CHANGE is a clean terminal observation: keep the approved
+                # task pending, do not count completion, and do not continue.
                 _reconcile_claimed_tasks(store, claimed_this_run, goal_output)
                 return 0
             if row is not None and child.returncode == 0 and _valid_success(row, selected["task_id"]):
