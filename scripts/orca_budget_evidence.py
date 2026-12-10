@@ -115,7 +115,8 @@ def load_latest_budget_evidence(
         and item.get("expired") is False
         and isinstance(item.get("id"), int)
         and isinstance(item.get("archive_download_url"), str)
-        and item.get("workflow_run", {}).get("head_sha") == expected_sha
+        and isinstance(item.get("workflow_run"), dict)
+        and item["workflow_run"].get("head_sha") == expected_sha
     ]
     if len(matches) != 1:
         raise BudgetEvidenceError("budget_artifact_missing_or_ambiguous")
