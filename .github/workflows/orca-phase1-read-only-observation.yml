@@ -5,6 +5,10 @@ on:
   schedule:
     - cron: '*/30 * * * *'
   workflow_dispatch:
+  workflow_run:
+    workflows: [Orca Local Model Budget Attestation]
+    types: [completed]
+    branches: [main]
 
 permissions:
   actions: read
