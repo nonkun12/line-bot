@@ -38,6 +38,7 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
+          import base64
           import hashlib
           import io
           import json
@@ -50,6 +51,7 @@ jobs:
           from scripts.rea_handoff_evidence import (
               validate_candidate_row_identity,
               validate_independent_diff_evidence,
+              validate_orca_lease_binding,
           )
 
           repo = os.environ["REPOSITORY"]
@@ -193,7 +195,8 @@ jobs:
                   expected_base_sha=source_sha,
                   expected_target_sha=candidate_sha,
               )
-              if type(source_run.get("run_attempt")) is not int or source_run["run_attempt"] <= 0:
+              source_attempt = source_run.get("run_attempt")
+              if type(source_attempt) is not int or source_attempt <= 0:
                   raise ValueError("source_run_attempt_invalid")
               if (
                   row.get("base_sha") != source_sha
@@ -202,6 +205,27 @@ jobs:
                   or row.get("rea_artifact", {}).get("reason_code") != "verification_incomplete"
               ):
                   raise ValueError("candidate_evidence_sha_or_state_mismatch")
+
+              # Never report a lease-bound review state from artifact identity
+              # alone. Read the protected durable queue and compare its live
+              # active lease to the lease identity embedded in the candidate.
+              state_branch = api(
+                  f"https://api.github.com/repos/{repo}/branches/orca-state"
+              )
+              if state_branch.get("protected") is not True:
+                  raise ValueError("orca_state_branch_not_protected")
+              queue_payload = api(
+                  f"https://api.github.com/repos/{repo}/contents/state/queue.json?ref=orca-state"
+              )
+              if queue_payload.get("encoding") != "base64" or not isinstance(queue_payload.get("content"), str):
+                  raise ValueError("orca_state_queue_content_invalid")
+              queue_state = json.loads(base64.b64decode(queue_payload["content"], validate=True))
+              lease_row = {
+                  **row,
+                  "source_run_id": source_run_id,
+                  "source_run_attempt": source_attempt,
+              }
+              lease_binding = validate_orca_lease_binding(lease_row, queue_state)
               if any(receipt.get(key) is not False for key in (
                   "execution_authorized", "patch_authorized",
                   "hold_clear_authorized", "merge_deploy_authorized"
@@ -218,6 +242,7 @@ jobs:
                   "candidate_sha": candidate_sha,
                   "verification_run_id": verify_run_id,
                   "verification_run_attempt": verify_run.get("run_attempt"),
+                  "lease_binding": lease_binding,
                   "test_outcome": receipt.get("test_outcome", "UNKNOWN"),
                   "risk": receipt.get("risk", "UNKNOWN"),
                   "diff_sha256": diff_scan["diff_sha256"],
