@@ -99,7 +99,7 @@ def test_admit_task_rejects_duplicate_catalog_identity():
 
 def test_admission_entrypoint_integrates_real_signature_and_one_time_queue_persistence():
     import base64
-    from datetime import datetime, timezone
+    from datetime import datetime, timedelta, timezone
 
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -109,7 +109,7 @@ def test_admission_entrypoint_integrates_real_signature_and_one_time_queue_persi
     )
     from scripts.orca_queue_runtime import OrcaQueueRuntime
 
-    now = datetime(2026, 12, 10, 7, 30, tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc)
     private_key = Ed25519PrivateKey.generate()
     public_key = private_key.public_key().public_bytes(
         encoding=serialization.Encoding.Raw,
@@ -146,8 +146,8 @@ def test_admission_entrypoint_integrates_real_signature_and_one_time_queue_persi
         "base_sha": task["base_sha"],
         "allowed_paths": task["allowed_paths"],
         "instruction_sha256": task["instruction_sha256"],
-        "issued_at": "2026-12-10T07:29:00Z",
-        "expires_at": "2026-12-10T07:45:00Z",
+        "issued_at": (now - timedelta(minutes=1)).isoformat(),
+        "expires_at": (now + timedelta(minutes=15)).isoformat(),
         "key_id": "admission-test",
     }
     approval["signature"] = base64.b64encode(
@@ -208,7 +208,7 @@ def test_admission_entrypoint_integrates_real_signature_and_one_time_queue_persi
 
 def test_admission_entrypoint_does_not_persist_a_tampered_signature():
     import base64
-    from datetime import datetime, timezone
+    from datetime import datetime, timedelta, timezone
 
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -218,7 +218,7 @@ def test_admission_entrypoint_does_not_persist_a_tampered_signature():
     )
     from scripts.orca_queue_runtime import OrcaQueueRuntime
 
-    now = datetime(2026, 12, 10, 7, 30, tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc)
     private_key = Ed25519PrivateKey.generate()
     public_key = private_key.public_key().public_bytes(
         encoding=serialization.Encoding.Raw,
@@ -250,8 +250,8 @@ def test_admission_entrypoint_does_not_persist_a_tampered_signature():
         "base_sha": task["base_sha"],
         "allowed_paths": task["allowed_paths"],
         "instruction_sha256": task["instruction_sha256"],
-        "issued_at": "2026-12-10T07:29:00Z",
-        "expires_at": "2026-12-10T07:45:00Z",
+        "issued_at": (now - timedelta(minutes=1)).isoformat(),
+        "expires_at": (now + timedelta(minutes=15)).isoformat(),
         "key_id": "admission-test",
     }
     approval["signature"] = base64.b64encode(
