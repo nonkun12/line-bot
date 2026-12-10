@@ -1872,7 +1872,7 @@ def main() -> int:
                     "repair_executed": False,
                 }
 
-        if result.get("status") in {"PASS", "NO_CHANGE"} and orchestration.get("allow_continue") is not True:
+        if result.get("status") == "PASS" and orchestration.get("allow_continue") is not True:
             # Keep durable Recovery AI aligned with the final fail-closed result.
             result["status"] = "FAIL"
             result["exit_code"] = 1
@@ -1925,6 +1925,19 @@ def main() -> int:
                 flush=True,
             )
             return 1
+
+        if (
+            result.get("status") == "NO_CHANGE"
+            and orchestration.get("next_action") == "REPORT_NO_CHANGE"
+            and orchestration.get("reason_code") == "verified_no_change"
+            and orchestration.get("allow_continue") is False
+        ):
+            # NO_CHANGE is an expected terminal observation, not a task failure.
+            # Return success to keep the workflow from converting it into a
+            # Recovery AI HOLD; it still does not mark the task completed or
+            # authorize another task in this cycle.
+            print(f"MINIMAL_LOOP=NO_CHANGE task={task['id']}", flush=True)
+            return 0
 
         if orchestration.get("allow_continue") is not True:
             print(
