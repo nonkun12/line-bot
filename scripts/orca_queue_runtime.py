@@ -35,7 +35,9 @@ class OrcaQueueRuntime:
         ref, state = self.store.load()
         changed, task = transition_claim(
             state, owner=owner, run_id=run_id,
-            lease_seconds=lease_seconds, now=now,
+            lease_seconds=lease_seconds,
+            approval_verifier=self.approval_verifier,
+            now=now,
         )
         commit_sha = self.store.commit(expected_ref_sha=ref, new_state=changed)
         return commit_sha, task

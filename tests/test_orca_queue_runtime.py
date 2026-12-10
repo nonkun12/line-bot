@@ -65,3 +65,60 @@ def test_runtime_fails_closed_when_store_revision_conflicts():
         assert "conflict" in str(exc)
     else:
         raise AssertionError("CAS conflict must stop admission")
+
+
+def test_runtime_rejects_tampered_signed_approval_at_claim_time():
+    import base64
+    from datetime import timedelta
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from scripts.orca_approval_verifier import build_ed25519_verifier, canonical_payload
+
+    now = datetime.now(timezone.utc)
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    keys = {"claim-test": base64.b64encode(public_key).decode("ascii")}
+    task = {
+        "task_id": "signed-task",
+        "base_sha": "b" * 40,
+        "allowed_paths": ["tests/test_orca_queue_engine.py"],
+        "instruction_sha256": "c" * 64,
+    }
+    approval = {
+        "schema_version": 1,
+        "approval_id": "signed-approval",
+        "task_id": task["task_id"],
+        "base_sha": task["base_sha"],
+        "allowed_paths": task["allowed_paths"],
+        "instruction_sha256": task["instruction_sha256"],
+        "issued_at": (now - timedelta(seconds=30)).isoformat().replace("+00:00", "Z"),
+        "expires_at": (now + timedelta(minutes=10)).isoformat().replace("+00:00", "Z"),
+        "key_id": "claim-test",
+    }
+    approval["signature"] = base64.b64encode(
+        private_key.sign(canonical_payload({**approval, "signature": ""}))
+    ).decode("ascii")
+
+    store = MemoryStore()
+    runtime = OrcaQueueRuntime(
+        store=store,
+        approval_verifier=build_ed25519_verifier(keys, clock=lambda: now),
+    )
+    runtime.admit(task, approval, now=now)
+    stored = store.state["tasks"][0]["approval"]
+    stored["signature"] = base64.b64encode(b"x" * 64).decode("ascii")
+
+    try:
+        runtime.claim(owner="worker", run_id="run-tampered", now=now)
+    except ValueError as exc:
+        assert "claim_approval_verification_failed" in str(exc)
+    else:
+        raise AssertionError("claim must reject a tampered persisted signature")
+
+    assert store.state["tasks"][0]["status"] == "queued"
+    assert store.state["active_lease"] is None
