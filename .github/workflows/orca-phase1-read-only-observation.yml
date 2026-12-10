@@ -7,6 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -17,12 +18,14 @@ jobs:
   observe:
     if: github.repository == 'nonkun12/line-bot'
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 4
     permissions:
+      actions: read
       contents: read
     env:
       GITHUB_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
+      GITHUB_SHA: ${{ github.sha }}
       ORCA_STATE_BRANCH: orca-state
       ORCA_STATE_PATH: state/queue.json
     steps:
