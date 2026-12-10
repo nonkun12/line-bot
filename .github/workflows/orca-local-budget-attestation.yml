@@ -39,24 +39,22 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
-      - name: Install Ollama on the standard public-repository runner
+      - name: Install Ollama from the official Linux bundle
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error https://ollama.com/install.sh | sh
-          # Persist the standard install locations for subsequent Actions steps.
-          echo "/usr/local/bin" >> "$GITHUB_PATH"
-          echo "/usr/bin" >> "$GITHUB_PATH"
-          for candidate in /usr/local/bin/ollama /usr/bin/ollama /bin/ollama; do
-            if [ -x "$candidate" ]; then
-              echo "OLLAMA_BIN=$candidate" >> "$GITHUB_ENV"
-              "$candidate" --version
-              exit 0
-            fi
-          done
-          echo "::error::ollama_binary_not_found_after_install"
-          ls -la /usr/local/bin /usr/bin 2>/dev/null | grep -i ollama || true
-          exit 1
+          # Install to /usr explicitly; do not depend on install.sh PATH-based
+          # directory selection on ephemeral GitHub-hosted runners.
+          if ! command -v zstd >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y zstd
+          fi
+          curl --fail --silent --show-error --location \
+            https://ollama.com/download/ollama-linux-amd64.tar.zst \
+            | sudo tar --zstd -xf - -C /usr
+          test -x /usr/bin/ollama
+          echo "OLLAMA_BIN=/usr/bin/ollama" >> "$GITHUB_ENV"
+          /usr/bin/ollama --version
 
       - name: Start local Ollama and verify real LFM inference
         id: inference
@@ -64,8 +62,6 @@ jobs:
         run: |
           set -euo pipefail
           test -x "$OLLAMA_BIN"
-          # The Linux installer may register/start a system service. Stop it
-          # before launching one explicitly so the port owner is deterministic.
           sudo systemctl stop ollama.service >/dev/null 2>&1 || true
           pkill -x ollama >/dev/null 2>&1 || true
           sleep 2
