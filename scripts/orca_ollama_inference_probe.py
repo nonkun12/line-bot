@@ -71,7 +71,7 @@ def run_probe(*, repository: str, run_id: str, run_attempt: str,
     if len(matches) != 1:
         raise ProbeError("approved_model_missing_or_ambiguous")
     digest = matches[0].get("digest")
-    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ProbeError("approved_model_digest_invalid")
 
     response = _json_request(endpoint.rstrip("/") + "/api/chat", {
