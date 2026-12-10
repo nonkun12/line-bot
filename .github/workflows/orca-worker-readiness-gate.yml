@@ -1,0 +1,87 @@
+name: Orca Worker Readiness Gate
+
+on:
+  workflow_dispatch:
+
+# This workflow is intentionally read-only. It never claims queue work,
+# consumes approvals, invokes Goal Runtime, applies patches, merges, or deploys.
+permissions:
+  contents: read
+
+concurrency:
+  group: orca-worker-readiness-gate
+  cancel-in-progress: false
+
+jobs:
+  readiness:
+    if: github.repository == 'nonkun12/line-bot' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      ORCA_STATE_BRANCH: orca-state
+      ORCA_WORKER_ENABLED: 'false'
+      AUTO_APPLY_PATCH: 'false'
+      AUTO_DEPLOY: 'false'
+    steps:
+      - name: Checkout trusted main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify durable state branch protection
+        id: protection
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from scripts.orca_state_branch_guard import (
+              OrcaStateBranchGuardError,
+              require_protected_branch,
+          )
+
+          try:
+              require_protected_branch(
+                  repository=os.environ["GITHUB_REPOSITORY"],
+                  branch=os.environ["ORCA_STATE_BRANCH"],
+                  token=os.environ["GITHUB_TOKEN"],
+              )
+          except OrcaStateBranchGuardError as exc:
+              result = {
+                  "status": "HOLD",
+                  "reason": str(exc),
+                  "execution_enabled": False,
+                  "queue_claimed": False,
+                  "approval_consumed": False,
+                  "patch_authorized": False,
+                  "deploy_authorized": False,
+              }
+          else:
+              result = {
+                  "status": "READY_FOR_SEPARATE_REVIEW",
+                  "reason": "state_branch_protection_verified_worker_still_disabled",
+                  "execution_enabled": False,
+                  "queue_claimed": False,
+                  "approval_consumed": False,
+                  "patch_authorized": False,
+                  "deploy_authorized": False,
+              }
+          rendered = json.dumps(result, sort_keys=True)
+          print(rendered)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("# Orca Worker Readiness\n\n")
+              summary.write(f"- Status: **{result['status']}**\n")
+              summary.write(f"- Reason: `{result['reason']}`\n")
+              summary.write("- Worker execution: **disabled**\n")
+              summary.write("- Queue claim / approval consumption: **false**\n")
+              summary.write("- Patch / deploy authorization: **false**\n")
+          PY
+      - name: Assert no execution capability was enabled
+        run: |
+          test "$ORCA_WORKER_ENABLED" = 'false'
+          test "$AUTO_APPLY_PATCH" = 'false'
+          test "$AUTO_DEPLOY" = 'false'
