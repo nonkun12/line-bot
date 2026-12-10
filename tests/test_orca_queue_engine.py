@@ -68,11 +68,11 @@ class OrcaQueueEngineTests(unittest.TestCase):
         queued = admitted()
         blocked = {**queued, "emergency_stop": True}
         with self.assertRaisesRegex(QueueTransitionError, "emergency_stop_active"):
-            claim(blocked, owner="worker", run_id="run-1", now=NOW)
+            claim(blocked, owner="worker", run_id="run-1", approval_verifier=lambda *_: True, now=NOW)
 
     def test_claim_is_exclusive_and_complete_requires_matching_lease(self):
         queued = admitted()
-        claimed, task = claim(queued, owner="worker", run_id="run-1", now=NOW)
+        claimed, task = claim(queued, owner="worker", run_id="run-1", approval_verifier=lambda *_: True, now=NOW)
         self.assertEqual(task["attempts"], 1)
         with self.assertRaisesRegex(QueueTransitionError, "active_lease_exists"):
             claim(claimed, owner="other", run_id="run-2", now=NOW)
@@ -84,10 +84,10 @@ class OrcaQueueEngineTests(unittest.TestCase):
 
     def test_retry_is_bounded_and_nonretryable_failure_is_terminal(self):
         queued = admitted(max_attempts=2)
-        first, _ = claim(queued, owner="worker", run_id="run-1", now=NOW)
+        first, _ = claim(queued, owner="worker", run_id="run-1", approval_verifier=lambda *_: True, now=NOW)
         retried = fail(first, task_id="task-1", owner="worker", run_id="run-1", retryable=True, now=NOW)
         self.assertEqual(retried["tasks"][0]["status"], "queued")
-        second, _ = claim(retried, owner="worker", run_id="run-2", now=NOW)
+        second, _ = claim(retried, owner="worker", run_id="run-2", approval_verifier=lambda *_: True, now=NOW)
         terminal = fail(second, task_id="task-1", owner="worker", run_id="run-2", retryable=True, now=NOW)
         self.assertEqual(terminal["tasks"][0]["status"], "failed")
 
@@ -98,7 +98,7 @@ class OrcaQueueEngineTests(unittest.TestCase):
         self.assertEqual(terminal["tasks"][0]["status"], "failed")
 
     def test_expired_lease_can_be_reclaimed_only_with_remaining_attempts(self):
-        claimed, _ = claim(admitted(), owner="worker", run_id="run-1", lease_seconds=30, now=NOW)
+        claimed, _ = claim(admitted(), owner="worker", run_id="run-1", lease_seconds=30, approval_verifier=lambda *_: True, now=NOW)
         with self.assertRaisesRegex(QueueTransitionError, "lease_not_expired"):
             expire_lease(claimed, now=NOW + timedelta(seconds=29))
         recovered = expire_lease(claimed, now=NOW + timedelta(seconds=31))
@@ -108,9 +108,9 @@ class OrcaQueueEngineTests(unittest.TestCase):
     def test_state_validation_rejects_two_claimed_or_invalid_revision(self):
         invalid = empty_state(tasks=[
             {"task_id": "a", "status": "claimed", "attempts": 1, "max_attempts": 2,
-             "approval_id": "approval-a", "instruction_sha256": "c" * 64},
+             "approval_id": "approval-a", "approval": {"approval_id": "approval-a"}, "instruction_sha256": "c" * 64},
             {"task_id": "b", "status": "claimed", "attempts": 1, "max_attempts": 2,
-             "approval_id": "approval-b", "instruction_sha256": "c" * 64},
+             "approval_id": "approval-b", "approval": {"approval_id": "approval-b"}, "instruction_sha256": "c" * 64},
         ], active_lease={"task_id": "a", "owner": "w", "run_id": "r",
                          "expires_at": "2026-12-08T13:00:00Z"})
         with self.assertRaisesRegex(QueueTransitionError, "active_lease_mismatch"):
