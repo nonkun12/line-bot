@@ -77,6 +77,7 @@ def run_probe(*, repository: str, run_id: str, run_attempt: str,
     response = _json_request(endpoint.rstrip("/") + "/api/chat", {
         "model": MODEL,
         "stream": False,
+        "think": False,
         "messages": [{
             "role": "user",
             "content": "Reply with exactly: ORCA_LOCAL_INFERENCE_OK",
