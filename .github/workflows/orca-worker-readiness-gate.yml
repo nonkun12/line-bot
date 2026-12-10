@@ -9,7 +9,6 @@ on:
 # consumes approvals, invokes Goal Runtime, applies patches, merges, or deploys.
 permissions:
   contents: read
-  administration: read
 
 concurrency:
   group: orca-worker-readiness-gate
@@ -22,7 +21,6 @@ jobs:
     timeout-minutes: 2
     permissions:
       contents: read
-      administration: read
     env:
       GITHUB_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
