@@ -89,6 +89,16 @@ def coordinate_outcome(result: object) -> dict[str, Any]:
             return _decision("STOP", "STOP_AND_REPORT", "recovery_run_evidence_mismatch", False)
         observation = result.get("control_tower")
         observation_ok = isinstance(observation, dict) and observation.get("recorded") is True
+        if status == "NO_CHANGE":
+            return {
+                "phase": "REPORT",
+                "next_action": "REPORT_NO_CHANGE",
+                "reason_code": "verified_no_change",
+                "allow_continue": False,
+                "task_id": task_id,
+                "observation_degraded": not observation_ok,
+                "repair_executed": False,
+            }
         return {
             "phase": "REPORT",
             "next_action": "REPORT_VERIFIED_SUCCESS",

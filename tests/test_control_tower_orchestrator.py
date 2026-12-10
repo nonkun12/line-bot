@@ -42,6 +42,14 @@ def test_verified_success_requires_all_evidence_and_allows_controlled_continue()
 
 
 
+def test_verified_no_change_is_reported_without_success_or_continuation():
+    decision = coordinate_outcome(verified_success("NO_CHANGE"))
+    assert decision["phase"] == "REPORT"
+    assert decision["next_action"] == "REPORT_NO_CHANGE"
+    assert decision["reason_code"] == "verified_no_change"
+    assert decision["allow_continue"] is False
+
+
 def test_rea_evidence_is_required_and_must_match_base_sha():
     result = verified_success()
     result.pop("rea")
