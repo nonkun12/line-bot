@@ -49,8 +49,8 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y zstd
           fi
-          curl --fail --silent --show-error --location \\
-            https://ollama.com/download/ollama-linux-amd64.tar.zst \\
+          curl --fail --silent --show-error --location \
+            https://ollama.com/download/ollama-linux-amd64.tar.zst \
             | sudo tar --zstd -xf - -C /usr
           test -x /usr/bin/ollama
           echo "OLLAMA_BIN=/usr/bin/ollama" >> "$GITHUB_ENV"
@@ -70,7 +70,7 @@ jobs:
 
           ready=false
           for attempt in $(seq 1 60); do
-            if curl --connect-timeout 2 --max-time 4 --fail --silent \\
+            if curl --connect-timeout 2 --max-time 4 --fail --silent \
               http://127.0.0.1:11434/api/tags >/dev/null; then
               ready=true
               break
@@ -89,10 +89,10 @@ jobs:
           fi
 
           timeout 18m "$OLLAMA_BIN" pull "$RSI_LOCAL_TASK_MODEL_NAME"
-          curl --connect-timeout 5 --max-time 600 --fail --silent --show-error \\
-            http://127.0.0.1:11434/api/generate \\
-            -H 'Content-Type: application/json' \\
-            -d '{"model":"lfm3:1.7b-qad-q4_0","prompt":"Reply with the single word READY.","stream":false}' \\
+          curl --connect-timeout 5 --max-time 600 --fail --silent --show-error \
+            http://127.0.0.1:11434/api/generate \
+            -H 'Content-Type: application/json' \
+            -d '{"model":"lfm3:1.7b-qad-q4_0","prompt":"Reply with the single word READY.","stream":false}' \
             > "${RUNNER_TEMP}/orca-inference.json"
           python - <<'PY'
           import json
@@ -112,7 +112,7 @@ jobs:
           set -euo pipefail
           # Executing a script by path sets sys.path[0] to scripts/, which
           # breaks its absolute scripts.* imports. Add the checkout root.
-          PYTHONPATH="$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}" \\
+          PYTHONPATH="$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}" \
             python scripts/orca_budget_attestation.py
 
       - name: Assert evidence-only safety boundary
