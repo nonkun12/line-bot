@@ -81,6 +81,8 @@ jobs:
               summary.write("- Worker execution: **disabled**\n")
               summary.write("- Queue claim / approval consumption: **false**\n")
               summary.write("- Patch / deploy authorization: **false**\n")
+          if result["status"] == "HOLD":
+              raise SystemExit(1)
           PY
       - name: Assert no execution capability was enabled
         run: |
