@@ -122,7 +122,16 @@ def test_rea_handoff_ignores_push_runs_and_accepts_only_bound_active_loop_source
     assert '(source_status == "completed" and source_conclusion != "success")' in text
     assert 'parents[0].get("sha") != source_sha' in text
     assert 'row.get("base_sha") != source_sha' in text
-    assert 'receipt.get("schema_version") not in {1, 2}' in text
+    assert 'diff_scan = artifact_json(' in text
+    assert '"rea-diff-scan.json"' in text
+    assert "validate_independent_diff_evidence(" in text
+    assert "validate_candidate_row_identity(" in text
+    validator = (ROOT / "scripts" / "rea_handoff_evidence.py").read_text(encoding="utf-8")
+    assert 'receipt.get("schema_version") != 2' in validator
+    assert 'diff_scan.get("status") != "PASS"' in validator
+    assert 'diff_scan.get("findings_count") != 0' in validator
+    assert 'verification_run.get("run_attempt")' in validator
+    assert 'patches_tasks_hold_merge_deploy' in validator
 
 
 def test_distributed_loop_refill_receives_only_the_verified_local_lfm3_lane():
