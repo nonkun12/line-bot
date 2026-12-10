@@ -2,6 +2,7 @@ import base64
 import json
 import unittest
 import urllib.error
+from unittest.mock import patch
 
 from scripts.orca_github_phase1_observer import (
     ObservationError,
@@ -59,7 +60,8 @@ class Phase1ObserverTests(unittest.TestCase):
         def missing_ref(request, timeout):
             raise urllib.error.HTTPError(request.full_url, 404, "not found", {}, None)
 
-        result = observe(token="token", repository="owner/repo", opener=missing_ref)
+        with patch("scripts.orca_github_phase1_observer.load_latest_budget_evidence", return_value={"run_id": "1"}):
+            result = observe(token="token", repository="owner/repo", expected_sha="a" * 40, opener=missing_ref)
         self.assertFalse(result["execution_enabled"])
         self.assertEqual(result["observation_status"], "BLOCKED")
         self.assertEqual(result["execution_gate"], "BLOCKED")
@@ -80,7 +82,8 @@ class Phase1ObserverTests(unittest.TestCase):
         def opener(_request, timeout):
             return responses.pop(0)
 
-        result = observe(token="token", repository="owner/repo", opener=opener)
+        with patch("scripts.orca_github_phase1_observer.load_latest_budget_evidence", return_value={"run_id": "1"}):
+            result = observe(token="token", repository="owner/repo", expected_sha="a" * 40, opener=opener)
         self.assertEqual(result["observation_status"], "OBSERVED")
         self.assertEqual(result["execution_gate"], "BLOCKED")
         self.assertEqual(result["reason"], "global_hold_active;budget_evidence_missing")
@@ -110,6 +113,16 @@ class Phase1ObserverTests(unittest.TestCase):
         self.assertEqual(loaded, state)
         self.assertIn("?ref=" + "a" * 40, seen[1])
         self.assertNotIn("?ref=orca-state", seen[1])
+
+    def test_missing_budget_evidence_fails_closed_before_observation(self):
+        def unused_opener(_request, timeout):
+            raise AssertionError("state must not be read without verified budget evidence")
+        with patch("scripts.orca_github_phase1_observer.load_latest_budget_evidence", side_effect=Exception("budget_attestation_for_current_sha_missing")):
+            result = observe(token="token", repository="owner/repo", expected_sha="a" * 40, opener=unused_opener)
+        self.assertEqual(result["budget_evidence"], "MISSING")
+        self.assertEqual(result["execution_gate"], "BLOCKED")
+        self.assertEqual(result["reason"], "budget_attestation_for_current_sha_missing")
+        self.assertFalse(result["execution_enabled"])
 
 
 if __name__ == "__main__":
