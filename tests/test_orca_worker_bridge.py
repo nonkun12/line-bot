@@ -188,6 +188,35 @@ def test_bridge_rejects_receipt_identity_substitution():
     assert store.state["active_lease"] is None
 
 
+@pytest.mark.parametrize(
+    ("mutate", "value"),
+    [
+        ("gate", "BLOCKED"),
+        ("target_sha", "e" * 40),
+        ("execution_authorized", True),
+        ("patch_authorized", True),
+        ("hold_clear_authorized", True),
+        ("merge_deploy_authorized", True),
+        ("extra_field", "unexpected"),
+    ],
+)
+def test_bridge_rejects_invalid_real_rea_publication_evidence(mutate, value):
+    receipt = valid_receipt()
+    rea = receipt["result"]["rea"]
+    if mutate == "extra_field":
+        rea[mutate] = value
+    else:
+        rea[mutate] = value
+    store, _, bridge, catalog = setup_bridge(lambda *_: receipt)
+    with pytest.raises(OrcaWorkerBridgeError, match="worker_publish_gates_invalid"):
+        bridge.run_one(
+            owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
+            catalog=catalog, now=NOW,
+        )
+    assert store.state["tasks"][0]["status"] == "failed"
+    assert store.state["active_lease"] is None
+
+
 def test_bridge_rejects_missing_rea_evidence_and_fails_closed():
     receipt = valid_receipt()
     receipt["result"]["rea_artifact"] = {"status": "BLOCKED"}
