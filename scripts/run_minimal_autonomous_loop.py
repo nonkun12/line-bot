@@ -1872,8 +1872,10 @@ def main() -> int:
                     "repair_executed": False,
                 }
 
-        if result.get("status") in {"PASS", "NO_CHANGE"} and orchestration.get("allow_continue") is not True:
-            # Keep durable Recovery AI aligned with the final fail-closed result.
+        if result.get("status") == "PASS" and orchestration.get("allow_continue") is not True:
+            # A claimed PASS without complete orchestration evidence is a failure.
+            # Verified NO_CHANGE is a distinct terminal outcome: it must be reported
+            # without being rewritten as FAIL or counted against Recovery AI.
             result["status"] = "FAIL"
             result["exit_code"] = 1
             result["failure_reason"] = "control_tower_orchestration_invalid_evidence"
@@ -1925,6 +1927,21 @@ def main() -> int:
                 flush=True,
             )
             return 1
+
+        if (
+            result.get("status") == "NO_CHANGE"
+            and result.get("exit_code") == 0
+            and orchestration.get("next_action") == "REPORT_NO_CHANGE"
+            and orchestration.get("reason_code") == "verified_no_change"
+        ):
+            # NO_CHANGE is a verified, non-success terminal report. Exit cleanly so
+            # the workflow can publish it, but never mark the task completed or
+            # continue to another task in this run.
+            print(
+                f"MINIMAL_LOOP=NO_CHANGE task={task['id']} reason=verified_no_change",
+                flush=True,
+            )
+            return 0
 
         if orchestration.get("allow_continue") is not True:
             print(
