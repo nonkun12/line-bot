@@ -93,6 +93,9 @@ def validate_state(state: Any) -> dict:
                     and all(ch in "0123456789abcdef" for ch in evidence[key])
                     for key in ("candidate_evidence_sha256", "receipt_sha256")
                 )
+                or not isinstance(evidence.get("lease_id"), str)
+                or len(evidence["lease_id"]) != 64
+                or any(ch not in "0123456789abcdef" for ch in evidence["lease_id"])
                 or not isinstance(evidence.get("lease_owner"), str)
                 or not evidence["lease_owner"]
                 or not isinstance(evidence.get("lease_run_id"), str)
@@ -131,6 +134,13 @@ def validate_state(state: Any) -> dict:
             raise QueueTransitionError("active_lease_mismatch")
         if not all(isinstance(lease.get(k), str) and lease[k] for k in ("owner", "run_id", "expires_at")):
             raise QueueTransitionError("active_lease_fields_invalid")
+        lease_id = lease.get("lease_id")
+        if lease_id is not None and (
+            not isinstance(lease_id, str)
+            or len(lease_id) != 64
+            or any(char not in "0123456789abcdef" for char in lease_id)
+        ):
+            raise QueueTransitionError("active_lease_id_invalid")
         _parse_time(lease["expires_at"], "lease_expiry")
     consumed = state["consumed_approval_ids"]
     if not all(isinstance(item, str) and item for item in consumed):
@@ -281,11 +291,19 @@ def claim(
     task["status"] = "claimed"
     task["attempts"] += 1
     task["updated_at"] = _iso(current)
+    expires_at = _iso(current + timedelta(seconds=lease_seconds))
+    lease_id = hashlib.sha256(
+        "\\0".join((
+            task["task_id"], owner, run_id, expires_at,
+            str(task["attempts"]), task["base_sha"],
+        )).encode("utf-8")
+    ).hexdigest()
     lease = {
+        "lease_id": lease_id,
         "task_id": task["task_id"],
         "owner": owner,
         "run_id": run_id,
-        "expires_at": _iso(current + timedelta(seconds=lease_seconds)),
+        "expires_at": expires_at,
     }
     result["active_lease"] = lease
     result["revision"] += 1
@@ -332,8 +350,12 @@ def mark_review_pending(
     if not isinstance(evidence, dict):
         raise QueueTransitionError("review_pending_evidence_invalid")
     lease = result["active_lease"]
+    lease_id = lease.get("lease_id")
+    if not isinstance(lease_id, str) or len(lease_id) != 64 or any(char not in "0123456789abcdef" for char in lease_id):
+        raise QueueTransitionError("review_pending_lease_identity_missing")
     bound = {
         **copy.deepcopy(evidence),
+        "lease_id": lease_id,
         "schema_version": 1,
         "status": "VERIFIED_PENDING_REVIEW",
         "task_id": task_id,
