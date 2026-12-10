@@ -93,8 +93,36 @@ class ReaHandoffEvidenceTests(unittest.TestCase):
         row = {
             "task_id": "task-1", "base_sha": self.base,
             "produced_sha": self.target, "run_nonce": "d" * 32,
-            "failure_reason": "rea_artifact_hold",
-            "rea_artifact": {"reason_code": "verification_incomplete"},
+            "status": "BLOCKED", "exit_code": 1,
+            "failure_reason": "rea_artifact_hold", "provisional": True,
+            "finalization_state": "PROVISIONAL", "task_completed": False,
+            "rea_artifact": {
+                "status": "HOLD", "reason_code": "verification_incomplete",
+                "tests": "NOT_RUN", "risk": "LOW", "diff_scan": "PASS",
+                "stop_state": "INACTIVE", "hold_state": "CLEAR",
+                "changed_file_count": 1, "execution_authorized": False,
+                "patch_authorized": False, "hold_clear_authorized": False,
+                "merge_deploy_authorized": False,
+            },
+            "recovery_ai": {"recorded": False, "status": "PROVISIONAL"},
+            "control_tower": {
+                "recorded": False,
+                "orchestration": {
+                    "phase": "PROVISIONAL", "allow_continue": False,
+                    "repair_executed": False,
+                },
+            },
+            "instruction_sha256": "e" * 64, "allowed_paths_sha256": "f" * 64,
+            "execution_approval": {
+                "gate": "PASS", "execution_authorized": True,
+                "scope": "execution", "task_id": "task-1", "base_sha": self.base,
+                "instruction_sha256": "e" * 64, "allowed_paths_sha256": "f" * 64,
+                "consumption": {
+                    "gate": "PASS", "reason_code": "approval_consumed_once",
+                    "marker_sha": self.base,
+                    "marker_ref": "refs/heads/rsi-approval-consumed/" + "a" * 64,
+                },
+            },
         }
         self.assertEqual(validate_candidate_row_identity(
             row, expected_base_sha=self.base, expected_target_sha=self.target,
