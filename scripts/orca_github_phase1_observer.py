@@ -14,6 +14,8 @@ import urllib.request
 from collections import Counter
 from typing import Any, Callable
 
+from scripts.orca_budget_evidence import BudgetEvidenceError, load_latest_budget_evidence
+
 
 class ObservationError(RuntimeError):
     """Raised when a state snapshot cannot be safely observed."""
@@ -144,6 +146,7 @@ def observe(
     branch: str = "orca-state",
     path: str = "state/queue.json",
     opener: Callable = urllib.request.urlopen,
+    expected_sha: str = "",
 ) -> dict[str, Any]:
     result: dict[str, Any] = {
         "phase": 1,
@@ -152,10 +155,21 @@ def observe(
         "budget_evidence": "MISSING",
     }
     try:
+        budget = load_latest_budget_evidence(
+            token=token, repository=repository, expected_sha=expected_sha, opener=opener,
+        )
+        result["budget_evidence"] = "VERIFIED"
+        result["budget_evidence_run_id"] = budget["run_id"]
         ref_sha, state = read_state_snapshot(
             token=token, repository=repository, branch=branch, path=path, opener=opener,
         )
         summary = summarize_state(state)
+    except BudgetEvidenceError as exc:
+        result.update({
+            "observation_status": "BLOCKED",
+            "execution_gate": "BLOCKED",
+            "reason": str(exc),
+        })
     except ObservationError as exc:
         result.update({
             "observation_status": "BLOCKED",
@@ -166,12 +180,12 @@ def observe(
         result.update({
             "observation_status": "OBSERVED",
             "execution_gate": "BLOCKED",
-            "reason": "budget_evidence_missing",
+            "reason": "execution_disabled_read_only_observer",
             "state_ref_sha": ref_sha,
             "state": summary,
         })
         if summary["global_hold"]:
-            result["reason"] = "global_hold_active;budget_evidence_missing"
+            result["reason"] = "global_hold_active;execution_disabled_read_only_observer"
     return result
 
 
@@ -179,6 +193,7 @@ def main() -> int:
     result = observe(
         token=os.environ.get("GITHUB_TOKEN", ""),
         repository=os.environ.get("GITHUB_REPOSITORY", ""),
+        expected_sha=os.environ.get("GITHUB_SHA", ""),
         branch=os.environ.get("ORCA_STATE_BRANCH", "orca-state"),
         path=os.environ.get("ORCA_STATE_PATH", "state/queue.json"),
     )
