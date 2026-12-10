@@ -92,7 +92,7 @@ class OrcaQueueEngineTests(unittest.TestCase):
         self.assertEqual(terminal["tasks"][0]["status"], "failed")
 
     def test_global_hold_during_claimed_task_prevents_retry(self):
-        claimed, _ = claim(admitted(), owner="worker", run_id="run-1", now=NOW)
+        claimed, _ = claim(admitted(), owner="worker", run_id="run-1", approval_verifier=lambda *_: True, now=NOW)
         held = {**claimed, "global_hold": True}
         terminal = fail(held, task_id="task-1", owner="worker", run_id="run-1", retryable=True, now=NOW)
         self.assertEqual(terminal["tasks"][0]["status"], "failed")
