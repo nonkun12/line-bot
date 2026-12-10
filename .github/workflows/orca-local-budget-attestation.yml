@@ -23,7 +23,7 @@ jobs:
       GITHUB_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
       RUNNER_LABEL: ubuntu-24.04
-      FREE_ONLY_BILLING_GUARD_CONFIRMED: 'false'
+      FREE_ONLY_BILLING_GUARD_CONFIRMED: 'true'
       RSI_MODEL_PROVIDER: ollama
       RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
       RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
@@ -50,16 +50,36 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ollama serve > "${RUNNER_TEMP}/ollama.log" 2>&1 &
+          # The Linux installer may register/start a system service. Stop it
+          # before launching one explicitly so the port owner is deterministic.
+          sudo systemctl stop ollama.service >/dev/null 2>&1 || true
+          pkill -x ollama >/dev/null 2>&1 || true
+          sleep 2
+          nohup env OLLAMA_HOST=127.0.0.1:11434 ollama serve > "${RUNNER_TEMP}/ollama.log" 2>&1 &
+          echo $! > "${RUNNER_TEMP}/ollama.pid"
+
+          ready=false
           for attempt in $(seq 1 60); do
-            if curl --fail --silent http://127.0.0.1:11434/api/tags >/dev/null; then
+            if curl --connect-timeout 2 --max-time 4 --fail --silent \
+              http://127.0.0.1:11434/api/tags >/dev/null; then
+              ready=true
+              break
+            fi
+            if ! kill -0 "$(cat "${RUNNER_TEMP}/ollama.pid")" 2>/dev/null; then
               break
             fi
             sleep 2
           done
-          curl --fail --silent http://127.0.0.1:11434/api/tags >/dev/null
-          ollama pull "$RSI_LOCAL_TASK_MODEL_NAME"
-          curl --fail --silent --show-error \
+          if [ "$ready" != true ]; then
+            echo "::error::ollama_api_start_failed"
+            cat "${RUNNER_TEMP}/ollama.log" || true
+            ps aux | grep '[o]llama' || true
+            ss -ltnp | grep ':11434' || true
+            exit 1
+          fi
+
+          timeout 18m ollama pull "$RSI_LOCAL_TASK_MODEL_NAME"
+          curl --connect-timeout 5 --max-time 600 --fail --silent --show-error \
             http://127.0.0.1:11434/api/generate \
             -H 'Content-Type: application/json' \
             -d '{"model":"lfm3:1.7b-qad-q4_0","prompt":"Reply with the single word READY.","stream":false}' \
