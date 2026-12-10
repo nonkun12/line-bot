@@ -87,7 +87,7 @@ class Phase1ObserverTests(unittest.TestCase):
             result = observe(token="token", repository="owner/repo", expected_sha="a" * 40, opener=opener)
         self.assertEqual(result["observation_status"], "OBSERVED")
         self.assertEqual(result["execution_gate"], "BLOCKED")
-        self.assertEqual(result["reason"], "global_hold_active;budget_evidence_missing")
+        self.assertEqual(result["reason"], "global_hold_active;execution_disabled_read_only_observer")
         self.assertFalse(result["execution_enabled"])
 
     def test_state_document_read_is_pinned_to_observed_commit(self):
