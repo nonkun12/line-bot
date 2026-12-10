@@ -44,7 +44,7 @@ jobs:
         run: |
           set -euo pipefail
           # This is the same observer invoked by the child Loop; it is not a dispatch gate.
-          python scripts/orca_github_phase1_observer.py | tee orca-loop-observation.json
+          PYTHONPATH=. python scripts/orca_github_phase1_observer.py | tee orca-loop-observation.json
           python - <<'PY' >> "$GITHUB_OUTPUT"
           import json
           from pathlib import Path
