@@ -22,6 +22,11 @@ jobs:
       actions: read
       contents: read
     steps:
+      - name: Checkout trusted handoff validator
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
       - name: Reconcile candidate and independent receipt
         env:
           GH_TOKEN: ${{ github.token }}
@@ -41,6 +46,11 @@ jobs:
           import urllib.request
           import zipfile
           from pathlib import Path
+
+          from scripts.rea_handoff_evidence import (
+              validate_candidate_row_identity,
+              validate_independent_diff_evidence,
+          )
 
           repo = os.environ["REPOSITORY"]
           verify_run_id = int(os.environ["VERIFY_RUN_ID"])
@@ -170,35 +180,21 @@ jobs:
                   raise ValueError("candidate_evidence_not_single_task")
               row = rows[0]
 
-              if (
-                  receipt.get("schema_version") != 2
-                  or receipt.get("verified_sha") != candidate_sha
-                  or receipt.get("run_id") != verify_run_id
-                  or receipt.get("run_attempt") != verify_run.get("run_attempt")
-                  or receipt.get("identity_outcome") != "SUCCESS"
-                  or receipt.get("base_sha") != row.get("base_sha")
-                  or receipt.get("test_outcome") != "SUCCESS"
-                  or receipt.get("risk") not in {"LOW", "MEDIUM"}
-              ):
-                  raise ValueError("verification_receipt_identity_invalid")
-              if (
-                  diff_scan.get("schema_version") != 1
-                  or diff_scan.get("scanner") != "rea-readonly-diff"
-                  or diff_scan.get("complete") is not True
-                  or diff_scan.get("status") not in {"PASS", "FINDINGS"}
-                  or diff_scan.get("base_sha") != source_sha
-                  or diff_scan.get("target_sha") != candidate_sha
-                  or not isinstance(diff_scan.get("diff_sha256"), str)
-                  or not re.fullmatch(r"[0-9a-f]{64}", diff_scan["diff_sha256"])
-                  or receipt.get("rea_diff_sha256") != diff_scan.get("diff_sha256")
-                  or diff_scan.get("risk") != receipt.get("risk")
-                  or type(diff_scan.get("findings_count")) is not int
-                  or diff_scan.get("findings_count") < 0
-                  or diff_scan.get("findings_count") != len(diff_scan.get("findings", []))
-              ):
-                  raise ValueError("independent_diff_scan_identity_invalid")
-              if diff_scan.get("status") != "PASS" or diff_scan.get("findings_count") != 0:
-                  raise ValueError("independent_diff_scan_has_findings")
+              diff_scan_sha256 = validate_independent_diff_evidence(
+                  receipt,
+                  diff_scan,
+                  verify_run,
+                  expected_run_id=verify_run_id,
+                  expected_base_sha=source_sha,
+                  expected_target_sha=candidate_sha,
+              )
+              run_nonce = validate_candidate_row_identity(
+                  row,
+                  expected_base_sha=source_sha,
+                  expected_target_sha=candidate_sha,
+              )
+              if type(source_run.get("run_attempt")) is not int or source_run["run_attempt"] <= 0:
+                  raise ValueError("source_run_attempt_invalid")
               if (
                   row.get("base_sha") != source_sha
                   or row.get("produced_sha") != candidate_sha
@@ -212,9 +208,6 @@ jobs:
               )):
                   raise ValueError("verification_authority_violation")
 
-              run_nonce = row.get("run_nonce")
-              if not isinstance(run_nonce, str) or not re.fullmatch(r"[0-9a-f]{32}", run_nonce):
-                  raise ValueError("candidate_run_nonce_invalid")
               result.update({
                   "source_run_id": source_run_id,
                   "source_run_attempt": source_run.get("run_attempt"),
@@ -228,9 +221,7 @@ jobs:
                   "test_outcome": receipt.get("test_outcome", "UNKNOWN"),
                   "risk": receipt.get("risk", "UNKNOWN"),
                   "diff_sha256": diff_scan["diff_sha256"],
-                  "diff_scan_sha256": hashlib.sha256(
-                      json.dumps(diff_scan, sort_keys=True, separators=(",", ":")).encode()
-                  ).hexdigest(),
+                  "diff_scan_sha256": diff_scan_sha256,
                   "candidate_evidence_sha256": hashlib.sha256(
                       row_artifact.encode("utf-8")
                   ).hexdigest(),
