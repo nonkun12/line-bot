@@ -27,7 +27,7 @@ jobs:
       RSI_MODEL_PROVIDER: ollama
       RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
       RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
-      ORCA_BUDGET_ATTESTATION_PATH: ${{ runner.temp }}/orca-budget-attestation.json
+      ORCA_BUDGET_ATTESTATION_PATH: /tmp/orca-budget-attestation.json
       ORCA_WORKER_ENABLED: 'false'
       AUTO_APPLY_PATCH: 'false'
       AUTO_DEPLOY: 'false'
