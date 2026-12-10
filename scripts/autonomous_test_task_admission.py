@@ -276,7 +276,6 @@ def build_policy_admission(
             raise ValueError("recovery_task_record_invalid")
         if type(recovery_record.get("held", False)) is not bool or type(recovery_record.get("resume_requires_review", False)) is not bool:
             raise ValueError("recovery_task_flags_invalid")
-
     registered = set(catalog_ids)
     reviewed_reentry_ids = {
         task_id for task_id, record in recovery_tasks.items()
