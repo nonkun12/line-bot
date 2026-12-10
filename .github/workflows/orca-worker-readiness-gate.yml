@@ -1,6 +1,8 @@
 name: Orca Worker Readiness Gate
 
 on:
+  schedule:
+    - cron: '*/30 * * * *'
   workflow_dispatch:
 
 # This workflow is intentionally read-only. It never claims queue work,
