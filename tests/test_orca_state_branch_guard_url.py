@@ -21,3 +21,4 @@ def test_url_encodes_branch_path_segments_and_query_delimiters():
     assert requested.full_url.endswith(
         "/branches/feature%2Ftopic%3Fdraft%23part"
     )
+    assert "/protection" not in requested.full_url
