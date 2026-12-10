@@ -8,6 +8,7 @@ and policy verifier before connecting this engine to a durable queue.
 from __future__ import annotations
 
 import copy
+import hashlib
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
