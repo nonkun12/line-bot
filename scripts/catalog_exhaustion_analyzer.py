@@ -108,8 +108,13 @@ def _public_functions(source: str) -> list[tuple[str, int]]:
     return found
 
 
-def _referenced_symbols(test_source: str) -> set[str]:
-    """Collect executable Python name/attribute references, not comments or strings."""
+def _called_symbols(test_source: str) -> set[str]:
+    """Collect direct Python call targets, not mere attributes, comments, or strings.
+
+    A monkeypatch target such as ``monkeypatch.setattr(worker, "ask_text", fake)``
+    is not evidence that a test invokes ``ask_text``. Only a symbol used as an
+    ``ast.Call.func`` counts here. Indirect coverage remains a human-review concern.
+    """
     try:
         tree = ast.parse(test_source)
     except SyntaxError as exc:
@@ -121,16 +126,18 @@ def _referenced_symbols(test_source: str) -> set[str]:
             for alias in node.names:
                 imported_names[alias.asname or alias.name] = alias.name.rsplit(".", 1)[-1]
 
-    referenced: set[str] = set()
+    called: set[str] = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.Name):
-            referenced.add(node.id)
-            original = imported_names.get(node.id)
+        if not isinstance(node, ast.Call):
+            continue
+        if isinstance(node.func, ast.Name):
+            called.add(node.func.id)
+            original = imported_names.get(node.func.id)
             if original:
-                referenced.add(original)
-        elif isinstance(node, ast.Attribute):
-            referenced.add(node.attr)
-    return referenced
+                called.add(original)
+        elif isinstance(node.func, ast.Attribute):
+            called.add(node.func.attr)
+    return called
 
 
 def _covered_cli_entrypoints(source_source: str, test_source: str, source_rel: str) -> set[str]:
@@ -279,7 +286,7 @@ def analyze(
         scanned_target_pairs += 1
         code_source = code_path.read_text(encoding="utf-8")
         test_source = test_path.read_text(encoding="utf-8")
-        referenced_symbols = _referenced_symbols(test_source)
+        referenced_symbols = _called_symbols(test_source)
         cli_covered = _covered_cli_entrypoints(code_source, test_source, code_rel)
         group = []
         for function, line in _public_functions(code_source):
