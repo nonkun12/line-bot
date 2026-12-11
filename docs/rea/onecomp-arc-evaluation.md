@@ -15,21 +15,22 @@ python3.13 -m venv .venv-onecomp-arc
 .venv-onecomp-arc/bin/python -m pip install --no-deps -r scripts/requirements-onecomp-arc.txt
 .venv-onecomp-arc/bin/python scripts/onecomp_arc_smoke.py
 .venv-onecomp-arc/bin/python scripts/onecomp_arc_loop_benchmark.py
+.venv-onecomp-arc/bin/python scripts/onecomp_arc_cli_boundary.py
 ```
 
-The smoke check records a multi-line Unicode payload in a temporary SQLite archive, recalls it, and requires exact Python string content. It also verifies the installed package version. The separate benchmark uses deterministic, synthetic, credential-free Loop-shaped worker/pytest output; it is **not** captured production output. It measures model-visible character reduction after ARC compaction and requires exact recall of every archived observation. Both scripts use temporary archives that are deleted on exit.
+The smoke check records a multi-line Unicode payload in a temporary SQLite archive, recalls it, and requires exact Python string content. It also verifies the installed package version. The separate benchmark uses deterministic, synthetic, credential-free Loop-shaped worker/pytest output; it is **not** captured production output. It measures model-visible character reduction after ARC compaction and requires exact recall of every archived observation. The CLI boundary check runs harmless child processes: one successful verbose command must be archived and cited; a second command deliberately exceeds a tiny archive quota and must pass through its original interleaved stdout/stderr and exit status unchanged. Every archive is temporary and deleted on exit.
 
 ## Acceptance criteria before Loop integration
 
 1. The isolated smoke check passes with OneComp exactly 1.5.0 and without importing PyTorch/Transformers.
 2. The Loop-shaped benchmark demonstrates at least 50% model-visible character reduction while every archived output is recovered exactly.
-3. A standalone `onecomp-arc run -- <argv...>` test with a harmless non-production command verifies preservation of stdout/stderr order and child exit status, including archive failure behavior.
-4. Failure to archive or recall never changes task status, approval, allowed paths, REA, Recovery AI HOLD, or candidate eligibility.
+3. The standalone CLI boundary preserves exact output ordering and child exit status on archive failure, and commits exactly one observation on successful archiving.
+4. A later integration-level test must prove archive/recall failure cannot change Loop task status, approval, allowed paths, REA, Recovery AI HOLD, or candidate eligibility.
 5. Archive storage is scoped per run/session, has an explicit retention/size policy, and contains no secrets or unredacted credentials.
 6. Only after independent review and evidence should an opt-in adapter be proposed. The existing worker and Loop workflows remain unchanged until then.
 
 ## Integration boundary
 
-Upstream ARC documents `CompactionRunner` for host-owned agent histories and `onecomp-arc run -- <argv...>` for standalone command output. The current Loop worker is a Python subprocess-based runner, not Claude Code, Codex, or OpenHands. This PR deliberately does not install host hooks, wrap production pytest calls, alter transcript construction, or add a runtime dependency. The next step is the isolated standalone command-boundary test, followed by failure-isolation and storage-policy tests. Any later adapter must preserve existing exit codes and worker output contracts and remain fail-open.
+Upstream ARC documents `CompactionRunner` for host-owned agent histories and `onecomp-arc run -- <argv...>` for standalone command output. The current Loop worker is a Python subprocess-based runner, not Claude Code, Codex, or OpenHands. This PR deliberately does not install host hooks, wrap production pytest calls, alter transcript construction, or add a runtime dependency. The next step is failure-isolation and storage-policy testing using a disposable adapter harness. Any later adapter must preserve existing exit codes and worker output contracts and remain fail-open.
 
 Upstream documentation: https://fujitsuresearch.github.io/OneCompression/user-guide/arc-compaction/
