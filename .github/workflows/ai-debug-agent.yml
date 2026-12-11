@@ -3,26 +3,61 @@ name: AI Debug Agent
 on:
   workflow_run:
     workflows: ["Pytest"]
-    types:
-      - completed
+    types: [completed]
+
+# This privileged workflow only repairs failures from pushes to this repository's
+# trusted main branch. PR/fork workflow_run payloads are deliberately excluded.
+permissions:
+  actions: read
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: ci-auto-repair-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
 
 jobs:
-  debug-agent:
-    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+  repair:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.repository.id == github.repository_id
     runs-on: ubuntu-latest
-
+    timeout-minutes: 45
     steps:
-      - name: Checkout repository (failed commit)
+      - name: Validate trusted upstream identity
+        env:
+          UPSTREAM_SHA: ${{ github.event.workflow_run.head_sha }}
+          UPSTREAM_EVENT: ${{ github.event.workflow_run.event }}
+          UPSTREAM_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          UPSTREAM_REPOSITORY_ID: ${{ github.event.workflow_run.repository.id }}
+          EXPECTED_REPOSITORY_ID: ${{ github.repository_id }}
+        run: |
+          set -euo pipefail
+          [[ "$UPSTREAM_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$UPSTREAM_EVENT" = "push"
+          test "$UPSTREAM_BRANCH" = "main"
+          test "$UPSTREAM_REPOSITORY_ID" = "$EXPECTED_REPOSITORY_ID"
+
+      - name: Checkout exact failed main commit
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: true
 
-      - name: Setup Python
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
 
-      - name: Download pytest failure log
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install 'fastapi<0.116'
+
+      - name: Download upstream pytest failure log
         uses: actions/download-artifact@v4
         with:
           name: pytest-log
@@ -30,8 +65,59 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           path: ./artifact
 
-      - name: Analyze pytest failure log (read-only)
+      - name: Install free local Ollama model
+        env:
+          RSI_MODEL_PROVIDER: ollama
+          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
+          RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
+          AUTONOMOUS_RUN_SOURCE: distributed-loop
         run: |
-          echo "Pytest failed on commit \`${{ github.event.workflow_run.head_sha }}\`." >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          python3 scripts/ci_debug_trigger.py ./artifact/pytest_output.log >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          curl -fsSL https://ollama.com/install.sh | sh
+          ollama serve > /tmp/ollama-serve.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+          ollama pull "$RSI_LOCAL_TASK_MODEL_NAME"
+
+      - name: Generate, validate, and test one repair
+        id: repair
+        env:
+          RSI_MODEL_PROVIDER: ollama
+          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
+          RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
+          AUTONOMOUS_RUN_SOURCE: distributed-loop
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          instruction="$(python scripts/ci_failure_repair_instruction.py ./artifact/pytest_output.log)"
+          test -n "$instruction"
+          export DEV_INSTRUCTION="$instruction"
+          set -o pipefail
+          python scripts/line_development_worker_v2.py 2>&1 | tee auto-repair-worker.log
+          branch="line-dev/${GITHUB_RUN_ID}"
+          test "$(git branch --show-current)" = "$branch"
+          test -z "$(git status --porcelain)"
+          git push origin "$branch"
+          gh pr create \
+            --draft \
+            --base main \
+            --head "$branch" \
+            --title "Auto-repair: pytest failure ${{ github.event.workflow_run.run_number }}" \
+            --body "Automated candidate generated from failed main commit ${{ github.event.workflow_run.head_sha }}. The guarded worker applied one bounded change and ran the full pytest suite. This PR is draft-only; human review and independent REA are required. No merge or deployment is authorized."
+
+      - name: Upload repair diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-auto-repair-${{ github.run_id }}
+          path: |
+            auto-repair-worker.log
+            /tmp/ollama-serve.log
+          if-no-files-found: ignore
+          retention-days: 14
