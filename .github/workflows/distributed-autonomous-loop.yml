@@ -1599,20 +1599,27 @@ jobs:
           if not results:
               raise SystemExit("no loop results")
           completed_ids = []
+          no_change_ids = []
           for result in results:
               status = result.get("status", "FAIL")
               task_id = result.get("task_id", "")
-              if status not in {"PASS", "NO_CHANGE"} or not task_id:
+              if status not in {"PASS", "NO_CHANGE"} or not isinstance(task_id, str) or not task_id:
                   raise SystemExit(
                       f"State is not advanced: status={status} task_id={task_id}"
                   )
-              if task_id not in completed_ids:
-                  completed_ids.append(task_id)
+              bucket = completed_ids if status == "PASS" else no_change_ids
+              if task_id not in bucket:
+                  bucket.append(task_id)
           Path('/tmp/autonomous-completed-task-ids.json').write_text(
               json.dumps(completed_ids, ensure_ascii=False),
               encoding='utf-8',
           )
-          print("Completed task IDs:", ", ".join(completed_ids))
+          Path('/tmp/autonomous-no-change-task-ids.json').write_text(
+              json.dumps(no_change_ids, ensure_ascii=False),
+              encoding='utf-8',
+          )
+          print("PASS task IDs:", ", ".join(completed_ids))
+          print("NO_CHANGE review IDs:", ", ".join(no_change_ids))
           PY
 
           state_branch="autonomous-loop-state"
@@ -1633,19 +1640,28 @@ jobs:
           else:
               data = {"version": 1, "completed": []}
           completed = data.get("completed", [])
-          if not isinstance(completed, list):
-              raise SystemExit("invalid durable state")
+          no_change_review = data.get("no_change_review", [])
+          if (not isinstance(completed, list)
+                  or not all(isinstance(item, str) and item for item in completed)
+                  or not isinstance(no_change_review, list)
+                  or not all(isinstance(item, str) and item for item in no_change_review)):
+              raise SystemExit("invalid durable task state")
           task_ids = json.loads(ids_path.read_text(encoding='utf-8'))
-          if not isinstance(task_ids, list) or not task_ids:
-              raise SystemExit("invalid completed task IDs")
-          # Run-scoped Goal Autopilot state is intentionally ephemeral.
-          # Never overwrite the durable main goal or its unrelated HELD tasks.
+          no_change_path = Path('/tmp/autonomous-no-change-task-ids.json')
+          no_change_ids = json.loads(no_change_path.read_text(encoding='utf-8'))
+          if (not isinstance(task_ids, list)
+                  or not isinstance(no_change_ids, list)
+                  or not all(isinstance(item, str) and item for item in task_ids + no_change_ids)):
+              raise SystemExit("invalid task result IDs")
+          # PASS clears review parking; NO_CHANGE is parked, never completed.
+          no_change_set = set(no_change_review)
           for task_id in task_ids:
-              if not isinstance(task_id, str) or not task_id:
-                  raise SystemExit("invalid completed task ID")
               if task_id not in completed:
                   completed.append(task_id)
+              no_change_set.discard(task_id)
+          no_change_set.update(no_change_ids)
           data["completed"] = completed
+          data["no_change_review"] = sorted(no_change_set)
           data["version"] = 1
           state_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding='utf-8')
           PY
