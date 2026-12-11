@@ -447,3 +447,64 @@ def test_ensure_initialized_rejects_symlink(tmp_path):
 
     with pytest.raises(RecoveryStateError, match="not a regular file"):
         store.ensure_initialized()
+
+
+@pytest.mark.parametrize("held_value", ["true", 1, None])
+def test_record_failure_rejects_ambiguous_persisted_hold_without_mutation(tmp_path, held_value):
+    path = tmp_path / "state.json"
+    store = RecoveryStore(path)
+    store._write({
+        "schema_version": 1,
+        "tasks": {"task-a": {"held": held_value, "consecutive_failures": 0, "fingerprints": []}},
+        "checkpoint": None,
+    })
+    before = path.read_text(encoding="utf-8")
+
+    with pytest.raises(RecoveryStateError, match="hold state ambiguous"):
+        store.record_failure("task-a", "timeout")
+
+    assert path.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("held_value", ["true", 1, None])
+def test_record_success_rejects_ambiguous_persisted_hold_without_mutation(tmp_path, held_value):
+    path = tmp_path / "state.json"
+    store = RecoveryStore(path)
+    store._write({
+        "schema_version": 1,
+        "tasks": {"task-a": {"held": held_value, "consecutive_failures": 1, "same_fingerprint_attempts": 1}},
+        "checkpoint": None,
+    })
+    before = path.read_text(encoding="utf-8")
+    evidence = {
+        "task_id": "task-a", "base_sha": "a" * 40,
+        "produced_sha": "b" * 40, "run_nonce": "c" * 32,
+    }
+
+    with pytest.raises(RecoveryStateError, match="hold state ambiguous"):
+        store.record_success("task-a", verified=True, evidence=evidence)
+
+    assert path.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("counter_value", ["0", True, -1])
+def test_record_failure_rejects_corrupt_failure_counter_without_mutation(tmp_path, counter_value):
+    path = tmp_path / "state.json"
+    store = RecoveryStore(path)
+    store._write({
+        "schema_version": 1,
+        "tasks": {"task-a": {"held": False, "consecutive_failures": counter_value, "fingerprints": []}},
+        "checkpoint": None,
+    })
+    before = path.read_text(encoding="utf-8")
+
+    with pytest.raises(RecoveryStateError, match="consecutive failure count invalid"):
+        store.record_failure("task-a", "timeout")
+
+    assert path.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("attempt", [0, -1, True, 1.5])
+def test_record_failure_rejects_invalid_transient_attempt(attempt):
+    with pytest.raises(ValueError, match="transient_attempt must be a positive integer"):
+        RecoveryStore.__new__(RecoveryStore).record_failure("task-a", "network_transient", transient_attempt=attempt)

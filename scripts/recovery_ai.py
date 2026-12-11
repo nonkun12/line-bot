@@ -161,6 +161,8 @@ class RecoveryStore:
         *, transient_attempt: int = 1,
     ) -> RecoveryDecision:
         task_id = _safe_id(task_id)
+        if type(transient_attempt) is not int or transient_attempt < 1:
+            raise ValueError("transient_attempt must be a positive integer")
         if category not in FAILURE_CATEGORIES:
             category = "unknown"
         tests = _normalized_tests(failing_tests)
@@ -169,13 +171,18 @@ class RecoveryStore:
         previous = data["tasks"].get(task_id, {})
         if not isinstance(previous, dict):
             raise RecoveryStateError("task recovery record invalid")
-        count = int(previous.get("consecutive_failures", 0)) + 1
+        if previous and ("held" not in previous or type(previous.get("held")) is not bool):
+            raise RecoveryStateError("recovery hold state ambiguous")
+        previous_count = previous.get("consecutive_failures", 0)
+        if type(previous_count) is not int or previous_count < 0:
+            raise RecoveryStateError("consecutive failure count invalid")
+        count = previous_count + 1
         history = previous.get("fingerprints", [])
         if not isinstance(history, list) or not all(isinstance(x, str) for x in history):
             raise RecoveryStateError("failure fingerprint history invalid")
         same_count = sum(1 for item in history if item == fingerprint)
         now = utc_now()
-        was_held = previous.get("held") is True
+        was_held = previous.get("held", False)
         data["tasks"][task_id] = {
             "consecutive_failures": count,
             "last_category": category,
@@ -251,7 +258,13 @@ class RecoveryStore:
             record = data["tasks"][task_id]
         if not isinstance(record, dict):
             raise RecoveryStateError("task recovery record invalid")
-        if record.get("held") is True:
+        if "held" not in record or type(record.get("held")) is not bool:
+            raise RecoveryStateError("recovery hold state ambiguous")
+        for counter in ("consecutive_failures", "same_fingerprint_attempts"):
+            value = record.get(counter, 0)
+            if type(value) is not int or value < 0:
+                raise RecoveryStateError(f"{counter.replace('_', ' ')} invalid")
+        if record["held"]:
             raise ValueError("held task requires explicit resume before success can reset state")
         record["consecutive_failures"] = 0
         record["same_fingerprint_attempts"] = 0
