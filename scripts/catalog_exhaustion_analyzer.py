@@ -109,7 +109,12 @@ def _public_functions(source: str) -> list[tuple[str, int]]:
 
 
 def _referenced_symbols(test_source: str) -> set[str]:
-    """Collect executable Python name/attribute references, not comments or strings."""
+    """Collect executable Python name/attribute references, not comments or strings.
+
+    Kept as a compatibility helper for admission policy consumers. Candidate
+    discovery uses _called_symbols so monkeypatch-only references do not imply
+    direct invocation coverage.
+    """
     try:
         tree = ast.parse(test_source)
     except SyntaxError as exc:
@@ -131,6 +136,51 @@ def _referenced_symbols(test_source: str) -> set[str]:
         elif isinstance(node, ast.Attribute):
             referenced.add(node.attr)
     return referenced
+
+
+def _called_symbols(test_source: str, source_rel: str) -> set[str]:
+    """Collect calls proven to target the paired source module.
+
+    Bare imported aliases count only when imported from this exact module.
+    Attribute calls count only when rooted at an import alias for this module;
+    arbitrary objects with a coincidentally matching method name do not.
+    """
+    try:
+        tree = ast.parse(test_source)
+    except SyntaxError as exc:
+        raise ValueError("test source AST is invalid") from exc
+
+    source_module = source_rel.removesuffix(".py").replace("/", ".")
+    imported_modules: set[str] = set()
+    imported_names: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == source_module:
+                    imported_modules.add(alias.asname or alias.name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom):
+            module = "." * node.level + (node.module or "")
+            if module == source_module:
+                for alias in node.names:
+                    imported_names[alias.asname or alias.name] = alias.name
+
+    def root_name(expr: ast.expr) -> str | None:
+        while isinstance(expr, ast.Attribute):
+            expr = expr.value
+        return expr.id if isinstance(expr, ast.Name) else None
+
+    called: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        if isinstance(node.func, ast.Name):
+            original = imported_names.get(node.func.id)
+            if original:
+                called.add(original)
+        elif isinstance(node.func, ast.Attribute):
+            if root_name(node.func) in imported_modules:
+                called.add(node.func.attr)
+    return called
 
 
 def _covered_cli_entrypoints(source_source: str, test_source: str, source_rel: str) -> set[str]:
@@ -279,7 +329,7 @@ def analyze(
         scanned_target_pairs += 1
         code_source = code_path.read_text(encoding="utf-8")
         test_source = test_path.read_text(encoding="utf-8")
-        referenced_symbols = _referenced_symbols(test_source)
+        referenced_symbols = _called_symbols(test_source, code_rel)
         cli_covered = _covered_cli_entrypoints(code_source, test_source, code_rel)
         group = []
         for function, line in _public_functions(code_source):
