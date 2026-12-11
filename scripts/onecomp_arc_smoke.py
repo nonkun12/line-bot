@@ -26,7 +26,7 @@ def main() -> int:
         config = CompactionConfig.persistent(
             str(Path(tmp) / "archive"),
             keep_recent=2,
-            max_recall_units=2048,
+            max_recall_units=16_384,
         )
         with CompactionRunner(config) as compactor:
             record = compactor.record_observation(
