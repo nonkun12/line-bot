@@ -246,6 +246,8 @@ def classify_final_outcome(
     if requested_tasks is not None and queue_completed is not None and queue_total is not None:
         if len(task_statuses) < requested_tasks and queue_completed < queue_total:
             return "INCOMPLETE", "requested_task_limit_not_met"
+    if all(status == "NO_CHANGE" for status in task_statuses):
+        return "NO_CHANGE", "all_tasks_no_change"
     return "COMPLETED", "required_gates_passed"
 
 
