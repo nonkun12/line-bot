@@ -18,10 +18,10 @@ from onecomp import CompactionConfig, CompactionRunner
 
 MODEL = "lfm3:1.7b-qad-q4_0"
 OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
-ROUNDS = 3
-OBSERVATIONS = 5
-LINES_PER_OBSERVATION = 180
-NUM_CTX = 32_768
+ROUNDS = 1
+OBSERVATIONS = 2
+LINES_PER_OBSERVATION = 24
+NUM_CTX = 8_192
 SYSTEM_PROMPT = (
     "You are a benchmark worker. Read the supplied diagnostic context and "
     "respond with exactly OK. Do not execute actions."
@@ -66,7 +66,7 @@ def call_ollama(messages: list[dict]) -> dict:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=600) as response:
+        with urllib.request.urlopen(request, timeout=180) as response:
             result = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")[-1000:]
@@ -101,7 +101,7 @@ def main() -> int:
             inline_max_chars=512,
             citation_head_chars=96,
             citation_tail_chars=96,
-            max_recall_units=32_768,
+            max_recall_units=8_192,
         )
         with CompactionRunner(config) as compactor:
             records = [
