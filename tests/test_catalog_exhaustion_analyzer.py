@@ -495,3 +495,23 @@ def test_analyzer_does_not_propose_cli_main_when_paired_subprocess_test_runs_scr
     assert report["candidate_count"] == 0
     assert report["status"] == "NO_SAFE_CANDIDATE"
     assert report["discovery_diagnostics"]["referenced_symbol_count"] == 1
+
+
+def test_monkeypatch_attribute_reference_does_not_count_as_direct_call(tmp_path: Path):
+    root, catalog, queue, state, runtime = _fixture(tmp_path)
+    (root / "tests" / "test_agent_runtime.py").write_text(
+        '''
+import worker
+
+def test_replaces_helper_for_caller(monkeypatch):
+    monkeypatch.setattr(worker, "uncovered_boundary", lambda value: value)
+    assert True
+''',
+        encoding="utf-8",
+    )
+
+    report = analyze(root, catalog, queue, state, runtime)
+
+    assert report["candidate_count"] == 1
+    assert report["candidates"][0]["source_function"] == "uncovered_boundary"
+    assert report["safety"]["candidates_executable"] is False
