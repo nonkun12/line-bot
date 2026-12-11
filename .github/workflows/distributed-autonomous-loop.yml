@@ -1550,6 +1550,58 @@ jobs:
             --marker /tmp/rea-provisional-finalization.json
           cat /tmp/rea-task-completion-reconciliation.json >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Download exact REA artifacts for Orca handoff
+        id: download_orca_rea_evidence
+        if: always() && vars.ORCA_WORKER_ENABLED == 'true' && steps.run_task.outputs.provisional == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success' && steps.finalize_rea_task.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          verification_run_id="$(python - <<'PY'
+          import json
+          from pathlib import Path
+          value = json.loads(Path("/tmp/rea-verification-reconciliation.json").read_text(encoding="utf-8"))
+          if value.get("status") != "VERIFIED_PENDING_REVIEW":
+              raise SystemExit("REA handoff is not verified")
+          run_id = value.get("verification_run_id")
+          if type(run_id) is not int or run_id <= 0:
+              raise SystemExit("REA verification run ID is invalid")
+          print(run_id)
+          PY
+          )"
+          rm -rf /tmp/orca-rea-evidence
+          mkdir -p /tmp/orca-rea-evidence
+          gh run download "$verification_run_id" --repo "$REPOSITORY" \
+            --name "rea-independent-verification-$verification_run_id" \
+            --dir /tmp/orca-rea-evidence
+          test -s /tmp/orca-rea-evidence/rea-independent-verification.json
+          test -s /tmp/orca-rea-evidence/rea-diff-scan.json
+
+      - name: Move exact Orca lease to human review after independent REA
+        id: finalize_orca_rea_handoff
+        if: always() && vars.ORCA_WORKER_ENABLED == 'true' && steps.download_orca_rea_evidence.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
+          CANDIDATE_SHA: ${{ steps.publish_rea_candidate.outputs.candidate_sha }}
+        run: |
+          set -euo pipefail
+          git cat-file -e "${CANDIDATE_SHA}^{commit}"
+          candidate_parent_sha="$(git rev-parse "${CANDIDATE_SHA}^")"
+          PYTHONPATH=. python scripts/orca_rea_handoff_finalization.py \
+            --provisional /tmp/minimal-autonomous-loop.jsonl \
+            --evidence-dir /tmp/orca-rea-evidence \
+            --output /tmp/orca-rea-handoff-finalization.json \
+            --repository "$GITHUB_REPOSITORY" \
+            --state-branch orca-state \
+            --state-path state/queue.json \
+            --owner "github-actions:${GITHUB_ACTOR}" \
+            --source-run-id "$GITHUB_RUN_ID" \
+            --source-run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --candidate-parent-sha "$candidate_parent_sha"
+          cat /tmp/orca-rea-handoff-finalization.json >> "$GITHUB_STEP_SUMMARY"
+
       - name: Persist completed task state
         id: persist_state
         if: success()
