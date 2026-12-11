@@ -58,7 +58,7 @@ def call_ollama(messages: list[dict]) -> dict:
         "messages": [{"role": "system", "content": SYSTEM_PROMPT}, *messages],
         "stream": False,
         "keep_alive": "10m",
-        "options": {"num_ctx": NUM_CTX, "num_predict": 1, "temperature": 0},
+        "options": {"num_ctx": NUM_CTX, "num_predict": 8, "temperature": 0},
     }
     request = urllib.request.Request(
         OLLAMA_URL,
@@ -77,8 +77,12 @@ def call_ollama(messages: list[dict]) -> dict:
     if result.get("done") is not True:
         raise SystemExit("ollama_response_not_complete")
     message = result.get("message")
-    if not isinstance(message, dict) or message.get("content", "").strip() != "OK":
-        raise SystemExit("ollama_raw_arc_output_mismatch")
+    if not isinstance(message, dict) or not isinstance(message.get("content"), str):
+        raise SystemExit("ollama_assistant_content_missing")
+    output = message["content"].strip()
+    if not output:
+        raise SystemExit("ollama_assistant_content_empty")
+    result["_assistant_output"] = output
     if not all(
         isinstance(result.get(key), int)
         for key in ("prompt_eval_count", "prompt_eval_duration", "total_duration")
@@ -175,9 +179,12 @@ def main() -> int:
                 arc_warmup = call_ollama(warm_compacted)
                 if raw_warmup["prompt_eval_count"] <= 0 or arc_warmup["prompt_eval_count"] <= 0:
                     raise SystemExit("ollama_context_warmup_not_evaluated")
+                if raw_warmup["_assistant_output"] != arc_warmup["_assistant_output"]:
+                    raise SystemExit("ollama_warmup_output_mismatch")
 
                 for round_index in range(ROUNDS_PER_PACKET):
                     order = ("raw", "arc") if round_index % 2 == 0 else ("arc", "raw")
+                    round_outputs: dict[str, str] = {}
                     for label in order:
                         if label == "raw":
                             # Unique prefix per packet/round avoids warm-prefix cache bias.
@@ -189,6 +196,7 @@ def main() -> int:
                             started = time.perf_counter()
                             result = call_ollama(round_messages)
                             elapsed_ms = (time.perf_counter() - started) * 1000
+                            round_outputs["raw"] = result["_assistant_output"]
                             raw_prompt_tokens.append(result["prompt_eval_count"])
                             raw_model_ms.append(elapsed_ms)
                             raw_ollama_total_ms.append(result["total_duration"] / 1_000_000)
@@ -225,6 +233,7 @@ def main() -> int:
                         model_started = time.perf_counter()
                         result = call_ollama(compacted)
                         model_ms = (time.perf_counter() - model_started) * 1000
+                        round_outputs["arc"] = result["_assistant_output"]
                         arc_prompt_tokens.append(result["prompt_eval_count"])
                         arc_model_ms.append(model_ms)
                         arc_ollama_total_ms.append(result["total_duration"] / 1_000_000)
@@ -232,6 +241,10 @@ def main() -> int:
                         arc_load_ms.append(result.get("load_duration", 0) / 1_000_000)
                         arc_prep_ms.append(prep_ms)
                         arc_end_to_end_ms.append(prep_ms + model_ms)
+                    if round_outputs["raw"] != round_outputs["arc"]:
+                        raise SystemExit(
+                            f"ollama_raw_arc_output_mismatch:packet={packet_index}:round={round_index}"
+                        )
 
         if len(raw_model_ms) != ROUNDS_PER_PACKET or len(arc_model_ms) != ROUNDS_PER_PACKET:
             raise SystemExit("real_task_ab_round_count_mismatch")
@@ -287,6 +300,7 @@ def main() -> int:
     print(f"ARC_END_TO_END_MEDIAN_MS={arc_end_to_end:.3f}")
     print(f"END_TO_END_TIME_REDUCTION_PERCENT={100.0 * (1 - arc_end_to_end / raw_model):.2f}")
     print("ALL_REAL_TASK_OBSERVATIONS_EXACT_RECALL=PASS")
+    print("RAW_ARC_MODEL_OUTPUT_EQUIVALENCE=PASS")
     print("PRODUCTION_LOOP_MODIFIED=false")
     return 0
 
