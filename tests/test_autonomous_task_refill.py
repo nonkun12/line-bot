@@ -1305,3 +1305,32 @@ def test_refill_blocks_recovery_ai_resume_without_resume_timestamp(tmp_path: Pat
     with pytest.raises(ValueError, match="completed Recovery AI review"):
         build_queue(queue, catalog, state, output, resume_task_id=task["id"])
     assert not output.exists()
+
+
+def test_refill_parks_no_change_tasks_but_allows_explicit_selected_retry(tmp_path: Path):
+    task = _task("task-no-change")
+    queue, catalog, completed = _inputs(tmp_path, candidates=[task])
+    state = json.loads(completed.read_text(encoding="utf-8"))
+    state["no_change_review"] = [task["id"]]
+    _write(completed, state)
+    output = tmp_path / "runtime.json"
+
+    report = build_queue(queue, catalog, completed, output)
+    assert report["added_ids"] == []
+    assert json.loads(output.read_text(encoding="utf-8"))["tasks"] == []
+
+    retry_output = tmp_path / "retry.json"
+    retry = build_queue(queue, catalog, completed, retry_output, selected_task_id=task["id"])
+    assert retry["added_ids"] == [task["id"]]
+    assert [item["id"] for item in json.loads(retry_output.read_text(encoding="utf-8"))["tasks"]] == [task["id"]]
+
+
+@pytest.mark.parametrize("bad_value", ["task-no-change", ["bad id"], ["task-valid", "task-valid"], [None]])
+def test_refill_fails_closed_on_malformed_no_change_review_state(tmp_path: Path, bad_value):
+    queue, catalog, completed = _inputs(tmp_path, candidates=[_task("task-valid")])
+    state = json.loads(completed.read_text(encoding="utf-8"))
+    state["no_change_review"] = bad_value
+    _write(completed, state)
+
+    with pytest.raises(ValueError, match="no_change_review"):
+        build_queue(queue, catalog, completed, tmp_path / "runtime.json")
