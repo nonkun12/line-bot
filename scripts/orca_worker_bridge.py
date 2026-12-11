@@ -185,6 +185,44 @@ class OrcaWorkerBridge:
                 )
             else:
                 receipt = self.worker(instruction, allowed_paths)
+            provisional = receipt.get("result") if isinstance(receipt, dict) else None
+            if (
+                isinstance(receipt, dict)
+                and receipt.get("task_id") == task_id
+                and receipt.get("base_sha") == task.get("base_sha")
+                and receipt.get("instruction_sha256") == task.get("instruction_sha256")
+                and receipt.get("allowed_paths") == task.get("allowed_paths")
+                and isinstance(provisional, dict)
+                and provisional.get("task_id") == task_id
+                and provisional.get("base_sha") == task.get("base_sha")
+                and provisional.get("status") == "BLOCKED"
+                and provisional.get("finalization_state") == "PROVISIONAL"
+                and provisional.get("failure_reason") == "rea_artifact_hold"
+                and provisional.get("orca_lease") == task.get("orca_lease")
+            ):
+                produced_sha = provisional.get("produced_sha")
+                nonce = provisional.get("run_nonce")
+                if (
+                    not isinstance(produced_sha, str)
+                    or not re.fullmatch(r"[0-9a-f]{40}", produced_sha)
+                    or not isinstance(nonce, str)
+                    or not re.fullmatch(r"[0-9a-f]{32}", nonce)
+                ):
+                    raise OrcaWorkerBridgeError("provisional_candidate_identity_invalid")
+                return {
+                    "status": "PROVISIONAL_PENDING_REA",
+                    "task_id": task_id,
+                    "base_sha": task["base_sha"],
+                    "produced_sha": produced_sha,
+                    "run_nonce": nonce,
+                    "lease_id": task["orca_lease"]["lease_id"],
+                    "independent_verification_required": True,
+                    "completion_authorized": False,
+                    "execution_authorized": False,
+                    "patch_authorized": False,
+                    "hold_clear_authorized": False,
+                    "merge_deploy_authorized": False,
+                }
             result = validate_worker_receipt(task, receipt)
             self.runtime.complete(
                 task_id=task_id, owner=owner, run_id=run_id, now=now,
