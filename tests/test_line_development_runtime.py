@@ -1973,7 +1973,10 @@ def test_openclaw_main_review_gap_has_bounded_deterministic_plan(monkeypatch, tm
     task_id = "review-coverage-gap-bfb5b88037"
     target = tmp_path / chosen
     target.parent.mkdir(parents=True, exist_ok=True)
-    original = (worker.ROOT / chosen).read_text(encoding="utf-8")
+    original = (
+        "def test_run_openclaw_rejects_nonzero_exit_for_non_cleanup_error(monkeypatch, tmp_path):\\n"
+        "    pass\\n"
+    )
     target.write_text(original, encoding="utf-8")
     monkeypatch.setattr(worker, "ROOT", tmp_path)
 
@@ -2004,10 +2007,11 @@ def test_openclaw_main_review_gap_plan_is_idempotent(monkeypatch, tmp_path):
     task_id = "review-coverage-gap-bfb5b88037"
     target = tmp_path / chosen
     target.parent.mkdir(parents=True, exist_ok=True)
-    source = (worker.ROOT / chosen).read_text(encoding="utf-8")
-    source += (
-        "\n\ndef test_main_rejects_invalid_config_before_opening_http_client():\n"
-        "    pass\n"
+    source = (
+        "def test_run_openclaw_rejects_nonzero_exit_for_non_cleanup_error(monkeypatch, tmp_path):\\n"
+        "    pass\\n\\n"
+        "def test_main_rejects_invalid_config_before_opening_http_client():\\n"
+        "    pass\\n"
     )
     target.write_text(source, encoding="utf-8")
     monkeypatch.setattr(worker, "ROOT", tmp_path)
