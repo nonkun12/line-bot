@@ -38,7 +38,8 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: distributed-autonomous-loop
+  # Keep review confirmation independent from the long-running main Loop lane.
+  group: recovery-ai-resume-review
   cancel-in-progress: false
 
 jobs:
