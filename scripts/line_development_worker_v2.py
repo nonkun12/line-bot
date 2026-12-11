@@ -1369,6 +1369,13 @@ def main() -> int:
             elif is_protected(chosen):
                 print("Rejected plan: protected_file_general_edit:" + chosen, flush=True)
                 return 1
+            elif is_test_path(chosen) and chosen.endswith(".py") and _referenced_implementation_context(instruction):
+                plan, append_only_error = build_append_only_test_plan(
+                    client, instruction, chosen, context_for(chosen)
+                )
+                if plan is None:
+                    print("Append-only test plan rejected:", append_only_error, flush=True)
+                    return 1
             else:
                 plan = build_plan(client, instruction, chosen, context_for(chosen))
         except (json.JSONDecodeError, ValueError) as exc:
