@@ -775,6 +775,28 @@ def test_final_outcome_classifies_success_only_when_all_gates_pass():
     ) == ("COMPLETED", "required_gates_passed")
 
 
+def test_final_outcome_reports_no_change_without_claiming_completion():
+    assert loop.classify_final_outcome(
+        ["NO_CHANGE"],
+        loop_outcome="success",
+        publish_outcome="success",
+        state_outcome="success",
+        sheets_outcome="success",
+        recovery_outcome="skipped",
+    ) == ("NO_CHANGE", "all_tasks_no_change")
+
+
+def test_final_outcome_mixed_pass_and_no_change_is_completed():
+    assert loop.classify_final_outcome(
+        ["PASS", "NO_CHANGE"],
+        loop_outcome="success",
+        publish_outcome="success",
+        state_outcome="success",
+        sheets_outcome="success",
+        recovery_outcome="success",
+    ) == ("COMPLETED", "required_gates_passed")
+
+
 def test_final_outcome_preserves_explicit_queue_empty_as_not_run():
     assert loop.classify_final_outcome(
         ["NOT_RUN"],
