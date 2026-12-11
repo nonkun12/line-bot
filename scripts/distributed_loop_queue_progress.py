@@ -50,7 +50,7 @@ def calculate_progress(queue_path: Path, state_path: Path, results_path: Path) -
             if not isinstance(row, dict):
                 raise ValueError("invalid task result row")
             task_id = row.get("task_id")
-            if row.get("status") in {"PASS", "NO_CHANGE"} and isinstance(task_id, str):
+            if row.get("status") == "PASS" and isinstance(task_id, str):
                 if task_id in queue_ids:
                     done_ids.add(task_id)
 
