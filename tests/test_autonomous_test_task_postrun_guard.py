@@ -103,19 +103,19 @@ def test_rejects_os_rename_even_without_direct_os_root_check():
 
 
 def test_append_only_guard_requires_exact_admitted_function_import_and_call():
-    before = "def test_existing():\\n    assert True\\n"
+    before = "def test_existing():\n    assert True\n"
     correct = (
-        "from core.agent_events import target\\n"
+        "from core.agent_events import target\n"
         + before
-        + "\\ndef test_new():\\n    assert target(0) == 0\\n"
+        + "\ndef test_new():\n    assert target(0) == 0\n"
     )
     assert verify_append_only_test_change(
         before, correct, expected_module="core.agent_events", expected_function="target"
     ) == "test_new"
     wrong = (
-        "from core.agent_events import other\\n"
+        "from core.agent_events import other\n"
         + before
-        + "\\ndef test_new():\\n    assert other(0) == 0\\n"
+        + "\ndef test_new():\n    assert other(0) == 0\n"
     )
     with pytest.raises(ValueError, match="change_must_append_exactly_one|new_test_module_import_not_allowlisted"):
         verify_append_only_test_change(
@@ -124,11 +124,11 @@ def test_append_only_guard_requires_exact_admitted_function_import_and_call():
 
 
 def test_append_only_guard_rejects_imported_target_that_is_not_called():
-    before = "def test_existing():\\n    assert True\\n"
+    before = "def test_existing():\n    assert True\n"
     produced = (
-        "from core.agent_events import target\\n"
+        "from core.agent_events import target\n"
         + before
-        + "\\ndef test_new():\\n    assert True\\n"
+        + "\ndef test_new():\n    assert True\n"
     )
     with pytest.raises(ValueError, match="appended_test_does_not_call_admitted_source_function"):
         verify_append_only_test_change(
@@ -236,7 +236,7 @@ def test_policy_run_allows_only_known_workflow_diagnostic_artifacts(tmp_path):
     repo, target, base, produced, policy, rows = _policy_git_repo(tmp_path)
     diagnostic = repo / "artifacts" / "maintenance-ai" / "diagnosis.json"
     diagnostic.parent.mkdir(parents=True)
-    diagnostic.write_text("{}\\n", encoding="utf-8")
+    diagnostic.write_text("{}\n", encoding="utf-8")
     result = verify_policy_run(policy, rows, repo, base)
     assert result["status"] == "POLICY_GUARD_PASS"
 
