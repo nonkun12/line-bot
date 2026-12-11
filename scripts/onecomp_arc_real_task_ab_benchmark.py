@@ -76,6 +76,9 @@ def call_ollama(messages: list[dict]) -> dict:
         raise SystemExit(f"ollama_unavailable:{exc}") from exc
     if result.get("done") is not True:
         raise SystemExit("ollama_response_not_complete")
+    message = result.get("message")
+    if not isinstance(message, dict) or message.get("content", "").strip() != "OK":
+        raise SystemExit("ollama_raw_arc_output_mismatch")
     if not all(
         isinstance(result.get(key), int)
         for key in ("prompt_eval_count", "prompt_eval_duration", "total_duration")
