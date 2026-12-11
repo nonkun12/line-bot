@@ -143,6 +143,8 @@ def test_append_only_plan_includes_referenced_implementation_function(monkeypatc
     assert plan is not None
     prompt = captured["messages"][1]["content"]
     assert "Referenced implementation (read-only context)" in prompt
+    assert "Referenced implementation (read-only context):\n" in prompt
+    assert "Task:\n" in prompt
     assert "def clean(value):" in prompt
     assert "invalid RAG record" in prompt
 
