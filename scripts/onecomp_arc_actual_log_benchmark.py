@@ -42,30 +42,45 @@ def main() -> int:
     if any(marker in REAL_REDACTED_LOOP_EXCERPT.lower() for marker in ("ghp_", "sk-", "bearer ", "authorization:")):
         raise SystemExit("credential_marker_in_real_log_fixture")
 
+    # Split the authentic, sanitized run excerpt into chronological observations
+    # to model an accumulating session without fabricating additional run data.
+    lines = REAL_REDACTED_LOOP_EXCERPT.splitlines()
+    chunks = ["\\n".join(lines[i:i + 2]) + "\\n" for i in range(0, len(lines), 2)]
     with tempfile.TemporaryDirectory(prefix="onecomp-real-loop-log-") as tmp:
         config = CompactionConfig.persistent(
             str(Path(tmp) / "archive"),
-            keep_recent=0,
+            keep_recent=1,
             inline_max_chars=256,
             citation_head_chars=96,
             citation_tail_chars=96,
             max_recall_units=16_384,
         )
         with CompactionRunner(config) as compactor:
-            record = compactor.record_observation(
-                command="sanitized-real-loop-actions-job",
-                content=REAL_REDACTED_LOOP_EXCERPT,
-                source_key=f"actions-run-{SOURCE_RUN}-sanitized",
-                returncode=1,
-                tags=["loop", "real-run", "sanitized", "failure", "hold"],
-            )
-            message = compactor.make_observation_message(record)
-            compacted = compactor.compact([message])
-            before_chars = sum(len(str(m.get("content", ""))) for m in [message])
+            records = []
+            messages = []
+            for index, chunk in enumerate(chunks):
+                record = compactor.record_observation(
+                    command=f"sanitized-real-loop-actions-phase-{index}",
+                    content=chunk,
+                    source_key=f"actions-run-{SOURCE_RUN}-sanitized-phase-{index}",
+                    returncode=1 if index == len(chunks) - 1 else 0,
+                    tags=["loop", "real-run", "sanitized", "failure", "hold"],
+                )
+                records.append(record)
+                messages.append(compactor.make_observation_message(record))
+
+            before_chars = sum(len(str(m.get("content", ""))) for m in messages)
+            compacted = compactor.compact(messages)
             after_chars = sum(len(str(m.get("content", ""))) for m in compacted)
-            recalled = compactor.handle_action(f"_recall §{record.obs_id}")
-            if recalled is None or not recalled.exact or recalled.body != REAL_REDACTED_LOOP_EXCERPT:
-                raise SystemExit("real_log_exact_recall_failed")
+            recalled_parts = []
+            for record, expected in zip(records, chunks, strict=True):
+                recalled = compactor.handle_action(f"_recall §{record.obs_id}")
+                if recalled is None or not recalled.exact or recalled.body != expected:
+                    raise SystemExit("real_log_exact_recall_failed")
+                recalled_parts.append(recalled.body)
+            recalled_full = "".join(recalled_parts)
+            if recalled_full != REAL_REDACTED_LOOP_EXCERPT:
+                raise SystemExit("real_log_reassembled_content_mismatch")
             required = (
                 "model_unresolved: NO_CHANGE lacks independent coverage evidence",
                 "reason=recovery_ai_requires_hold",
@@ -74,17 +89,18 @@ def main() -> int:
                 "RECOVERY_AI_FAILURE_HOLD_VERIFIED=",
                 "REA_CANDIDATE=NOT_ELIGIBLE",
             )
-            if any(token not in recalled.body for token in required):
+            if any(token not in recalled_full for token in required):
                 raise SystemExit("real_log_safety_signal_missing_after_recall")
             reduction = 0.0 if before_chars == 0 else 100.0 * (before_chars - after_chars) / before_chars
             print("ONECOMP_REAL_LOOP_LOG_BENCHMARK=PASS")
             print(f"ONECOMP_VERSION={version}")
             print(f"SOURCE_ACTIONS_RUN={SOURCE_RUN}")
-            print("FIXTURE=sanitized_real_failure_excerpt")
+            print("FIXTURE=sanitized_real_failure_excerpt_split_into_observations")
+            print(f"OBSERVATIONS={len(records)}")
             print(f"ORIGINAL_MODEL_VISIBLE_CHARS={before_chars}")
             print(f"COMPACTED_MODEL_VISIBLE_CHARS={after_chars}")
             print(f"MODEL_VISIBLE_REDUCTION_PERCENT={reduction:.2f}")
-            print("EXACT_RECALL=PASS")
+            print("ALL_OBSERVATIONS_EXACT_RECALL=PASS")
             print("FAILURE_HOLD_AND_SAFETY_SIGNALS_PRESERVED=PASS")
             print("PRODUCTION_LOOP_MODIFIED=false")
     return 0
