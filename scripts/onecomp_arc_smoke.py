@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import tempfile
+import sys
 from pathlib import Path
 
 from onecomp import CompactionConfig, CompactionRunner
@@ -15,6 +16,8 @@ EXPECTED_VERSION = "1.5.0"
 
 def main() -> int:
     version = importlib.metadata.version("onecomp")
+    if "torch" in sys.modules or "transformers" in sys.modules:
+        raise SystemExit("quantization_stack_imported_during_arc_smoke")
     if version != EXPECTED_VERSION:
         raise SystemExit(f"unexpected_onecomp_version:{version}")
 
