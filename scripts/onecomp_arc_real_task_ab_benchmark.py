@@ -161,8 +161,12 @@ def main() -> int:
                 order = ("raw", "arc") if round_index % 2 == 0 else ("arc", "raw")
                 for label in order:
                     if label == "raw":
+                        # Match ARC cache behavior: each ARC round has unique observation IDs,
+                        # so make each RAW prompt unique too and prevent warm-prefix cache hits.
+                        round_messages = [dict(message) for message in raw_messages]
+                        round_messages[0]["content"] = f"[ab-round-{round_index}]\\n" + round_messages[0]["content"]
                         started = time.perf_counter()
-                        result = call_ollama(raw_messages)
+                        result = call_ollama(round_messages)
                         elapsed_ms = (time.perf_counter() - started) * 1000
                         raw_prompt_tokens.append(result["prompt_eval_count"])
                         raw_model_ms.append(elapsed_ms)
