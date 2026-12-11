@@ -50,6 +50,21 @@ class Phase1ObserverTests(unittest.TestCase):
         with self.assertRaisesRegex(ObservationError, "multiple_claimed_tasks"):
             summarize_state(state)
 
+    def test_review_pending_state_is_observed_without_active_lease(self):
+        state = {
+            "schema_version": 1, "revision": 5, "global_hold": False,
+            "tasks": [{
+                "task_id": "task-review",
+                "status": "review_pending",
+                "review_evidence": {"status": "VERIFIED_PENDING_REVIEW"},
+            }],
+            "active_lease": None,
+        }
+        summary = summarize_state(state)
+        self.assertEqual(summary["task_counts"]["review_pending"], 1)
+        self.assertEqual(summary["task_counts"]["claimed"], 0)
+        self.assertFalse(summary["active_lease"])
+
     def test_valid_state_summary_is_read_only(self):
         state = {
             "schema_version": 1, "revision": 4, "global_hold": False,

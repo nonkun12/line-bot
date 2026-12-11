@@ -113,7 +113,7 @@ def summarize_state(state: Any) -> dict[str, Any]:
         status = task.get("status")
         if not isinstance(task_id, str) or not task_id or task_id in task_ids:
             raise ObservationError("queue_task_identity_invalid")
-        if not isinstance(status, str) or status not in {"queued", "claimed", "done", "failed"}:
+        if not isinstance(status, str) or status not in {"queued", "claimed", "review_pending", "done", "failed"}:
             raise ObservationError("queue_task_status_invalid")
         task_ids.add(task_id)
         counts[status] += 1
@@ -134,7 +134,7 @@ def summarize_state(state: Any) -> dict[str, Any]:
     return {
         "revision": revision,
         "global_hold": hold,
-        "task_counts": {key: counts[key] for key in ("queued", "claimed", "done", "failed")},
+        "task_counts": {key: counts[key] for key in ("queued", "claimed", "review_pending", "done", "failed")},
         "active_lease": lease is not None,
     }
 
