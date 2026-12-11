@@ -480,3 +480,36 @@ def test_verified_handoff_api_is_explicitly_review_only():
     assert "only to review_pending" in (
         OrcaWorkerBridge.finalize_verified_handoff_pending_review.__doc__ or ""
     )
+
+
+def test_provisional_rea_result_preserves_exact_orca_lease():
+    class ProvisionalWorker:
+        def run_claimed_task(self, *, task, instruction, allowed_paths):
+            return {
+                "task_id": task["task_id"],
+                "base_sha": task["base_sha"],
+                "instruction_sha256": task["instruction_sha256"],
+                "allowed_paths": allowed_paths,
+                "result": {
+                    "task_id": task["task_id"],
+                    "base_sha": task["base_sha"],
+                    "produced_sha": PRODUCED_SHA,
+                    "run_nonce": "d" * 32,
+                    "status": "BLOCKED",
+                    "finalization_state": "PROVISIONAL",
+                    "failure_reason": "rea_artifact_hold",
+                    "orca_lease": task["orca_lease"],
+                },
+            }
+
+    store, _, bridge, catalog = setup_bridge(ProvisionalWorker())
+    result = bridge.run_one(
+        owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
+        catalog=catalog, now=NOW,
+    )
+    assert result["status"] == "PROVISIONAL_PENDING_REA"
+    assert result["completion_authorized"] is False
+    assert store.state["tasks"][0]["status"] == "claimed"
+    assert store.state["active_lease"]["task_id"] == "catalog-task-001"
+    assert store.state["active_lease"]["owner"] == "worker-1"
+    assert store.state["active_lease"]["run_id"] == "run-1"
