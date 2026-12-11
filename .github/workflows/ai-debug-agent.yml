@@ -100,6 +100,10 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           path: ${{ runner.temp }}/pytest-artifact
 
+      - name: Add failure diagnosis to summary
+        run: |
+          python3 scripts/ci_debug_trigger.py "${{ runner.temp }}/pytest-artifact/pytest_output.log" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Install free local Ollama model
         env:
           RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
