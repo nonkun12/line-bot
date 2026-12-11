@@ -96,6 +96,13 @@
       }
     ]
   },
+  "no_change_review": [
+    "review-coverage-gap-0e94999ce7",
+    "review-coverage-gap-281166951c",
+    "review-coverage-gap-90e348f039",
+    "review-coverage-gap-bfb5b88037",
+    "review-coverage-gap-c9ae6f4a3e"
+  ],
   "rea_rag": [
     {
       "changed_file_count": 1,
@@ -150,7 +157,7 @@
   "recovery_ai": {
     "checkpoint": null,
     "schema_version": 1,
-    "state_updated_at": "2026-12-09T14:13:37.205887+00:00",
+    "state_updated_at": "2026-12-11T05:05:03.327914+00:00",
     "tasks": {
       "ai-speaker-empty-transcript-no-brain-call": {
         "consecutive_failures": 0,
@@ -1041,6 +1048,21 @@
         "last_fingerprint": "962b29599d59a3862f64eb1380d3a7d8cd36a23cace67d765232c170b63481fd",
         "same_fingerprint_attempts": 1,
         "updated_at": "2026-11-02T03:48:51.463027+00:00"
+      },
+      "review-coverage-gap-b7e6ef5d7d": {
+        "consecutive_failures": 1,
+        "fingerprints": [
+          "3194a160af554d717a8d3424f5ae7ccb3b498ec38d7fc59d3c3acc6523c5587c"
+        ],
+        "held": true,
+        "hold_category": "invalid_task",
+        "hold_reason": "non_repairable_failure",
+        "last_category": "invalid_task",
+        "last_decision_action": "HOLD",
+        "last_decision_reason": "non_repairable_failure",
+        "last_fingerprint": "3194a160af554d717a8d3424f5ae7ccb3b498ec38d7fc59d3c3acc6523c5587c",
+        "same_fingerprint_attempts": 1,
+        "updated_at": "2026-12-11T05:04:57.892037+00:00"
       },
       "review-coverage-gap-e0739f9841": {
         "consecutive_failures": 1,
@@ -3187,12 +3209,5 @@
       "target_path": ""
     }
   ],
-  "version": 1,
-  "no_change_review": [
-    "review-coverage-gap-0e94999ce7",
-    "review-coverage-gap-281166951c",
-    "review-coverage-gap-90e348f039",
-    "review-coverage-gap-bfb5b88037",
-    "review-coverage-gap-c9ae6f4a3e"
-  ]
+  "version": 1
 }
