@@ -52,6 +52,7 @@ def valid_inputs():
         "event": "workflow_dispatch",
         "status": "in_progress",
         "conclusion": None,
+        "run_attempt": 1,
         "repository": {"full_name": "nonkun12/line-bot"},
     }
     return candidate, receipt, diff_scan, verification_run, source_run
