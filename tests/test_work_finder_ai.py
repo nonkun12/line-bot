@@ -63,7 +63,7 @@ def test_work_finder_reports_no_safe_work_without_fabricating_tasks(tmp_path: Pa
         "def already_tested(value):\n    return value\n", encoding="utf-8"
     )
     (root / "tests" / "test_agent_runtime.py").write_text(
-        "def test_already_tested():\n    assert already_tested(1) == 1\n",
+        "from core.agent_runtime import already_tested\ndef test_already_tested():\n    assert already_tested(1) == 1\n",
         encoding="utf-8",
     )
 
