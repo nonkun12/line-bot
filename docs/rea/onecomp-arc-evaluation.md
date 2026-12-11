@@ -8,7 +8,7 @@ ARC archives long agent/tool observations in SQLite and replaces them with addre
 
 ## Isolated setup
 
-Use Python 3.12 or 3.13 in a disposable environment (the upstream install guide currently specifies Python 3.12 or later and below 3.14):
+Use Python 3.12 or 3.13 in a disposable environment (the upstream install guide currently specifies Python 3.12 or later and below 3.14). The v1.5.0 GitHub release is tagged and signed, while the PyPI listing currently shows 1.4.1; therefore the dependency is pinned to the verified v1.5.0 source commit rather than requesting a not-yet-listed PyPI version:
 
 ```bash
 python3.13 -m venv .venv-onecomp-arc
