@@ -7,6 +7,7 @@ on:
       - "scripts/onecomp_arc_loop_benchmark.py"
       - "scripts/onecomp_arc_actual_log_benchmark.py"
       - "scripts/onecomp_arc_ab_benchmark.py"
+      - "scripts/onecomp_arc_lfm3_ab_benchmark.py"
       - "scripts/onecomp_arc_cli_boundary.py"
       - "scripts/requirements-onecomp-arc.txt"
       - "docs/rea/onecomp-arc-evaluation.md"
@@ -19,7 +20,7 @@ permissions:
 jobs:
   arc-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - name: Checkout exact tested commit
         uses: actions/checkout@v4
@@ -43,3 +44,20 @@ jobs:
         run: .venv-onecomp-arc/bin/python scripts/onecomp_arc_ab_benchmark.py
       - name: Verify standalone CLI fail-open and exit-code boundary
         run: .venv-onecomp-arc/bin/python scripts/onecomp_arc_cli_boundary.py
+      - name: Install Ollama for local LFM3 inference benchmark
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          ollama serve > /tmp/ollama.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          if ! curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then
+            cat /tmp/ollama.log
+            exit 1
+          fi
+          ollama pull lfm3:1.7b-qad-q4_0
+      - name: Measure same-model LFM3 prompt evaluation with and without ARC
+        run: .venv-onecomp-arc/bin/python scripts/onecomp_arc_lfm3_ab_benchmark.py
