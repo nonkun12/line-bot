@@ -56,6 +56,8 @@ def build_review_handoff(
     if type(source_run_attempt) is not int or source_run_attempt <= 0:
         raise HandoffFinalizationError("source_run_attempt_invalid")
     branch = f"rea-candidate/{source_run_id}"
+    if source_run.get("run_attempt") != source_run_attempt:
+        raise HandoffFinalizationError("source_run_attempt_mismatch")
     try:
         base_sha = resolve_candidate_dispatch_base(
             source_run,
