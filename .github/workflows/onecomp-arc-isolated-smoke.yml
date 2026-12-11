@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "scripts/onecomp_arc_smoke.py"
+      - "scripts/onecomp_arc_loop_benchmark.py"
       - "scripts/requirements-onecomp-arc.txt"
       - "docs/rea/onecomp-arc-evaluation.md"
       - ".github/workflows/onecomp-arc-isolated-smoke.yml"
@@ -31,3 +32,5 @@ jobs:
           .venv-onecomp-arc/bin/python -m pip install --no-deps -r scripts/requirements-onecomp-arc.txt
       - name: Verify exact archive and recall without quantization stack
         run: .venv-onecomp-arc/bin/python scripts/onecomp_arc_smoke.py
+      - name: Benchmark redacted Loop-shaped observations
+        run: .venv-onecomp-arc/bin/python scripts/onecomp_arc_loop_benchmark.py
