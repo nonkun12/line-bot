@@ -724,7 +724,36 @@ The function name must start with test_. Keep the test focused and concise."""
             f"model={model}:local_protocol={protocol}{suffix}"
         )
     if generated == "NO_CHANGE":
-        return {"no_change": True, "source": "append_only_review_task"}, ""
+        # A model's NO_CHANGE claim is not independent coverage evidence. Give
+        # it one bounded recovery attempt to produce a distinct test instead
+        # of immediately turning an otherwise safe review-gap task into HOLD.
+        retry_system = system + """
+The previous response was NO_CHANGE, but that is not accepted as proof of coverage.
+Do NOT return NO_CHANGE again. Identify a distinct, deterministic boundary case
+from the supplied implementation and test-file context, then write exactly one
+new pytest test function for it. Keep every safety and append-only rule unchanged.
+"""
+        retry_prompt = prompt + """
+\nThe previous response was NO_CHANGE and cannot establish exact existing coverage.
+Generate one new, non-duplicate boundary test now. Do not repeat NO_CHANGE.
+"""
+        try:
+            generated = ask_text(
+                client, retry_system, retry_prompt,
+                max_tokens=MAX_APPEND_ONLY_RESPONSE_TOKENS,
+            ).strip()
+        except Exception as exc:
+            detail = _safe_api_error_detail(exc)
+            model = re.sub(r"[^A-Za-z0-9_./-]", "", getattr(client, "model", MODEL))[:100] or "unknown"
+            protocol = re.sub(r"[^A-Za-z0-9_.-]", "", getattr(client, "protocol", "unknown"))[:40] or "unknown"
+            suffix = f":{detail}" if detail else ""
+            return None, (
+                f"append_only_test_retry_failed:{type(exc).__name__}:"
+                f"model={model}:local_protocol={protocol}{suffix}"
+            )
+        if generated == "NO_CHANGE":
+            # Preserve the independent-evidence gate after the single retry.
+            return {"no_change": True, "source": "append_only_review_task"}, ""
     if not generated or (chr(96) * 3) in generated or len(generated) > 1400:
         return None, "append_only_test_output_invalid"
     try:
