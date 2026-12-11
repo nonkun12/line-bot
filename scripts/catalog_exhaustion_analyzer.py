@@ -108,6 +108,36 @@ def _public_functions(source: str) -> list[tuple[str, int]]:
     return found
 
 
+def _referenced_symbols(test_source: str) -> set[str]:
+    """Collect executable Python name/attribute references, not comments or strings.
+
+    Kept as a compatibility helper for admission policy consumers. Candidate
+    discovery uses _called_symbols so monkeypatch-only references do not imply
+    direct invocation coverage.
+    """
+    try:
+        tree = ast.parse(test_source)
+    except SyntaxError as exc:
+        raise ValueError("test source AST is invalid") from exc
+
+    imported_names: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                imported_names[alias.asname or alias.name] = alias.name.rsplit(".", 1)[-1]
+
+    referenced: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            referenced.add(node.id)
+            original = imported_names.get(node.id)
+            if original:
+                referenced.add(original)
+        elif isinstance(node, ast.Attribute):
+            referenced.add(node.attr)
+    return referenced
+
+
 def _called_symbols(test_source: str) -> set[str]:
     """Collect direct Python call targets, not mere attributes, comments, or strings.
 
