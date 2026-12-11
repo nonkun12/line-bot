@@ -1,0 +1,33 @@
+# OneComp ARC 1.5.0 — isolated evaluation
+
+This is an opt-in evaluation only. It does **not** install OneComp into the Loop runtime or change any workflow, model provider, approval gate, REA gate, Recovery AI HOLD, deployment, or merge behavior.
+
+## Why ARC first
+
+ARC archives long agent/tool observations in SQLite and replaces them with addressable citations. Exact text can be recovered by observation ID, line range, or chunk. The ARC implementation uses the Python standard library; installing the normal `onecomp` dependency set would also install the quantization stack, so this evaluation uses a dedicated environment and `--no-deps`.
+
+## Isolated setup
+
+Use Python 3.12 or 3.13 in a disposable environment (the upstream install guide currently specifies Python 3.12 or later and below 3.14):
+
+```bash
+python3.13 -m venv .venv-onecomp-arc
+.venv-onecomp-arc/bin/python -m pip install --no-deps -r requirements-onecomp-arc.txt
+.venv-onecomp-arc/bin/python scripts/onecomp_arc_smoke.py
+```
+
+The smoke check records a multi-line Unicode payload in a temporary SQLite archive, recalls it, and requires byte-for-byte-equivalent Python string content. It also verifies the installed package version. The temporary archive is deleted on exit.
+
+## Acceptance criteria before Loop integration
+
+1. The isolated smoke check passes with OneComp exactly 1.5.0 and without importing PyTorch/Transformers.
+2. A separate benchmark using representative Loop tool output shows the citation is materially shorter than the original while recall remains exact.
+3. Failure to archive or recall never changes task status, approval, allowed paths, REA, Recovery AI HOLD, or candidate eligibility.
+4. Archive storage is scoped per run/session, has an explicit retention/size policy, and contains no secrets or unredacted credentials.
+5. Only after independent review and evidence should an opt-in adapter be proposed. The existing worker and Loop workflows remain unchanged until then.
+
+## Integration boundary
+
+Upstream ARC documents `CompactionRunner` for host-owned agent histories and `onecomp-arc run -- <argv...>` for standalone command output. The current Loop worker is a Python subprocess-based runner, not Claude Code, Codex, or OpenHands. Therefore this PR deliberately does not install host hooks, wrap production pytest calls, alter transcript construction, or add a runtime dependency. The next step is to validate the standalone command boundary against a non-production sample, then design a fail-open, per-run adapter only if it preserves exit codes and the worker's existing output contracts.
+
+Upstream documentation: https://fujitsuresearch.github.io/OneCompression/user-guide/arc-compaction/
