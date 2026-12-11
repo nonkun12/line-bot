@@ -1876,3 +1876,37 @@ def test_distributed_loop_ollama_uses_only_allowlisted_local_lfm3(monkeypatch):
     assert client.model == "lfm3:1.7b-qad-q4_0"
     assert client.protocol == "ollama"
     assert client.base_url == "http://127.0.0.1:11434"
+
+
+def test_ask_text_directly_requests_bounded_plain_text(monkeypatch):
+    monkeypatch.setenv("DEV_AI_REASONING_EFFORT", "medium")
+    captured = {}
+
+    class CaptureCompletions:
+        def create(self, **kwargs):
+            captured.update(kwargs)
+            return _Response("plain text result")
+
+    client = type(
+        "Client",
+        (),
+        {
+            "model": "fixture-model",
+            "chat": type("Chat", (), {"completions": CaptureCompletions()})(),
+        },
+    )()
+
+    result = worker.ask_text(client, "system instruction", "user prompt", max_tokens=123)
+
+    assert result == "plain text result"
+    assert captured == {
+        "model": "fixture-model",
+        "messages": [
+            {"role": "system", "content": "system instruction"},
+            {"role": "user", "content": "user prompt"},
+        ],
+        "temperature": 0.0,
+        "max_completion_tokens": 123,
+        "reasoning_effort": "medium",
+        "include_reasoning": False,
+    }
