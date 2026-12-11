@@ -168,6 +168,11 @@ class OrcaWorkerBridge:
             owner=owner, run_id=run_id, task_validator=validate_before_claim, now=now,
         )
         task_id = task.get("task_id")
+        _, claimed_state = self.runtime.store.load()
+        lease = claimed_state.get("active_lease")
+        if not isinstance(lease, dict) or lease.get("task_id") != task_id or lease.get("owner") != owner or lease.get("run_id") != run_id:
+            raise OrcaWorkerBridgeError("claimed_lease_identity_unavailable")
+        task["orca_lease"] = {"lease_id": lease.get("lease_id"), "task_id": task_id, "lease_owner": owner, "lease_run_id": run_id, "lease_expires_at": lease.get("expires_at")}
         try:
             instruction = preflight_result["instruction"]
             allowed_paths = preflight_result["allowed_paths"]
