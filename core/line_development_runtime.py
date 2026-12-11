@@ -529,20 +529,20 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
         name = "test_main_rejects_invalid_config_before_opening_http_client"
         if f"def {name}(" in source:
             return {"no_change": True, "source": "deterministic_autonomous_task"}, None
-        anchor = "def test_run_openclaw_rejects_nonzero_exit_for_non_cleanup_error(monkeypatch, tmp_path):\\n"
+        anchor = "def test_run_openclaw_rejects_nonzero_exit_for_non_cleanup_error(monkeypatch, tmp_path):\n"
         if source.count(anchor) != 1:
             return None, "deterministic_anchor_not_unique:openclaw_main_config"
         addition = (
-            "def test_main_rejects_invalid_config_before_opening_http_client(monkeypatch, capsys):\\n"
-            '    monkeypatch.delenv("OPENCLAW_BRIDGE_SERVER_URL", raising=False)\\n'
-            '    monkeypatch.delenv("OPENCLAW_BRIDGE_KEY", raising=False)\\n'
-            '    monkeypatch.setattr(worker.argparse.ArgumentParser, "parse_args", lambda self: worker.argparse.Namespace(watch=False))\\n'
-            "    def forbidden_client(*args, **kwargs):\\n"
-            '        raise AssertionError("invalid configuration must not open an HTTP client")\\n'
-            '    monkeypatch.setattr(worker.httpx, "Client", forbidden_client)\\n'
-            "    assert worker.main() == 2\\n"
-            '    assert "configuration error:" in capsys.readouterr().err\\n'
-            "\\n\\n"
+            "def test_main_rejects_invalid_config_before_opening_http_client(monkeypatch, capsys):\n"
+            '    monkeypatch.delenv("OPENCLAW_BRIDGE_SERVER_URL", raising=False)\n'
+            '    monkeypatch.delenv("OPENCLAW_BRIDGE_KEY", raising=False)\n'
+            '    monkeypatch.setattr(worker.argparse.ArgumentParser, "parse_args", lambda self: worker.argparse.Namespace(watch=False))\n'
+            "    def forbidden_client(*args, **kwargs):\n"
+            '        raise AssertionError("invalid configuration must not open an HTTP client")\n'
+            '    monkeypatch.setattr(worker.httpx, "Client", forbidden_client)\n'
+            "    assert worker.main() == 2\n"
+            '    assert "configuration error:" in capsys.readouterr().err\n'
+            "\n\n"
         )
         replacement = addition + anchor
         if len(anchor) > 1200 or len(replacement) > 1800:
