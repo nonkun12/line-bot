@@ -466,3 +466,32 @@ def test_main_writes_review_only_candidate_report_on_success(
     assert report["status"] == "REVIEW_REQUIRED"
     assert report["candidate_count"] == 1
     assert report["catalog_ids_without_runtime_plan"] == []
+
+
+
+def test_analyzer_does_not_propose_cli_main_when_paired_subprocess_test_runs_script(tmp_path: Path):
+    root, catalog, queue, state, runtime = _fixture(tmp_path)
+    source = root / "core" / "agent_runtime.py"
+    test = root / "tests" / "test_agent_runtime.py"
+    source.write_text(
+        'def main():\\n'
+        '    return 0\\n'
+        '\\n'
+        'if __name__ == "__main__":\\n'
+        '    raise SystemExit(main())\\n',
+        encoding="utf-8",
+    )
+    test.write_text(
+        'import subprocess\\n'
+        'from pathlib import Path\\n'
+        'def test_cli_entrypoint():\\n'
+        '    script = Path("agent_runtime.py")\\n'
+        '    subprocess.run(["python", str(script)], check=True)\\n',
+        encoding="utf-8",
+    )
+
+    report = analyze(root, catalog, queue, state, runtime)
+
+    assert report["candidate_count"] == 0
+    assert report["status"] == "NO_SAFE_CANDIDATE"
+    assert report["discovery_diagnostics"]["referenced_symbol_count"] == 1
