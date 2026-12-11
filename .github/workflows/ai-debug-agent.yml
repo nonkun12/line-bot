@@ -5,8 +5,8 @@ on:
     workflows: ["Pytest"]
     types: [completed]
 
-# This privileged workflow only repairs failures from pushes to this repository's
-# trusted main branch. PR/fork workflow_run payloads are deliberately excluded.
+# Only trusted pushes to this repository's main branch can start this privileged
+# repair workflow. PR/fork workflow_run payloads are deliberately excluded.
 permissions:
   actions: read
   contents: write
@@ -63,14 +63,11 @@ jobs:
           name: pytest-log
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ github.event.workflow_run.id }}
-          path: ./artifact
+          path: ${{ runner.temp }}/pytest-artifact
 
       - name: Install free local Ollama model
         env:
-          RSI_MODEL_PROVIDER: ollama
-          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
           RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
-          AUTONOMOUS_RUN_SOURCE: distributed-loop
         run: |
           set -euo pipefail
           curl -fsSL https://ollama.com/install.sh | sh
@@ -85,21 +82,21 @@ jobs:
           ollama pull "$RSI_LOCAL_TASK_MODEL_NAME"
 
       - name: Generate, validate, and test one repair
-        id: repair
         env:
           RSI_MODEL_PROVIDER: ollama
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
           RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
           AUTONOMOUS_RUN_SOURCE: distributed-loop
           GITHUB_RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          instruction="$(python scripts/ci_failure_repair_instruction.py ./artifact/pytest_output.log)"
+          instruction="$(python scripts/ci_failure_repair_instruction.py "${{ runner.temp }}/pytest-artifact/pytest_output.log")"
           test -n "$instruction"
           export DEV_INSTRUCTION="$instruction"
           set -o pipefail
-          python scripts/line_development_worker_v2.py 2>&1 | tee auto-repair-worker.log
+          python scripts/line_development_worker_v2.py 2>&1 | tee /tmp/auto-repair-worker.log
           branch="line-dev/${GITHUB_RUN_ID}"
           test "$(git branch --show-current)" = "$branch"
           test -z "$(git status --porcelain)"
@@ -111,6 +108,12 @@ jobs:
             --title "Auto-repair: pytest failure ${{ github.event.workflow_run.run_number }}" \
             --body "Automated candidate generated from failed main commit ${{ github.event.workflow_run.head_sha }}. The guarded worker applied one bounded change and ran the full pytest suite. This PR is draft-only; human review and independent REA are required. No merge or deployment is authorized."
 
+      - name: Preserve repair diagnostics
+        if: always()
+        run: |
+          test ! -f /tmp/auto-repair-worker.log || cp /tmp/auto-repair-worker.log ./auto-repair-worker.log
+          test ! -f /tmp/ollama-serve.log || cp /tmp/ollama-serve.log ./ollama-serve.log
+
       - name: Upload repair diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -118,6 +121,6 @@ jobs:
           name: ci-auto-repair-${{ github.run_id }}
           path: |
             auto-repair-worker.log
-            /tmp/ollama-serve.log
+            ollama-serve.log
           if-no-files-found: ignore
           retention-days: 14
