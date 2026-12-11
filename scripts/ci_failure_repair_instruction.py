@@ -10,7 +10,6 @@ import re
 import sys
 from pathlib import Path
 
-MAX_LOG_CHARS = 6000
 MAX_INSTRUCTION_CHARS = 1900
 
 
@@ -23,20 +22,18 @@ def build_repair_instruction(log_text: str) -> str:
         raise ValueError("pytest_failure_identity_not_found")
 
     identities = (failed + errors)[:5]
-    excerpt = text[-MAX_LOG_CHARS:]
-    instruction = (
-        "GitHub Actions の pytest が失敗しました。ログと失敗テストを根拠に、"
-        "根本原因を特定して最小の安全な1ファイル修正を提案してください。"
-        "推測で変更せず、対象実装とテストを確認し、既存の保護対象・パス制限・"
-        "テスト・ロールバック規則を絶対に回避しないでください。"
-        "修正後は worker の全 pytest を通してください。安全な修正ができない場合は"
-        "変更せず失敗として終了してください。\n"
+    header = (
+        "GitHub Actions の pytest が失敗しました。失敗テストとログを根拠に根本原因を特定し、"
+        "最小の安全な1ファイル修正を提案してください。推測で変更せず、対象実装とテストを確認し、"
+        "保護対象・パス制限・テスト・ロールバック規則を回避しないでください。"
+        "修正後は worker の全 pytest を通してください。安全な修正ができない場合は変更せず終了してください。\n"
         "Failed test identifiers:\n- "
         + "\n- ".join(identities)
         + "\nFailure log excerpt:\n"
-        + excerpt
     )
-    return instruction[-MAX_INSTRUCTION_CHARS:]
+    excerpt_budget = max(0, MAX_INSTRUCTION_CHARS - len(header))
+    excerpt = text[-excerpt_budget:] if excerpt_budget else ""
+    return header + excerpt
 
 
 def main() -> int:
