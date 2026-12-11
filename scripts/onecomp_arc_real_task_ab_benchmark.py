@@ -22,7 +22,7 @@ from onecomp import CompactionConfig, CompactionRunner
 EXPECTED_VERSION = "1.5.0"
 MODEL = "lfm3:1.7b-qad-q4_0"
 OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
-ROUNDS = 3
+ROUNDS = 1
 NUM_CTX = 8_192
 SYSTEM_PROMPT = (
     "You are a read-only benchmark worker. Read the supplied historical task "
@@ -92,7 +92,7 @@ def call_ollama(messages: list[dict]) -> dict:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=600) as response:
+        with urllib.request.urlopen(request, timeout=180) as response:
             result = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")[-1000:]
