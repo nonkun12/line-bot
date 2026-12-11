@@ -186,8 +186,13 @@ def build_policy_admission(
         raise ValueError("task_catalog_invalid")
     if not isinstance(state, dict) or not isinstance(state.get("completed"), list):
         raise ValueError("durable_state_invalid")
-    if not all(isinstance(item, str) for item in state["completed"]):
+    if not all(isinstance(item, str) and item for item in state["completed"]):
         raise ValueError("durable_completed_ids_invalid")
+    no_change_review = state.get("no_change_review", [])
+    if (not isinstance(no_change_review, list)
+            or not all(isinstance(item, str) and re.fullmatch(r"[a-z0-9][a-z0-9._-]{2,99}", item) for item in no_change_review)
+            or len(no_change_review) != len(set(no_change_review))):
+        raise ValueError("durable_no_change_review_ids_invalid")
     recovery = state.get("recovery_ai")
     if (
         not isinstance(recovery, dict)
@@ -253,7 +258,7 @@ def build_policy_admission(
         result["reason"] = "analyzer_safety_contract_invalid"
         return {"queue": base_queue, "catalog": base_catalog, "review_report": base_report, "report": result}
 
-    completed = set(state["completed"])
+    completed = set(state["completed"]) | set(no_change_review)
     recovery_tasks = recovery["tasks"]
     goal_registered_ids: set[str] = set()
     goal_state = state.get("goal_autopilot")

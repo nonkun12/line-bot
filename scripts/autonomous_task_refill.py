@@ -147,8 +147,13 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
     max_tasks = queue.get("max_tasks_per_run", 4)
     if not isinstance(existing, list) or not isinstance(candidates, list):
         raise ValueError("queue and catalog tasks must be lists")
-    if not isinstance(completed, list) or not all(isinstance(x, str) for x in completed):
+    if not isinstance(completed, list) or not all(isinstance(x, str) and x for x in completed):
         raise ValueError("completed state must be a string list")
+    no_change_review = state.get("no_change_review", [])
+    if (not isinstance(no_change_review, list)
+            or not all(isinstance(x, str) and TASK_ID.fullmatch(x) for x in no_change_review)
+            or len(no_change_review) != len(set(no_change_review))):
+        raise ValueError("no_change_review state must be a unique task ID list")
     if not isinstance(cap, int) or isinstance(cap, bool) or not 1 <= cap <= 4:
         raise ValueError("catalog cap must be between 1 and 4")
     if not isinstance(max_tasks, int) or isinstance(max_tasks, bool) or not 1 <= max_tasks <= 4:
@@ -219,6 +224,7 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
                 goal_blocked_ids.add(task_id)
 
     completed_ids = set(completed)
+    no_change_review_ids = set(no_change_review)
     deterministic_targets = _deterministic_targets()
     if resume_task_id:
         goal_matches = [
@@ -276,7 +282,12 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
     # Recovery AI and GoalAutopilot maintain separate durable safety state.
     # Respect both: a task held by either system must never be reintroduced
     # from the catalog until an explicit, reviewed recovery changes that state.
-    ineligible_ids = held_ids | review_required_ids | completed_ids | goal_blocked_ids
+    ineligible_ids = held_ids | review_required_ids | completed_ids | goal_blocked_ids | no_change_review_ids
+    if (selected_task_id
+            and selected_task_id in no_change_review_ids
+            and selected_task_id not in (held_ids | review_required_ids | completed_ids | goal_blocked_ids)):
+        # Explicit selection may retry NO_CHANGE only; all independent safety blocks remain authoritative.
+        ineligible_ids.discard(selected_task_id)
     if resume_task_id:
         ineligible_ids.discard(resume_task_id)
     # The version-controlled catalog is the sole approval authority. Runtime
@@ -369,6 +380,7 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
         catalog_ids_set
         - original_ids
         - completed_ids
+        - no_change_review_ids
         - held_ids
         - review_required_ids
         - goal_blocked_ids
