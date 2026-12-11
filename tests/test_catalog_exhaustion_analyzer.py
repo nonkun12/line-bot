@@ -200,8 +200,10 @@ class AgentVersionRegistry:
     )
     (root / "tests" / "test_agent_versioning.py").write_text(
         """
+import core.agent_versioning as versioning
+
 def test_history_is_returned_unchanged():
-    assert registry.history("developer") == ()
+    assert versioning.AgentVersionRegistry().history("developer") == ()
 """,
         encoding="utf-8",
     )
@@ -515,3 +517,50 @@ def test_replaces_helper_for_caller(monkeypatch):
     assert report["candidate_count"] == 1
     assert report["candidates"][0]["source_function"] == "uncovered_boundary"
     assert report["safety"]["candidates_executable"] is False
+
+
+
+def test_unrelated_same_name_attribute_call_does_not_hide_candidate(tmp_path: Path):
+    root, catalog, queue, state, runtime = _fixture(tmp_path)
+    (root / "core" / "agent_runtime.py").write_text(
+        "def ask_text(prompt):\\n    return prompt\\n",
+        encoding="utf-8",
+    )
+    (root / "tests" / "test_agent_runtime.py").write_text(
+        """
+class Unrelated:
+    def ask_text(self, prompt):
+        return prompt
+
+def test_unrelated_method_is_not_source_coverage():
+    assert Unrelated().ask_text("hello") == "hello"
+""",
+        encoding="utf-8",
+    )
+
+    report = analyze(root, catalog, queue, state, runtime)
+
+    assert report["candidate_count"] == 1
+    assert report["candidates"][0]["source_function"] == "ask_text"
+
+
+def test_attribute_call_on_imported_source_module_counts_as_coverage(tmp_path: Path):
+    root, catalog, queue, state, runtime = _fixture(tmp_path)
+    (root / "core" / "agent_runtime.py").write_text(
+        "def ask_text(prompt):\\n    return prompt\\n",
+        encoding="utf-8",
+    )
+    (root / "tests" / "test_agent_runtime.py").write_text(
+        """
+import core.agent_runtime as worker
+
+def test_source_module_call_is_coverage():
+    assert worker.ask_text("hello") == "hello"
+""",
+        encoding="utf-8",
+    )
+
+    report = analyze(root, catalog, queue, state, runtime)
+
+    assert report["candidate_count"] == 0
+    assert report["status"] == "NO_SAFE_CANDIDATE"
