@@ -1223,12 +1223,12 @@ def test_append_only_test_plan_constructs_eof_patch_without_rewriting_existing_t
 def test_append_only_test_plan_retries_unsupported_no_change_once(monkeypatch, tmp_path):
     target = tmp_path / "tests" / "test_sample.py"
     target.parent.mkdir()
-    original = "def test_existing_contract():\\n    assert True\\n"
+    original = "def test_existing_contract():\n    assert True\n"
     target.write_text(original, encoding="utf-8")
     monkeypatch.setattr(worker, "ROOT", tmp_path)
     generated = (
-        "def test_blank_ticker_is_rejected():\\n"
-        "    assert normalize('   ') == ''\\n"
+        "def test_blank_ticker_is_rejected():\n"
+        "    assert normalize('   ') == ''\n"
     )
     client = FakeClient(["NO_CHANGE", generated])
 
