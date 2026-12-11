@@ -647,7 +647,7 @@ def _safe_api_error_detail(exc: Exception) -> str:
 def _referenced_implementation_context(instruction: str) -> str:
     """Extract one bounded, read-only implementation function named in a task."""
     match = re.search(
-        r"\\b(?P<name>[A-Za-z_]\\w*)\\s+\\((?P<path>scripts/[A-Za-z0-9_./-]+\\.py):(?P<line>\\d+)\\)",
+        r"\b(?P<name>[A-Za-z_]\w*)\s+\((?P<path>scripts/[A-Za-z0-9_./-]+\.py):(?P<line>\d+)\)",
         instruction,
     )
     if match is None:
@@ -673,7 +673,7 @@ def _referenced_implementation_context(instruction: str) -> str:
     if not candidates:
         return ""
     snippet = ast.get_source_segment(source, candidates[0]) or ""
-    return f"{relative}:{line}\\n{snippet[:2400]}" if snippet else ""
+    return f"{relative}:{line}\n{snippet[:2400]}" if snippet else ""
 
 
 def build_append_only_test_plan(
