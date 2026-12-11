@@ -107,6 +107,59 @@ def test_append_only_test_generation_bounds_context_before_larger_completion(mon
     assert captured["max_completion_tokens"] == worker.MAX_APPEND_ONLY_RESPONSE_TOKENS
 
 
+def test_append_only_plan_includes_referenced_implementation_function(monkeypatch, tmp_path):
+    scripts = tmp_path / "scripts"
+    tests = tmp_path / "tests"
+    scripts.mkdir()
+    tests.mkdir()
+    (scripts / "recovery_rag_state.py").write_text(
+        "def clean(value):\\n"
+        "    if not isinstance(value, dict):\\n"
+        "        raise ValueError('invalid RAG record')\\n"
+        "    return value\\n",
+        encoding="utf-8",
+    )
+    target = tests / "test_recovery_rag_state.py"
+    original = "def test_existing():\\n    assert True\\n"
+    target.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(worker, "ROOT", tmp_path)
+    captured = {}
+
+    class CaptureCompletions:
+        def create(self, **kwargs):
+            captured.update(kwargs)
+            return _Response("def test_invalid_record_type_is_rejected():\\n    assert True\\n")
+
+    client = type("Client", (), {"chat": type("Chat", (), {"completions": CaptureCompletions()})()})()
+    instruction = (
+        "Add a regression for clean (scripts/recovery_rag_state.py:1) "
+        "to tests/test_recovery_rag_state.py"
+    )
+    plan, error = worker.build_append_only_test_plan(
+        client, instruction, "tests/test_recovery_rag_state.py", original
+    )
+
+    assert error == ""
+    assert plan is not None
+    prompt = captured["messages"][1]["content"]
+    assert "Referenced implementation (read-only context)" in prompt
+    assert "def clean(value):" in prompt
+    assert "invalid RAG record" in prompt
+
+
+def test_referenced_implementation_context_rejects_path_escape(monkeypatch, tmp_path):
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (tmp_path / "outside.py").write_text(
+        "def clean(value):\\n    return value\\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(worker, "ROOT", tmp_path)
+
+    assert worker._referenced_implementation_context(
+        "clean (scripts/../outside.py:1)"
+    ) == ""
+
+
 def test_protected_worker_files_are_never_editable():
     assert worker.is_protected("scripts/line_development_worker_v2.py")
     assert worker.is_protected(".github/workflows/line-development.yml")
