@@ -6,6 +6,7 @@ on:
       - "scripts/onecomp_arc_smoke.py"
       - "scripts/onecomp_arc_loop_benchmark.py"
       - "scripts/onecomp_arc_actual_log_benchmark.py"
+      - "scripts/onecomp_arc_ab_benchmark.py"
       - "scripts/onecomp_arc_cli_boundary.py"
       - "scripts/requirements-onecomp-arc.txt"
       - "docs/rea/onecomp-arc-evaluation.md"
@@ -38,5 +39,7 @@ jobs:
         run: .venv-onecomp-arc/bin/python scripts/onecomp_arc_loop_benchmark.py
       - name: Benchmark sanitized excerpt from real failed Loop run
         run: .venv-onecomp-arc/bin/python scripts/onecomp_arc_actual_log_benchmark.py
+      - name: Compare raw context and ARC archive/compact/recall on identical inputs
+        run: .venv-onecomp-arc/bin/python scripts/onecomp_arc_ab_benchmark.py
       - name: Verify standalone CLI fail-open and exit-code boundary
         run: .venv-onecomp-arc/bin/python scripts/onecomp_arc_cli_boundary.py
