@@ -9,6 +9,7 @@ on:
       - "scripts/onecomp_arc_ab_benchmark.py"
       - "scripts/onecomp_arc_lfm3_ab_benchmark.py"
       - "scripts/onecomp_arc_real_task_ab_benchmark.py"
+      - "scripts/onecomp_arc_real_task_packets.json"
       - "scripts/onecomp_arc_integration_boundary.py"
       - "scripts/onecomp_arc_cli_boundary.py"
       - "scripts/requirements-onecomp-arc.txt"
@@ -63,7 +64,7 @@ jobs:
           ollama pull lfm3:1.7b-qad-q4_0
       - name: Measure same-model LFM3 prompt evaluation with synthetic observations
         run: .venv-onecomp-arc/bin/python scripts/onecomp_arc_lfm3_ab_benchmark.py
-      - name: Measure end-to-end LFM3 A/B on sanitized real Loop task artifact
+      - name: Measure end-to-end LFM3 A/B across five sanitized real Loop task packets
         run: .venv-onecomp-arc/bin/python scripts/onecomp_arc_real_task_ab_benchmark.py
       - name: Verify isolated Loop safety-state boundary contract
         run: .venv-onecomp-arc/bin/python scripts/onecomp_arc_integration_boundary.py
