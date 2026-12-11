@@ -101,7 +101,7 @@ def main() -> int:
                         if recalled is None or not recalled.exact or recalled.body != expected:
                             raise SystemExit("ab_benchmark_exact_recall_failed")
                 arc_times.append((time.perf_counter() - start) * 1000)
-                db_path = archive / "observations.sqlite3"
+                db_path = archive
                 if db_path.exists():
                     archive_bytes = max(archive_bytes, db_path.stat().st_size)
         else:
@@ -135,7 +135,7 @@ def main() -> int:
                         if recalled is None or not recalled.exact or recalled.body != expected:
                             raise SystemExit("ab_benchmark_exact_recall_failed")
                 arc_times.append((time.perf_counter() - start) * 1000)
-                db_path = archive / "observations.sqlite3"
+                db_path = archive
                 if db_path.exists():
                     archive_bytes = max(archive_bytes, db_path.stat().st_size)
 
