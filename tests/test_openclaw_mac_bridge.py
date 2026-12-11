@@ -181,6 +181,23 @@ def test_run_openclaw_accepts_cleanup_only_error_with_nonzero_exit(monkeypatch, 
     assert "後片付けでエラー" in reply
 
 
+def test_main_rejects_invalid_config_before_opening_http_client(monkeypatch, capsys):
+    monkeypatch.delenv("OPENCLAW_BRIDGE_SERVER_URL", raising=False)
+    monkeypatch.delenv("OPENCLAW_BRIDGE_KEY", raising=False)
+    monkeypatch.setattr(
+        worker.argparse.ArgumentParser,
+        "parse_args",
+        lambda self: worker.argparse.Namespace(watch=False),
+    )
+
+    def forbidden_client(*args, **kwargs):
+        raise AssertionError("invalid configuration must not open an HTTP client")
+
+    monkeypatch.setattr(worker.httpx, "Client", forbidden_client)
+    assert worker.main() == 2
+    assert "configuration error:" in capsys.readouterr().err
+
+
 def test_run_openclaw_rejects_nonzero_exit_for_non_cleanup_error(monkeypatch, tmp_path):
     monkeypatch.setenv("OPENCLAW_WORKSPACE_DIR", str(tmp_path))
     monkeypatch.setattr(worker.shutil, "which", lambda name: "/usr/local/bin/openclaw")
