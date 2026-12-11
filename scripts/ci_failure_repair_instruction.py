@@ -21,7 +21,7 @@ def build_repair_instruction(log_text: str) -> str:
     if not failed and not errors:
         raise ValueError("pytest_failure_identity_not_found")
 
-    identities = (failed + errors)[:5]
+    identities = [item[:160] for item in (failed + errors)[:3]]
     header = (
         "GitHub Actions の pytest が失敗しました。失敗テストとログを根拠に根本原因を特定し、"
         "最小の安全な1ファイル修正を提案してください。推測で変更せず、対象実装とテストを確認し、"
@@ -33,7 +33,8 @@ def build_repair_instruction(log_text: str) -> str:
     )
     excerpt_budget = max(0, MAX_INSTRUCTION_CHARS - len(header))
     excerpt = text[-excerpt_budget:] if excerpt_budget else ""
-    return header + excerpt
+    instruction = header + excerpt
+    return instruction[:MAX_INSTRUCTION_CHARS]
 
 
 def main() -> int:
