@@ -2754,7 +2754,11 @@ class DevelopmentExecutor:
                     if append_plan.get("no_change") is True:
                         self.state.plan = append_plan
                         self.state.touched = []
-                        return AgentResult(task.task_id, True, "no additional regression test required")
+                        return AgentResult(
+                            task.task_id,
+                            False,
+                            "model_unresolved: NO_CHANGE lacks independent coverage evidence",
+                        )
                     ok, detail = worker.validate_plan(append_plan, self.state.chosen)
                     if not ok:
                         return AgentResult(task.task_id, False, f"append-only test plan rejected: {detail}")
