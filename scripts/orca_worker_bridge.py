@@ -172,7 +172,19 @@ class OrcaWorkerBridge:
         lease = claimed_state.get("active_lease")
         if not isinstance(lease, dict) or lease.get("task_id") != task_id or lease.get("owner") != owner or lease.get("run_id") != run_id:
             raise OrcaWorkerBridgeError("claimed_lease_identity_unavailable")
-        task["orca_lease"] = {"lease_id": lease.get("lease_id"), "task_id": task_id, "lease_owner": owner, "lease_run_id": run_id, "lease_expires_at": lease.get("expires_at")}
+        try:
+            source_attempt = int(__import__("os").environ.get("GITHUB_RUN_ATTEMPT", "1"))
+        except (TypeError, ValueError):
+            raise OrcaWorkerBridgeError("source_run_attempt_invalid") from None
+        if source_attempt <= 0:
+            raise OrcaWorkerBridgeError("source_run_attempt_invalid")
+        task["orca_lease"] = {
+            "lease_id": lease.get("lease_id"),
+            "owner": owner,
+            "run_id": run_id,
+            "expires_at": lease.get("expires_at"),
+            "source_run_attempt": source_attempt,
+        }
         try:
             instruction = preflight_result["instruction"]
             allowed_paths = preflight_result["allowed_paths"]
