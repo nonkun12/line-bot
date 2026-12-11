@@ -449,3 +449,200 @@ def test_adapter_refuses_budget_evidence_bound_to_another_run(tmp_path, monkeypa
 
     with pytest.raises(GoalRuntimeAdapterError, match="budget_attestation_invalid"):
         validate_execution_environment()
+
+
+def test_verified_handoff_rejects_mismatch_without_releasing_live_lease():
+    store, _, bridge, catalog = setup_bridge(lambda *_: valid_receipt())
+    _, task = bridge.runtime.claim(
+        owner="worker-1", run_id="run-1",
+        task_validator=lambda candidate: resolve_claimed_instruction(
+            candidate, catalog, expected_base_sha=BASE_SHA
+        ) is not None,
+        now=NOW,
+    )
+    with pytest.raises(OrcaWorkerBridgeError, match="rea_handoff"):
+        bridge.finalize_verified_handoff_pending_review(
+            task=task,
+            candidate_evidence="{}\\n",
+            handoff={"schema_version": 1, "gate": "REVIEW_REQUIRED"},
+            receipt={},
+            diff_scan={},
+            verification_run={},
+            owner="worker-1",
+            run_id="run-1",
+            now=NOW,
+        )
+    assert store.state["tasks"][0]["status"] == "claimed"
+    assert store.state["active_lease"]["task_id"] == task["task_id"]
+
+
+def test_verified_handoff_api_is_explicitly_review_only():
+    assert "only to review_pending" in (
+        OrcaWorkerBridge.finalize_verified_handoff_pending_review.__doc__ or ""
+    )
+
+
+def test_provisional_rea_result_preserves_exact_orca_lease():
+    class ProvisionalWorker:
+        def run_claimed_task(self, *, task, instruction, allowed_paths):
+            return {
+                "task_id": task["task_id"],
+                "base_sha": task["base_sha"],
+                "instruction_sha256": task["instruction_sha256"],
+                "allowed_paths": allowed_paths,
+                "result": {
+                    "task_id": task["task_id"],
+                    "base_sha": task["base_sha"],
+                    "produced_sha": PRODUCED_SHA,
+                    "run_nonce": "d" * 32,
+                    "status": "BLOCKED",
+                    "finalization_state": "PROVISIONAL",
+                    "failure_reason": "rea_artifact_hold",
+                    "orca_lease": task["orca_lease"],
+                },
+            }
+
+    store, _, bridge, catalog = setup_bridge(ProvisionalWorker())
+    result = bridge.run_one(
+        owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
+        catalog=catalog, now=NOW,
+    )
+    assert result["status"] == "PROVISIONAL_PENDING_REA"
+    assert result["completion_authorized"] is False
+    assert store.state["tasks"][0]["status"] == "claimed"
+    assert store.state["active_lease"]["task_id"] == "catalog-task-001"
+    assert store.state["active_lease"]["owner"] == "worker-1"
+    assert store.state["active_lease"]["run_id"] == "run-1"
+
+
+def test_verified_handoff_success_moves_exact_lease_to_review_pending():
+    import json
+    from scripts.rea_handoff_evidence import validate_independent_diff_evidence, validate_orca_lease_binding
+
+    store, _, bridge, catalog = setup_bridge(lambda *_: valid_receipt())
+    source_run_id = 900000000
+    verification_run_id = 900000001
+    owner = "worker-1"
+    run_id = str(source_run_id)
+    _, task = bridge.runtime.claim(
+        owner=owner, run_id=run_id,
+        task_validator=lambda candidate: resolve_claimed_instruction(
+            candidate, catalog, expected_base_sha=BASE_SHA
+        ) is not None,
+        now=NOW,
+    )
+    lease = store.state["active_lease"]
+    nonce = "d" * 32
+    row = {
+        "task_id": task["task_id"],
+        "status": "BLOCKED",
+        "exit_code": 1,
+        "base_sha": BASE_SHA,
+        "produced_sha": PRODUCED_SHA,
+        "run_nonce": nonce,
+        "failure_reason": "rea_artifact_hold",
+        "provisional": True,
+        "finalization_state": "PROVISIONAL",
+        "task_completed": False,
+        "instruction_sha256": DIGEST,
+        "allowed_paths_sha256": "a" * 64,
+        "rea": {
+            "status": "HOLD", "reason_code": "verification_incomplete",
+            "tests": "UNKNOWN", "risk": "LOW", "diff_scan": "PASS",
+            "stop_state": "INACTIVE", "hold_state": "CLEAR",
+            "changed_file_count": 1, "execution_authorized": False,
+            "patch_authorized": False, "hold_clear_authorized": False,
+            "merge_deploy_authorized": False,
+        },
+        "rea_artifact": {
+            "status": "HOLD", "reason_code": "verification_incomplete",
+            "tests": "UNKNOWN", "risk": "LOW", "diff_scan": "PASS",
+            "stop_state": "INACTIVE", "hold_state": "CLEAR",
+            "changed_file_count": 1, "execution_authorized": False,
+            "patch_authorized": False, "hold_clear_authorized": False,
+            "merge_deploy_authorized": False,
+        },
+        "recovery_ai": {"recorded": False, "status": "PROVISIONAL"},
+        "control_tower": {
+            "recorded": False,
+            "orchestration": {
+                "phase": "PROVISIONAL", "allow_continue": False,
+                "repair_executed": False,
+            },
+        },
+        "execution_approval": {
+            "gate": "PASS", "execution_authorized": True, "scope": "execution",
+            "task_id": task["task_id"], "base_sha": BASE_SHA,
+            "instruction_sha256": DIGEST, "allowed_paths_sha256": "a" * 64,
+            "consumption": {
+                "gate": "PASS", "reason_code": "approval_consumed_once",
+                "marker_sha": BASE_SHA,
+                "marker_ref": "refs/heads/rsi-approval-consumed/" + "b" * 64,
+            },
+        },
+        "orca_lease": {
+            "lease_id": lease["lease_id"], "owner": owner, "run_id": run_id,
+            "expires_at": lease["expires_at"], "source_run_attempt": 1,
+        },
+    }
+    candidate_evidence = json.dumps(row, sort_keys=True) + "\n"
+    receipt = {
+        "schema_version": 2, "run_id": verification_run_id, "run_attempt": 1,
+        "verified_sha": PRODUCED_SHA, "base_sha": BASE_SHA,
+        "identity_outcome": "SUCCESS", "test_outcome": "SUCCESS", "risk": "LOW",
+        "risk_basis": "trusted_default_branch_scanner_read_only_commit_diff_scan",
+        "rea_diff_sha256": "c" * 64, "rea_finding_count": 0,
+        "execution_authorized": False, "patch_authorized": False,
+        "hold_clear_authorized": False, "merge_deploy_authorized": False,
+    }
+    diff_scan = {
+        "schema_version": 1, "scanner": "rea-readonly-diff", "complete": True,
+        "status": "PASS", "base_sha": BASE_SHA, "target_sha": PRODUCED_SHA,
+        "diff_sha256": "c" * 64, "risk": "LOW", "findings_count": 0,
+        "findings": [],
+        "capabilities": {
+            "read_only": True, "executes_project_code": False, "runs_tests": False,
+            "network_access": False, "patches_tasks_hold_merge_deploy": False,
+        },
+    }
+    verification_run = {"id": verification_run_id, "run_attempt": 1}
+    lease_binding = validate_orca_lease_binding(
+        {**row, "source_run_id": source_run_id, "source_run_attempt": 1},
+        store.state, now=NOW,
+    )
+    diff_digest = validate_independent_diff_evidence(
+        receipt, diff_scan, verification_run,
+        expected_run_id=verification_run_id,
+        expected_base_sha=BASE_SHA, expected_target_sha=PRODUCED_SHA,
+    )
+    handoff = {
+        "schema_version": 1, "gate": "REVIEW_REQUIRED",
+        "reason_code": "independent_diff_scan_passed_human_review_required",
+        "task_id": task["task_id"], "base_sha": BASE_SHA,
+        "produced_sha": PRODUCED_SHA, "run_nonce": nonce,
+        "source_run_id": source_run_id, "source_run_attempt": 1,
+        "candidate_branch": f"rea-candidate/{source_run_id}",
+        "verification_run_id": verification_run_id,
+        "verification_run_attempt": 1, "lease_binding": lease_binding,
+        "test_outcome": "SUCCESS", "risk": "LOW",
+        "candidate_evidence_sha256": hashlib.sha256(candidate_evidence.encode()).hexdigest(),
+        "receipt_sha256": hashlib.sha256(
+            json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest(),
+        "diff_scan_sha256": diff_digest, "diff_sha256": diff_scan["diff_sha256"],
+        "execution_authorized": False, "patch_authorized": False,
+        "hold_clear_authorized": False, "merge_deploy_authorized": False,
+    }
+
+    result = bridge.finalize_verified_handoff_pending_review(
+        task=task, candidate_evidence=candidate_evidence, handoff=handoff,
+        receipt=receipt, diff_scan=diff_scan, verification_run=verification_run,
+        owner=owner, run_id=run_id, now=NOW,
+    )
+
+    assert result["status"] == "VERIFIED_PENDING_REVIEW"
+    assert result["human_review_required"] is True
+    assert result["completion_authorized"] is False
+    assert store.state["tasks"][0]["status"] == "review_pending"
+    assert store.state["tasks"][0]["review_evidence"]["lease_id"] == lease["lease_id"]
+    assert store.state["active_lease"] is None

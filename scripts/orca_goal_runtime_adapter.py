@@ -199,6 +199,14 @@ class GoalRuntimeWorker:
         if len(rows) != 1 or len(matching) != 1:
             raise GoalRuntimeAdapterError("goal_runtime_result_ambiguous")
         result = matching[0]
+        lease = task.get("orca_lease")
+        if not isinstance(lease, dict):
+            raise GoalRuntimeAdapterError("orca_lease_binding_missing")
+        result["orca_lease"] = lease
+        self.results_path.write_text(
+            json.dumps(result, ensure_ascii=False, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
         return {
             "task_id": task_id,
             "base_sha": base_sha,
