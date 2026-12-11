@@ -133,6 +133,55 @@ def _referenced_symbols(test_source: str) -> set[str]:
     return referenced
 
 
+def _covered_cli_entrypoints(source_source: str, test_source: str, source_rel: str) -> set[str]:
+    """Recognize a CLI entrypoint exercised through its paired subprocess test.
+
+    A test that launches the script by filename covers the guarded main() call
+    even though the test AST cannot import/reference that function directly.
+    Keep this narrow: require the canonical __main__ guard, a subprocess launch,
+    and the exact source basename in a test string literal.
+    """
+    try:
+        source_tree = ast.parse(source_source)
+        test_tree = ast.parse(test_source)
+    except SyntaxError:
+        return set()
+
+    guarded_main = False
+    for node in ast.walk(source_tree):
+        if not isinstance(node, ast.If) or not isinstance(node.test, ast.Compare):
+            continue
+        operands = [node.test.left, *node.test.comparators]
+        is_main_guard = any(
+            isinstance(left, ast.Name) and left.id == "__name__"
+            and isinstance(right, ast.Constant) and right.value == "__main__"
+            for left, right in zip(operands, operands[1:])
+        )
+        if is_main_guard and any(
+            isinstance(child, ast.Call)
+            and isinstance(child.func, ast.Name)
+            and child.func.id == "main"
+            for statement in node.body
+            for child in ast.walk(statement)
+        ):
+            guarded_main = True
+            break
+
+    launches_subprocess = any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "subprocess"
+        and node.func.attr in {"run", "call", "Popen"}
+        for node in ast.walk(test_tree)
+    )
+    mentions_script = Path(source_rel).name in {
+        node.value for node in ast.walk(test_tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    }
+    return {"main"} if guarded_main and launches_subprocess and mentions_script else set()
+
+
 def _existing_issue_task_ids(issues_path: Path | None) -> set[str]:
     """Exclude every previously issued review candidate before selecting the next batch."""
     if issues_path is None:
@@ -231,13 +280,15 @@ def analyze(
         code_source = code_path.read_text(encoding="utf-8")
         test_source = test_path.read_text(encoding="utf-8")
         referenced_symbols = _referenced_symbols(test_source)
+        cli_covered = _covered_cli_entrypoints(code_source, test_source, code_rel)
         group = []
         for function, line in _public_functions(code_source):
             public_symbol_count += 1
             leaf = function.rsplit(".", 1)[-1]
             # AST references avoid false "covered" matches in comments and strings.
-            # Indirect coverage may still exist, so candidates remain review-only.
-            if leaf in referenced_symbols:
+            # A paired subprocess test also covers a guarded CLI main() call.
+            # Other indirect coverage may still exist, so candidates remain review-only.
+            if leaf in referenced_symbols or function in cli_covered:
                 referenced_symbol_count += 1
                 continue
             suffix = hashlib.sha256(f"{code_rel}:{function}".encode()).hexdigest()[:10]

@@ -249,7 +249,7 @@ def test_analyzer_discovers_unmentioned_symbols_across_the_shared_allowlist(tmp_
 def test_analyzer_does_not_follow_symlinked_source_or_test_targets(tmp_path: Path):
     root, catalog, queue, state, runtime = _fixture(tmp_path)
     external = tmp_path / "outside.py"
-    external.write_text("def should_not_be_scanned():\n    return True\\n", encoding="utf-8")
+    external.write_text("def should_not_be_scanned():\n    return True\n", encoding="utf-8")
     source = root / "core" / "agent_runtime.py"
     source.unlink()
     source.symlink_to(external)
@@ -389,7 +389,7 @@ def test_main_reports_blocked_on_invalid_catalog_without_writing_output(tmp_path
     invalid_catalog = tmp_path / "catalog.json"
     invalid_catalog.write_text("{invalid json", encoding="utf-8")
     output = tmp_path / "report.json"
-    output.write_text("preserve-existing-output\\n", encoding="utf-8")
+    output.write_text("preserve-existing-output\n", encoding="utf-8")
     monkeypatch.setattr(
         sys,
         "argv",
@@ -405,7 +405,7 @@ def test_main_reports_blocked_on_invalid_catalog_without_writing_output(tmp_path
 
     assert catalog_exhaustion_analyzer.main() == 2
     assert capsys.readouterr().out.strip() == "CATALOG_EXHAUSTION_ANALYZER_BLOCKED: ValueError"
-    assert output.read_text(encoding="utf-8") == "preserve-existing-output\\n"
+    assert output.read_text(encoding="utf-8") == "preserve-existing-output\n"
 
 def test_main_blocks_invalid_recovery_state_without_creating_report(
     tmp_path: Path, monkeypatch, capsys
@@ -466,3 +466,32 @@ def test_main_writes_review_only_candidate_report_on_success(
     assert report["status"] == "REVIEW_REQUIRED"
     assert report["candidate_count"] == 1
     assert report["catalog_ids_without_runtime_plan"] == []
+
+
+
+def test_analyzer_does_not_propose_cli_main_when_paired_subprocess_test_runs_script(tmp_path: Path):
+    root, catalog, queue, state, runtime = _fixture(tmp_path)
+    source = root / "core" / "agent_runtime.py"
+    test = root / "tests" / "test_agent_runtime.py"
+    source.write_text(
+        'def main():\n'
+        '    return 0\n'
+        '\n'
+        'if __name__ == "__main__":\n'
+        '    raise SystemExit(main())\n',
+        encoding="utf-8",
+    )
+    test.write_text(
+        'import subprocess\n'
+        'from pathlib import Path\n'
+        'def test_cli_entrypoint():\n'
+        '    script = Path("agent_runtime.py")\n'
+        '    subprocess.run(["python", str(script)], check=True)\n',
+        encoding="utf-8",
+    )
+
+    report = analyze(root, catalog, queue, state, runtime)
+
+    assert report["candidate_count"] == 0
+    assert report["status"] == "NO_SAFE_CANDIDATE"
+    assert report["discovery_diagnostics"]["referenced_symbol_count"] == 1
