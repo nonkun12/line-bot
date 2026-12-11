@@ -644,6 +644,38 @@ def _safe_api_error_detail(exc: Exception) -> str:
     return ":".join(parts)
 
 
+def _referenced_implementation_context(instruction: str) -> str:
+    """Extract one bounded, read-only implementation function named in a task."""
+    match = re.search(
+        r"\\b(?P<name>[A-Za-z_]\\w*)\\s+\\((?P<path>scripts/[A-Za-z0-9_./-]+\\.py):(?P<line>\\d+)\\)",
+        instruction,
+    )
+    if match is None:
+        return ""
+    relative = Path(match.group("path"))
+    if relative.is_absolute() or ".." in relative.parts:
+        return ""
+    target = (ROOT / relative).resolve()
+    try:
+        target.relative_to((ROOT / "scripts").resolve())
+        source = target.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(relative))
+    except (OSError, SyntaxError, ValueError):
+        return ""
+    name = match.group("name")
+    line = int(match.group("line"))
+    candidates = [
+        node for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == name
+        and node.lineno <= line <= (node.end_lineno or node.lineno)
+    ]
+    if not candidates:
+        return ""
+    snippet = ast.get_source_segment(source, candidates[0]) or ""
+    return f"{relative}:{line}\\n{snippet[:2400]}" if snippet else ""
+
+
 def build_append_only_test_plan(
     client: LocalModelClient,
     instruction: str,
@@ -653,9 +685,10 @@ def build_append_only_test_plan(
     """Generate one test function, then construct an append-only EOF patch."""
     if not is_test_path(chosen) or not chosen.endswith(".py"):
         return None, "append_only_test_target_invalid"
+    implementation_context = _referenced_implementation_context(instruction)
     system = """Write exactly ONE pytest test function for the requested boundary condition.
 Return Python source only: no JSON, markdown fences, or explanation.
-If existing coverage already makes a new test unnecessary, return exactly NO_CHANGE.
+Return NO_CHANGE only when a visible existing test demonstrably exercises the exact requested branch. Uncertainty is not evidence of existing coverage; write a focused deterministic test when safe.
 Use only imports and fixtures already visible in the current test file.
 Do not add imports, decorators, helper functions, classes, or module-level statements.
 Do not access the network, environment variables, secrets, files, processes, or the OS.
@@ -666,11 +699,16 @@ The function name must start with test_. Keep the test focused and concise."""
         budget = MAX_APPEND_ONLY_CONTEXT_CHARS - len(marker)
         head_size = budget // 2
         context = context[:head_size] + marker + context[-(budget - head_size):]
+    implementation_section = (
+        f"Referenced implementation (read-only context):\\n{implementation_context}\\n\\n"
+        if implementation_context else ""
+    )
     prompt = (
-        f"Task:\n{instruction}\n\n"
-        f"Only editable file:\n{chosen}\n\n"
-        f"Current test file:\n{context}\n\n"
-        "Return one complete test function, or NO_CHANGE."
+        f"Task:\\n{instruction}\\n\\n"
+        f"Only editable file:\\n{chosen}\\n\\n"
+        f"{implementation_section}"
+        f"Current test file:\\n{context}\\n\\n"
+        "Return one complete test function, or NO_CHANGE only for exact demonstrated duplicate coverage."
     )
     try:
         generated = ask_text(
