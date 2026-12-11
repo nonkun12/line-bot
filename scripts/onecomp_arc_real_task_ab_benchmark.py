@@ -22,7 +22,7 @@ from onecomp import CompactionConfig, CompactionRunner
 EXPECTED_VERSION = "1.5.0"
 MODEL = "lfm3:1.7b-qad-q4_0"
 OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
-ROUNDS = 1
+ROUNDS = 5
 NUM_CTX = 8_192
 SYSTEM_PROMPT = (
     "You are a read-only benchmark worker. Read the supplied historical task "
