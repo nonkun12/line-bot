@@ -523,7 +523,7 @@ def test_replaces_helper_for_caller(monkeypatch):
 def test_unrelated_same_name_attribute_call_does_not_hide_candidate(tmp_path: Path):
     root, catalog, queue, state, runtime = _fixture(tmp_path)
     (root / "core" / "agent_runtime.py").write_text(
-        "def ask_text(prompt):\\n    return prompt\\n",
+        "def ask_text(prompt):\n    return prompt\n",
         encoding="utf-8",
     )
     (root / "tests" / "test_agent_runtime.py").write_text(
@@ -547,7 +547,7 @@ def test_unrelated_method_is_not_source_coverage():
 def test_attribute_call_on_imported_source_module_counts_as_coverage(tmp_path: Path):
     root, catalog, queue, state, runtime = _fixture(tmp_path)
     (root / "core" / "agent_runtime.py").write_text(
-        "def ask_text(prompt):\\n    return prompt\\n",
+        "def ask_text(prompt):\n    return prompt\n",
         encoding="utf-8",
     )
     (root / "tests" / "test_agent_runtime.py").write_text(
