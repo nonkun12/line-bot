@@ -215,6 +215,35 @@ def test_catalog_review_coverage_gap_implementer_uses_append_only_plan(monkeypat
     assert result.changed_resources == frozenset({chosen})
 
 
+def test_review_coverage_gap_no_change_is_unresolved_without_coverage_evidence(monkeypatch):
+    task_id = "review-coverage-gap-ebd1f95c95"
+    chosen = "tests/test_line_development_worker_v2.py"
+    state = runtime.DevelopmentState(
+        client=object(),
+        instruction="既存の回帰テスト不足を補う",
+        autonomous_task_id=task_id,
+        chosen=chosen,
+    )
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", '["tests/test_line_development_worker_v2.py"]')
+    monkeypatch.setattr(worker, "context_for", lambda path: "current test file")
+    monkeypatch.setattr(
+        worker,
+        "build_append_only_test_plan",
+        lambda *args: ({"no_change": True, "source": "append_only_review_task"}, ""),
+    )
+
+    result = runtime.DevelopmentExecutor(state).execute(
+        AgentTask("implementer", AgentRole.IMPLEMENTER, "Implement one reviewed regression test.")
+    )
+
+    assert result.success is False
+    assert result.summary == (
+        "model_unresolved: NO_CHANGE lacks independent coverage evidence"
+    )
+    assert state.touched == []
+
+
 def test_review_coverage_gap_implementer_uses_append_only_plan(monkeypatch):
     task_id = "review-coverage-gap-4f1b715515"
     chosen = "tests/test_stocks.py"
