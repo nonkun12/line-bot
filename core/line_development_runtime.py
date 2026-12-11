@@ -376,6 +376,7 @@ def observe_self_improvement(
 
 _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS = {
     "hand-sign-uhip-contract-phase-start": "uhip/tests/test_schema_contracts.py",
+    "review-coverage-gap-bfb5b88037": "tests/test_openclaw_mac_bridge.py",
     "hand-sign-uhip-contract-left-hand": "uhip/tests/test_schema_contracts.py",
     "router-regression-jobs-market-metadata": "tests/test_management_router.py",
     "router-regression-english-casefold": "tests/test_management_router.py",
@@ -521,6 +522,41 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
     expected_target = _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS.get(task_id)
     if expected_target is not None and chosen != expected_target:
         return None, "deterministic_target_mismatch"
+
+    if task_id == "review-coverage-gap-bfb5b88037" and chosen == "tests/test_openclaw_mac_bridge.py":
+        target = worker.ROOT / chosen
+        source = target.read_text(encoding="utf-8")
+        name = "test_main_rejects_invalid_config_before_opening_http_client"
+        if f"def {name}(" in source:
+            return {"no_change": True, "source": "deterministic_autonomous_task"}, None
+        anchor = "def test_run_openclaw_rejects_nonzero_exit_for_non_cleanup_error(monkeypatch, tmp_path):\n"
+        if source.count(anchor) != 1:
+            return None, "deterministic_anchor_not_unique:openclaw_main_config"
+        addition = (
+            "def test_main_rejects_invalid_config_before_opening_http_client(monkeypatch, capsys):\n"
+            '    monkeypatch.delenv("OPENCLAW_BRIDGE_SERVER_URL", raising=False)\n'
+            '    monkeypatch.delenv("OPENCLAW_BRIDGE_KEY", raising=False)\n'
+            '    monkeypatch.setattr(worker.argparse.ArgumentParser, "parse_args", lambda self: worker.argparse.Namespace(watch=False))\n'
+            "    def forbidden_client(*args, **kwargs):\n"
+            '        raise AssertionError("invalid configuration must not open an HTTP client")\n'
+            '    monkeypatch.setattr(worker.httpx, "Client", forbidden_client)\n'
+            "    assert worker.main() == 2\n"
+            '    assert "configuration error:" in capsys.readouterr().err\n'
+            "\n\n"
+        )
+        replacement = addition + anchor
+        if len(anchor) > 1200 or len(replacement) > 1800:
+            return None, "deterministic_plan_too_large:openclaw_main_config"
+        candidate = source.replace(anchor, replacement, 1)
+        try:
+            compile(candidate, chosen, "exec")
+        except (SyntaxError, IndentationError) as exc:
+            return None, f"deterministic_plan_invalid:{type(exc).__name__}:{exc.msg}"
+        return {
+            "no_change": False,
+            "source": "deterministic_autonomous_task",
+            "changes": [{"file": chosen, "old": anchor, "new": replacement}],
+        }, None
 
     if task_id == "review-coverage-gap-4d4b38db3b" and chosen == "tests/test_obsidian.py":
         target = worker.ROOT / chosen

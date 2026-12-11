@@ -1966,3 +1966,57 @@ def test_policy_admitted_review_gap_implementer_uses_append_only_plan(monkeypatc
     )
     assert result.success is True
     assert state.plan["source"] == "append_only_review_task"
+
+
+def test_openclaw_main_review_gap_has_bounded_deterministic_plan(monkeypatch, tmp_path):
+    chosen = "tests/test_openclaw_mac_bridge.py"
+    task_id = "review-coverage-gap-bfb5b88037"
+    target = tmp_path / chosen
+    target.parent.mkdir(parents=True, exist_ok=True)
+    original = (
+        "def test_run_openclaw_rejects_nonzero_exit_for_non_cleanup_error(monkeypatch, tmp_path):\n"
+        "    pass\n"
+    )
+    target.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(worker, "ROOT", tmp_path)
+
+    plan, error = runtime._deterministic_autonomous_test_plan(chosen, task_id)
+
+    assert error is None
+    assert plan is not None
+    assert plan["source"] == "deterministic_autonomous_task"
+    change = plan["changes"][0]
+    assert change["file"] == chosen
+    assert len(change["old"]) <= 1200
+    assert len(change["new"]) <= 1800
+    candidate = original.replace(change["old"], change["new"], 1)
+    compile(candidate, chosen, "exec")
+    assert "test_main_rejects_invalid_config_before_opening_http_client" in candidate
+    assert worker.validate_plan(plan, chosen) == (True, chosen)
+    assert runtime._is_provider_free_autonomous_task(task_id)
+
+    wrong_target, wrong_error = runtime._deterministic_autonomous_test_plan(
+        "tests/test_stocks.py", task_id
+    )
+    assert wrong_target is None
+    assert wrong_error == "deterministic_target_mismatch"
+
+
+def test_openclaw_main_review_gap_plan_is_idempotent(monkeypatch, tmp_path):
+    chosen = "tests/test_openclaw_mac_bridge.py"
+    task_id = "review-coverage-gap-bfb5b88037"
+    target = tmp_path / chosen
+    target.parent.mkdir(parents=True, exist_ok=True)
+    source = (
+        "def test_run_openclaw_rejects_nonzero_exit_for_non_cleanup_error(monkeypatch, tmp_path):\n"
+        "    pass\n\n"
+        "def test_main_rejects_invalid_config_before_opening_http_client():\n"
+        "    pass\n"
+    )
+    target.write_text(source, encoding="utf-8")
+    monkeypatch.setattr(worker, "ROOT", tmp_path)
+
+    plan, error = runtime._deterministic_autonomous_test_plan(chosen, task_id)
+
+    assert error is None
+    assert plan == {"no_change": True, "source": "deterministic_autonomous_task"}
