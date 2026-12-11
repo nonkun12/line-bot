@@ -204,7 +204,7 @@ class GoalRuntimeWorker:
             raise GoalRuntimeAdapterError("orca_lease_binding_missing")
         result["orca_lease"] = lease
         self.results_path.write_text(
-            json.dumps(result, ensure_ascii=False, sort_keys=True) + "\\n",
+            json.dumps(result, ensure_ascii=False, sort_keys=True) + "\n",
             encoding="utf-8",
         )
         return {
