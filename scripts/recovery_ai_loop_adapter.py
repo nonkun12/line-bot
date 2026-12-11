@@ -240,13 +240,11 @@ def record_loop_outcome(
         )
 
     verified_success = (
-        type(result.get("exit_code")) is int
+        status == "PASS"
+        and type(result.get("exit_code")) is int
         and result.get("exit_code") == 0
         and run_identity_verified
-        and (
-            (status == "PASS" and not result.get("failure_reason"))
-            or (status == "NO_CHANGE" and result.get("failure_reason") in {"", "no_change"})
-        )
+        and not result.get("failure_reason")
     )
     if verified_success:
         evidence = {
@@ -263,6 +261,32 @@ def record_loop_outcome(
             {"recorded": True, "status": status, "verified": True, "evidence": persisted},
             task_id=task_id, status=status, category="unknown",
         )
+    if (
+        status == "NO_CHANGE"
+        and type(result.get("exit_code")) is int
+        and result.get("exit_code") == 0
+        and result.get("failure_reason") in {"", "no_change"}
+        and run_identity_verified
+    ):
+        # NO_CHANGE is a verified terminal observation, not a success signal:
+        # do not reset failure counters, clear HOLD, or write success evidence.
+        evidence = {
+            "task_id": task_id,
+            "base_sha": result["base_sha"],
+            "produced_sha": result["produced_sha"],
+            "run_nonce": result["run_nonce"],
+        }
+        return _attach_rag_advisory(
+            {
+                "recorded": True,
+                "status": "NO_CHANGE",
+                "verified": True,
+                "evidence": evidence,
+                "state_updated": False,
+            },
+            task_id=task_id, status="NO_CHANGE", category="unknown",
+        )
+
     category = _category(result)
     decision = store.record_failure(task_id, category, (), transient_attempt=transient_attempt)
     return _attach_rag_advisory(
