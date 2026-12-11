@@ -247,3 +247,15 @@ def test_reviewed_reentry_fails_closed_when_review_or_resume_evidence_is_invalid
         assert result["report"]["status"] == "POLICY_SKIPPED"
         assert result["queue"]["tasks"] == []
         assert catalog["tasks"] == []
+
+
+def test_no_change_review_task_is_not_re_admitted_by_policy(tmp_path):
+    report, queue, catalog, state, task_id, _ = _inputs(tmp_path)
+    state["no_change_review"] = [task_id]
+
+    result = build_policy_admission(report, queue, catalog, state, tmp_path)
+
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["reason"] == "no_candidate_passed_current_source_and_state_validation"
+    assert result["queue"]["tasks"] == []
+    assert catalog["tasks"] == []
