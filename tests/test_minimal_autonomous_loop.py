@@ -1848,7 +1848,7 @@ def test_final_outcome_allows_skipped_recovery_persistence_for_verified_no_chang
         state_outcome="success",
         sheets_outcome="success",
         recovery_outcome="skipped",
-    ) == ("COMPLETED", "required_gates_passed")
+    ) == ("NO_CHANGE", "all_tasks_no_change")
 
 
 def test_final_outcome_does_not_allow_skipped_recovery_persistence_for_pass():
