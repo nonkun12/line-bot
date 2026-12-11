@@ -5,6 +5,7 @@ on:
     paths:
       - "scripts/onecomp_arc_smoke.py"
       - "scripts/onecomp_arc_loop_benchmark.py"
+      - "scripts/onecomp_arc_cli_boundary.py"
       - "scripts/requirements-onecomp-arc.txt"
       - "docs/rea/onecomp-arc-evaluation.md"
       - ".github/workflows/onecomp-arc-isolated-smoke.yml"
@@ -34,3 +35,5 @@ jobs:
         run: .venv-onecomp-arc/bin/python scripts/onecomp_arc_smoke.py
       - name: Benchmark redacted Loop-shaped observations
         run: .venv-onecomp-arc/bin/python scripts/onecomp_arc_loop_benchmark.py
+      - name: Verify standalone CLI fail-open and exit-code boundary
+        run: .venv-onecomp-arc/bin/python scripts/onecomp_arc_cli_boundary.py
