@@ -58,7 +58,7 @@ def call_ollama(messages: list[dict]) -> dict:
         "messages": [{"role": "system", "content": SYSTEM_PROMPT}, *messages],
         "stream": False,
         "keep_alive": "10m",
-        "options": {"num_ctx": NUM_CTX, "num_predict": 8, "temperature": 0},
+        "options": {"num_ctx": NUM_CTX, "num_predict": 64, "temperature": 0},
     }
     request = urllib.request.Request(
         OLLAMA_URL,
@@ -81,7 +81,11 @@ def call_ollama(messages: list[dict]) -> dict:
         raise SystemExit("ollama_assistant_content_missing")
     output = message["content"].strip()
     if not output:
-        raise SystemExit("ollama_assistant_content_empty")
+        thinking = message.get("thinking")
+        thinking_chars = len(thinking) if isinstance(thinking, str) else 0
+        raise SystemExit(
+            f"ollama_assistant_content_empty:done_reason={result.get('done_reason')}:thinking_chars={thinking_chars}"
+        )
     result["_assistant_output"] = output
     if not all(
         isinstance(result.get(key), int)
