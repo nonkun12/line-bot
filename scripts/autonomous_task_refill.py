@@ -283,8 +283,10 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
     # Respect both: a task held by either system must never be reintroduced
     # from the catalog until an explicit, reviewed recovery changes that state.
     ineligible_ids = held_ids | review_required_ids | completed_ids | goal_blocked_ids | no_change_review_ids
-    if selected_task_id:
-        # Only an explicitly selected, catalog-approved task may leave NO_CHANGE review parking.
+    if (selected_task_id
+            and selected_task_id in no_change_review_ids
+            and selected_task_id not in (held_ids | review_required_ids | completed_ids | goal_blocked_ids)):
+        # Explicit selection may retry NO_CHANGE only; all independent safety blocks remain authoritative.
         ineligible_ids.discard(selected_task_id)
     if resume_task_id:
         ineligible_ids.discard(resume_task_id)
