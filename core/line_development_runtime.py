@@ -470,7 +470,7 @@ def _is_policy_admitted_append_only_review_gap_task(state: DevelopmentState) -> 
         and instruction.startswith("自律ポリシー test-only-append-v1 による限定テストタスクです。")
         and f"{state.chosen} の末尾に、" in instruction
         and "新しいpytest test関数を1つだけ追記してください。" in instruction
-        and "作業前に既存テスト・fixture・間接カバレッジを確認し、重複または不確実ならファイルを変更せずNO_CHANGEとして理由を報告してください。" in instruction
+        and "作業前に既存テスト・fixture・間接カバレッジを確認してください。既存テストが同一の入力・条件・期待結果を検証し、該当するテスト名を具体的に示せる場合に限りNO_CHANGEを報告してください。不確実な場合はNO_CHANGEにせず、重複しない別の境界条件を選んで新しいテストを作成してください。" in instruction
         and "既存の関数・assert・fixture・parametrize・classは変更、削除、改名、移動禁止。" in instruction
         and "変更可能なのは指定テストファイル1つだけで、実装コード・workflow・catalog・stateは禁止。" in instruction
         and "ネットワーク、シークレット、外部プロセス、マージ、デプロイは禁止。" in instruction

@@ -30,6 +30,17 @@ def test_progress_uses_runtime_queue_and_counts_refill_tasks(tmp_path: Path):
     assert calculate_progress(queue, state, results) == {"queue_total": 25, "queue_completed": 23}
 
 
+def test_progress_does_not_count_no_change_as_completed_without_durable_state(tmp_path: Path):
+    queue = tmp_path / "queue.json"
+    state = tmp_path / "state.json"
+    results = tmp_path / "results.jsonl"
+    queue.write_text(json.dumps({"tasks": [{"id": "task-1"}]}), encoding="utf-8")
+    state.write_text(json.dumps({"completed": []}), encoding="utf-8")
+    results.write_text(json.dumps({"task_id": "task-1", "status": "NO_CHANGE"}) + "\n", encoding="utf-8")
+
+    assert calculate_progress(queue, state, results) == {"queue_total": 1, "queue_completed": 0}
+
+
 def test_progress_does_not_double_count_run_task_already_in_state(tmp_path: Path):
     queue = tmp_path / "queue.json"
     state = tmp_path / "state.json"
