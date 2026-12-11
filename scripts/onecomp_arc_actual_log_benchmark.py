@@ -45,7 +45,7 @@ def main() -> int:
     # Split the authentic, sanitized run excerpt into chronological observations
     # to model an accumulating session without fabricating additional run data.
     lines = REAL_REDACTED_LOOP_EXCERPT.splitlines()
-    chunks = ["\\n".join(lines[i:i + 2]) + "\\n" for i in range(0, len(lines), 2)]
+    chunks = ["\n".join(lines[i:i + 2]) + "\n" for i in range(0, len(lines), 2)]
     with tempfile.TemporaryDirectory(prefix="onecomp-real-loop-log-") as tmp:
         config = CompactionConfig.persistent(
             str(Path(tmp) / "archive"),
