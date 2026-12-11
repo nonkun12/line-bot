@@ -1,6 +1,6 @@
 """Verify OneComp ARC exact archival and recall without loading quantization dependencies.
 
-Run in a dedicated environment after: pip install --no-deps -r requirements-onecomp-arc.txt
+Run in a dedicated environment after: pip install --no-deps -r scripts/requirements-onecomp-arc.txt
 """
 from __future__ import annotations
 
