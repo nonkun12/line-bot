@@ -101,6 +101,41 @@ def test_rejects_os_rename_even_without_direct_os_root_check():
 
 
 
+
+def test_append_only_guard_requires_exact_admitted_function_import_and_call():
+    before = "def test_existing():\\n    assert True\\n"
+    correct = (
+        "from core.agent_events import target\\n"
+        + before
+        + "\\ndef test_new():\\n    assert target(0) == 0\\n"
+    )
+    assert verify_append_only_test_change(
+        before, correct, expected_module="core.agent_events", expected_function="target"
+    ) == "test_new"
+    wrong = (
+        "from core.agent_events import other\\n"
+        + before
+        + "\\ndef test_new():\\n    assert other(0) == 0\\n"
+    )
+    with pytest.raises(ValueError, match="change_must_append_exactly_one|new_test_module_import_not_allowlisted"):
+        verify_append_only_test_change(
+            before, wrong, expected_module="core.agent_events", expected_function="target"
+        )
+
+
+def test_append_only_guard_rejects_imported_target_that_is_not_called():
+    before = "def test_existing():\\n    assert True\\n"
+    produced = (
+        "from core.agent_events import target\\n"
+        + before
+        + "\\ndef test_new():\\n    assert True\\n"
+    )
+    with pytest.raises(ValueError, match="appended_test_does_not_call_admitted_source_function"):
+        verify_append_only_test_change(
+            before, produced, expected_module="core.agent_events", expected_function="target"
+        )
+
+
 def _git(repo: Path, *args: str) -> str:
     result = subprocess.run(
         ["git", *args], cwd=repo, check=True, capture_output=True, text=True
@@ -118,11 +153,15 @@ def _policy_git_repo(tmp_path: Path):
     path = repo / target
     path.parent.mkdir(parents=True, exist_ok=True)
     before = "def test_existing():\n    assert True\n"
+    source_path = TARGETS[0][0]
+    source = repo / source_path
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text("def target(value):\n    return value\n\ndef other(value):\n    return value\n", encoding="utf-8")
     path.write_text(before, encoding="utf-8")
-    _git(repo, "add", target)
+    _git(repo, "add", source_path, target)
     _git(repo, "commit", "-m", "base")
     base = _git(repo, "rev-parse", "HEAD")
-    path.write_text(before + "\n\ndef test_added():\n    assert True\n", encoding="utf-8")
+    path.write_text("from core.agent_events import target\n" + before + "\n\ndef test_added():\n    assert target(0) == 0\n", encoding="utf-8")
     _git(repo, "add", target)
     _git(repo, "commit", "-m", "append test")
     produced = _git(repo, "rev-parse", "HEAD")
@@ -130,6 +169,8 @@ def _policy_git_repo(tmp_path: Path):
         "status": "POLICY_ADMITTED",
         "admitted_task_id": "task-1",
         "admitted_allowed_path": target,
+        "admitted_source_path": source_path,
+        "admitted_source_function": "target",
     }
     rows = [{
         "task_id": "task-1",
