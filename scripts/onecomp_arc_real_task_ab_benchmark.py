@@ -138,7 +138,7 @@ def main() -> int:
             # paying model/prompt-cache setup cost and bias one side of the A/B.
             raw_warmup = call_ollama(raw_messages)
             arc_warmup = call_ollama([
-                {"role": "user", "content": f"[warmup-{name}]\\n{body}"}
+                {"role": "user", "content": f"[warmup-{name}]\n{body}"}
                 for name, body in OBSERVATIONS
             ])
             if raw_warmup["prompt_eval_count"] <= 0 or arc_warmup["prompt_eval_count"] <= 0:
