@@ -554,7 +554,14 @@ def test_verified_handoff_success_moves_exact_lease_to_review_pending():
             "patch_authorized": False, "hold_clear_authorized": False,
             "merge_deploy_authorized": False,
         },
-        "rea_artifact": {"status": "HOLD", "reason_code": "verification_incomplete"},
+        "rea_artifact": {
+            "status": "HOLD", "reason_code": "verification_incomplete",
+            "tests": "UNKNOWN", "risk": "LOW", "diff_scan": "PASS",
+            "stop_state": "INACTIVE", "hold_state": "CLEAR",
+            "changed_file_count": 1, "execution_authorized": False,
+            "patch_authorized": False, "hold_clear_authorized": False,
+            "merge_deploy_authorized": False,
+        },
         "recovery_ai": {"recorded": False, "status": "PROVISIONAL"},
         "control_tower": {
             "recorded": False,
