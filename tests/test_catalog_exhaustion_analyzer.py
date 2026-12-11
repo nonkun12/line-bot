@@ -203,7 +203,7 @@ class AgentVersionRegistry:
 import core.agent_versioning as versioning
 
 def test_history_is_returned_unchanged():
-    assert versioning.AgentVersionRegistry().history("developer") == ()
+    assert versioning.AgentVersionRegistry.history(None, "developer") == ()
 """,
         encoding="utf-8",
     )
