@@ -133,14 +133,27 @@ def main() -> int:
             max_recall_units=8_192,
         )
         with CompactionRunner(config) as compactor:
-            warmup = call_ollama([{"role": "user", "content": "warmup"}])
-            if warmup["prompt_eval_count"] <= 0:
-                raise SystemExit("ollama_warmup_not_evaluated")
+            # Warm both exact request shapes before collecting measurements.
+            # A tiny generic warmup alone can leave the first full-context request
+            # paying model/prompt-cache setup cost and bias one side of the A/B.
+            raw_warmup = call_ollama(raw_messages)
+            arc_warmup = call_ollama([
+                {"role": "user", "content": f"[warmup-{name}]\\n{body}"}
+                for name, body in OBSERVATIONS
+            ])
+            if raw_warmup["prompt_eval_count"] <= 0 or arc_warmup["prompt_eval_count"] <= 0:
+                raise SystemExit("ollama_context_warmup_not_evaluated")
 
             raw_prompt_tokens: list[int] = []
             arc_prompt_tokens: list[int] = []
             raw_model_ms: list[float] = []
             arc_model_ms: list[float] = []
+            raw_ollama_total_ms: list[float] = []
+            arc_ollama_total_ms: list[float] = []
+            raw_prompt_eval_ms: list[float] = []
+            arc_prompt_eval_ms: list[float] = []
+            raw_load_ms: list[float] = []
+            arc_load_ms: list[float] = []
             arc_prep_ms: list[float] = []
             arc_total_ms: list[float] = []
 
@@ -153,6 +166,9 @@ def main() -> int:
                         elapsed_ms = (time.perf_counter() - started) * 1000
                         raw_prompt_tokens.append(result["prompt_eval_count"])
                         raw_model_ms.append(elapsed_ms)
+                        raw_ollama_total_ms.append(result["total_duration"] / 1_000_000)
+                        raw_prompt_eval_ms.append(result["prompt_eval_duration"] / 1_000_000)
+                        raw_load_ms.append(result.get("load_duration", 0) / 1_000_000)
                         continue
 
                     prep_started = time.perf_counter()
@@ -182,6 +198,9 @@ def main() -> int:
                     model_ms = (time.perf_counter() - model_started) * 1000
                     arc_prompt_tokens.append(result["prompt_eval_count"])
                     arc_model_ms.append(model_ms)
+                    arc_ollama_total_ms.append(result["total_duration"] / 1_000_000)
+                    arc_prompt_eval_ms.append(result["prompt_eval_duration"] / 1_000_000)
+                    arc_load_ms.append(result.get("load_duration", 0) / 1_000_000)
                     arc_prep_ms.append(prep_ms)
                     arc_total_ms.append(prep_ms + model_ms)
 
@@ -199,8 +218,16 @@ def main() -> int:
             print(f"RAW_PROMPT_TOKENS_MEDIAN={raw_tokens:.0f}")
             print(f"ARC_PROMPT_TOKENS_MEDIAN={arc_tokens:.0f}")
             print(f"PROMPT_TOKEN_REDUCTION_PERCENT={100.0 * (1 - arc_tokens / raw_tokens):.2f}")
-            print(f"RAW_MODEL_REQUEST_MEDIAN_MS={raw_model:.3f}")
-            print(f"ARC_MODEL_REQUEST_MEDIAN_MS={arc_model:.3f}")
+            print(f"RAW_MODEL_REQUEST_WALL_MEDIAN_MS={raw_model:.3f}")
+            print(f"ARC_MODEL_REQUEST_WALL_MEDIAN_MS={arc_model:.3f}")
+            print(f"RAW_OLLAMA_TOTAL_MEDIAN_MS={median(raw_ollama_total_ms):.3f}")
+            print(f"ARC_OLLAMA_TOTAL_MEDIAN_MS={median(arc_ollama_total_ms):.3f}")
+            print(f"RAW_PROMPT_EVAL_MEDIAN_MS={median(raw_prompt_eval_ms):.3f}")
+            print(f"ARC_PROMPT_EVAL_MEDIAN_MS={median(arc_prompt_eval_ms):.3f}")
+            print(f"RAW_MODEL_LOAD_MEDIAN_MS={median(raw_load_ms):.3f}")
+            print(f"ARC_MODEL_LOAD_MEDIAN_MS={median(arc_load_ms):.3f}")
+            print(f"RAW_MODEL_REQUEST_WALL_SAMPLES_MS={','.join(f'{v:.3f}' for v in raw_model_ms)}")
+            print(f"ARC_MODEL_REQUEST_WALL_SAMPLES_MS={','.join(f'{v:.3f}' for v in arc_model_ms)}")
             print(f"ARC_ARCHIVE_COMPACT_RECALL_MEDIAN_MS={median(arc_prep_ms):.3f}")
             print(f"ARC_END_TO_END_MEDIAN_MS={arc_end_to_end:.3f}")
             print(f"END_TO_END_TIME_REDUCTION_PERCENT={100.0 * (1 - arc_end_to_end / raw_model):.2f}")
