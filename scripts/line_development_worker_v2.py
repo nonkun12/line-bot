@@ -700,14 +700,14 @@ The function name must start with test_. Keep the test focused and concise."""
         head_size = budget // 2
         context = context[:head_size] + marker + context[-(budget - head_size):]
     implementation_section = (
-        f"Referenced implementation (read-only context):\\n{implementation_context}\\n\\n"
+        f"Referenced implementation (read-only context):\n{implementation_context}\n\n"
         if implementation_context else ""
     )
     prompt = (
-        f"Task:\\n{instruction}\\n\\n"
-        f"Only editable file:\\n{chosen}\\n\\n"
+        f"Task:\n{instruction}\n\n"
+        f"Only editable file:\n{chosen}\n\n"
         f"{implementation_section}"
-        f"Current test file:\\n{context}\\n\\n"
+        f"Current test file:\n{context}\n\n"
         "Return one complete test function, or NO_CHANGE only for exact demonstrated duplicate coverage."
     )
     try:
