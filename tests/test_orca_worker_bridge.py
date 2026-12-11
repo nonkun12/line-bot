@@ -449,3 +449,34 @@ def test_adapter_refuses_budget_evidence_bound_to_another_run(tmp_path, monkeypa
 
     with pytest.raises(GoalRuntimeAdapterError, match="budget_attestation_invalid"):
         validate_execution_environment()
+
+
+def test_verified_handoff_rejects_mismatch_without_releasing_live_lease():
+    store, _, bridge, catalog = setup_bridge(lambda *_: valid_receipt())
+    _, task = bridge.runtime.claim(
+        owner="worker-1", run_id="run-1",
+        task_validator=lambda candidate: resolve_claimed_instruction(
+            candidate, catalog, expected_base_sha=BASE_SHA
+        ) is not None,
+        now=NOW,
+    )
+    with pytest.raises(OrcaWorkerBridgeError, match="rea_handoff"):
+        bridge.finalize_verified_handoff_pending_review(
+            task=task,
+            candidate_evidence="{}\\n",
+            handoff={"schema_version": 1, "gate": "REVIEW_REQUIRED"},
+            receipt={},
+            diff_scan={},
+            verification_run={},
+            owner="worker-1",
+            run_id="run-1",
+            now=NOW,
+        )
+    assert store.state["tasks"][0]["status"] == "claimed"
+    assert store.state["active_lease"]["task_id"] == task["task_id"]
+
+
+def test_verified_handoff_api_is_explicitly_review_only():
+    assert "only to review_pending" in (
+        OrcaWorkerBridge.finalize_verified_handoff_pending_review.__doc__ or ""
+    )
