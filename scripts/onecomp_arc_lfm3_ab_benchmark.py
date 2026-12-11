@@ -18,7 +18,7 @@ from onecomp import CompactionConfig, CompactionRunner
 
 MODEL = "lfm3:1.7b-qad-q4_0"
 OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
-ROUNDS = 1
+ROUNDS = 5
 OBSERVATIONS = 2
 LINES_PER_OBSERVATION = 24
 NUM_CTX = 8_192
