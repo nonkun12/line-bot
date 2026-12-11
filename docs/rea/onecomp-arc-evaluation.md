@@ -15,15 +15,16 @@ python3.13 -m venv .venv-onecomp-arc
 .venv-onecomp-arc/bin/python -m pip install --no-deps -r scripts/requirements-onecomp-arc.txt
 .venv-onecomp-arc/bin/python scripts/onecomp_arc_smoke.py
 .venv-onecomp-arc/bin/python scripts/onecomp_arc_loop_benchmark.py
+.venv-onecomp-arc/bin/python scripts/onecomp_arc_actual_log_benchmark.py
 .venv-onecomp-arc/bin/python scripts/onecomp_arc_cli_boundary.py
 ```
 
-The smoke check records a multi-line Unicode payload in a temporary SQLite archive, recalls it, and requires exact Python string content. It also verifies the installed package version. The separate benchmark uses deterministic, synthetic, credential-free Loop-shaped worker/pytest output; it is **not** captured production output. It measures model-visible character reduction after ARC compaction and requires exact recall of every archived observation. The CLI boundary check runs harmless child processes: one successful verbose command must be archived and cited; a second command deliberately exceeds a tiny archive quota and must pass through its original interleaved stdout/stderr and exit status unchanged. Every archive is temporary and deleted on exit.
+The smoke check records a multi-line Unicode payload in a temporary SQLite archive, recalls it, and requires exact Python string content. It also verifies the installed package version. The synthetic benchmark uses deterministic, credential-free Loop-shaped worker/pytest output. A separate real-log benchmark uses only a short sanitized diagnostic excerpt from failed Actions run `48733893219`; task IDs and fingerprints are redacted, and no raw logs or credentials are committed. It measures model-visible character reduction without imposing a synthetic 50% threshold on this short real sample, requires exact recall, and explicitly checks that the NO_CHANGE failure, Recovery AI HOLD, safety BLOCKED result, failed Loop outcome, and REA candidate ineligibility survive recall. The CLI boundary check runs harmless child processes: one successful verbose command must be archived and cited; a second command deliberately exceeds a tiny archive quota and must pass through its original interleaved stdout/stderr and exit status unchanged. Every archive is temporary and deleted on exit.
 
 ## Acceptance criteria before Loop integration
 
 1. The isolated smoke check passes with OneComp exactly 1.5.0 and without importing PyTorch/Transformers.
-2. The Loop-shaped benchmark demonstrates at least 50% model-visible character reduction while every archived output is recovered exactly.
+2. The synthetic Loop-shaped benchmark demonstrates at least 50% model-visible character reduction with exact recall. The sanitized real-run benchmark reports its measured reduction without a pass threshold and requires exact recall plus preservation of all safety signals.
 3. The standalone CLI boundary preserves exact output ordering and child exit status on archive failure, and commits exactly one observation on successful archiving.
 4. A later integration-level test must prove archive/recall failure cannot change Loop task status, approval, allowed paths, REA, Recovery AI HOLD, or candidate eligibility.
 5. Archive storage is scoped per run/session, has an explicit retention/size policy, and contains no secrets or unredacted credentials.
