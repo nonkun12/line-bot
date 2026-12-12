@@ -14,7 +14,7 @@ from scripts.rea_control_tower_adapter import rea_evidence_is_valid_pass
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 _NONCE_RE = re.compile(r"^[0-9a-f]{32}$")
 _ALLOWED_STATUSES = frozenset({
-    "PASS", "NO_CHANGE", "FAIL", "TIMEOUT", "STOPPED", "BLOCKED", "NOT_RUN",
+    "PASS", "NO_CHANGE", "FAIL", "TIMEOUT", "STOP", "STOPPED", "HOLD", "BLOCKED", "NOT_RUN",
 })
 _RECOVERY_ACTIONS = frozenset({
     "RETRY", "REPAIR_ONCE", "HOLD", "STOP_FAIL_CLOSED",
@@ -45,8 +45,16 @@ def coordinate_outcome(result: object) -> dict[str, Any]:
     if not isinstance(status, str) or status not in _ALLOWED_STATUSES:
         return _decision("STOP", "STOP_AND_REPORT", "invalid_status", False)
 
-    if status in {"BLOCKED", "STOPPED", "NOT_RUN"}:
-        return _decision("STOP", "REPORT_BLOCKED", "execution_not_completed", False)
+    # External prerequisites are recoverable BLOCKED states; they are not
+    # safety STOPs and must never enter Recovery AI repair.
+    if status == "BLOCKED":
+        return _decision("BLOCKED", "REPORT_BLOCKED", "external_prerequisite_missing", False, task_id)
+    if status == "NOT_RUN":
+        return _decision("BLOCKED", "REPORT_NOT_RUN", "task_not_executed", False, task_id)
+    if status in {"STOP", "STOPPED"}:
+        return _decision("STOP", "STOP_AND_REPORT", "explicit_stop_state", False, task_id)
+    if status == "HOLD":
+        return _decision("HOLD", "HOLD_FOR_REVIEW", "explicit_hold_state", False, task_id)
 
     # REA is a required diagnostic input for every attempted task. Its evidence
     # must describe the same base SHA; it remains advisory and cannot grant rights.
@@ -112,7 +120,7 @@ def coordinate_outcome(result: object) -> dict[str, Any]:
     recovery_decision = recovery.get("decision")
     action = recovery_decision.get("action") if isinstance(recovery_decision, dict) else None
     if action not in _RECOVERY_ACTIONS:
-        return _decision("STOP", "HOLD_FOR_REVIEW", "recovery_action_missing_or_unknown", False)
+        return _decision("STOP", "STOP_AND_REPORT", "recovery_action_missing_or_unknown", False, task_id)
     if action == "REPAIR_ONCE":
         return {
             "phase": "DIAGNOSE",
@@ -134,7 +142,7 @@ def coordinate_outcome(result: object) -> dict[str, Any]:
         }
     if action == "STOP_FAIL_CLOSED":
         return _decision("STOP", "STOP_AND_REPORT", "recovery_state_unavailable", False, task_id)
-    return _decision("STOP", "HOLD_FOR_REVIEW", "recovery_ai_requires_hold", False, task_id)
+    return _decision("HOLD", "HOLD_FOR_REVIEW", "recovery_ai_requires_hold", False, task_id)
 
 
 def _decision(
