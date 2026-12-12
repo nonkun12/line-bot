@@ -89,6 +89,10 @@ def test_recovery_record_prevents_re_admission(tmp_path):
 
     assert result["report"]["status"] == "POLICY_SKIPPED"
     assert result["report"]["reason"] == "no_candidate_passed_current_source_and_state_validation"
+    assert result["report"]["candidate_rejections"] == [{
+        "id": task_id,
+        "reason": "candidate_recovery_record_excluded",
+    }]
     assert result["queue"]["tasks"] == []
     assert catalog["tasks"] == []
 
@@ -123,6 +127,10 @@ def test_stale_fingerprint_is_not_admitted(tmp_path):
     assert result["report"]["status"] == "POLICY_SKIPPED"
     assert result["queue"]["tasks"] == []
     assert catalog["tasks"] == []
+    assert result["report"]["candidate_rejections"] == [{
+        "id": report["candidates"][0]["id"],
+        "reason": "candidate_fingerprint_stale",
+    }]
 
 
 def _reviewed_reentry_inputs(tmp_path: Path):
