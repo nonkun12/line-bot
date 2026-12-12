@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Manual one-task Mini LOOP: generate and statically validate one test; never execute it."""
+from __future__ import annotations
+import ast, hashlib, json, os, time, urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MODEL = "lfm3:1.7b-qad-q4_0"
+TARGET = "tests/test_free_deterministic_loop.py"
+SOURCE = "scripts/free_deterministic_loop.py"
+MAX_GENERATED_CHARS = 1200
+MAX_SECONDS = 180
+STATE_SCHEMA = "mini-loop-persistent-state-v1"
+MAX_STATE_BYTES = 16_384
+MAX_HISTORY = 10
+
+def load_state(path: Path) -> dict:
+    empty = {"schema": STATE_SCHEMA, "cycle": 0, "history": []}
+    if not path.exists():
+        return {**empty, "recovery": "initial_state"}
+    try:
+        raw = path.read_bytes()
+        if len(raw) > MAX_STATE_BYTES:
+            raise ValueError("state_too_large")
+        value = json.loads(raw.decode("utf-8"))
+        digest = value.pop("sha256")
+        canonical = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+        if hashlib.sha256(canonical).hexdigest() != digest:
+            raise ValueError("state_integrity_mismatch")
+        if value.get("schema") != STATE_SCHEMA:
+            raise ValueError("state_schema_mismatch")
+        if not isinstance(value.get("cycle"), int) or value["cycle"] < 0:
+            raise ValueError("state_cycle_invalid")
+        history = value.get("history")
+        if not isinstance(history, list) or len(history) > MAX_HISTORY:
+            raise ValueError("state_history_invalid")
+        return {"schema": STATE_SCHEMA, "cycle": value["cycle"], "history": history,
+                "recovery": "restored"}
+    except Exception as exc:
+        return {**empty, "recovery": str(exc)[:80] or "state_invalid"}
+
+def save_state(path: Path, state: dict) -> None:
+    payload = {"schema": STATE_SCHEMA, "cycle": state["cycle"], "history": state["history"][-MAX_HISTORY:]}
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    payload["sha256"] = hashlib.sha256(canonical).hexdigest()
+    encoded = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+    if len(encoded.encode("utf-8")) > MAX_STATE_BYTES:
+        raise MiniLoopError("persistent_state_size_limit")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(encoded, encoding="utf-8")
+
+class MiniLoopError(RuntimeError):
+    pass
+
+def generate_test(task: str, source: str, existing_tests: str, prior_history: list | None = None) -> str:
+    history = json.dumps((prior_history or [])[-MAX_HISTORY:], ensure_ascii=False)[:3000]
+    prompt = """Write exactly ONE new pytest test function for this task.
+Return Python source only. No markdown fences, imports, decorators, helper functions,
+classes, or module-level statements. Function name must start with test_.
+Use only names already present in the existing test file.
+This output will be inspected and statically validated only; it will NOT be executed.
+Keep it deterministic and under 1200 characters.
+TASK:
+""" + task + "\nPREVIOUS CYCLE RESULTS (avoid repeating completed candidates):\n" + history + "\nIMPLEMENTATION (read-only):\n" + source[:9000] + "\nEXISTING TEST FILE:\n" + existing_tests[:9000]
+    payload = json.dumps({"model": MODEL, "prompt": prompt, "stream": False,
+                          "options": {"temperature": 0, "num_predict": 500}}).encode()
+    request = urllib.request.Request(os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/") + "/api/generate",
+        data=payload, headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(request, timeout=MAX_SECONDS) as response:
+        result = json.loads(response.read().decode("utf-8"))
+    generated = result.get("response", "")
+    if not isinstance(generated, str):
+        raise MiniLoopError("model_response_invalid")
+    return generated.strip()
+
+def validate_append(original: str, generated: str) -> str:
+    if not generated or len(generated) > MAX_GENERATED_CHARS:
+        raise MiniLoopError("generated_size_invalid")
+    if chr(96) * 3 in generated or generated.strip() != generated:
+        raise MiniLoopError("markdown_or_whitespace_rejected")
+    try:
+        before, addition = ast.parse(original), ast.parse(generated)
+    except SyntaxError:
+        raise MiniLoopError("python_syntax_invalid") from None
+    if len(addition.body) != 1 or not isinstance(addition.body[0], ast.FunctionDef):
+        raise MiniLoopError("exactly_one_function_required")
+    function = addition.body[0]
+    if not function.name.startswith("test_") or function.decorator_list:
+        raise MiniLoopError("test_function_shape_invalid")
+    if function.args.args or function.args.posonlyargs or function.args.kwonlyargs:
+        raise MiniLoopError("test_arguments_not_allowed")
+    forbidden = (ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal, ast.ClassDef,
+                 ast.AsyncFunctionDef, ast.Lambda, ast.With, ast.AsyncWith)
+    if any(isinstance(node, forbidden) for node in ast.walk(function)):
+        raise MiniLoopError("unsafe_ast_node")
+    forbidden_calls = {"eval", "exec", "compile", "__import__", "open", "input"}
+    for node in ast.walk(function):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in forbidden_calls:
+            raise MiniLoopError("unsafe_call")
+    if any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == function.name for node in before.body):
+        raise MiniLoopError("duplicate_test_name")
+    candidate = original.rstrip() + "\n\n" + generated + "\n"
+    try:
+        after = ast.parse(candidate)
+    except SyntaxError:
+        raise MiniLoopError("combined_python_syntax_invalid") from None
+    dump = lambda nodes: [ast.dump(node, include_attributes=False) for node in nodes]
+    if len(after.body) != len(before.body) + 1 or dump(after.body[:-1]) != dump(before.body):
+        raise MiniLoopError("append_only_structure_invalid")
+    return candidate
+
+def run() -> int:
+    started = time.monotonic()
+    evidence = {"schema": "mini-loop-evidence-v2", "timestamp": datetime.now(timezone.utc).isoformat(),
+        "model": MODEL, "task": os.environ.get("MINI_LOOP_TASK", "").strip(), "target": TARGET,
+        "status": "BLOCKED", "generation": "not_started", "validation": "not_started",
+        "execution": "DISABLED_STATIC_ONLY", "repository_modified": False, "failure_reason": None}
+    code = 1
+    state_path = Path(os.environ.get("MINI_LOOP_STATE", ".mini-loop-state/state.json"))
+    state = load_state(state_path)
+    evidence["persistent"] = {"enabled": True, "cycle_before": state["cycle"],
+                              "state_recovery": state["recovery"], "storage": "github_actions_cache_best_effort"}
+    try:
+        task = evidence["task"]
+        if not task or len(task) > 500:
+            raise MiniLoopError("task_missing_or_too_long")
+        source = (ROOT / SOURCE).read_text(encoding="utf-8")
+        original = (ROOT / TARGET).read_text(encoding="utf-8")
+        generated = generate_test(task, source, original, state["history"])
+        evidence["generation"] = "passed"
+        candidate = validate_append(original, generated)
+        evidence["validation"] = "passed"
+        evidence["generated_test"] = generated
+        evidence["candidate_sha256"] = hashlib.sha256(candidate.encode("utf-8")).hexdigest()
+        evidence["status"] = "VALIDATED_NOT_EXECUTED"
+        evidence["failure_reason"] = "generated_code_execution_disabled_pending_real_sandbox"
+        code = 0
+    except Exception as exc:
+        evidence["failure_reason"] = str(exc)[:180] if isinstance(exc, MiniLoopError) else type(exc).__name__
+    finally:
+        evidence["elapsed_seconds"] = round(time.monotonic() - started, 2)
+        state["cycle"] += 1
+        state["history"].append({"cycle": state["cycle"], "timestamp": evidence["timestamp"],
+            "status": evidence["status"], "candidate_sha256": evidence.get("candidate_sha256"),
+            "failure_reason": evidence.get("failure_reason")})
+        evidence["persistent"]["cycle_after"] = state["cycle"]
+        try:
+            save_state(state_path, state)
+        except Exception as state_exc:
+            evidence["persistent"]["save_error"] = type(state_exc).__name__
+            code = 1
+        output = Path(os.environ.get("MINI_LOOP_EVIDENCE", "mini-loop-evidence.json"))
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+        print(json.dumps(evidence, ensure_ascii=False))
+    return code
+
+if __name__ == "__main__":
+    raise SystemExit(run())
