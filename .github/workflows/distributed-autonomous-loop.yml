@@ -451,7 +451,7 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           else
             rc=$?
-            printf '{"schema_version":1,"status":"BLOCKED","reason":"history_validation_failed","candidate_count":0,"execution_authorized":false}\\n' > "$output"
+            printf '{"schema_version":1,"status":"BLOCKED","reason":"history_validation_failed","candidate_count":0,"execution_authorized":false}\n' > "$output"
             echo "::warning::Self-improvement candidate generation blocked (exit=$rc); no candidates were admitted."
             echo "Self-improvement review candidates: BLOCKED; no queue/catalog/state changes." >> "$GITHUB_STEP_SUMMARY"
           fi
