@@ -44,6 +44,16 @@ def test_extracts_provider_json_validation_as_non_task_failure():
     assert failure_code_category(code) == "provider_error"
 
 
+def test_local_model_runtime_errors_are_not_misclassified_as_invalid_tasks():
+    from core.loop_failure_codes import failure_code_category
+
+    code = extract_safe_failure_code(
+        "append_only_test_retry_failed:LocalModelError:model=lfm31.7b-qad-q4_0"
+    )
+    assert code == "provider_request_invalid"
+    assert failure_code_category(code) == "provider_error"
+
+
 def test_provider_authentication_failures_are_not_task_failures():
     from core.loop_failure_codes import failure_code_category
 
