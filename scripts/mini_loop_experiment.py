@@ -11,6 +11,44 @@ TARGET = "tests/test_free_deterministic_loop.py"
 SOURCE = "scripts/free_deterministic_loop.py"
 MAX_GENERATED_CHARS = 1200
 MAX_SECONDS = 180
+STATE_SCHEMA = "mini-loop-persistent-state-v1"
+MAX_STATE_BYTES = 16_384
+MAX_HISTORY = 10
+
+def load_state(path: Path) -> dict:
+    empty = {"schema": STATE_SCHEMA, "cycle": 0, "history": []}
+    if not path.exists():
+        return {**empty, "recovery": "initial_state"}
+    try:
+        raw = path.read_bytes()
+        if len(raw) > MAX_STATE_BYTES:
+            raise ValueError("state_too_large")
+        value = json.loads(raw.decode("utf-8"))
+        digest = value.pop("sha256")
+        canonical = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+        if hashlib.sha256(canonical).hexdigest() != digest:
+            raise ValueError("state_integrity_mismatch")
+        if value.get("schema") != STATE_SCHEMA:
+            raise ValueError("state_schema_mismatch")
+        if not isinstance(value.get("cycle"), int) or value["cycle"] < 0:
+            raise ValueError("state_cycle_invalid")
+        history = value.get("history")
+        if not isinstance(history, list) or len(history) > MAX_HISTORY:
+            raise ValueError("state_history_invalid")
+        return {"schema": STATE_SCHEMA, "cycle": value["cycle"], "history": history,
+                "recovery": "restored"}
+    except Exception as exc:
+        return {**empty, "recovery": str(exc)[:80] or "state_invalid"}
+
+def save_state(path: Path, state: dict) -> None:
+    payload = {"schema": STATE_SCHEMA, "cycle": state["cycle"], "history": state["history"][-MAX_HISTORY:]}
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    payload["sha256"] = hashlib.sha256(canonical).hexdigest()
+    encoded = json.dumps(payload, ensure_ascii=False, indent=2) + "\\n"
+    if len(encoded.encode("utf-8")) > MAX_STATE_BYTES:
+        raise MiniLoopError("persistent_state_size_limit")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(encoded, encoding="utf-8")
 
 class MiniLoopError(RuntimeError):
     pass
@@ -78,6 +116,10 @@ def run() -> int:
         "status": "BLOCKED", "generation": "not_started", "validation": "not_started",
         "execution": "DISABLED_STATIC_ONLY", "repository_modified": False, "failure_reason": None}
     code = 1
+    state_path = Path(os.environ.get("MINI_LOOP_STATE", ".mini-loop-state/state.json"))
+    state = load_state(state_path)
+    evidence["persistent"] = {"enabled": True, "cycle_before": state["cycle"],
+                              "state_recovery": state["recovery"], "storage": "github_actions_cache_best_effort"}
     try:
         task = evidence["task"]
         if not task or len(task) > 500:
