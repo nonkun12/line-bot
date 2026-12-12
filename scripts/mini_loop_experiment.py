@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Isolated one-task Mini LOOP: generate, validate, test, and retain evidence only."""
+"""Manual one-task Mini LOOP: generate and statically validate one test; never execute it."""
 from __future__ import annotations
-import ast, json, os, shutil, subprocess, sys, tempfile, time, urllib.request
+import ast, hashlib, json, os, time, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = "lfm3:1.7b-qad-q4_0"
 TARGET = "tests/test_free_deterministic_loop.py"
@@ -18,8 +19,8 @@ def generate_test(task: str, source: str, existing_tests: str) -> str:
     prompt = """Write exactly ONE new pytest test function for this task.
 Return Python source only. No markdown fences, imports, decorators, helper functions,
 classes, or module-level statements. Function name must start with test_.
-Use only names/imports/fixtures already available in the existing test file.
-Do not access network, environment, files, processes, secrets, or OS.
+Use only names already present in the existing test file.
+This output will be inspected and statically validated only; it will NOT be executed.
 Keep it deterministic and under 1200 characters.
 TASK:
 """ + task + "\nIMPLEMENTATION (read-only):\n" + source[:9000] + "\nEXISTING TEST FILE:\n" + existing_tests[:9000]
@@ -72,10 +73,10 @@ def validate_append(original: str, generated: str) -> str:
 
 def run() -> int:
     started = time.monotonic()
-    evidence = {"schema": "mini-loop-evidence-v1", "timestamp": datetime.now(timezone.utc).isoformat(),
+    evidence = {"schema": "mini-loop-evidence-v2", "timestamp": datetime.now(timezone.utc).isoformat(),
         "model": MODEL, "task": os.environ.get("MINI_LOOP_TASK", "").strip(), "target": TARGET,
         "status": "BLOCKED", "generation": "not_started", "validation": "not_started",
-        "pytest": "not_started", "repository_modified": False, "failure_reason": None}
+        "execution": "DISABLED_STATIC_ONLY", "repository_modified": False, "failure_reason": None}
     code = 1
     try:
         task = evidence["task"]
@@ -87,21 +88,11 @@ def run() -> int:
         evidence["generation"] = "passed"
         candidate = validate_append(original, generated)
         evidence["validation"] = "passed"
-        with tempfile.TemporaryDirectory(prefix="mini-loop-") as temp:
-            sandbox = Path(temp) / "repo"
-            shutil.copytree(ROOT, sandbox, ignore=shutil.ignore_patterns(".git", ".venv", "venv", "__pycache__", ".pytest_cache"))
-            (sandbox / TARGET).write_text(candidate, encoding="utf-8")
-            proc = subprocess.run([sys.executable, "-m", "pytest", "-q", TARGET], cwd=sandbox,
-                text=True, capture_output=True, timeout=MAX_SECONDS,
-                env={"PATH": os.environ.get("PATH", ""), "PYTHONPATH": str(sandbox), "HOME": temp, "PYTHONDONTWRITEBYTECODE": "1"})
-            evidence["pytest"] = "passed" if proc.returncode == 0 else "failed"
-            evidence["pytest_exit_code"] = proc.returncode
-            evidence["pytest_output_tail"] = (proc.stdout + "\n" + proc.stderr)[-3000:]
-            if proc.returncode:
-                raise MiniLoopError("sandbox_pytest_failed")
-        evidence["status"], code = "PASS", 0
-    except subprocess.TimeoutExpired:
-        evidence["failure_reason"] = "sandbox_pytest_timeout"
+        evidence["generated_test"] = generated
+        evidence["candidate_sha256"] = hashlib.sha256(candidate.encode("utf-8")).hexdigest()
+        evidence["status"] = "VALIDATED_NOT_EXECUTED"
+        evidence["failure_reason"] = "generated_code_execution_disabled_pending_real_sandbox"
+        code = 0
     except Exception as exc:
         evidence["failure_reason"] = str(exc)[:180] if isinstance(exc, MiniLoopError) else type(exc).__name__
     finally:
