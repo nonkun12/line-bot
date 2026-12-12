@@ -1,9 +1,20 @@
 name: Distributed Loop Bounded Auto-Recovery
+run-name: Bounded Recovery AI (source_run_id=${{ inputs.source_run_id }})
 
+# The source Loop explicitly dispatches this workflow after uploading its
+# evidence. This binds recovery to the exact source run and avoids relying on
+# an implicit workflow_run chain from a token-dispatched child workflow.
 on:
-  workflow_run:
-    workflows: ["Distributed Autonomous Development Loop"]
-    types: [completed]
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Exact completed Distributed Loop run ID"
+        required: true
+        type: string
+      source_sha:
+        description: "Exact source Loop commit SHA"
+        required: true
+        type: string
 
 # Serialize recovery with the 30-minute scheduler so a task cannot be picked
 # again while its verified repair is being recorded for human review.
@@ -20,23 +31,89 @@ permissions:
 jobs:
   bounded-auto-recovery:
     if: >-
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+      github.event_name == 'workflow_dispatch' &&
+      inputs.source_run_id != '' &&
+      inputs.source_sha != ''
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
       GH_TOKEN: ${{ github.token }}
       GITHUB_TOKEN: ${{ github.token }}
-      SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
-      SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+      SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+      SOURCE_SHA: ${{ inputs.source_sha }}
       REPOSITORY: ${{ github.repository }}
       CONTROL_TOWER_KILL_SWITCH: ${{ vars.CONTROL_TOWER_KILL_SWITCH || 'false' }}
       GLOBAL_HOLD_CONTROL_ISSUE: '1786'
     steps:
+      - name: Verify source Loop run identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          repository = os.environ["REPOSITORY"]
+          run_id = os.environ["SOURCE_RUN_ID"]
+          source_sha = os.environ["SOURCE_SHA"]
+          if not re.fullmatch(r"[1-9][0-9]{0,19}", run_id):
+              raise SystemExit("source run ID is invalid")
+          if not re.fullmatch(r"[0-9a-f]{40}", source_sha):
+              raise SystemExit("source commit SHA is invalid")
+          run = json.loads(subprocess.run(
+              ["gh", "api", f"repos/{repository}/actions/runs/{run_id}"],
+              check=True, capture_output=True, text=True, timeout=20,
+          ).stdout)
+          workflow = json.loads(subprocess.run(
+              ["gh", "api", f"repos/{repository}/actions/workflows/distributed-autonomous-loop.yml"],
+              check=True, capture_output=True, text=True, timeout=20,
+          ).stdout)
+          head_repository = run.get("head_repository")
+          if (
+              run.get("workflow_id") != workflow.get("id")
+              or run.get("head_branch") != "main"
+              or not isinstance(head_repository, dict)
+              or head_repository.get("full_name") != repository
+              or run.get("head_sha") != source_sha
+              or run.get("status") not in {"in_progress", "completed"}
+              or (run.get("status") == "completed" and run.get("conclusion") != "failure")
+          ):
+              raise SystemExit("source run identity or failure state is not eligible")
+          print("SOURCE_LOOP_IDENTITY=PASS")
+          PY
+
+      - name: Wait for exact source Loop run to finish
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            run_json="$(gh api "repos/$REPOSITORY/actions/runs/$SOURCE_RUN_ID")"
+            status="$(jq -r '.status // empty' <<< "$run_json")"
+            if [ "$status" = "completed" ]; then
+              conclusion="$(jq -r '.conclusion // empty' <<< "$run_json")"
+              if [ "$conclusion" != "failure" ]; then
+                echo "Source Loop did not finish with a task failure; recovery is not applicable."
+                exit 1
+              fi
+              observed_sha="$(jq -r '.head_sha // empty' <<< "$run_json")"
+              if [ "$observed_sha" != "$SOURCE_SHA" ]; then
+                echo "::error::Source Loop SHA changed while waiting."
+                exit 1
+              fi
+              echo "SOURCE_LOOP_COMPLETED=FAILURE"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Timed out waiting for exact source Loop run to complete."
+          exit 1
+
       - name: Checkout the exact trusted source revision
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ inputs.source_sha }}
           fetch-depth: 0
           persist-credentials: true
 
@@ -45,8 +122,8 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
-          name: minimal-autonomous-loop-${{ github.event.workflow_run.id }}
-          run-id: ${{ github.event.workflow_run.id }}
+          name: minimal-autonomous-loop-${{ inputs.source_run_id }}
+          run-id: ${{ inputs.source_run_id }}
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           path: recovery-evidence
@@ -273,7 +350,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: bounded-auto-recovery-${{ github.event.workflow_run.id }}
+          name: bounded-auto-recovery-${{ inputs.source_run_id }}
           path: recovery-evidence/
           if-no-files-found: ignore
           retention-days: 30

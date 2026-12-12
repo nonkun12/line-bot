@@ -130,6 +130,39 @@ def test_rejects_result_with_failure_code_not_matching_persisted_code(tmp_path):
         persist_failure_hold(durable, local, results)
 
 
+def test_persists_unclassified_failure_only_as_unknown_category_hold(tmp_path):
+    durable, local, results, _, row = _fixture(tmp_path)
+    local.write_text(json.dumps({
+        "schema_version": 1, "tasks": {}, "checkpoint": None
+    }), encoding="utf-8")
+    store = RecoveryStore(local)
+    decision = store.record_failure("task-failed", "unknown")
+    local_data = json.loads(local.read_text(encoding="utf-8"))
+    record = local_data["tasks"]["task-failed"]
+    assert record["held"] is True
+    assert record["last_category"] == "unknown"
+    assert "last_failure_code" not in record
+    local.write_text(json.dumps(local_data), encoding="utf-8")
+
+    row.pop("failure_code")
+    row["recovery_ai"]["decision"] = {
+        "action": decision.action,
+        "reason": decision.reason,
+        "task_id": decision.task_id,
+        "fingerprint": decision.fingerprint,
+        "consecutive_failures": decision.consecutive_failures,
+        "requires_human": decision.requires_human,
+    }
+    results.write_text(json.dumps(row) + "\n", encoding="utf-8")
+
+    assert persist_failure_hold(durable, local, results) == "task-failed"
+    saved = json.loads(durable.read_text(encoding="utf-8"))
+    saved_record = saved["recovery_ai"]["tasks"]["task-failed"]
+    assert saved_record["held"] is True
+    assert saved_record["last_category"] == "unknown"
+    assert "last_failure_code" not in saved_record
+
+
 def test_accepts_legacy_recovery_record_with_category_matching_failure_code(tmp_path):
     durable, local, results, _, _ = _fixture(tmp_path)
     local_data = json.loads(local.read_text(encoding="utf-8"))

@@ -1481,6 +1481,32 @@ def test_transient_retry_code_is_allowlisted_and_fail_closed(result, expected):
     assert transient_retry_code(result) == expected
 
 
+def test_transient_retry_code_recognizes_allowlisted_local_ollama_transport_failures():
+    from scripts.run_minimal_autonomous_loop import transient_retry_code
+
+    assert transient_retry_code({
+        "status": "FAIL",
+        "failure_reason": (
+            "append_only_test_retry_failed:LocalModelError:"
+            "local_model_error=local_model_request_TimeoutError"
+        ),
+    }) == "provider_network_transient"
+    assert transient_retry_code({
+        "status": "FAIL",
+        "failure_reason": (
+            "append_only_test_retry_failed:LocalModelError:"
+            "local_model_error=local_model_http_503"
+        ),
+    }) == "provider_service_unavailable"
+    assert transient_retry_code({
+        "status": "FAIL",
+        "failure_reason": (
+            "append_only_test_retry_failed:LocalModelError:"
+            "local_model_response_content_missing"
+        ),
+    }) is None
+
+
 def test_transient_retry_requires_unchanged_head_and_clean_worktree():
     from scripts.run_minimal_autonomous_loop import retry_is_safe
 

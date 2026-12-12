@@ -1680,6 +1680,19 @@ def test_safe_api_error_detail_exposes_only_known_provider_failure_metadata():
 
 
 
+def test_safe_api_error_detail_preserves_only_allowlisted_local_model_transient_code():
+    from core.local_model_client import LocalModelError
+
+    detail = worker._safe_api_error_detail(
+        LocalModelError("local_model_request_TimeoutError")
+    )
+
+    assert detail == "local_model_error=local_model_request_TimeoutError"
+    assert worker._safe_api_error_detail(
+        LocalModelError("sensitive provider response must not be exposed")
+    ) == ""
+
+
 def test_safe_api_error_detail_includes_request_id_and_redacted_generation():
     class FakeResponse:
         headers = {

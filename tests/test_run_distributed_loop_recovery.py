@@ -189,15 +189,40 @@ def test_workflow_is_main_only_and_keeps_all_control_gates():
         Path(__file__).resolve().parents[1]
         / ".github" / "workflows" / "distributed-loop-auto-recovery.yml"
     ).read_text(encoding="utf-8")
-    assert "workflow_run:" in workflow
-    assert "head_branch == 'main'" in workflow
-    assert "head_repository.full_name == github.repository" in workflow
+    assert "workflow_dispatch:" in workflow
+    assert "source_run_id:" in workflow
+    assert "source_sha:" in workflow
+    assert "name: minimal-autonomous-loop-${{ inputs.source_run_id }}" in workflow
+    assert "run-id: ${{ inputs.source_run_id }}" in workflow
+    assert "workflow_run:" not in workflow
+    assert 'run.get("workflow_id") != workflow.get("id")' in workflow
+    assert 'run.get("head_branch") != "main"' in workflow
+    assert 'head_repository.get("full_name") != repository' in workflow
+    assert "Wait for exact source Loop run to finish" in workflow
     assert "evaluate_global_hold_issue" in workflow
     assert "get_status(" in workflow
     assert "local_stop_active(" in workflow
     assert "Persist mandatory post-repair review barrier" in workflow
     assert "Open a PR for the independently verified repair" in workflow
     assert "auto-merge/deploy: not performed" in workflow
+
+
+def test_failed_loop_dispatches_recovery_only_after_uploading_exact_evidence():
+    from pathlib import Path
+
+    workflow = (
+        Path(__file__).resolve().parents[1]
+        / ".github" / "workflows" / "distributed-autonomous-loop.yml"
+    ).read_text(encoding="utf-8")
+    upload = workflow.index("      - name: Upload durable run evidence")
+    dispatch = workflow.index("      - name: Dispatch bounded Recovery AI for failed Loop")
+    assert dispatch > upload
+    dispatch_block = workflow[dispatch:]
+    assert "steps.run_task.conclusion == 'failure'" in dispatch_block
+    assert "steps.upload_durable_evidence.outcome == 'success'" in dispatch_block
+    assert "gh workflow run distributed-loop-auto-recovery.yml" in dispatch_block
+    assert 'source_run_id="$SOURCE_RUN_ID"' in dispatch_block
+    assert 'source_sha="$SOURCE_SHA"' in dispatch_block
 
 
 def test_cli_entrypoint_resolves_scripts_package_when_executed_by_path(tmp_path):

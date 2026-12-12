@@ -2493,6 +2493,7 @@ jobs:
             -H "x-internal-key: ${LINE_INTERNAL_PUSH_KEY}" \
             --data "$payload"
       - name: Upload durable run evidence
+        id: upload_durable_evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -2515,4 +2516,50 @@ jobs:
             /tmp/distributed-sheets-log-result.json
             /tmp/distributed-final-report.txt
           if-no-files-found: ignore
+
+      - name: Dispatch bounded Recovery AI for failed Loop
+        if: always() && env.TRIGGER_MODE == 'normal' && steps.run_task.conclusion == 'failure' && steps.upload_durable_evidence.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+          SOURCE_SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] || [ ! -s /tmp/recovery-ai-state.json ]; then
+            echo "Recovery dispatch skipped: exact task-result or Recovery AI evidence is missing."
+            exit 0
+          fi
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          rows = [
+              json.loads(line)
+              for line in Path("/tmp/minimal-autonomous-loop.jsonl").read_text(encoding="utf-8").splitlines()
+              if line.strip()
+          ]
+          if len(rows) != 1 or not isinstance(rows[0], dict) or rows[0].get("status") != "FAIL":
+              raise SystemExit("Recovery dispatch requires exactly one failed task result.")
+          print("RECOVERY_DISPATCH_EVIDENCE=PASS")
+          PY
+          gh workflow run distributed-loop-auto-recovery.yml \
+            --repo "$REPOSITORY" --ref main \
+            -f source_run_id="$SOURCE_RUN_ID" \
+            -f source_sha="$SOURCE_SHA"
+          recovery_run_id=""
+          for attempt in $(seq 1 15); do
+            recovery_run_id="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-loop-auto-recovery.yml/runs?per_page=100" | jq -sr --arg source_run "$SOURCE_RUN_ID" '
+              [.[] | .workflow_runs[]? |
+               select(.event == "workflow_dispatch") |
+               select((.name // .display_title // "") | contains("source_run_id=" + $source_run))]
+              | sort_by(.created_at) | last | .id // empty')"
+            if [ -n "$recovery_run_id" ]; then
+              echo "AUTO_RECOVERY_RUN_ID=$recovery_run_id" >> "$GITHUB_OUTPUT"
+              echo "Dispatched bounded Recovery AI run $recovery_run_id for source Loop $SOURCE_RUN_ID."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Bounded Recovery AI workflow dispatch could not be confirmed."
+          exit 1
 
