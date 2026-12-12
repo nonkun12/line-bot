@@ -29,3 +29,11 @@ def test_local_lfm3_policy_admission_remains_fail_closed():
     assert 'persistent_catalog_modified":false' in block
     assert 'durable_state_modified":false' in block
     assert 'held_tasks_resumed":false' in block
+
+
+def test_distributed_loop_task_client_receives_verified_lfm3_timeout():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    task = text.index('- name: Run one bounded autonomous task')
+    next_step = text.find('\n      - name:', task + 1)
+    block = text[task:] if next_step < 0 else text[task:next_step]
+    assert 'RSI_LOCAL_MODEL_TIMEOUT: "120"' in block

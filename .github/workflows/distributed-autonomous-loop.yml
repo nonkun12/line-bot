@@ -830,6 +830,7 @@ jobs:
           # The local model client reads RSI_LOCAL_MODEL_NAME; keep it aligned with the task model.
           RSI_LOCAL_MODEL_NAME: lfm3:1.7b-qad-q4_0
           RSI_LOCAL_MODEL_PROTOCOL: ollama
+          RSI_LOCAL_MODEL_TIMEOUT: "120"
           AUTONOMOUS_RUN_SOURCE: distributed-loop
           SELF_IMPROVEMENT_HISTORY_PATH: /tmp/line-bot-self-improvement.jsonl
           REA_PREFLIGHT_EVIDENCE_PATH: /tmp/rea-preflight-evaluations.jsonl
