@@ -582,7 +582,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             "recent_child_loop_run_id": "100",
             "recent_child_loop_created_at": "2026-11-26T10:40:00Z",
             "execution_approval": "DENY", "policy_dispatch": "30m_scheduler",
-            "head_sha": "a" * 40, "created_at": "2026-11-26T10:48:05Z",
+            "head_sha": "a" * 40, "created_at": "2026-11-26T10:49:05Z",
         }
         report = evaluate_schedule_slots(
             runs, "2026-11-26T11:00:00Z",
@@ -602,7 +602,7 @@ class DistributedLoopMonitorTests(unittest.TestCase):
             "recent_child_loop_run_id": "100",
             "recent_child_loop_created_at": "2026-11-26T10:50:00Z",
             "execution_approval": "DENY", "policy_dispatch": "30m_scheduler",
-            "head_sha": "a" * 40, "created_at": "2026-11-26T10:48:05Z",
+            "head_sha": "a" * 40, "created_at": "2026-11-26T10:49:05Z",
         }
         report = evaluate_schedule_slots(
             runs, "2026-11-26T11:00:00Z",
