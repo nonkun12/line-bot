@@ -18,7 +18,7 @@ from typing import Any
 
 from scripts.autonomous_task_refill import _validate_task, read_json
 from scripts.autonomous_task_target_allowlist import TARGETS
-from scripts.catalog_exhaustion_analyzer import _public_functions, _referenced_symbols
+from scripts.catalog_exhaustion_analyzer import _called_symbols, _public_functions
 
 POLICY_VERSION = "test-only-append-v1"
 TASK_ID = re.compile(r"^review-coverage-gap-[a-f0-9]{10}$")
@@ -149,7 +149,7 @@ def _validate_candidate(candidate: object, repo_root: Path) -> dict[str, Any]:
         ast.parse(test_text)
     except SyntaxError as exc:
         raise ValueError("candidate_test_file_syntax_invalid") from exc
-    if source_function.rsplit(".", 1)[-1] in _referenced_symbols(test_text):
+    if source_function.rsplit(".", 1)[-1] in _called_symbols(test_text, source_path):
         raise ValueError("candidate_already_referenced_by_test_ast")
     expected_fingerprint = hashlib.sha256(
         f"{source_path}\0{source_function}\0{line}\0"

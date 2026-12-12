@@ -261,3 +261,51 @@ def test_no_change_review_task_is_not_re_admitted_by_policy(tmp_path):
     assert result["report"]["reason"] == "no_candidate_passed_current_source_and_state_validation"
     assert result["queue"]["tasks"] == []
     assert catalog["tasks"] == []
+
+
+def _refresh_candidate_fingerprint(report, source_path: str, test_path: str, tmp_path: Path):
+    source_text = (tmp_path / source_path).read_text(encoding="utf-8")
+    test_text = (tmp_path / test_path).read_text(encoding="utf-8")
+    report["candidates"][0]["fingerprint"] = hashlib.sha256(
+        f"{source_path}\0target\0{1}\0"
+        f"{hashlib.sha256(source_text.encode()).hexdigest()}\0"
+        f"{hashlib.sha256(test_text.encode()).hexdigest()}".encode()
+    ).hexdigest()
+
+
+def test_dynamic_loader_attribute_call_matches_analyzer_call_semantics(tmp_path):
+    report, queue, catalog, state, task_id, test_path = _inputs(tmp_path)
+    source_path = TARGETS[0][0]
+    test_text = (
+        "def _load_builder():\n"
+        "    return object()\n"
+        "def test_dynamic_module_entrypoint():\n"
+        "    builder = _load_builder()\n"
+        "    builder.target()\n"
+    )
+    (tmp_path / test_path).write_text(test_text, encoding="utf-8")
+    _refresh_candidate_fingerprint(report, source_path, test_path, tmp_path)
+
+    result = build_policy_admission(report, queue, catalog, state, tmp_path)
+
+    assert result["report"]["status"] == "POLICY_ADMITTED"
+    assert result["report"]["admitted_task_id"] == task_id
+
+
+def test_direct_imported_target_call_remains_excluded(tmp_path):
+    report, queue, catalog, state, _, test_path = _inputs(tmp_path)
+    source_path = TARGETS[0][0]
+    module = source_path.removesuffix(".py").replace("/", ".")
+    test_text = (
+        f"from {module} import target\n"
+        "def test_direct_target_call():\n"
+        "    target(1)\n"
+    )
+    (tmp_path / test_path).write_text(test_text, encoding="utf-8")
+    _refresh_candidate_fingerprint(report, source_path, test_path, tmp_path)
+
+    result = build_policy_admission(report, queue, catalog, state, tmp_path)
+
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["reason"] == "no_candidate_passed_current_source_and_state_validation"
+    assert result["queue"]["tasks"] == []
