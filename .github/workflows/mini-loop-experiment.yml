@@ -1,0 +1,81 @@
+name: Mini LOOP Experiment
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: One bounded regression-test task (max 500 characters)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mini-loop-experiment
+  cancel-in-progress: false
+
+jobs:
+  mini-loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install test dependency
+        run: python -m pip install pytest
+
+      - name: Install Ollama and pull free local model
+        run: |
+          set -euo pipefail
+          curl -fsSL https://ollama.com/install.sh | sh
+          ollama serve >/tmp/mini-loop-ollama.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+          ollama pull lfm3:1.7b-qad-q4_0
+
+      - name: Validate Mini LOOP safety rules
+        run: python -m pytest -q tests/test_mini_loop_experiment.py
+
+      - name: Run one isolated Mini LOOP task
+        env:
+          MINI_LOOP_TASK: ${{ inputs.task }}
+          MINI_LOOP_EVIDENCE: artifacts/mini-loop/evidence.json
+          OLLAMA_HOST: http://127.0.0.1:11434
+        run: python scripts/mini_loop_experiment.py
+
+      - name: Publish summary
+        if: always()
+        run: |
+          if [ -f artifacts/mini-loop/evidence.json ]; then
+            python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          item = json.loads(Path("artifacts/mini-loop/evidence.json").read_text())
+          print("# Mini LOOP Experiment")
+          for key in ("status", "generation", "validation", "pytest", "failure_reason", "elapsed_seconds"):
+              print(f"- {key}: {item.get(key)}")
+          print("- Repository changes: **none**")
+          print("- Merge / deploy: **disabled**")
+          PY
+          fi
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mini-loop-evidence-${{ github.run_id }}
+          path: artifacts/mini-loop/evidence.json
+          if-no-files-found: warn
+          retention-days: 14
