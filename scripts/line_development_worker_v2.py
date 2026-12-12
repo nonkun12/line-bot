@@ -693,7 +693,7 @@ Use only imports and fixtures already visible in the current test file.
 Do not add imports, decorators, helper functions, classes, or module-level statements.
 Do not access the network, environment variables, secrets, files, processes, or the OS.
 Do not weaken, edit, rename, reorder, or copy any existing test.
-The function name must start with test_. Keep the test focused and concise."""
+The function name must start with test_. The new test MUST directly call the exact source function named in the task; do not substitute a sibling helper. Use only an existing import for that exact function. Keep the test focused and concise."""
     if len(context) > MAX_APPEND_ONLY_CONTEXT_CHARS:
         marker = "\n...[middle omitted; append-only context bounded]...\n"
         budget = MAX_APPEND_ONLY_CONTEXT_CHARS - len(marker)

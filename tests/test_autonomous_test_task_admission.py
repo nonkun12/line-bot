@@ -57,6 +57,8 @@ def test_admits_one_verified_test_only_candidate_to_run_local_inputs(tmp_path):
 
     assert result["report"]["status"] == "POLICY_ADMITTED"
     assert result["report"]["admitted_task_id"] == task_id
+    assert result["report"]["admitted_source_path"] == TARGETS[0][0]
+    assert result["report"]["admitted_source_function"] == "target"
     assert result["queue"]["max_tasks_per_run"] == 1
     assert [item["id"] for item in result["queue"]["tasks"]] == [task_id]
     assert result["catalog"]["tasks"][0]["execution_approved"] is True
