@@ -106,3 +106,28 @@ def test_write_report_appends_jsonl_replaces_latest_and_restricts_permissions(
         assert stat.S_IMODE(log_dir.stat().st_mode) == 0o700
         assert stat.S_IMODE(log_file.stat().st_mode) == 0o600
         assert stat.S_IMODE(latest_file.stat().st_mode) == 0o600
+
+
+
+def test_check_repo_fails_for_directory_without_readable_git_metadata(monkeypatch, tmp_path: Path):
+    from types import SimpleNamespace
+
+    repo = tmp_path / "not-a-repository"
+    repo.mkdir()
+    commands = []
+
+    def fake_run(command):
+        commands.append(command)
+        return SimpleNamespace(returncode=128, stdout="", stderr="fatal: not a git repository")
+
+    monkeypatch.setattr(readiness, "_run", fake_run)
+
+    result = readiness.check_repo("candidate", repo)
+
+    assert result == {
+        "name": "candidate",
+        "status": "FAIL",
+        "detail": "directory is not a readable Git repository",
+    }
+    assert len(commands) == 1
+    assert commands[0][-2:] == ["rev-parse", "--show-toplevel"]
