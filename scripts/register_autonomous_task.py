@@ -13,7 +13,7 @@ from typing import Any
 
 SPEC_MARKER = "<!-- autonomous-task-spec -->"
 TASK_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{2,99}$")
-TEST_PATH = re.compile(r"^tests/test_[A-Za-z0-9_]+\\.py$")
+TEST_PATH = re.compile(r"^tests/test_[A-Za-z0-9_]+\.py$")
 
 
 def _read_json(path: Path) -> Any:
