@@ -10,6 +10,8 @@ import json
 import re
 from pathlib import Path
 
+from datetime import datetime, timedelta, timezone
+
 from scripts.autonomous_task_target_allowlist import TARGETS
 from scripts.autonomous_task_candidate_contract import build_review_instruction
 from typing import Any
@@ -17,6 +19,8 @@ from typing import Any
 MAX_DRAFTS = 4
 # Stop creating review issues until humans process the existing backlog.
 MAX_OPEN_REVIEW_ISSUES = 4
+# Stale review-only candidates remain deduplicated but stop blocking fresh discovery.
+REVIEW_ISSUE_STALE_AFTER_DAYS = 14
 TASK_ID = re.compile(r"^review-coverage-gap-[a-f0-9]{10}$")
 FINGERPRINT = re.compile(r"^[a-f0-9]{64}$")
 FUNCTION = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$")
@@ -53,12 +57,25 @@ def _existing_task_ids(issues: object) -> set[str]:
     return found
 
 
-def _open_review_issue_count(issues: object, covered_issue_numbers: set[int] | None = None) -> int:
-    """Count open candidate issues still awaiting human execution review."""
+def _review_issue_counts(
+    issues: object,
+    covered_issue_numbers: set[int] | None = None,
+    *,
+    now: datetime | None = None,
+) -> tuple[int, int]:
+    """Return (active, stale) review backlog counts.
+
+    Missing, malformed, naive, or future timestamps remain active fail-closed.
+    Stale issues are never closed or deleted; they continue to deduplicate task IDs.
+    """
     if not isinstance(issues, list):
         raise ValueError("existing issues must be a list")
     covered_issue_numbers = covered_issue_numbers or set()
-    count = 0
+    reference_time = now or datetime.now(timezone.utc)
+    if reference_time.tzinfo is None:
+        raise ValueError("review backlog reference time must be timezone-aware")
+    active = 0
+    stale = 0
     for issue in issues:
         if not isinstance(issue, dict):
             raise ValueError("existing issue entry must be an object")
@@ -95,10 +112,36 @@ def _open_review_issue_count(issues: object, covered_issue_numbers: set[int] | N
         except (ValueError, TypeError):
             continue
         task_id = spec.get("id") if isinstance(spec, dict) else None
-        if isinstance(task_id, str) and TASK_ID.fullmatch(task_id):
-            count += 1
-    return count
+        if not isinstance(task_id, str) or not TASK_ID.fullmatch(task_id):
+            continue
 
+        updated_at = issue.get("updated_at")
+        is_stale = False
+        if isinstance(updated_at, str):
+            try:
+                updated = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
+                if updated.tzinfo is not None and updated <= reference_time:
+                    is_stale = (
+                        reference_time - updated
+                        >= timedelta(days=REVIEW_ISSUE_STALE_AFTER_DAYS)
+                    )
+            except ValueError:
+                pass
+        if is_stale:
+            stale += 1
+        else:
+            active += 1
+    return active, stale
+
+
+def _open_review_issue_count(
+    issues: object,
+    covered_issue_numbers: set[int] | None = None,
+    *,
+    now: datetime | None = None,
+) -> int:
+    """Count open candidate issues still inside the active human-review window."""
+    return _review_issue_counts(issues, covered_issue_numbers, now=now)[0]
 
 def _open_pr_closing_issue_numbers(pull_requests: object) -> set[int]:
     """Return issue numbers already covered by an open PR using GitHub closing syntax."""
@@ -117,7 +160,11 @@ def _open_pr_closing_issue_numbers(pull_requests: object) -> set[int]:
 
 
 def build_issue_drafts(
-    report: object, issues: object, pull_requests: object | None = None
+    report: object,
+    issues: object,
+    pull_requests: object | None = None,
+    *,
+    now: datetime | None = None,
 ) -> list[dict[str, str]]:
     if not isinstance(report, dict):
         raise ValueError("analyzer report must be an object")
@@ -136,7 +183,7 @@ def build_issue_drafts(
     covered_issue_numbers = _open_pr_closing_issue_numbers(
         [] if pull_requests is None else pull_requests
     )
-    open_review_count = _open_review_issue_count(issues, covered_issue_numbers)
+    open_review_count, _ = _review_issue_counts(issues, covered_issue_numbers, now=now)
     remaining_capacity = MAX_OPEN_REVIEW_ISSUES - open_review_count
     if remaining_capacity <= 0:
         return []
@@ -202,7 +249,7 @@ def main(argv: list[str] | None = None) -> int:
         report = _load(args.report)
         issues = _load(args.issues)
         covered = _open_pr_closing_issue_numbers(pull_requests)
-        open_review_count = _open_review_issue_count(issues, covered)
+        open_review_count, stale_review_count = _review_issue_counts(issues, covered)
         existing_ids = _existing_task_ids(issues)
         candidate_ids = [
             item.get("id") for item in report.get("candidates", [])
@@ -230,6 +277,8 @@ def main(argv: list[str] | None = None) -> int:
         "status": status,
         "candidate_count": len(candidate_ids),
         "open_review_issue_count": open_review_count,
+        "stale_review_issue_count": stale_review_count,
+        "stale_review_issue_age_days": REVIEW_ISSUE_STALE_AFTER_DAYS,
         "review_issue_limit": MAX_OPEN_REVIEW_ISSUES,
         "remaining_capacity": remaining_capacity,
         "already_issued_candidate_count": duplicate_count,
