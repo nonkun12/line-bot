@@ -44,7 +44,7 @@ def save_state(path: Path, state: dict) -> None:
     payload = {"schema": STATE_SCHEMA, "cycle": state["cycle"], "history": state["history"][-MAX_HISTORY:]}
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     payload["sha256"] = hashlib.sha256(canonical).hexdigest()
-    encoded = json.dumps(payload, ensure_ascii=False, indent=2) + "\\n"
+    encoded = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
     if len(encoded.encode("utf-8")) > MAX_STATE_BYTES:
         raise MiniLoopError("persistent_state_size_limit")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -139,9 +139,19 @@ def run() -> int:
         evidence["failure_reason"] = str(exc)[:180] if isinstance(exc, MiniLoopError) else type(exc).__name__
     finally:
         evidence["elapsed_seconds"] = round(time.monotonic() - started, 2)
+        state["cycle"] += 1
+        state["history"].append({"cycle": state["cycle"], "timestamp": evidence["timestamp"],
+            "status": evidence["status"], "candidate_sha256": evidence.get("candidate_sha256"),
+            "failure_reason": evidence.get("failure_reason")})
+        evidence["persistent"]["cycle_after"] = state["cycle"]
+        try:
+            save_state(state_path, state)
+        except Exception as state_exc:
+            evidence["persistent"]["save_error"] = type(state_exc).__name__
+            code = 1
         output = Path(os.environ.get("MINI_LOOP_EVIDENCE", "mini-loop-evidence.json"))
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        output.write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
         print(json.dumps(evidence, ensure_ascii=False))
     return code
 
