@@ -55,6 +55,8 @@ def test_skips_completed_held_and_unlabeled_issues(tmp_path):
         "labeled_open_issue_count": 2,
         "invalid_spec_count": 0,
         "excluded_task_count": 2,
+        "review_only_exclusion_count": 0,
+        "review_only_issue_numbers": [],
         "invalid_issue_number_count": 0,
     }
 
@@ -284,6 +286,8 @@ def test_reports_why_labeled_candidates_were_rejected(tmp_path):
         "labeled_open_issue_count": 1,
         "invalid_spec_count": 1,
         "excluded_task_count": 0,
+        "review_only_exclusion_count": 0,
+        "review_only_issue_numbers": [],
         "invalid_issue_number_count": 0,
     }
     assert json.loads(qp.read_text(encoding="utf-8"))["tasks"] == []
@@ -339,6 +343,8 @@ def test_cli_emits_candidate_exclusion_diagnostics(tmp_path, monkeypatch, capsys
         "labeled_open_issue_count": 2,
         "invalid_spec_count": 1,
         "excluded_task_count": 1,
+        "review_only_exclusion_count": 0,
+        "review_only_issue_numbers": [],
         "invalid_issue_number_count": 0,
     }
     assert logged["reason"] == "no_valid_test_only_spec"
@@ -414,6 +420,7 @@ def test_explicitly_review_only_issue_cannot_enter_queue_despite_execution_label
         "review-only-with-approval-label",
         labels=("autonomous-task-candidate", "autonomous-task-execution-approved"),
     )
+    candidate["number"] = 1122
     candidate["body"] = (
         "このIssueは候補の記録です。"
         + review_only_marker
@@ -431,7 +438,9 @@ def test_explicitly_review_only_issue_cannot_enter_queue_despite_execution_label
     assert result["approved_count"] == 0
     assert result["proposal_count"] == 0
     assert result["diagnostics"]["excluded_task_count"] == 1
-    assert result["reason"] == "all_candidates_excluded"
+    assert result["diagnostics"]["review_only_exclusion_count"] == 1
+    assert result["diagnostics"]["review_only_issue_numbers"] == [1122]
+    assert result["reason"] == "explicitly_review_only_issues_excluded"
     assert json.loads(queue_path.read_text(encoding="utf-8"))["tasks"] == []
 
 

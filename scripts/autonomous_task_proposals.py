@@ -145,6 +145,8 @@ def build_proposals(
     labeled_open_issue_count = 0
     invalid_spec_count = 0
     excluded_task_count = 0
+    review_only_exclusion_count = 0
+    review_only_issue_numbers = []
     invalid_issue_number_count = 0
     approval_state_conflict_count = 0
     max_tasks = queue.get("max_tasks_per_run", 4)
@@ -183,6 +185,10 @@ def build_proposals(
         if approved and explicitly_review_only:
             approval_state_conflict_count += 1
             excluded_task_count += 1
+            review_only_exclusion_count += 1
+            issue_number = issue.get("number")
+            if type(issue_number) is int and issue_number > 0:
+                review_only_issue_numbers.append(issue_number)
             continue
         spec = _spec(issue.get("body", ""))
         if spec is None:
@@ -262,12 +268,16 @@ def build_proposals(
             "labeled_open_issue_count": labeled_open_issue_count,
             "invalid_spec_count": invalid_spec_count,
             "excluded_task_count": excluded_task_count,
+            "review_only_exclusion_count": review_only_exclusion_count,
+            "review_only_issue_numbers": sorted(set(review_only_issue_numbers)),
             "invalid_issue_number_count": invalid_issue_number_count,
         },
         "reason": (
             None if approved_tasks or proposals
             else "approved_issue_task_not_registered_or_spec_mismatch"
             if rejected_approved_tasks
+            else "explicitly_review_only_issues_excluded"
+            if review_only_exclusion_count > 0 and invalid_spec_count == 0 and invalid_issue_number_count == 0
             else "all_candidates_excluded"
             if labeled_open_issue_count > 0 and excluded_task_count > 0 and invalid_spec_count == 0 and invalid_issue_number_count == 0
             else "no_valid_test_only_spec"
