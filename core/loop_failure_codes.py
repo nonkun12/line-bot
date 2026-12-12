@@ -42,6 +42,7 @@ FAILURE_CODE_CATEGORIES = {
     "provider_service_unavailable": "service_unavailable",
     "provider_network_transient": "network_transient",
     "provider_request_invalid": "provider_error",
+    "provider_local_model_error": "provider_error",
     "provider_authentication_failed": "provider_error",
     "required_regression_test_missing": "invalid_task",
     "self_improvement_policy": "security_violation",
@@ -60,6 +61,9 @@ _CATEGORY_SEVERITY = {
 
 # Prefix aliases normalize human-readable diagnostics emitted by legacy stages.
 _FAILURE_PATTERNS = (
+    (re.compile(r"(?<![A-Za-z0-9_])local_model_request_(?:TimeoutError|URLError|ConnectionError|ConnectionResetError|ConnectionRefusedError|RemoteDisconnected|IncompleteRead)(?![A-Za-z0-9_])"), "provider_network_transient"),
+    (re.compile(r"(?<![A-Za-z0-9_])local_model_http_429(?![A-Za-z0-9_])"), "provider_rate_limited"),
+    (re.compile(r"(?<![A-Za-z0-9_])local_model_http_(?:408|425|5[0-9]{2})(?![A-Za-z0-9_])"), "provider_service_unavailable"),
     (re.compile(r"(?<![A-Za-z0-9_])json_validate_failed(?![A-Za-z0-9_])"), "provider_request_invalid"),
     (re.compile(r"(?<![A-Za-z0-9_])(?:AuthenticationError|PermissionDeniedError)(?![A-Za-z0-9_])"), "provider_authentication_failed"),
     (re.compile(r"(?<![A-Za-z0-9_])change_path_outside_root(?![A-Za-z0-9_])"), "change_path_outside_root"),
@@ -107,6 +111,16 @@ def extract_safe_failure_code(value: object) -> str | None:
                 matches.add(code)
         elif re.search(rf"(?<![A-Za-z0-9_]){re.escape(code)}(?![A-Za-z0-9_])", value):
             matches.add(code)
+    # LocalModelError is a wrapper around both transient transport failures and
+    # permanent protocol/configuration failures. Only the explicit transport
+    # and HTTP status codes above are retryable; every other wrapper failure is
+    # classified as a non-repairable provider error.
+    if re.search(r"(?<![A-Za-z0-9_])LocalModelError(?![A-Za-z0-9_])", value):
+        if not matches.intersection({
+            "provider_rate_limited", "provider_service_unavailable",
+            "provider_network_transient",
+        }):
+            matches.add("provider_local_model_error")
     if not matches:
         return None
     return min(
