@@ -2520,7 +2520,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Dispatch bounded Recovery AI for failed Loop
-        if: always() && env.TRIGGER_MODE == 'normal' && steps.run_task.conclusion == 'failure' && steps.upload_durable_evidence.outcome == 'success'
+        if: always() && !cancelled() && env.TRIGGER_MODE == 'normal' && steps.upload_durable_evidence.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ github.run_id }}
@@ -2529,21 +2529,92 @@ jobs:
         run: |
           set -euo pipefail
           if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] || [ ! -s /tmp/recovery-ai-state.json ]; then
-            echo "Recovery dispatch skipped: exact task-result or Recovery AI evidence is missing."
+            echo "RECOVERY_DISPATCH=SKIPPED reason=exact_task_or_recovery_evidence_missing"
             exit 0
           fi
-          python - <<'PY'
+          SOURCE_SHA="$SOURCE_SHA" python - <<'PY'
           import json
+          import os
+          import re
           from pathlib import Path
-          rows = [
-              json.loads(line)
-              for line in Path("/tmp/minimal-autonomous-loop.jsonl").read_text(encoding="utf-8").splitlines()
-              if line.strip()
-          ]
-          if len(rows) != 1 or not isinstance(rows[0], dict) or rows[0].get("status") != "FAIL":
-              raise SystemExit("Recovery dispatch requires exactly one failed task result.")
-          print("RECOVERY_DISPATCH_EVIDENCE=PASS")
+
+          def skip(reason):
+              print(f"RECOVERY_DISPATCH=SKIPPED reason={reason}")
+              raise SystemExit(0)
+
+          try:
+              lines = [
+                  line for line in Path("/tmp/minimal-autonomous-loop.jsonl")
+                  .read_text(encoding="utf-8").splitlines() if line.strip()
+              ]
+              rows = [json.loads(line) for line in lines]
+              recovery = json.loads(Path("/tmp/recovery-ai-state.json").read_text(encoding="utf-8"))
+          except (OSError, UnicodeError, json.JSONDecodeError):
+              skip("evidence_unreadable")
+          if len(rows) != 1 or not isinstance(rows[0], dict):
+              skip("single_task_result_required")
+          row = rows[0]
+          if row.get("status") != "FAIL":
+              skip("task_result_not_FAIL")
+          task_id = row.get("task_id")
+          source_sha = os.environ.get("SOURCE_SHA", "")
+          base_sha = row.get("base_sha")
+          if not isinstance(task_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", task_id):
+              skip("task_identity_invalid")
+          if not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha) or base_sha != source_sha:
+              skip("source_sha_mismatch")
+          if type(row.get("exit_code")) is not int or row["exit_code"] == 0:
+              skip("failed_exit_code_missing")
+          recovery_doc = recovery.get("recovery_ai", recovery) if isinstance(recovery, dict) else {}
+          tasks = recovery_doc.get("tasks") if isinstance(recovery_doc, dict) else None
+          record = tasks.get(task_id) if isinstance(tasks, dict) else None
+          if not isinstance(record, dict):
+              skip("recovery_task_record_missing")
+          if (
+              record.get("last_decision_action") != "REPAIR_ONCE"
+              or record.get("held") is not False
+              or type(record.get("same_fingerprint_attempts")) is not int
+              or record.get("same_fingerprint_attempts") != 1
+          ):
+              skip("recovery_repair_not_authorized")
+          failure_code = row.get("failure_code")
+          if failure_code is not None and record.get("last_failure_code") != failure_code:
+              skip("failure_code_mismatch")
+          print("RECOVERY_DISPATCH=ELIGIBLE task_id=" + task_id)
           PY
+          dispatch_decision="$(grep -E '^RECOVERY_DISPATCH=' "$GITHUB_STEP_SUMMARY" 2>/dev/null || true)"
+          # Re-evaluate with a stable machine-readable output file; stdout from
+          # the validator is captured so only an explicit ELIGIBLE may dispatch.
+          python - <<'PY' > /tmp/recovery-dispatch-decision.txt
+          import json, os, re
+          from pathlib import Path
+          try:
+              lines=[x for x in Path("/tmp/minimal-autonomous-loop.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
+              rows=[json.loads(x) for x in lines]
+              state=json.loads(Path("/tmp/recovery-ai-state.json").read_text(encoding="utf-8"))
+          except Exception:
+              print("SKIPPED")
+              raise SystemExit(0)
+          if len(rows)!=1 or not isinstance(rows[0],dict) or rows[0].get("status")!="FAIL":
+              print("SKIPPED"); raise SystemExit(0)
+          row=rows[0]; task=row.get("task_id"); sha=os.environ.get("SOURCE_SHA","")
+          doc=state.get("recovery_ai",state) if isinstance(state,dict) else {}
+          tasks=doc.get("tasks") if isinstance(doc,dict) else None
+          rec=tasks.get(task) if isinstance(tasks,dict) and isinstance(task,str) else None
+          valid=(isinstance(task,str) and re.fullmatch(r"[A-Za-z0-9._-]{1,100}",task)
+                 and row.get("base_sha")==sha and isinstance(sha,str) and re.fullmatch(r"[0-9a-f]{40}",sha)
+                 and type(row.get("exit_code")) is int and row["exit_code"]!=0
+                 and isinstance(rec,dict) and rec.get("last_decision_action")=="REPAIR_ONCE"
+                 and rec.get("held") is False and type(rec.get("same_fingerprint_attempts")) is int
+                 and rec.get("same_fingerprint_attempts")==1
+                 and (row.get("failure_code") is None or rec.get("last_failure_code")==row.get("failure_code")))
+          print("ELIGIBLE" if valid else "SKIPPED")
+          PY
+          if [ "$(cat /tmp/recovery-dispatch-decision.txt)" != "ELIGIBLE" ]; then
+            echo "RECOVERY_DISPATCH=SKIPPED reason=task_failure_or_repair_evidence_not_eligible" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "RECOVERY_DISPATCH=ELIGIBLE" >> "$GITHUB_STEP_SUMMARY"
           gh workflow run distributed-loop-auto-recovery.yml \
             --repo "$REPOSITORY" --ref main \
             -f source_run_id="$SOURCE_RUN_ID" \
@@ -2564,4 +2635,3 @@ jobs:
           done
           echo "::error::Bounded Recovery AI workflow dispatch could not be confirmed."
           exit 1
-
