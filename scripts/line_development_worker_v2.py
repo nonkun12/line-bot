@@ -590,6 +590,13 @@ def _salvage_additive_test_plan(path: str, rejected_plan: dict) -> dict | None:
 def _safe_api_error_detail(exc: Exception) -> str:
     """Expose bounded provider error metadata without leaking credentials or prompts."""
     parts: list[str] = []
+    # LocalModelError deliberately carries only a bounded machine-readable
+    # code (the client strips raw transport bodies and exception messages).
+    # Preserve that code so hosted failures can be diagnosed without exposing
+    # prompts, response bodies, or credentials.
+    local_error = str(exc)
+    if re.fullmatch(r"local_model_[A-Za-z0-9_]{1,100}", local_error):
+        parts.append(f"local_error={local_error}")
     status = getattr(exc, "status_code", None)
     if isinstance(status, int):
         parts.append(f"status={status}")
