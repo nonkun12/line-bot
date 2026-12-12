@@ -1622,6 +1622,29 @@ def test_refill_cli_insertion_fails_closed_on_intervening_test(tmp_path, monkeyp
 
 
 
+def test_safe_api_error_detail_reports_local_model_error_identifier():
+    from core.local_model_client import LocalModelError
+
+    detail = worker._safe_api_error_detail(LocalModelError("local_model_http_404"))
+
+    assert detail == "message=local_model_http_404"
+
+
+def test_safe_api_error_detail_redacts_secrets_from_local_model_error_text():
+    from core.local_model_client import LocalModelError
+
+    detail = worker._safe_api_error_detail(
+        LocalModelError(
+            "request failed api_key=supersecret\\nBearer gsk-abcdefghijklmnopqrstuvwxyz1234567890"
+        )
+    )
+
+    assert "api_key=[REDACTED]" in detail
+    assert "Bearer [REDACTED]" in detail
+    assert "supersecret" not in detail
+    assert "abcdefghijklmnopqrstuvwxyz" not in detail
+
+
 def test_safe_api_error_detail_reports_provider_metadata_without_secrets():
     class BadRequestError(Exception):
         status_code = 400
