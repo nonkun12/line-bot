@@ -459,8 +459,9 @@ def test_stop_requested_token_inside_other_failure_reason_is_not_operator_stop(t
         "failure_reason": "task_error:stop_requested_marker",
     })
     assert outcome["recorded"] is True
-    assert outcome["decision"]["action"] == "REPAIR_ONCE"
+    assert outcome["decision"]["action"] == "HOLD"
     assert RecoveryStore(path).task_status("task-stop-token-in-diagnostic")["last_category"] == "unknown"
+    assert RecoveryStore(path).task_status("task-stop-token-in-diagnostic")["held"] is True
 
 def test_provider_json_validation_failure_is_recorded_as_provider_error(tmp_path):
     path = tmp_path / "recovery.json"
