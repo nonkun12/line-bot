@@ -128,3 +128,18 @@ def test_rejects_result_with_failure_code_not_matching_persisted_code(tmp_path):
     results.write_text(json.dumps(row) + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="local Recovery AI HOLD"):
         persist_failure_hold(durable, local, results)
+
+
+def test_accepts_legacy_recovery_record_with_category_matching_failure_code(tmp_path):
+    durable, local, results, _, _ = _fixture(tmp_path)
+    local_data = json.loads(local.read_text(encoding="utf-8"))
+    record = local_data["tasks"]["task-failed"]
+    record.pop("last_failure_code", None)
+    record["last_category"] = "invalid_task"
+    local.write_text(json.dumps(local_data), encoding="utf-8")
+
+    durable_data = json.loads(durable.read_text(encoding="utf-8"))
+    durable_data["recovery_ai"]["tasks"]["task-failed"] = dict(record)
+    durable.write_text(json.dumps(durable_data), encoding="utf-8")
+
+    assert persist_failure_hold(durable, local, results, verify_only=True) == "task-failed"
