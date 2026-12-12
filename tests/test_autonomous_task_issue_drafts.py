@@ -225,3 +225,54 @@ def test_review_only_issue_with_misapplied_execution_label_still_consumes_backlo
 
     # Four open review issues fill the cap; no additional draft may be produced.
     assert build_issue_drafts(_report(), [*ordinary, contradictory]) == []
+
+
+
+def test_stale_review_candidates_release_capacity_without_being_reissued():
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    stale = [
+        {
+            **_open_review_issue(f"review-coverage-gap-{i:010d}"),
+            "updated_at": "2026-11-01T00:00:00Z",
+        }
+        for i in range(4)
+    ]
+
+    drafts = build_issue_drafts(_report(), stale, now=now)
+
+    # Old issues remain open and deduplicated, but do not occupy active review slots.
+    assert len(drafts) == 1
+    assert drafts[0]["task_id"] == "review-coverage-gap-0123456789"
+    assert build_issue_drafts(
+        _report(),
+        [*stale, {
+            **_open_review_issue("review-coverage-gap-0123456789"),
+            "updated_at": "2026-11-01T00:00:00Z",
+        }],
+        now=now,
+    ) == []
+
+
+def test_missing_or_malformed_review_timestamp_remains_active_fail_closed():
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    issues = [
+        _open_review_issue("review-coverage-gap-0000000001"),
+        {
+            **_open_review_issue("review-coverage-gap-0000000002"),
+            "updated_at": "not-a-date",
+        },
+        {
+            **_open_review_issue("review-coverage-gap-0000000003"),
+            "updated_at": "2026-11-01T00:00:00",
+        },
+        {
+            **_open_review_issue("review-coverage-gap-0000000004"),
+            "updated_at": "2026-12-20T00:00:00Z",
+        },
+    ]
+
+    assert build_issue_drafts(_report(), issues, now=now) == []
