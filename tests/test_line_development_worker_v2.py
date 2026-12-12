@@ -1621,6 +1621,25 @@ def test_refill_cli_insertion_fails_closed_on_intervening_test(tmp_path, monkeyp
     assert target_path.read_text(encoding="utf-8") == source
 
 
+def test_safe_api_error_detail_preserves_only_allowlisted_local_model_error_code():
+    error = worker.LocalModelError("local_model_request_TimeoutError")
+    assert worker._safe_api_error_detail(error) == (
+        "local_error=local_model_request_TimeoutError"
+    )
+
+
+def test_safe_api_error_detail_does_not_echo_untrusted_local_model_exception_text():
+    error = worker.LocalModelError(
+        "local_model_request_TimeoutError token=must-not-appear"
+    )
+    assert worker._safe_api_error_detail(error) == ""
+
+
+def test_safe_api_error_detail_preserves_local_model_http_status_code():
+    error = worker.LocalModelError("local_model_http_503")
+    assert worker._safe_api_error_detail(error) == "local_error=local_model_http_503"
+
+
 
 def test_safe_api_error_detail_reports_provider_metadata_without_secrets():
     class BadRequestError(Exception):
