@@ -29,6 +29,12 @@ def test_extracts_invalid_change_count_as_a_safe_failure_code():
         ("APITimeoutError: request timed out", "provider_network_transient"),
         ("provider response status=400", None),
         ("provider response status=401", None),
+        ("LocalModelError: local_model_request_TimeoutError", "provider_network_transient"),
+        ("LocalModelError: local_model_request_URLError", "provider_network_transient"),
+        ("LocalModelError: local_model_http_429", "provider_rate_limited"),
+        ("LocalModelError: local_model_http_503", "provider_service_unavailable"),
+        ("LocalModelError: local_model_response_content_missing", "provider_local_model_error"),
+        ("LocalModelError: local_model_endpoint_not_allowed", "provider_local_model_error"),
     ],
 )
 def test_extract_safe_transient_provider_signals(evidence, expected):
