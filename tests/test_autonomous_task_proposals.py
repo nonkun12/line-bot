@@ -453,4 +453,3 @@ def test_reports_approval_label_body_conflicts_without_queueing(tmp_path):
     assert result["proposal_count"] == 0
     assert result["diagnostics"]["excluded_task_count"] == 1
     assert json.loads(queue_path.read_text(encoding="utf-8"))["tasks"] == []
-
