@@ -74,7 +74,10 @@ def create_model_client_from_env():
             or protocol != "ollama"
         ):
             raise LocalModelError("local_task_model_configuration_not_allowed")
-        return LocalModelClient(base_url, model, protocol)
+        # Read the configured timeout through the same validated factory used by
+        # the distributed workflow. Direct construction silently used 60s and
+        # ignored RSI_LOCAL_MODEL_TIMEOUT (including the 120s workflow setting).
+        return create_local_model_client_from_env()
     if provider == "openrouter":
         return create_openrouter_model_client_from_env()
     if provider == "groq" and source in {"mac-local", "distributed-loop"}:
