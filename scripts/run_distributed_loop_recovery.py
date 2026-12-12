@@ -14,6 +14,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from core.loop_failure_codes import failure_code_category, is_safe_failure_code
+
 # Direct execution (python scripts/<entrypoint>.py) puts scripts/ rather than
 # the repository root on sys.path. Add the trusted checkout root so absolute
 # package imports such as `from scripts...` work in GitHub-hosted runners.
@@ -93,6 +95,15 @@ def run_recovery(
     recovery = state.get("recovery_ai", state)
     records = recovery.get("tasks") if isinstance(recovery, dict) else None
     record = records.get(task_id) if isinstance(records, dict) else None
+    if isinstance(record, dict) and ("failure_code" in row or "last_failure_code" in record):
+        failure_code = row.get("failure_code")
+        if (
+            not is_safe_failure_code(failure_code)
+            or record.get("last_failure_code") != failure_code
+        ):
+            return {"status": "SKIPPED", "reason_code": "recovery_failure_code_mismatch"}
+        if failure_code_category(failure_code) != record.get("last_category"):
+            return {"status": "SKIPPED", "reason_code": "recovery_failure_code_category_mismatch"}
     if (
         not isinstance(record, dict)
         or record.get("last_decision_action") != "REPAIR_ONCE"
