@@ -1942,3 +1942,34 @@ def test_ask_text_directly_requests_bounded_plain_text(monkeypatch):
         "reasoning_effort": "medium",
         "include_reasoning": False,
     }
+
+
+
+def test_distributed_loop_ollama_applies_configured_local_model_timeout(monkeypatch):
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "ollama")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_TIMEOUT", "120")
+
+    client = worker.create_model_client_from_env()
+
+    assert client.timeout == 120.0
+
+
+def test_distributed_loop_ollama_rejects_invalid_configured_timeout(monkeypatch):
+    import pytest
+    from core.local_model_client import LocalModelError
+
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "ollama")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_TIMEOUT", "121")
+
+    with pytest.raises(LocalModelError, match="timeout_invalid"):
+        worker.create_model_client_from_env()
