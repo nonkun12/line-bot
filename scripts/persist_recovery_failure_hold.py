@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from core.loop_failure_codes import is_safe_failure_code
+from core.loop_failure_codes import failure_code_category, is_safe_failure_code
 
 _SHA = re.compile(r"[0-9a-f]{40}")
 _NONCE = re.compile(r"[0-9a-f]{32}")
@@ -113,7 +113,7 @@ def _validated_failure(results_path: Path, recovery: dict[str, Any]) -> tuple[st
         or (
             record.get("last_failure_code") != row.get("failure_code")
             if "last_failure_code" in record
-            else record.get("last_category") != row.get("failure_code")
+            else record.get("last_category") != failure_code_category(row.get("failure_code"))
         )
         or record.get("consecutive_failures") != decision.get("consecutive_failures")
         or record.get("hold_reason") != decision.get("reason")
