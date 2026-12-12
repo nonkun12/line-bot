@@ -38,6 +38,7 @@ def test_run_local_policy_catalog_requires_exact_task_path_and_base_sha(monkeypa
     monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_REPORT_PATH", report_path)
     monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_CATALOG_PATH", catalog_path)
     monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_POLICY", "true")
+    monkeypatch.setenv("GITHUB_RUN_ID", "123456")
     monkeypatch.delenv("AUTONOMOUS_LOOP_EXECUTION_ENABLED", raising=False)
     monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_CATALOG", str(catalog_path))
     monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
@@ -89,6 +90,7 @@ def test_run_local_policy_catalog_accepts_only_scheduler_dispatch(monkeypatch, t
     monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_REPORT_PATH", report_path)
     monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_CATALOG_PATH", catalog_path)
     monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_POLICY", "true")
+    monkeypatch.setenv("GITHUB_RUN_ID", "123456")
     monkeypatch.delenv("AUTONOMOUS_LOOP_EXECUTION_ENABLED", raising=False)
     monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_CATALOG", str(catalog_path))
     monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
@@ -98,13 +100,21 @@ def test_run_local_policy_catalog_accepts_only_scheduler_dispatch(monkeypatch, t
     monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
     monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
     monkeypatch.setenv("GITHUB_ACTOR", "github-actions[bot]")
+    monkeypatch.setenv("GITHUB_RUN_ID", "48965823995")
 
     monkeypatch.setenv("AUTONOMOUS_POLICY_DISPATCH_SOURCE", "30m_scheduler")
 
     result = guarded_runtime._verify_execution_approval(base_sha, instruction)
-
     assert result["gate"] == "PASS"
     assert result["scope"] == "run_local_test_policy"
+    assert result["actor"] == "policy-admission-run-48965823995"
+
+    # A fresh workflow run gets a fresh one-time approval identity.
+    monkeypatch.setenv("GITHUB_RUN_ID", "48965823996")
+    next_run = guarded_runtime._verify_execution_approval(base_sha, instruction)
+    assert next_run["gate"] == "PASS"
+    assert next_run["actor"] == "policy-admission-run-48965823996"
+    assert next_run["actor"] != result["actor"]
 
 
 def test_run_local_policy_catalog_accepts_owner_one_task_issue_comment(monkeypatch, tmp_path):
@@ -143,6 +153,7 @@ def test_run_local_policy_catalog_accepts_owner_one_task_issue_comment(monkeypat
     monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_REPORT_PATH", report_path)
     monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_CATALOG_PATH", catalog_path)
     monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_POLICY", "true")
+    monkeypatch.setenv("GITHUB_RUN_ID", "123456")
     monkeypatch.delenv("AUTONOMOUS_LOOP_EXECUTION_ENABLED", raising=False)
     monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_CATALOG", str(catalog_path))
     monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
@@ -208,6 +219,7 @@ def test_run_local_policy_catalog_rejects_non_owner_or_unbounded_issue_comment(
     monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_REPORT_PATH", report_path)
     monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_CATALOG_PATH", catalog_path)
     monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_POLICY", "true")
+    monkeypatch.setenv("GITHUB_RUN_ID", "123456")
     monkeypatch.delenv("AUTONOMOUS_LOOP_EXECUTION_ENABLED", raising=False)
     monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_CATALOG", str(catalog_path))
     monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
@@ -290,6 +302,7 @@ def test_run_local_policy_catalog_rejects_user_spoofed_scheduler_dispatch(monkey
     monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_REPORT_PATH", report_path)
     monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_CATALOG_PATH", catalog_path)
     monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_POLICY", "true")
+    monkeypatch.setenv("GITHUB_RUN_ID", "123456")
     monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_CATALOG", str(catalog_path))
     monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
     monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps([test_path]))
@@ -328,6 +341,7 @@ def test_run_local_policy_catalog_rejects_stale_base_sha(monkeypatch, tmp_path):
     monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_REPORT_PATH", report_path)
     monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_CATALOG_PATH", catalog_path)
     monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_POLICY", "true")
+    monkeypatch.setenv("GITHUB_RUN_ID", "123456")
     monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_CATALOG", str(catalog_path))
     monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
     monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps([test_path]))
@@ -1237,6 +1251,7 @@ def test_run_local_policy_catalog_rejects_catalog_digest_mismatch(monkeypatch, t
     monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_REPORT_PATH", report_path)
     monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_CATALOG_PATH", catalog_path)
     monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_POLICY", "true")
+    monkeypatch.setenv("GITHUB_RUN_ID", "123456")
     monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_CATALOG", str(catalog_path))
     monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
     monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps([test_path]))
