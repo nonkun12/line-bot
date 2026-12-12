@@ -53,15 +53,15 @@ def save_state(path: Path, state: dict) -> None:
 class MiniLoopError(RuntimeError):
     pass
 
-def generate_test(task: str, source: str, existing_tests: str) -> str:
-    prompt = """Write exactly ONE new pytest test function for this task.
+def generate_test(task: str, source: str, existing_tests: str, prior_history: list | None = None) -> str:
+    history = json.dumps((prior_history or [])[-MAX_HISTORY:], ensure_ascii=False)[:3000]\n    prompt = """Write exactly ONE new pytest test function for this task.
 Return Python source only. No markdown fences, imports, decorators, helper functions,
 classes, or module-level statements. Function name must start with test_.
 Use only names already present in the existing test file.
 This output will be inspected and statically validated only; it will NOT be executed.
 Keep it deterministic and under 1200 characters.
 TASK:
-""" + task + "\nIMPLEMENTATION (read-only):\n" + source[:9000] + "\nEXISTING TEST FILE:\n" + existing_tests[:9000]
+""" + task + "\nPREVIOUS CYCLE RESULTS (avoid repeating completed candidates):\n" + history + "\nIMPLEMENTATION (read-only):\n" + source[:9000] + "\nEXISTING TEST FILE:\n" + existing_tests[:9000]
     payload = json.dumps({"model": MODEL, "prompt": prompt, "stream": False,
                           "options": {"temperature": 0, "num_predict": 500}}).encode()
     request = urllib.request.Request(os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/") + "/api/generate",
@@ -126,7 +126,7 @@ def run() -> int:
             raise MiniLoopError("task_missing_or_too_long")
         source = (ROOT / SOURCE).read_text(encoding="utf-8")
         original = (ROOT / TARGET).read_text(encoding="utf-8")
-        generated = generate_test(task, source, original)
+        generated = generate_test(task, source, original, state["history"])
         evidence["generation"] = "passed"
         candidate = validate_append(original, generated)
         evidence["validation"] = "passed"
