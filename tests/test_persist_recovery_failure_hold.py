@@ -153,7 +153,7 @@ def test_persists_unclassified_failure_only_as_unknown_category_hold(tmp_path):
         "consecutive_failures": decision.consecutive_failures,
         "requires_human": decision.requires_human,
     }
-    results.write_text(json.dumps(row) + "\\n", encoding="utf-8")
+    results.write_text(json.dumps(row) + "\n", encoding="utf-8")
 
     assert persist_failure_hold(durable, local, results) == "task-failed"
     saved = json.loads(durable.read_text(encoding="utf-8"))
