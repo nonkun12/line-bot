@@ -433,3 +433,24 @@ def test_explicitly_review_only_issue_cannot_enter_queue_despite_execution_label
     assert result["diagnostics"]["excluded_task_count"] == 1
     assert result["reason"] == "all_candidates_excluded"
     assert json.loads(queue_path.read_text(encoding="utf-8"))["tasks"] == []
+
+
+def test_reports_approval_label_body_conflicts_without_queueing(tmp_path):
+    candidate = issue(
+        "conflicting-approval",
+        labels=("autonomous-task-candidate", "autonomous-task-execution-approved"),
+    )
+    candidate["body"] = "Queue admission: not authorized\\n" + candidate["body"]
+    result, queue_path = run(
+        tmp_path,
+        [candidate],
+        state(),
+        registered_tasks=[registered("conflicting-approval")],
+    )
+
+    assert result["approval_state_conflict_count"] == 1
+    assert result["approved_count"] == 0
+    assert result["proposal_count"] == 0
+    assert result["diagnostics"]["excluded_task_count"] == 1
+    assert json.loads(queue_path.read_text(encoding="utf-8"))["tasks"] == []
+
