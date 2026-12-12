@@ -24,12 +24,9 @@ LINES_PER_OBSERVATION = 180
 def fixture(index: int) -> str:
     lines = [
         f"LOOP_AB_FIXTURE={index} source=synthetic-redacted",
-        "TASK_STATUS=REVIEW_REQUIRED",
-        "EXECUTION_APPROVAL=DENY",
-        "ALLOWED_PATHS=tests/",
-        "REA_STATUS=NOT_RUN",
-        "RECOVERY_AI_HOLD=PERSISTED",
-        "CANDIDATE_ELIGIBLE=false",
+        "COMPONENT=worker",
+        "PHASE=validation",
+        "DIAGNOSTIC_CLASS=boundary-test",
     ]
     lines.extend(
         f"step={n:04d} component=worker phase=validation result=PASS "
