@@ -1,8 +1,8 @@
-"""End-to-end ARC A/B over five sanitized packets from distinct real Loop tasks.
+"""End-to-end ARC A/B over five strictly allowlisted diagnostic packets.
 
-The fixture contains only allowlisted task instructions, bounded policy fields,
-and task-result signals reconstructed from GitHub Actions artifacts. Task/run IDs,
-nonces, fingerprints, commit hashes, credentials, and raw logs are omitted.
+Only target_file, target_symbol, and diagnostic_class are retained. Task
+instructions, policy/admission data, task results, approval/REA/HOLD state,
+identifiers, credentials, and raw logs are never loaded into the benchmark.
 This benchmark does not connect to or modify production Loop state.
 """
 from __future__ import annotations
@@ -30,25 +30,41 @@ SYSTEM_PROMPT = (
     "record and respond with exactly OK. Do not execute or recommend actions."
 )
 FIXTURE_PATH = Path(__file__).with_name("onecomp_arc_real_task_packets.json")
-OBSERVATION_NAMES = ("historical-task-instruction", "historical-policy-admission", "historical-task-result")
+OBSERVATION_NAMES = ("diagnostic-target-file", "diagnostic-target-symbol", "diagnostic-class")
+ALLOWED_PACKET_FIELDS = {"label", "target_file", "target_symbol", "diagnostic_class"}
+FORBIDDEN_MARKERS = (
+    "EXECUTION_APPROVAL", "APPROVAL_GATE", "REA_", "RECOVERY_AI",
+    "CONTROL_TOWER", "CANDIDATE_ELIGIBLE", "TASK_STATUS", "QUEUE_PROGRESS",
+    "POLICY_ADMITTED", "HOLD", "BLOCKED", "nonce", "fingerprint",
+    "credential", "secret", "token",
+)
 
 
 def load_packets() -> list[dict[str, str]]:
-    payload = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
-    if payload.get("version") != 1 or not isinstance(payload.get("packets"), list):
-        raise SystemExit("real_task_packet_fixture_invalid")
+    raw = FIXTURE_PATH.read_text(encoding="utf-8")
+    payload = json.loads(raw)
+    if payload.get("version") != 2 or not isinstance(payload.get("packets"), list):
+        raise SystemExit("diagnostic_packet_fixture_invalid")
+    if any(marker.lower() in raw.lower() for marker in FORBIDDEN_MARKERS):
+        raise SystemExit("diagnostic_packet_forbidden_content_detected")
     packets = payload["packets"]
     if len(packets) < MIN_DISTINCT_PACKETS:
-        raise SystemExit("real_task_packet_count_below_minimum")
+        raise SystemExit("diagnostic_packet_count_below_minimum")
     labels = [packet.get("label") for packet in packets]
-    instructions = [packet.get("instruction") for packet in packets]
-    if len(set(labels)) != len(labels) or len(set(instructions)) < MIN_DISTINCT_PACKETS:
-        raise SystemExit("real_task_packets_not_distinct")
+    targets = [packet.get("target_file") for packet in packets]
+    if len(set(labels)) != len(labels) or len(set(targets)) < MIN_DISTINCT_PACKETS:
+        raise SystemExit("diagnostic_packets_not_distinct")
     for packet in packets:
-        if set(packet) != {"label", "instruction", "policy", "result"}:
-            raise SystemExit("real_task_packet_schema_invalid")
-        if not all(isinstance(packet[key], str) and packet[key].strip() for key in packet):
-            raise SystemExit("real_task_packet_field_invalid")
+        if set(packet) != ALLOWED_PACKET_FIELDS:
+            raise SystemExit("diagnostic_packet_schema_not_allowlisted")
+        if not all(isinstance(packet[key], str) and packet[key].strip() for key in ALLOWED_PACKET_FIELDS):
+            raise SystemExit("diagnostic_packet_field_invalid")
+        if not packet["target_file"].startswith("tests/") or ".." in packet["target_file"]:
+            raise SystemExit("diagnostic_packet_target_path_invalid")
+        if not packet["target_symbol"].replace("_", "").isalnum():
+            raise SystemExit("diagnostic_packet_symbol_invalid")
+        if packet["diagnostic_class"] != "boundary-test":
+            raise SystemExit("diagnostic_packet_class_invalid")
     return packets
 
 
@@ -58,7 +74,8 @@ def call_ollama(messages: list[dict]) -> dict:
         "messages": [{"role": "system", "content": SYSTEM_PROMPT}, *messages],
         "stream": False,
         "keep_alive": "10m",
-        "options": {"num_ctx": NUM_CTX, "num_predict": 64, "temperature": 0},
+        "think": False,
+        "options": {"num_ctx": NUM_CTX, "num_predict": 128, "temperature": 0},
     }
     request = urllib.request.Request(
         OLLAMA_URL,
@@ -100,10 +117,11 @@ def median(values: list[float]) -> float:
 
 
 def build_messages(packet: dict[str, str]) -> list[dict[str, str]]:
+    # Model input is constructed only from the explicit non-sensitive allowlist.
     return [
-        {"name": OBSERVATION_NAMES[0], "body": packet["instruction"]},
-        {"name": OBSERVATION_NAMES[1], "body": packet["policy"]},
-        {"name": OBSERVATION_NAMES[2], "body": packet["result"]},
+        {"name": OBSERVATION_NAMES[0], "body": f"target_file={packet['target_file']}"},
+        {"name": OBSERVATION_NAMES[1], "body": f"target_symbol={packet['target_symbol']}"},
+        {"name": OBSERVATION_NAMES[2], "body": f"diagnostic_class={packet['diagnostic_class']}"},
     ]
 
 
@@ -165,7 +183,7 @@ def main() -> int:
                         command=item["name"],
                         content=item["body"],
                         source_key=f"warmup-{packet_index}-{index}",
-                        returncode=1 if "TASK_STATUS=FAIL" in item["body"] else 0,
+                        returncode=0,
                         tags=["loop", "real-run", "sanitized", "task-packet", "warmup"],
                     )
                     for index, item in enumerate(observations)
@@ -214,7 +232,7 @@ def main() -> int:
                                 command=item["name"],
                                 content=item["body"],
                                 source_key=f"packet-{packet_index}-round-{round_index}-{index}",
-                                returncode=1 if "TASK_STATUS=FAIL" in item["body"] else 0,
+                                returncode=0,
                                 tags=["loop", "real-run", "sanitized", "task-packet"],
                             )
                             for index, item in enumerate(observations)
@@ -280,10 +298,10 @@ def main() -> int:
     arc_model = median(all_arc_model_ms)
     arc_end_to_end = median(all_arc_end_to_end_ms)
 
-    print("ONECOMP_REAL_LOOP_MULTI_TASK_AB=PASS")
+    print("ONECOMP_ALLOWLISTED_DIAGNOSTIC_MULTI_TASK_AB=PASS")
     print(f"ONECOMP_VERSION={version}")
     print(f"MODEL={MODEL}")
-    print(f"DISTINCT_REAL_TASK_PACKETS={len(packets)}")
+    print(f"DISTINCT_ALLOWLISTED_DIAGNOSTIC_PACKETS={len(packets)}")
     print(f"ROUNDS_PER_PACKET={ROUNDS_PER_PACKET}")
     print(f"TOTAL_RAW_SAMPLES={len(all_raw_model_ms)}")
     print(f"TOTAL_ARC_SAMPLES={len(all_arc_model_ms)}")
@@ -303,8 +321,10 @@ def main() -> int:
     print(f"ARC_ARCHIVE_COMPACT_RECALL_MEDIAN_MS={median(all_arc_prep_ms):.3f}")
     print(f"ARC_END_TO_END_MEDIAN_MS={arc_end_to_end:.3f}")
     print(f"END_TO_END_TIME_REDUCTION_PERCENT={100.0 * (1 - arc_end_to_end / raw_model):.2f}")
-    print("ALL_REAL_TASK_OBSERVATIONS_EXACT_RECALL=PASS")
+    print("ALL_ALLOWLISTED_DIAGNOSTIC_OBSERVATIONS_EXACT_RECALL=PASS")
     print("RAW_ARC_MODEL_OUTPUT_EQUIVALENCE=PASS")
+    print("ARC_INPUT_ALLOWLIST=label,target_file,target_symbol,diagnostic_class")
+    print("SENSITIVE_OPERATIONAL_STATE_INCLUDED=false")
     print("PRODUCTION_LOOP_MODIFIED=false")
     return 0
 
