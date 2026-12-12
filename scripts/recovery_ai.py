@@ -16,6 +16,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
+from core.loop_failure_codes import is_safe_failure_code
+
 
 SCHEMA_VERSION = 1
 HOLD_AFTER_FAILURES = 3
@@ -158,13 +160,15 @@ class RecoveryStore:
 
     def record_failure(
         self, task_id: str, category: str, failing_tests: Iterable[str] = (),
-        *, transient_attempt: int = 1,
+        *, transient_attempt: int = 1, failure_code: str | None = None,
     ) -> RecoveryDecision:
         task_id = _safe_id(task_id)
         if type(transient_attempt) is not int or transient_attempt < 1:
             raise ValueError("transient_attempt must be a positive integer")
         if category not in FAILURE_CATEGORIES:
             category = "unknown"
+        if failure_code is not None and not is_safe_failure_code(failure_code):
+            raise ValueError("failure code is not allowlisted")
         tests = _normalized_tests(failing_tests)
         fingerprint = failure_fingerprint(task_id, category, tests)
         data = self._read()
@@ -186,6 +190,7 @@ class RecoveryStore:
         data["tasks"][task_id] = {
             "consecutive_failures": count,
             "last_category": category,
+            **({"last_failure_code": failure_code} if failure_code is not None else {}),
             "last_fingerprint": fingerprint,
             "fingerprints": (history + [fingerprint])[-20:],
             "same_fingerprint_attempts": same_count + 1,

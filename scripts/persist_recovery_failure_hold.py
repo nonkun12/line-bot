@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from core.loop_failure_codes import failure_code_category, is_safe_failure_code
+
 _SHA = re.compile(r"[0-9a-f]{40}")
 _NONCE = re.compile(r"[0-9a-f]{32}")
 _FINGERPRINT = re.compile(r"[0-9a-f]{64}")
@@ -48,8 +50,8 @@ def _validated_failure(results_path: Path, recovery: dict[str, Any]) -> tuple[st
         raise ValueError("failed task exit code is missing")
     if not isinstance(row.get("failure_reason"), str) or not row["failure_reason"]:
         raise ValueError("failure reason is missing")
-    if not isinstance(row.get("failure_code"), str) or not row["failure_code"]:
-        raise ValueError("failure code is missing")
+    if not is_safe_failure_code(row.get("failure_code")):
+        raise ValueError("failure code is missing or not allowlisted")
     if not isinstance(row.get("base_sha"), str) or not _SHA.fullmatch(row["base_sha"]):
         raise ValueError("base SHA is invalid")
     if not isinstance(row.get("produced_sha"), str) or not _SHA.fullmatch(row["produced_sha"]):
@@ -108,7 +110,11 @@ def _validated_failure(results_path: Path, recovery: dict[str, Any]) -> tuple[st
         or record.get("last_decision_action") != "HOLD"
         or record.get("last_decision_reason") != decision.get("reason")
         or record.get("last_fingerprint") != decision.get("fingerprint")
-        or record.get("last_category") != row.get("failure_code")
+        or (
+            record.get("last_failure_code") != row.get("failure_code")
+            if "last_failure_code" in record
+            else record.get("last_category") != failure_code_category(row.get("failure_code"))
+        )
         or record.get("consecutive_failures") != decision.get("consecutive_failures")
         or record.get("hold_reason") != decision.get("reason")
         or not isinstance(record.get("fingerprints"), list)

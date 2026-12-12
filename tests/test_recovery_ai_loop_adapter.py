@@ -366,6 +366,7 @@ def test_allowlisted_planner_failure_code_triggers_immediate_hold(
     assert outcome["decision"]["requires_human"] is True
     record = RecoveryStore(path).task_status("task-invalid-plan")
     assert record["last_category"] == expected_category
+    assert record["last_failure_code"] == failure_code
     assert record["held"] is True
 
 
@@ -562,3 +563,29 @@ def test_deferred_persistence_rejects_non_provisional_result(tmp_path):
             "task_id": "task-a", "status": "FAIL", "exit_code": 1,
             "failure_reason": "task_runtime_failed",
         }, defer_persistence=True)
+
+
+def test_inferred_allowlisted_failure_code_is_persisted_without_raw_diagnostic(tmp_path):
+    path = tmp_path / "recovery.json"
+    outcome = record_loop_outcome(path, {
+        "task_id": "task-inferred-code", "status": "FAIL", "exit_code": 1,
+        "failure_reason": "worker validation failed: invalid_change_count",
+    })
+    assert outcome["decision"]["action"] == "HOLD"
+    record = RecoveryStore(path).task_status("task-inferred-code")
+    assert record["last_category"] == "invalid_task"
+    assert record["last_failure_code"] == "invalid_change_count"
+    assert "worker validation failed" not in json.dumps(record)
+
+
+def test_unallowlisted_failure_code_is_never_persisted(tmp_path):
+    path = tmp_path / "recovery.json"
+    outcome = record_loop_outcome(path, {
+        "task_id": "task-bad-code", "status": "FAIL", "exit_code": 1,
+        "failure_reason": "task_runtime_failed", "failure_code": "private raw detail",
+    })
+    assert outcome["decision"]["action"] == "HOLD"
+    record = RecoveryStore(path).task_status("task-bad-code")
+    assert record["last_category"] == "invalid_evidence"
+    assert record["last_failure_code"] == "invalid_failure_code_evidence"
+    assert "private raw detail" not in json.dumps(record)
