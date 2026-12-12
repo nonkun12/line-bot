@@ -125,6 +125,6 @@ def test_refuses_to_replace_existing_hold_with_nonheld_or_older_record(tmp_path)
 def test_rejects_result_with_failure_code_not_matching_persisted_code(tmp_path):
     durable, local, results, _, row = _fixture(tmp_path)
     row["failure_code"] = "invalid_change_count_repair_failed"
-    results.write_text(json.dumps(row) + "\\n", encoding="utf-8")
+    results.write_text(json.dumps(row) + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="local Recovery AI HOLD"):
         persist_failure_hold(durable, local, results)
