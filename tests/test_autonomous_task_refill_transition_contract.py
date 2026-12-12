@@ -63,6 +63,9 @@ def test_next_cycle_selects_task_two_after_task_one_is_completed(transition_buil
 
     first = refill.build_queue(queue, catalog, state, output)
     assert first["added_ids"] == [tasks[0]["id"]]
+    assert first["queue_state"] == "READY"
+    assert first["next_task_id"] == tasks[0]["id"]
+    assert first["wait_reason"] is None
     assert _runtime_ids(output) == [tasks[0]["id"]]
 
     completed = json.loads(state.read_text(encoding="utf-8"))
@@ -72,6 +75,8 @@ def test_next_cycle_selects_task_two_after_task_one_is_completed(transition_buil
     second = refill.build_queue(output, catalog, state, output)
     assert second["skipped_catalog_completed_ids"] == [tasks[0]["id"]]
     assert second["added_ids"] == [tasks[1]["id"]]
+    assert second["queue_state"] == "READY"
+    assert second["next_task_id"] == tasks[1]["id"]
     assert _runtime_ids(output) == [tasks[1]["id"]]
 
 
@@ -91,6 +96,8 @@ def test_next_cycle_skips_held_task_two_and_selects_task_three(transition_builde
     assert tasks[1]["id"] in second["skipped_catalog_held_ids"]
     assert tasks[1]["id"] in second["skipped_catalog_review_ids"]
     assert second["added_ids"] == [tasks[2]["id"]]
+    assert second["queue_state"] == "READY"
+    assert second["next_task_id"] == tasks[2]["id"]
     assert _runtime_ids(output) == [tasks[2]["id"]]
 
 
@@ -145,11 +152,16 @@ def test_completed_last_task_transitions_to_stable_empty_queue_without_replay(tm
     assert exhausted["total"] == 0
     assert exhausted["eligible_catalog_count"] == 0
     assert exhausted["exhaustion_reason"] == "no_eligible_catalog_tasks"
+    assert exhausted["queue_state"] == "EXHAUSTED"
+    assert exhausted["next_task_id"] is None
+    assert exhausted["wait_reason"] == "no_eligible_catalog_tasks"
     assert _runtime_ids(output) == []
 
     repeated = refill.build_queue(output, catalog, state, output)
     assert repeated["added"] == 0
     assert repeated["exhaustion_reason"] == "no_eligible_catalog_tasks"
+    assert repeated["queue_state"] == "EXHAUSTED"
+    assert repeated["next_task_id"] is None
     assert _runtime_ids(output) == []
 
 
@@ -175,6 +187,9 @@ def test_empty_catalog_is_explicit_exhaustion_and_never_synthesizes_a_task(tmp_p
     assert report["total"] == 0
     assert report["eligible_catalog_count"] == 0
     assert report["exhaustion_reason"] == "no_eligible_catalog_tasks"
+    assert report["queue_state"] == "EXHAUSTED"
+    assert report["next_task_id"] is None
+    assert report["wait_reason"] == "no_eligible_catalog_tasks"
     assert _runtime_ids(output) == []
 
 
