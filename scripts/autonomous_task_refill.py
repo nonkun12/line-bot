@@ -410,6 +410,11 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
         "eligible_catalog_count": len(eligible_catalog_ids),
         "eligible_catalog_ids": eligible_catalog_ids,
         "exhaustion_reason": "no_eligible_catalog_tasks" if not eligible_catalog_ids else None,
+        # Emit an explicit queue lifecycle outcome for Actions logs and artifacts.
+        # An empty queue is a controlled wait condition, never a synthetic task.
+        "queue_state": "READY" if final_tasks else "EXHAUSTED",
+        "next_task_id": final_tasks[0]["id"] if final_tasks else None,
+        "wait_reason": None if final_tasks else "no_eligible_catalog_tasks",
         "added": len(additions),
         "total": len(final_tasks),
         "added_ids": [t["id"] for t in additions],
