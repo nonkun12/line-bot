@@ -51,8 +51,8 @@ def load_packets() -> list[dict[str, str]]:
     if len(packets) < MIN_DISTINCT_PACKETS:
         raise SystemExit("diagnostic_packet_count_below_minimum")
     labels = [packet.get("label") for packet in packets]
-    targets = [packet.get("target_file") for packet in packets]
-    if len(set(labels)) != len(labels) or len(set(targets)) < MIN_DISTINCT_PACKETS:
+    target_pairs = {(packet.get("target_file"), packet.get("target_symbol")) for packet in packets}
+    if len(set(labels)) != len(labels) or len(target_pairs) < MIN_DISTINCT_PACKETS:
         raise SystemExit("diagnostic_packets_not_distinct")
     for packet in packets:
         if set(packet) != ALLOWED_PACKET_FIELDS:
