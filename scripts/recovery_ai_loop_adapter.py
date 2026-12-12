@@ -289,6 +289,10 @@ def record_loop_outcome(
 
     category = _category(result)
     supplied_code = result.get("failure_code")
+    if "failure_code" in result and not is_safe_failure_code(supplied_code):
+        # Replace malformed evidence with a canonical marker; never persist caller text.
+        result["failure_code"] = "invalid_failure_code_evidence"
+        supplied_code = result["failure_code"]
     failure_code = (
         supplied_code if is_safe_failure_code(supplied_code)
         else extract_safe_failure_code(result.get("failure_reason"))
