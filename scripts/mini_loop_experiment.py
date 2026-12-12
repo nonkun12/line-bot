@@ -152,7 +152,7 @@ def run() -> int:
             code = 1
         output = Path(os.environ.get("MINI_LOOP_EVIDENCE", "mini-loop-evidence.json"))
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+        output.write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(evidence, ensure_ascii=False))
     return code
 
