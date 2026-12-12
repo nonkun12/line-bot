@@ -174,7 +174,8 @@ jobs:
     env:
       MAX_TASKS: ${{ github.event_name == 'schedule' && '1' || github.event_name == 'workflow_dispatch' && github.event.inputs.execution_approval == 'APPROVE_EXECUTION' && '1' || github.event_name == 'workflow_dispatch' && github.event.inputs.max_tasks || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=1' && '1' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=2' && '2' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=3' && '3' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=4' && '4' || github.event_name == 'pull_request_target' && '4' || '1' }}
       TRIGGER_MODE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.mode || 'normal' }}
-      # Keep the 30-minute execution lane lean; discovery is opt-in for manual dispatches.
+      # Scheduled runs analyze candidates without enabling issue creation or other discovery writes.
+      TASK_ANALYSIS_ENABLED: ${{ github.event_name == 'schedule' || github.event_name == 'issue_comment' || (github.event_name == 'workflow_dispatch' && inputs.enable_task_discovery) }}
       TASK_DISCOVERY_ENABLED: ${{ github.event_name == 'issue_comment' || (github.event_name == 'workflow_dispatch' && inputs.enable_task_discovery) }}
       INCIDENT_CATEGORY: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.incident_category || '' }}
       INCIDENT_DETAIL: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.incident_detail || '' }}
@@ -486,7 +487,7 @@ jobs:
           echo "Runtime queue task count: $count" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Load all existing issues for candidate deduplication
-        if: success() && env.TRIGGER_MODE == 'normal' && env.TASK_DISCOVERY_ENABLED == 'true'
+        if: success() && env.TRIGGER_MODE == 'normal' && env.TASK_ANALYSIS_ENABLED == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -537,7 +538,7 @@ jobs:
           rm -f /tmp/autonomous-loop-open-pulls-raw.json
 
       - name: Publish read-only task review backlog digest
-        if: success() && env.TRIGGER_MODE == 'normal' && env.TASK_DISCOVERY_ENABLED == 'true'
+        if: success() && env.TRIGGER_MODE == 'normal' && env.TASK_ANALYSIS_ENABLED == 'true'
         run: |
           set -euo pipefail
           python -m scripts.autonomous_task_review_digest \
@@ -546,7 +547,7 @@ jobs:
           cat /tmp/autonomous-task-review-backlog.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Generate review-only task proposals when catalog is exhausted
-        if: success() && env.TRIGGER_MODE == 'normal' && env.TASK_DISCOVERY_ENABLED == 'true'
+        if: success() && env.TRIGGER_MODE == 'normal' && env.TASK_ANALYSIS_ENABLED == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -562,7 +563,7 @@ jobs:
           echo "TASK_PROPOSALS_PATH=/tmp/autonomous-loop-task-proposals.json" >> "$GITHUB_ENV"
 
       - name: Analyze catalog exhaustion without changing execution state (Work Finder AI)
-        if: success() && env.TRIGGER_MODE == 'normal' && env.TASK_DISCOVERY_ENABLED == 'true'
+        if: success() && env.TRIGGER_MODE == 'normal' && env.TASK_ANALYSIS_ENABLED == 'true'
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -584,7 +585,7 @@ jobs:
           fi
 
       - name: Provision and verify network-isolated test sandbox
-        if: success() && env.TRIGGER_MODE == 'normal' && (steps.runtime_queue.outputs.has_tasks == 'true' || env.TASK_DISCOVERY_ENABLED == 'true')
+        if: success() && env.TRIGGER_MODE == 'normal' && (steps.runtime_queue.outputs.has_tasks == 'true' || env.TASK_ANALYSIS_ENABLED == 'true')
         run: |
           set -euo pipefail
           if ! command -v prlimit >/dev/null 2>&1 || ! command -v sudo >/dev/null 2>&1; then
