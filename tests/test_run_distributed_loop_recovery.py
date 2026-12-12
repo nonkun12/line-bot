@@ -88,6 +88,48 @@ def test_skips_without_separate_repair_approval(tmp_path):
     assert calls == []
 
 
+def test_skips_when_result_failure_code_differs_from_recovery_state(tmp_path):
+    results, state, catalog, task_id = _fixtures(tmp_path)
+    row = json.loads(results.read_text(encoding="utf-8"))
+    row["failure_code"] = "invalid_change_count"
+    results.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    recovery = json.loads(state.read_text(encoding="utf-8"))
+    recovery["tasks"][task_id]["last_failure_code"] = "invalid_change"
+    state.write_text(json.dumps(recovery), encoding="utf-8")
+    calls = []
+
+    result = run_recovery(
+        results, state, catalog,
+        repair_runner=lambda *a, **k: calls.append(True),
+    )
+
+    assert result["status"] == "SKIPPED"
+    assert result["reason_code"] == "recovery_failure_code_mismatch"
+    assert calls == []
+
+
+def test_skips_when_failure_code_category_disagrees_with_recovery_strategy(tmp_path):
+    results, state, catalog, task_id = _fixtures(tmp_path)
+    row = json.loads(results.read_text(encoding="utf-8"))
+    row["failure_code"] = "invalid_change_count"
+    results.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    recovery = json.loads(state.read_text(encoding="utf-8"))
+    record = recovery["tasks"][task_id]
+    record["last_failure_code"] = "invalid_change_count"
+    record["last_category"] = "test_regression"
+    state.write_text(json.dumps(recovery), encoding="utf-8")
+    calls = []
+
+    result = run_recovery(
+        results, state, catalog,
+        repair_runner=lambda *a, **k: calls.append(True),
+    )
+
+    assert result["status"] == "SKIPPED"
+    assert result["reason_code"] == "recovery_failure_code_category_mismatch"
+    assert calls == []
+
+
 def test_skips_held_or_repeated_failure(tmp_path):
     results, state, catalog, _ = _fixtures(
         tmp_path, record_changes={"held": True}
