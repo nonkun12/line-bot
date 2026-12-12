@@ -140,7 +140,14 @@ def obsidian_agent_node(state: AgentState) -> AgentState:
                 operation="list",
                 count=len(matches),
             )
-    except (ObsidianError, OSError) as exc:
+    except OSError:
+        return _response(
+            state,
+            "Obsidianのファイル操作に失敗しました。",
+            success=False,
+            reason="filesystem_error",
+        )
+    except ObsidianError as exc:
         return _response(
             state,
             f"Obsidian操作を停止しました: {exc}",
