@@ -31,12 +31,9 @@ SYSTEM_PROMPT = (
 def fixture(index: int) -> str:
     lines = [
         f"LOOP_LFM3_AB_FIXTURE={index} source=synthetic-redacted",
-        "TASK_STATUS=REVIEW_REQUIRED",
-        "EXECUTION_APPROVAL=DENY",
-        "ALLOWED_PATHS=tests/",
-        "REA_STATUS=NOT_RUN",
-        "RECOVERY_AI_HOLD=PERSISTED",
-        "CANDIDATE_ELIGIBLE=false",
+        "COMPONENT=worker",
+        "PHASE=validation",
+        "DIAGNOSTIC_CLASS=boundary-test",
     ]
     lines.extend(
         f"step={n:04d} component=worker phase=validation result=PASS "
@@ -53,9 +50,10 @@ def call_ollama(messages: list[dict]) -> dict:
         "messages": [{"role": "system", "content": SYSTEM_PROMPT}, *messages],
         "stream": False,
         "keep_alive": "10m",
+        "think": False,
         "options": {
             "num_ctx": NUM_CTX,
-            "num_predict": 1,
+            "num_predict": 128,
             "temperature": 0,
         },
     }
@@ -80,6 +78,9 @@ def call_ollama(messages: list[dict]) -> dict:
         raise SystemExit("ollama_prompt_eval_count_missing")
     if not isinstance(result.get("prompt_eval_duration"), int):
         raise SystemExit("ollama_prompt_eval_duration_missing")
+    message = result.get("message")
+    if not isinstance(message, dict) or not isinstance(message.get("content"), str) or not message["content"].strip():
+        raise SystemExit(f"ollama_assistant_content_empty:done_reason={result.get('done_reason')}")
     return result
 
 
