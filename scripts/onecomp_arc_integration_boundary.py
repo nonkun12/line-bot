@@ -69,6 +69,13 @@ def assert_unchanged(before: SafetyState, after: SafetyState, label: str) -> Non
 
 
 def verify_packet_allowlist() -> None:
+    # Import each isolated benchmark fixture and validate every model/archive input.
+    from onecomp_arc_ab_benchmark import fixture as ab_fixture
+    from onecomp_arc_actual_log_benchmark import REAL_REDACTED_LOOP_EXCERPT
+    from onecomp_arc_lfm3_ab_benchmark import fixture as lfm3_fixture
+    from onecomp_arc_loop_benchmark import build_redacted_loop_output
+    from onecomp_arc_real_task_ab_benchmark import build_messages, load_packets
+
     raw = PACKET_FIXTURE.read_text(encoding="utf-8")
     payload = json.loads(raw)
     if payload.get("version") != 2 or not isinstance(payload.get("packets"), list):
@@ -86,7 +93,23 @@ def verify_packet_allowlist() -> None:
             raise SystemExit("boundary_packet_symbol_invalid")
         if packet["diagnostic_class"] != "boundary-test":
             raise SystemExit("boundary_packet_class_invalid")
+    benchmark_inputs = [
+        REAL_REDACTED_LOOP_EXCERPT,
+        *(build_redacted_loop_output(index) for index in range(5)),
+        *(lfm3_fixture(index) for index in range(2)),
+        *(ab_fixture(index) for index in range(5)),
+    ]
+    diagnostic_packets = load_packets()
+    benchmark_inputs.extend(
+        message["body"]
+        for packet in diagnostic_packets
+        for message in build_messages(packet)
+    )
+    combined = "\\n".join(benchmark_inputs)
+    if any(marker.lower() in combined.lower() for marker in FORBIDDEN_MARKERS):
+        raise SystemExit("benchmark_input_forbidden_operational_marker_detected")
     print("ARC_INPUT_STRICT_ALLOWLIST=PASS")
+    print("ALL_BENCHMARK_INPUTS_OPERATIONAL_STATE_FREE=PASS")
     print("SENSITIVE_OPERATIONAL_STATE_ABSENT_FROM_FIXTURE=PASS")
 
 
