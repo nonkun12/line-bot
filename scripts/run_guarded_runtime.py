@@ -160,6 +160,9 @@ def _verify_catalog_execution_approval(start_sha: str, instruction: str) -> dict
     # one admitted task, the exact base SHA, and a digest-verified ephemeral catalog.
     # This exception grants no authority to ordinary catalog tasks.
     test_admission = os.environ.get("AUTONOMOUS_TEST_ADMISSION_POLICY", "").casefold() == "true"
+    policy_run_id = os.environ.get("GITHUB_RUN_ID", "").strip()
+    if test_admission and not re.fullmatch(r"[1-9][0-9]{0,19}", policy_run_id):
+        return blocked
     global_opt_in = os.environ.get("AUTONOMOUS_LOOP_EXECUTION_ENABLED", "").strip().casefold() == "true"
     if not global_opt_in and not test_admission:
         return blocked
@@ -298,7 +301,10 @@ def _verify_catalog_execution_approval(start_sha: str, instruction: str) -> dict
         "reason_code": "run_local_test_policy_admission" if policy_admission else "reviewed_catalog_preapproval",
         "execution_authorized": True,
         "scope": "run_local_test_policy" if policy_admission else "catalog_preapproved_execution",
-        "actor": "policy-admission" if policy_admission else "catalog-preapproved",
+        # Run-local test admissions are unique to one GitHub Actions run.
+        # Re-running the same task on the same base SHA gets a fresh one-time
+        # approval, while a workflow rerun keeps the same run ID and stays replay-blocked.
+        "actor": f"policy-admission-run-{policy_run_id}" if policy_admission else "catalog-preapproved",
         "task_id": task_id,
         "instruction_sha256": hashlib.sha256(instruction.encode("utf-8")).hexdigest(),
         "allowed_paths_sha256": paths_digest,
