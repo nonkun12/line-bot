@@ -974,6 +974,14 @@ jobs:
                 exit 1
               fi
               echo "::warning::Sandbox unavailable; effective task queue cleared. No task will run."
+              # Do not invoke the goal bridge with an empty policy queue: it treats
+              # the preflight block as an invalid execution queue and exits nonzero.
+              # Record an explicit pre-execution NOT_RUN marker for downstream
+              # classification and read-only Recovery AI state inspection.
+              touch /tmp/autonomous-loop-not-run
+              echo "sandbox_not_provisioned" > /tmp/autonomous-loop-blocked-reason
+              echo "::warning::Pre-execution BLOCKED: sandbox_not_provisioned; task runner not invoked."
+              exit 0
             fi
             PYTHONPATH=. python scripts/goal_runtime_bridge.py \
               --catalog "${AUTONOMOUS_LOOP_TASK_CATALOG:-.github/autonomous-loop-task-catalog.json}" \
