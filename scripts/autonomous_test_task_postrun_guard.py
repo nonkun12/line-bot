@@ -69,7 +69,12 @@ def _reject_unsafe_test_body(function: ast.FunctionDef | ast.AsyncFunctionDef) -
                         raise ValueError("new_test_uses_forbidden_os_api")
 
 
-def verify_append_only_test_change(original_text: str, produced_text: str) -> str:
+def verify_append_only_test_change(
+    original_text: str,
+    produced_text: str,
+    expected_module: str | None = None,
+    expected_function: str | None = None,
+) -> str:
     try:
         before = ast.parse(original_text)
         after = ast.parse(produced_text)
@@ -80,16 +85,25 @@ def verify_append_only_test_change(original_text: str, produced_text: str) -> st
     new_nodes = after.body
     # One narrowly allowlisted module-level import is needed by the safe_stock_quote
     # regression test. Imports inside the generated test body remain forbidden.
-    def is_allowed_stock_import(node: ast.AST) -> bool:
-        return (
-            isinstance(node, ast.ImportFrom)
-            and node.module == "core.stocks"
+    def is_allowed_import(node: ast.AST) -> bool:
+        if not isinstance(node, ast.ImportFrom):
+            return False
+        stock_import = (
+            node.module == "core.stocks"
             and [(alias.name, alias.asname) for alias in node.names]
             == [("StockQuote", None), ("safe_stock_quote", None)]
         )
+        target_import = (
+            isinstance(expected_module, str)
+            and isinstance(expected_function, str)
+            and node.module == expected_module
+            and [(alias.name, alias.asname) for alias in node.names]
+            == [(expected_function, None)]
+        )
+        return stock_import or target_import
 
-    old_import_count = sum(1 for node in old_nodes if is_allowed_stock_import(node))
-    new_import_nodes = [node for node in new_nodes if is_allowed_stock_import(node)]
+    old_import_count = sum(1 for node in old_nodes if is_allowed_import(node))
+    new_import_nodes = [node for node in new_nodes if is_allowed_import(node)]
     if old_import_count > 1 or len(new_import_nodes) > 1:
         raise ValueError("new_test_module_import_not_allowlisted")
     if len(new_import_nodes) not in {old_import_count, old_import_count + 1}:
@@ -109,6 +123,22 @@ def verify_append_only_test_change(original_text: str, produced_text: str) -> st
     if not name or not name.startswith("test_"):
         raise ValueError("appended_node_is_not_a_pytest_test_function")
     _reject_unsafe_test_body(added)
+    if expected_function is not None:
+        target_imports = [
+            node for node in new_nodes
+            if isinstance(node, ast.ImportFrom)
+            and node.module == expected_module
+            and [(alias.name, alias.asname) for alias in node.names] == [(expected_function, None)]
+        ]
+        if len(target_imports) != 1:
+            raise ValueError("admitted_source_function_import_missing_or_ambiguous")
+        if not any(
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == expected_function
+            for node in ast.walk(added)
+        ):
+            raise ValueError("appended_test_does_not_call_admitted_source_function")
     return name
 
 
@@ -139,6 +169,13 @@ def verify_policy_run(
         raise ValueError("admitted_task_id_missing")
     if not isinstance(target, str) or target not in ALLOWED_TEST_PATHS:
         raise ValueError("admitted_test_path_not_allowlisted")
+    source_path = policy.get("admitted_source_path")
+    source_function = policy.get("admitted_source_function")
+    paired_sources = [source for source, test in TARGETS if test == target]
+    if len(paired_sources) != 1 or source_path != paired_sources[0]:
+        raise ValueError("admitted_source_path_does_not_match_allowlisted_test")
+    if not isinstance(source_function, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", source_function):
+        raise ValueError("admitted_source_function_invalid")
     if not rows:
         raise ValueError("policy_task_execution_evidence_missing_or_ambiguous")
     matching = [row for row in rows if row.get("task_id") == task_id]
@@ -193,9 +230,23 @@ def verify_policy_run(
         return {"status": "POLICY_GUARD_PASS", "task_id": task_id, "change": "NO_CHANGE"}
     if diff != [target]:
         raise ValueError("policy_task_changed_unexpected_paths_or_multiple_files")
+    source_text = _git_text(repo_root, base_sha, source_path)
+    try:
+        source_tree = ast.parse(source_text)
+    except SyntaxError as exc:
+        raise ValueError("admitted_source_file_ast_invalid") from exc
+    if not any(
+        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == source_function
+        for node in source_tree.body
+    ):
+        raise ValueError("admitted_source_function_not_found_in_base")
     before = _git_text(repo_root, base_sha, target)
     after = _git_text(repo_root, produced_sha, target)
-    function_name = verify_append_only_test_change(before, after)
+    expected_module = source_path[:-3].replace("/", ".")
+    function_name = verify_append_only_test_change(
+        before, after, expected_module=expected_module, expected_function=source_function
+    )
     return {
         "status": "POLICY_GUARD_PASS",
         "task_id": task_id,

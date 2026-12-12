@@ -168,7 +168,7 @@ def _validate_candidate(candidate: object, repo_root: Path) -> dict[str, Any]:
         "ネットワーク、シークレット、外部プロセス、マージ、デプロイは禁止。"
         "テストは決定的かつローカルで完結させ、ファイル操作が必要ならpytestのtmp_path内に限定してください。"
     )
-    return {"id": task_id, "instruction": instruction, "allowed_paths": [test_path]}
+    return {"id": task_id, "instruction": instruction, "allowed_paths": [test_path], "source_path": source_path, "source_function": source_function}
 
 
 def build_policy_admission(
@@ -342,6 +342,8 @@ def build_policy_admission(
         "reason": "one_current_fingerprint_verified_test_only_candidate_admitted_run_locally",
         "admitted_task_id": validated["id"],
         "admitted_allowed_path": validated["allowed_paths"][0],
+        "admitted_source_path": validated["source_path"],
+        "admitted_source_function": validated["source_function"],
         "remaining_review_candidate_count": len(remaining),
         "persistent_catalog_modified": False,
         "durable_state_modified": False,
