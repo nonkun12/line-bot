@@ -634,11 +634,20 @@ def _safe_api_error_detail(exc: Exception) -> str:
                 if not any(part.startswith(f"{label}=") for part in parts):
                     parts.append(f"{label}={value}")
     message = getattr(exc, "message", None)
+    # LocalModelError uses stable, deliberately sanitized identifiers as its
+    # exception text. Preserve that diagnostic when no provider .message exists.
+    if not isinstance(message, str) and isinstance(exc, LocalModelError):
+        message = str(exc)
     if isinstance(message, str) and message:
-        safe = re.sub(r"(?i)bearer\s+\S+", "Bearer [REDACTED]", message)
-        safe = re.sub(r"\b(?:gsk|sk)-[A-Za-z0-9_-]{8,}\b", "[REDACTED]", safe)
-        safe = re.sub(r"[\r\n\t]+", " ", safe)
-        safe = re.sub(r"\s{2,}", " ", safe).strip()
+        safe = re.sub(r"(?i)bearer\\s+\\S+", "Bearer [REDACTED]", message)
+        safe = re.sub(r"\\b(?:gsk[_-]|sk-)[A-Za-z0-9_-]{8,}\\b", "[REDACTED]", safe)
+        safe = re.sub(
+            r"(?i)(api[_ -]?key|token|secret)(\\s*[:=]\\s*)[^\\s,;]+",
+            r"\\1\\2[REDACTED]",
+            safe,
+        )
+        safe = re.sub(r"[\\r\\n\\t]+", " ", safe)
+        safe = re.sub(r"\\s{2,}", " ", safe).strip()
         if safe:
             parts.append(f"message={safe[:180]}")
     return ":".join(parts)
