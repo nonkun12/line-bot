@@ -10,7 +10,7 @@ from scripts.recovery_ai import RecoveryStore
 def _fixture(tmp_path: Path):
     local_path = tmp_path / "recovery-local.json"
     store = RecoveryStore(local_path)
-    decision = store.record_failure("task-failed", "invalid_task")
+    decision = store.record_failure("task-failed", "invalid_task", failure_code="invalid_change_count")
     local = json.loads(local_path.read_text(encoding="utf-8"))
 
     durable_path = tmp_path / "durable.json"
@@ -33,7 +33,7 @@ def _fixture(tmp_path: Path):
         "produced_sha": "a" * 40,
         "run_nonce": "b" * 32,
         "failure_reason": "task_runtime_failed",
-        "failure_code": "invalid_task",
+        "failure_code": "invalid_change_count",
         "execution_approval": {
             "gate": "PASS", "execution_authorized": True,
             "task_id": "task-failed", "base_sha": "a" * 40,
@@ -119,4 +119,12 @@ def test_refuses_to_replace_existing_hold_with_nonheld_or_older_record(tmp_path)
     durable.write_text(json.dumps(state), encoding="utf-8")
 
     with pytest.raises(ValueError, match="move backwards"):
+        persist_failure_hold(durable, local, results)
+
+
+def test_rejects_result_with_failure_code_not_matching_persisted_code(tmp_path):
+    durable, local, results, _, row = _fixture(tmp_path)
+    row["failure_code"] = "invalid_change_count_repair_failed"
+    results.write_text(json.dumps(row) + "\\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="local Recovery AI HOLD"):
         persist_failure_hold(durable, local, results)
