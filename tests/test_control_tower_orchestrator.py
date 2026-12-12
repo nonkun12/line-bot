@@ -128,13 +128,31 @@ def test_bool_exit_code_is_not_accepted_as_integer_zero():
     assert decision["reason_code"] == "success_exit_code_invalid"
 
 
-def test_blocked_never_resumes_or_clears_hold():
+def test_blocked_is_not_promoted_to_stop_or_sent_to_recovery():
     decision = coordinate_outcome({
         "task_id": "task-a", "status": "BLOCKED", "exit_code": 80,
         "control_tower": {"recorded": True},
         "recovery_ai": {"recorded": True, "decision": {"action": "REPAIR_ONCE"}},
     })
-    assert decision["phase"] == "STOP"
+    assert decision["phase"] == "BLOCKED"
+    assert decision["next_action"] == "REPORT_BLOCKED"
+    assert decision["reason_code"] == "external_prerequisite_missing"
+    assert decision["allow_continue"] is False
+
+
+@pytest.mark.parametrize(
+    ("status", "expected_phase", "expected_action"),
+    [
+        ("NOT_RUN", "BLOCKED", "REPORT_NOT_RUN"),
+        ("HOLD", "HOLD", "HOLD_FOR_REVIEW"),
+        ("STOP", "STOP", "STOP_AND_REPORT"),
+        ("STOPPED", "STOP", "STOP_AND_REPORT"),
+    ],
+)
+def test_terminal_gate_states_keep_distinct_semantics(status, expected_phase, expected_action):
+    decision = coordinate_outcome({"task_id": "task-a", "status": status, "exit_code": 81})
+    assert decision["phase"] == expected_phase
+    assert decision["next_action"] == expected_action
     assert decision["allow_continue"] is False
 
 
@@ -190,7 +208,25 @@ def test_unknown_recovery_action_requires_human_review():
         "recovery_ai": {"recorded": True, "decision": {"action": "RUN_ARBITRARY_COMMAND"}},
     })
     assert decision["phase"] == "STOP"
+    assert decision["next_action"] == "STOP_AND_REPORT"
+
+
+def test_recovery_hold_is_not_classified_as_stop():
+    decision = coordinate_outcome({
+        "task_id": "task-a", "status": "FAIL", "exit_code": 1,
+        "base_sha": "a" * 40,
+        "rea": {"gate": "PASS", "mode": "OBSERVE_ONLY", "target_sha": "a" * 40,
+                "critical_count": 0, "blocking_count": 0,
+                "execution_authorized": False, "patch_authorized": False,
+                "hold_clear_authorized": False, "merge_deploy_authorized": False,
+                "scanner_status": "PASS", "finding_count": 0,
+                "findings_truncated": False, "findings": []},
+        "control_tower": {"recorded": True},
+        "recovery_ai": {"recorded": True, "decision": {"action": "HOLD"}},
+    })
+    assert decision["phase"] == "HOLD"
     assert decision["next_action"] == "HOLD_FOR_REVIEW"
+    assert decision["allow_continue"] is False
 
 
 def test_missing_observer_persistence_fails_closed():

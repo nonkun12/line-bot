@@ -55,7 +55,7 @@ def _fixture(tmp_path: Path):
         "control_tower": {
             "recorded": True,
             "orchestration": {
-                "phase": "STOP", "next_action": "HOLD_FOR_REVIEW",
+                "phase": "HOLD", "next_action": "HOLD_FOR_REVIEW",
                 "allow_continue": False, "task_id": "task-failed",
                 "repair_executed": False,
             },

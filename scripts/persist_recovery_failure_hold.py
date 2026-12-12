@@ -81,7 +81,7 @@ def _validated_failure(results_path: Path, recovery: dict[str, Any]) -> tuple[st
     if (
         not isinstance(control, dict) or control.get("recorded") is not True
         or not isinstance(orchestration, dict)
-        or orchestration.get("phase") != "STOP"
+        or orchestration.get("phase") != "HOLD"
         or orchestration.get("next_action") != "HOLD_FOR_REVIEW"
         or orchestration.get("allow_continue") is not False
         or orchestration.get("task_id") != task_id
