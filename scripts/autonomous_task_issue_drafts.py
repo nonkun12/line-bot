@@ -8,16 +8,15 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from pathlib import Path
-
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from scripts.autonomous_task_target_allowlist import TARGETS
 from scripts.autonomous_task_candidate_contract import build_review_instruction
 from typing import Any
 
 MAX_DRAFTS = 4
-# Stop creating review issues until humans process the existing backlog.
+# Bound the active human-review window without letting abandoned issues block discovery forever.
 MAX_OPEN_REVIEW_ISSUES = 4
 # Stale review-only candidates remain deduplicated but stop blocking fresh discovery.
 REVIEW_ISSUE_STALE_AFTER_DAYS = 14
