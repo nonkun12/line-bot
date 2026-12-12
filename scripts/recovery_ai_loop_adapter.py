@@ -288,7 +288,16 @@ def record_loop_outcome(
         )
 
     category = _category(result)
-    decision = store.record_failure(task_id, category, (), transient_attempt=transient_attempt)
+    supplied_code = result.get("failure_code")
+    failure_code = (
+        supplied_code if is_safe_failure_code(supplied_code)
+        else extract_safe_failure_code(result.get("failure_reason"))
+        if "failure_code" not in result else None
+    )
+    decision = store.record_failure(
+        task_id, category, (), transient_attempt=transient_attempt,
+        failure_code=failure_code,
+    )
     return _attach_rag_advisory(
         {"recorded": True, "status": status, "decision": asdict(decision)},
         task_id=task_id, status=status, category=category,
