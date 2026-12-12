@@ -89,6 +89,9 @@ def test_recovery_record_prevents_re_admission(tmp_path):
 
     assert result["report"]["status"] == "POLICY_SKIPPED"
     assert result["report"]["reason"] == "no_candidate_passed_current_source_and_state_validation"
+    assert result["report"]["candidate_rejections"] == [
+        {"id": task_id, "reason": "candidate_already_registered:recovery_held_or_review_gated"}
+    ]
     assert result["queue"]["tasks"] == []
     assert catalog["tasks"] == []
 
@@ -121,6 +124,10 @@ def test_stale_fingerprint_is_not_admitted(tmp_path):
     result = build_policy_admission(report, queue, catalog, state, tmp_path)
 
     assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["candidate_rejections"] == [
+        {"id": report["candidates"][0]["id"], "reason": "candidate_fingerprint_stale"}
+    ]
+    assert result["report"]["candidate_rejection_count"] == 1
     assert result["queue"]["tasks"] == []
     assert catalog["tasks"] == []
 
@@ -309,3 +316,22 @@ def test_direct_imported_target_call_remains_excluded(tmp_path):
     assert result["report"]["status"] == "POLICY_SKIPPED"
     assert result["report"]["reason"] == "no_candidate_passed_current_source_and_state_validation"
     assert result["queue"]["tasks"] == []
+
+
+def test_invalid_candidate_ids_are_redacted_from_rejection_diagnostics(tmp_path):
+    import pytest
+
+    for invalid_id in ("arbitrary-user-input", "bad\\nid", "review-coverage-gap-" + "a" * 200):
+        case_root = tmp_path / str(len(invalid_id))
+        report, queue, catalog, state, _, _ = _inputs(case_root)
+        report["candidates"][0]["id"] = invalid_id
+
+        result = build_policy_admission(report, queue, catalog, state, case_root)
+
+        assert result["report"]["status"] == "POLICY_SKIPPED"
+        assert result["report"]["candidate_rejections"] == [{
+            "id": "unknown",
+            "reason": "candidate_task_id_invalid",
+        }]
+        serialized = str(result["report"]["candidate_rejections"])
+        assert invalid_id not in serialized

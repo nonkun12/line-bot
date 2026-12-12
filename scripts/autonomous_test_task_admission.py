@@ -299,20 +299,48 @@ def build_policy_admission(
     )
     validated = None
     selected_index = None
+    candidate_rejections: list[dict[str, str]] = []
+    exclusion_reasons = {
+        "catalog": registered,
+        "queued": set(queued_ids),
+        "completed_or_no_change_review": completed,
+        "recovery_held_or_review_gated": set(recovery_tasks) - reviewed_reentry_ids,
+        "goal_autopilot_registered": goal_registered_ids,
+    }
     for index, candidate in enumerate(candidates):
-        if candidate_task_id is not None and (
-            not isinstance(candidate, dict) or candidate.get("id") != candidate_task_id
-        ):
+        raw_candidate_id = candidate.get("id") if isinstance(candidate, dict) else None
+        candidate_id = (
+            raw_candidate_id
+            if isinstance(raw_candidate_id, str) and TASK_ID.fullmatch(raw_candidate_id)
+            else "unknown"
+        )
+        if candidate_task_id is not None and candidate_id != candidate_task_id:
             continue
-        # Invalid/stale candidates are skipped, never partially admitted.
+        # Invalid/stale candidates are skipped, never partially admitted. Keep
+        # only stable reason codes in diagnostics; never emit candidate payloads.
         try:
             spec = _validate_candidate(candidate, repo_root)
-        except (OSError, UnicodeError, ValueError):
+        except (OSError, UnicodeError, ValueError) as exc:
+            reason_code = str(exc) if isinstance(exc, ValueError) else (
+                "candidate_file_io_error" if isinstance(exc, OSError)
+                else "candidate_file_encoding_error"
+            )
+            candidate_rejections.append({"id": candidate_id, "reason": reason_code})
             continue
-        if spec["id"] in excluded:
+        exclusion = next(
+            (name for name, ids in exclusion_reasons.items() if spec["id"] in ids),
+            None,
+        )
+        if exclusion is not None:
+            candidate_rejections.append({
+                "id": candidate_id,
+                "reason": f"candidate_already_registered:{exclusion}",
+            })
             continue
         validated, selected_index = spec, index
         break
+    result["candidate_rejections"] = candidate_rejections
+    result["candidate_rejection_count"] = len(candidate_rejections)
     if validated is None or selected_index is None:
         result["reason"] = (
             "requested_candidate_not_found_or_invalid"
