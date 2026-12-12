@@ -1,11 +1,13 @@
 name: Mini LOOP Experiment
 
 on:
+  schedule:
+    - cron: "17,47 * * * *"
   workflow_dispatch:
     inputs:
       task:
-        description: One bounded regression-test task (max 500 characters)
-        required: true
+        description: Optional bounded regression-test task (max 500 characters)
+        required: false
         type: string
 
 permissions:
@@ -24,6 +26,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Restore persistent Mini LOOP state
+        uses: actions/cache/restore@v4
+        with:
+          path: .mini-loop-state/state.json
+          key: mini-loop-state-${{ github.run_id }}
+          restore-keys: |
+            mini-loop-state-
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -50,10 +60,18 @@ jobs:
 
       - name: Generate and statically validate one Mini LOOP task
         env:
-          MINI_LOOP_TASK: ${{ inputs.task }}
+          MINI_LOOP_TASK: ${{ inputs.task || 'Review one bounded regression-test gap in scripts/free_deterministic_loop.py and propose one additive pytest boundary test.' }}
           MINI_LOOP_EVIDENCE: artifacts/mini-loop/evidence.json
+          MINI_LOOP_STATE: .mini-loop-state/state.json
           OLLAMA_HOST: http://127.0.0.1:11434
         run: python scripts/mini_loop_experiment.py
+
+      - name: Save persistent Mini LOOP state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .mini-loop-state/state.json
+          key: mini-loop-state-${{ github.run_id }}
 
       - name: Publish summary
         if: always()
