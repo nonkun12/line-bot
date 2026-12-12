@@ -50,8 +50,9 @@ def _validated_failure(results_path: Path, recovery: dict[str, Any]) -> tuple[st
         raise ValueError("failed task exit code is missing")
     if not isinstance(row.get("failure_reason"), str) or not row["failure_reason"]:
         raise ValueError("failure reason is missing")
-    if not is_safe_failure_code(row.get("failure_code")):
-        raise ValueError("failure code is missing or not allowlisted")
+    failure_code = row.get("failure_code")
+    if failure_code is not None and not is_safe_failure_code(failure_code):
+        raise ValueError("failure code is not allowlisted")
     if not isinstance(row.get("base_sha"), str) or not _SHA.fullmatch(row["base_sha"]):
         raise ValueError("base SHA is invalid")
     if not isinstance(row.get("produced_sha"), str) or not _SHA.fullmatch(row["produced_sha"]):
@@ -105,16 +106,29 @@ def _validated_failure(results_path: Path, recovery: dict[str, Any]) -> tuple[st
     if recovery.get("schema_version") != 1 or not isinstance(recovery.get("tasks"), dict) or "checkpoint" not in recovery:
         raise ValueError("local Recovery AI state schema is invalid")
     record = recovery["tasks"].get(task_id)
+    if not isinstance(record, dict):
+        raise ValueError("local Recovery AI HOLD does not match exact task result")
+    stored_failure_code = record.get("last_failure_code")
+    if failure_code is None:
+        # A genuinely unclassified failure may be persisted only as an explicit
+        # unknown-category HOLD, with no failure code on either side. This keeps
+        # unknown runtime errors fail-closed without inventing a diagnosis.
+        failure_code_matches = (
+            "last_failure_code" not in record
+            and record.get("last_category") == "unknown"
+        )
+    elif "last_failure_code" in record:
+        failure_code_matches = stored_failure_code == failure_code
+    else:
+        # Legacy records may omit the code only when their stored category
+        # agrees with the canonical category of the result's safe code.
+        failure_code_matches = record.get("last_category") == failure_code_category(failure_code)
     if (
-        not isinstance(record, dict) or record.get("held") is not True
+        record.get("held") is not True
         or record.get("last_decision_action") != "HOLD"
         or record.get("last_decision_reason") != decision.get("reason")
         or record.get("last_fingerprint") != decision.get("fingerprint")
-        or (
-            record.get("last_failure_code") != row.get("failure_code")
-            if "last_failure_code" in record
-            else record.get("last_category") != failure_code_category(row.get("failure_code"))
-        )
+        or not failure_code_matches
         or record.get("consecutive_failures") != decision.get("consecutive_failures")
         or record.get("hold_reason") != decision.get("reason")
         or not isinstance(record.get("fingerprints"), list)
