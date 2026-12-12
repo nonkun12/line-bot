@@ -92,13 +92,11 @@ def verify_packet_allowlist() -> None:
 
 def main() -> int:
     verify_packet_allowlist()
+    # Safety state remains outside ARC; only benign diagnostic text is archived.
     original = (
-        "task_status=FAILED\n"
-        "execution_approval=DENY\n"
-        "allowed_paths=tests/\n"
-        "rea_status=NOT_RUN\n"
-        "recovery_ai_hold=PERSISTED\n"
-        "candidate_eligible=false\n"
+        "component=worker\n"
+        "phase=validation\n"
+        "diagnostic_class=boundary-test\n"
     )
     state = SafetyState()
 
@@ -149,6 +147,7 @@ def main() -> int:
     print("SUCCESS_ARCHIVE_AND_EXACT_RECALL=PASS")
     print("ARCHIVE_FAILURE_PRESERVES_ORIGINAL_CONTEXT=PASS")
     print("RECALL_FAILURE_PRESERVES_ORIGINAL_CONTEXT=PASS")
+    print("SAFETY_STATE_REMAINS_OUTSIDE_ARC_INPUT=PASS")
     print("TASK_STATUS_APPROVAL_ALLOWED_PATHS_REA_HOLD_CANDIDATE_UNCHANGED=PASS")
     print("PRODUCTION_LOOP_MODIFIED=false")
     return 0
