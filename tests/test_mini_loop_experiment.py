@@ -28,3 +28,11 @@ def test_rejects_markdown_fences():
 def test_rejects_oversized_generated_source():
     with pytest.raises(MiniLoopError, match="generated_size_invalid"):
         validate_append(ORIGINAL, "def test_new():\n    " + "pass " * 400)
+
+def test_generated_test_is_only_a_candidate_and_never_runs():
+    import inspect
+    from scripts import mini_loop_experiment
+    source = inspect.getsource(mini_loop_experiment.run)
+    assert "subprocess.run" not in source
+    assert "DISABLED_STATIC_ONLY" in source
+    assert "VALIDATED_NOT_EXECUTED" in source
