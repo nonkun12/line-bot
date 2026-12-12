@@ -54,7 +54,8 @@ class MiniLoopError(RuntimeError):
     pass
 
 def generate_test(task: str, source: str, existing_tests: str, prior_history: list | None = None) -> str:
-    history = json.dumps((prior_history or [])[-MAX_HISTORY:], ensure_ascii=False)[:3000]\n    prompt = """Write exactly ONE new pytest test function for this task.
+    history = json.dumps((prior_history or [])[-MAX_HISTORY:], ensure_ascii=False)[:3000]
+    prompt = """Write exactly ONE new pytest test function for this task.
 Return Python source only. No markdown fences, imports, decorators, helper functions,
 classes, or module-level statements. Function name must start with test_.
 Use only names already present in the existing test file.
