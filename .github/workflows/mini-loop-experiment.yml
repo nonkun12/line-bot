@@ -48,7 +48,7 @@ jobs:
       - name: Validate Mini LOOP safety rules
         run: python -m pytest -q tests/test_mini_loop_experiment.py
 
-      - name: Run one isolated Mini LOOP task
+      - name: Generate and statically validate one Mini LOOP task
         env:
           MINI_LOOP_TASK: ${{ inputs.task }}
           MINI_LOOP_EVIDENCE: artifacts/mini-loop/evidence.json
@@ -66,6 +66,7 @@ jobs:
           print("# Mini LOOP Experiment")
           for key in ("status", "generation", "validation", "pytest", "failure_reason", "elapsed_seconds"):
               print(f"- {key}: {item.get(key)}")
+          print(f"- Execution: {item.get('execution', 'unknown')}")
           print("- Repository changes: **none**")
           print("- Merge / deploy: **disabled**")
           PY
