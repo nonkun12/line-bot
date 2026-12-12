@@ -106,7 +106,9 @@ MAX_FILES = 1
 MAX_FILE_CHARS = 12000
 # Bound local inference cost in time and output size.
 MAX_RESPONSE_TOKENS = 2500
-MAX_APPEND_ONLY_RESPONSE_TOKENS = 2500
+# A single focused pytest function is small; cap generation to avoid hosted LFM3
+# spending the full request timeout on an oversized completion budget.
+MAX_APPEND_ONLY_RESPONSE_TOKENS = 700
 MAX_APPEND_ONLY_CONTEXT_CHARS = 3000
 MAX_INSTRUCTION_LENGTH = 2000
 MAX_REPAIR_ATTEMPTS = 1

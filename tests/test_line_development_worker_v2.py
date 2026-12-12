@@ -70,6 +70,7 @@ def test_append_only_test_generation_uses_reasoning_completion_budget(monkeypatc
     assert error == ""
     assert plan is not None
     assert captured["max_completion_tokens"] == worker.MAX_APPEND_ONLY_RESPONSE_TOKENS
+    assert captured["max_completion_tokens"] <= 700
     assert captured["reasoning_effort"] == "low"
     assert "max_tokens" not in captured
     assert "response_format" not in captured
@@ -105,6 +106,7 @@ def test_append_only_test_generation_bounds_context_before_larger_completion(mon
     assert "HEAD" in prompt and "TAIL" in prompt
     assert "append-only context bounded" in prompt
     assert captured["max_completion_tokens"] == worker.MAX_APPEND_ONLY_RESPONSE_TOKENS
+    assert captured["max_completion_tokens"] <= 700
 
 
 def test_append_only_plan_includes_referenced_implementation_function(monkeypatch, tmp_path):
