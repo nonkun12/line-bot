@@ -65,6 +65,7 @@ _FAILURE_PATTERNS = (
     (re.compile(r"(?<![A-Za-z0-9_])local_model_http_429(?![A-Za-z0-9_])"), "provider_rate_limited"),
     (re.compile(r"(?<![A-Za-z0-9_])local_model_http_(?:408|425|5[0-9]{2})(?![A-Za-z0-9_])"), "provider_service_unavailable"),
     (re.compile(r"(?<![A-Za-z0-9_])json_validate_failed(?![A-Za-z0-9_])"), "provider_request_invalid"),
+    (re.compile(r"(?<![A-Za-z0-9_])(?:BadRequestError|code\s*=\s*invalid_request)(?![A-Za-z0-9_])"), "provider_request_invalid"),
     (re.compile(r"(?<![A-Za-z0-9_])(?:AuthenticationError|PermissionDeniedError)(?![A-Za-z0-9_])"), "provider_authentication_failed"),
     (re.compile(r"(?<![A-Za-z0-9_])change_path_outside_root(?![A-Za-z0-9_])"), "change_path_outside_root"),
     (re.compile(r"(?<![A-Za-z0-9_])self_improvement_policy(?=[:\s]|$)"), "self_improvement_policy"),
