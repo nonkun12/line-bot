@@ -267,8 +267,8 @@ def _refresh_candidate_fingerprint(report, source_path: str, test_path: str, tmp
     source_text = (tmp_path / source_path).read_text(encoding="utf-8")
     test_text = (tmp_path / test_path).read_text(encoding="utf-8")
     report["candidates"][0]["fingerprint"] = hashlib.sha256(
-        f"{source_path}\\0target\\0{1}\\0"
-        f"{hashlib.sha256(source_text.encode()).hexdigest()}\\0"
+        f"{source_path}\0target\0{1}\0"
+        f"{hashlib.sha256(source_text.encode()).hexdigest()}\0"
         f"{hashlib.sha256(test_text.encode()).hexdigest()}".encode()
     ).hexdigest()
 
@@ -277,11 +277,11 @@ def test_dynamic_loader_attribute_call_matches_analyzer_call_semantics(tmp_path)
     report, queue, catalog, state, task_id, test_path = _inputs(tmp_path)
     source_path = TARGETS[0][0]
     test_text = (
-        "def _load_builder():\\n"
-        "    return object()\\n"
-        "def test_dynamic_module_entrypoint():\\n"
-        "    builder = _load_builder()\\n"
-        "    builder.target()\\n"
+        "def _load_builder():\n"
+        "    return object()\n"
+        "def test_dynamic_module_entrypoint():\n"
+        "    builder = _load_builder()\n"
+        "    builder.target()\n"
     )
     (tmp_path / test_path).write_text(test_text, encoding="utf-8")
     _refresh_candidate_fingerprint(report, source_path, test_path, tmp_path)
@@ -297,9 +297,9 @@ def test_direct_imported_target_call_remains_excluded(tmp_path):
     source_path = TARGETS[0][0]
     module = source_path.removesuffix(".py").replace("/", ".")
     test_text = (
-        f"from {module} import target\\n"
-        "def test_direct_target_call():\\n"
-        "    target(1)\\n"
+        f"from {module} import target\n"
+        "def test_direct_target_call():\n"
+        "    target(1)\n"
     )
     (tmp_path / test_path).write_text(test_text, encoding="utf-8")
     _refresh_candidate_fingerprint(report, source_path, test_path, tmp_path)
