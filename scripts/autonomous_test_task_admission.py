@@ -233,6 +233,7 @@ def build_policy_admission(
         "durable_state_modified": False,
         "held_tasks_resumed": False,
         "execution_scope": "one_test_file_append_only",
+        "candidate_rejections": [],
     }
 
     # Existing approved work always takes precedence. This policy only fills an
@@ -299,20 +300,44 @@ def build_policy_admission(
     )
     validated = None
     selected_index = None
+    candidate_rejections: list[dict[str, str]] = []
+    requested_candidate_seen = candidate_task_id is None
     for index, candidate in enumerate(candidates):
-        if candidate_task_id is not None and (
-            not isinstance(candidate, dict) or candidate.get("id") != candidate_task_id
-        ):
+        candidate_id = (
+            candidate.get("id")
+            if isinstance(candidate, dict)
+            and isinstance(candidate.get("id"), str)
+            and TASK_ID.fullmatch(candidate["id"])
+            else "unknown"
+        )
+        if candidate_task_id is not None and candidate_id != candidate_task_id:
             continue
+        requested_candidate_seen = True
         # Invalid/stale candidates are skipped, never partially admitted.
         try:
             spec = _validate_candidate(candidate, repo_root)
-        except (OSError, UnicodeError, ValueError):
+        except (OSError, UnicodeError, ValueError) as exc:
+            reason = str(exc) if isinstance(exc, ValueError) else (
+                "candidate_file_unreadable" if isinstance(exc, OSError)
+                else "candidate_file_encoding_invalid"
+            )
+            candidate_rejections.append({"id": candidate_id, "reason": reason})
             continue
-        if spec["id"] in excluded:
-            continue
-        validated, selected_index = spec, index
-        break
+        if spec["id"] in registered:
+            reason = "candidate_already_in_catalog"
+        elif spec["id"] in completed:
+            reason = "candidate_already_completed_or_no_change_reviewed"
+        elif spec["id"] in recovery_tasks and spec["id"] not in reviewed_reentry_ids:
+            reason = "candidate_recovery_record_excluded"
+        elif spec["id"] in goal_registered_ids:
+            reason = "candidate_goal_autopilot_registered"
+        elif spec["id"] in queued_ids:
+            reason = "candidate_already_queued"
+        else:
+            validated, selected_index = spec, index
+            break
+        candidate_rejections.append({"id": spec["id"], "reason": reason})
+    result["candidate_rejections"] = candidate_rejections
     if validated is None or selected_index is None:
         result["reason"] = (
             "requested_candidate_not_found_or_invalid"
