@@ -132,6 +132,9 @@ def test_rejects_result_with_failure_code_not_matching_persisted_code(tmp_path):
 
 def test_persists_unclassified_failure_only_as_unknown_category_hold(tmp_path):
     durable, local, results, _, row = _fixture(tmp_path)
+    local.write_text(json.dumps({
+        "schema_version": 1, "tasks": {}, "checkpoint": None
+    }), encoding="utf-8")
     store = RecoveryStore(local)
     decision = store.record_failure("task-failed", "unknown")
     local_data = json.loads(local.read_text(encoding="utf-8"))
