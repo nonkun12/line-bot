@@ -587,5 +587,5 @@ def test_unallowlisted_failure_code_is_never_persisted(tmp_path):
     assert outcome["decision"]["action"] == "HOLD"
     record = RecoveryStore(path).task_status("task-bad-code")
     assert record["last_category"] == "invalid_evidence"
-    assert "last_failure_code" not in record
+    assert record["last_failure_code"] == "invalid_failure_code_evidence"
     assert "private raw detail" not in json.dumps(record)
