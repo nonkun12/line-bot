@@ -276,3 +276,24 @@ def test_missing_or_malformed_review_timestamp_remains_active_fail_closed():
     ]
 
     assert build_issue_drafts(_report(), issues, now=now) == []
+
+
+
+def test_review_issue_counts_separate_stale_from_active_backlog():
+    from datetime import datetime, timezone
+    from scripts.autonomous_task_issue_drafts import _review_issue_counts
+
+    now = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    issues = [
+        {
+            **_open_review_issue("review-coverage-gap-0000000001"),
+            "updated_at": "2026-11-01T00:00:00Z",
+        },
+        {
+            **_open_review_issue("review-coverage-gap-0000000002"),
+            "updated_at": "2026-12-10T00:00:00Z",
+        },
+        _open_review_issue("review-coverage-gap-0000000003"),
+    ]
+
+    assert _review_issue_counts(issues, now=now) == (2, 1)
