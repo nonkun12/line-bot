@@ -232,3 +232,14 @@ def test_validate_entry_rejects_blank_related_items():
 
     with pytest.raises(ValueError, match="related must contain at least two non-empty strings"):
         builder.validate_entry(entry)
+
+
+def test_builder_rejects_batch_size_below_minimum(monkeypatch):
+    builder = _load_builder()
+    monkeypatch.setattr("sys.argv", ["builder", "--batch-size", "0"])
+    try:
+        builder.main()
+    except SystemExit as exc:
+        assert exc.code == 2
+    else:
+        raise AssertionError("batch sizes below 1 must be rejected")
