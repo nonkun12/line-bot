@@ -286,7 +286,7 @@ def test_local_model_failures_are_classified_for_retry_or_fail_closed_hold(
     })
 
     assert outcome["recorded"] is True
-    assert outcome["decision"]["failure_code"] == expected_code
+    assert RecoveryStore(path).task_status("task-local-model")["last_failure_code"] == expected_code
     if expected_code in {"provider_network_transient", "provider_service_unavailable"}:
         assert outcome["decision"]["action"] == "RETRY"
     else:
