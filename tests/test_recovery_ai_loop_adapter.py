@@ -238,7 +238,7 @@ def test_preflight_blocked_does_not_increment_recovery_failure_streak(tmp_path, 
     assert store.task_status("task-a") == before
 
 
-def test_unclassified_runtime_failure_is_recorded_for_one_bounded_retry(tmp_path):
+def test_unclassified_runtime_failure_is_held_without_repair_authorization(tmp_path):
     path = tmp_path / "recovery.json"
     outcome = record_loop_outcome(path, {
         "task_id": "task-unknown",
@@ -248,11 +248,50 @@ def test_unclassified_runtime_failure_is_recorded_for_one_bounded_retry(tmp_path
     })
 
     assert outcome["recorded"] is True
-    assert outcome["decision"]["action"] == "REPAIR_ONCE"
+    assert outcome["decision"]["action"] == "HOLD"
+    assert outcome["decision"]["requires_human"] is True
     assert outcome["decision"]["consecutive_failures"] == 1
     record = RecoveryStore(path).task_status("task-unknown")
     assert record["last_category"] == "unknown"
+    assert record["held"] is True
     assert "task_runtime_failed" not in json.dumps(record)
+
+
+@pytest.mark.parametrize(
+    "failure_reason,expected_code",
+    [
+        (
+            "append_only_test_retry_failed:LocalModelError:local_model_error=local_model_request_TimeoutError",
+            "provider_network_transient",
+        ),
+        (
+            "append_only_test_retry_failed:LocalModelError:local_model_error=local_model_http_503",
+            "provider_service_unavailable",
+        ),
+        (
+            "append_only_test_retry_failed:LocalModelError:local_model_response_content_missing",
+            "provider_local_model_error",
+        ),
+    ],
+)
+def test_local_model_failures_are_classified_for_retry_or_fail_closed_hold(
+    tmp_path, failure_reason, expected_code
+):
+    path = tmp_path / "recovery.json"
+    outcome = record_loop_outcome(path, {
+        "task_id": "task-local-model",
+        "status": "FAIL",
+        "exit_code": 1,
+        "failure_reason": failure_reason,
+    })
+
+    assert outcome["recorded"] is True
+    assert outcome["decision"]["failure_code"] == expected_code
+    if expected_code in {"provider_network_transient", "provider_service_unavailable"}:
+        assert outcome["decision"]["action"] == "RETRY"
+    else:
+        assert outcome["decision"]["action"] == "HOLD"
+        assert outcome["decision"]["requires_human"] is True
 
 
 def test_real_task_failure_still_increments_recovery_failure_streak(tmp_path):
