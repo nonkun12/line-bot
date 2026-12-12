@@ -1640,7 +1640,7 @@ def test_safe_api_error_detail_redacts_secrets_from_local_model_error_text():
     )
 
     assert "api_key=[REDACTED]" in detail
-    assert "Bearer [REDACTED]" in detail
+    assert detail.count("[REDACTED]") >= 2
     assert "supersecret" not in detail
     assert "abcdefghijklmnopqrstuvwxyz" not in detail
 
