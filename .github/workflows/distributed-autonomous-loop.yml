@@ -176,6 +176,8 @@ jobs:
       TRIGGER_MODE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.mode || 'normal' }}
       # Keep the 30-minute execution lane lean; discovery is opt-in for manual dispatches.
       TASK_DISCOVERY_ENABLED: ${{ github.event_name == 'issue_comment' || (github.event_name == 'workflow_dispatch' && inputs.enable_task_discovery) }}
+      # Scheduled cycles run read-only candidate analysis; issue drafting stays manual-only.
+      WORK_FINDER_ENABLED: ${{ github.event_name == 'schedule' || github.event_name == 'issue_comment' || (github.event_name == 'workflow_dispatch' && inputs.enable_task_discovery) }}
       INCIDENT_CATEGORY: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.incident_category || '' }}
       INCIDENT_DETAIL: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.incident_detail || '' }}
       INCIDENT_JOB_ID: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.incident_job_id || '' }}
@@ -486,7 +488,7 @@ jobs:
           echo "Runtime queue task count: $count" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Load all existing issues for candidate deduplication
-        if: success() && env.TRIGGER_MODE == 'normal' && env.TASK_DISCOVERY_ENABLED == 'true'
+        if: success() && env.TRIGGER_MODE == 'normal' && env.WORK_FINDER_ENABLED == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -562,7 +564,7 @@ jobs:
           echo "TASK_PROPOSALS_PATH=/tmp/autonomous-loop-task-proposals.json" >> "$GITHUB_ENV"
 
       - name: Analyze catalog exhaustion without changing execution state (Work Finder AI)
-        if: success() && env.TRIGGER_MODE == 'normal' && env.TASK_DISCOVERY_ENABLED == 'true'
+        if: success() && env.TRIGGER_MODE == 'normal' && env.WORK_FINDER_ENABLED == 'true'
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -584,7 +586,7 @@ jobs:
           fi
 
       - name: Provision and verify network-isolated test sandbox
-        if: success() && env.TRIGGER_MODE == 'normal' && (steps.runtime_queue.outputs.has_tasks == 'true' || env.TASK_DISCOVERY_ENABLED == 'true')
+        if: success() && env.TRIGGER_MODE == 'normal' && (steps.runtime_queue.outputs.has_tasks == 'true' || env.WORK_FINDER_ENABLED == 'true')
         run: |
           set -euo pipefail
           if ! command -v prlimit >/dev/null 2>&1 || ! command -v sudo >/dev/null 2>&1; then

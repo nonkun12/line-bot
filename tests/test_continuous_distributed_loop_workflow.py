@@ -183,20 +183,29 @@ def test_scheduled_loop_keeps_task_discovery_out_of_the_execution_lane():
     assert "TASK_DISCOVERY_ENABLED:" in source
     assert "inputs.enable_task_discovery" in source
 
-    discovery_steps = (
+    # Scheduled cycles may gather deduplication context and run the read-only
+    # analyzer, but must not publish proposals or create issues.
+    scheduled_analysis_steps = (
         "Load all existing issues for candidate deduplication",
+        "Analyze catalog exhaustion without changing execution state (Work Finder AI)",
+    )
+    for name in scheduled_analysis_steps:
+        block = source.split(f"      - name: {name}", 1)[1].split("      - name:", 1)[0]
+        assert "env.WORK_FINDER_ENABLED == 'true'" in block
+
+    issue_mutation_steps = (
         "Publish read-only task review backlog digest",
         "Generate review-only task proposals when catalog is exhausted",
-        "Analyze catalog exhaustion without changing execution state (Work Finder AI)",
         "Create bounded review-only task issues from analyzer findings",
     )
-    for name in discovery_steps:
+    for name in issue_mutation_steps:
         block = source.split(f"      - name: {name}", 1)[1].split("      - name:", 1)[0]
         assert "env.TASK_DISCOVERY_ENABLED == 'true'" in block
 
+    assert "WORK_FINDER_ENABLED:" in source
     sandbox = source.split("      - name: Provision and verify network-isolated test sandbox", 1)[1].split("      - name:", 1)[0]
     assert "steps.runtime_queue.outputs.has_tasks == 'true'" in sandbox
-    assert "env.TASK_DISCOVERY_ENABLED == 'true'" in sandbox
+    assert "env.WORK_FINDER_ENABLED == 'true'" in sandbox
 
     assert "      - name: Run one bounded autonomous task" in source
     scheduler = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "distributed-loop-v3-30m-scheduler.yml").read_text(encoding="utf-8")
