@@ -782,7 +782,40 @@ Generate one new, non-duplicate boundary test now. Do not repeat NO_CHANGE.
             # Preserve the independent-evidence gate after the single retry.
             return {"no_change": True, "source": "append_only_review_task"}, ""
     if not generated or (chr(96) * 3) in generated or len(generated) > 1400:
-        return None, "append_only_test_output_invalid"
+        # Local models can occasionally return an empty, fenced, or oversized
+        # response even when the task is bounded. Retry once with a stricter
+        # source-only instruction, then keep the same AST/safety validation.
+        retry_system = system + """
+The previous response did not satisfy the source-only output contract.
+Return exactly one concise pytest function (under 1400 characters), with no
+Markdown fences, prose, imports, decorators, helpers, or module-level code.
+Do not return NO_CHANGE; write a distinct deterministic boundary test.
+"""
+        retry_prompt = prompt + """
+\nThe previous response was rejected because it was empty, fenced, or too long.
+Return only one concise pytest function under 1400 characters.
+"""
+        try:
+            generated = ask_text(
+                client, retry_system, retry_prompt,
+                max_tokens=MAX_APPEND_ONLY_RESPONSE_TOKENS,
+            ).strip()
+        except Exception as exc:
+            detail = _safe_api_error_detail(exc)
+            model = re.sub(r"[^A-Za-z0-9_./-]", "", getattr(client, "model", MODEL))[:100] or "unknown"
+            protocol = re.sub(r"[^A-Za-z0-9_.-]", "", getattr(client, "protocol", "unknown"))[:40] or "unknown"
+            suffix = f":{detail}" if detail else ""
+            return None, (
+                f"append_only_test_output_retry_failed:{type(exc).__name__}:"
+                f"model={model}:local_protocol={protocol}{suffix}"
+            )
+        if not generated or (chr(96) * 3) in generated or len(generated) > 1400:
+            reason = (
+                "empty" if not generated
+                else "markdown_fence" if (chr(96) * 3) in generated
+                else "too_long"
+            )
+            return None, f"append_only_test_output_invalid_after_retry:{reason}"
     try:
         tree = ast.parse(generated, filename=chosen)
     except SyntaxError:

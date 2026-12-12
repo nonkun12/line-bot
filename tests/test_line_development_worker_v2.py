@@ -1222,6 +1222,35 @@ def test_append_only_test_plan_constructs_eof_patch_without_rewriting_existing_t
     assert target.read_text(encoding="utf-8") == original
 
 
+
+def test_append_only_test_plan_retries_invalid_model_output_once(monkeypatch, tmp_path):
+    target = tmp_path / "tests" / "test_sample.py"
+    target.parent.mkdir()
+    original = "def test_existing_contract():\n    assert True\n"
+    target.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(worker, "ROOT", tmp_path)
+    generated = (
+        "def test_blank_ticker_is_rejected():\n"
+        "    assert normalize('   ') == ''\n"
+    )
+    client = FakeClient(["\x60\x60\x60python\npass\n\x60\x60\x60", generated])
+
+    plan, error = worker.build_append_only_test_plan(
+        client,
+        "Add one boundary regression for a blank ticker",
+        "tests/test_sample.py",
+        original,
+    )
+
+    assert error == ""
+    assert plan is not None
+    assert plan["source"] == "append_only_review_task"
+    assert "def test_blank_ticker_is_rejected():" in plan["changes"][0]["new"]
+    assert client.chat.completions.responses == []
+    assert target.read_text(encoding="utf-8") == original
+
+
+
 def test_append_only_test_plan_retries_unsupported_no_change_once(monkeypatch, tmp_path):
     target = tmp_path / "tests" / "test_sample.py"
     target.parent.mkdir()
