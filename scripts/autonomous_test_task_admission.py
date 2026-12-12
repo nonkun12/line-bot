@@ -308,9 +308,11 @@ def build_policy_admission(
         "goal_autopilot_registered": goal_registered_ids,
     }
     for index, candidate in enumerate(candidates):
+        raw_candidate_id = candidate.get("id") if isinstance(candidate, dict) else None
         candidate_id = (
-            candidate.get("id") if isinstance(candidate, dict)
-            and isinstance(candidate.get("id"), str) else f"candidate-index-{index}"
+            raw_candidate_id
+            if isinstance(raw_candidate_id, str) and TASK_ID.fullmatch(raw_candidate_id)
+            else "unknown"
         )
         if candidate_task_id is not None and candidate_id != candidate_task_id:
             continue
