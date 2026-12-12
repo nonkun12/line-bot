@@ -33,7 +33,7 @@ def fixture(index: int) -> str:
         f"detail=deterministic-redacted-output fixture={index}"
         for n in range(LINES_PER_OBSERVATION)
     )
-    lines.extend(("CREDENTIALS=OMITTED", "TOKENS=OMITTED", "SECRETS=OMITTED"))
+    lines.append("DETAIL=synthetic diagnostic payload")
     return "\n".join(lines) + "\n"
 
 
