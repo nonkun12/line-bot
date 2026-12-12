@@ -431,6 +431,31 @@ jobs:
             --state /tmp/autonomous-loop-state.json \
             --history /tmp/line-bot-self-improvement.jsonl
 
+      - name: Generate self-improvement review candidates (read-only)
+        if: success() && env.TRIGGER_MODE == 'normal' && env.TASK_DISCOVERY_ENABLED == 'true'
+        run: |
+          set -euo pipefail
+          output=/tmp/self-improvement-review-candidates.json
+          if PYTHONPATH=. python scripts/self_improvement_candidate_adapter.py \
+            --state /tmp/autonomous-loop-state.json \
+            --output "$output"; then
+            count="$(python -c 'import json,sys; print(len(json.load(open(sys.argv[1], encoding="utf-8"))))' "$output")"
+            {
+              echo "## Self-improvement review candidates"
+              echo
+              echo "- Candidate count: $count"
+              echo "- Human review required: yes"
+              echo "- Execution / queue admission: not authorized"
+              echo "- Catalog / durable state mutation: none"
+              cat "$output"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            rc=$?
+            printf '{"schema_version":1,"status":"BLOCKED","reason":"history_validation_failed","candidate_count":0,"execution_authorized":false}\\n' > "$output"
+            echo "::warning::Self-improvement candidate generation blocked (exit=$rc); no candidates were admitted."
+            echo "Self-improvement review candidates: BLOCKED; no queue/catalog/state changes." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Prepare bounded runtime task refill
         if: success() && env.TRIGGER_MODE == 'normal'
         env:
@@ -1170,6 +1195,7 @@ jobs:
             /tmp/rea-preflight-evaluations.jsonl
             /tmp/rea-hold-diagnostics.json
             /tmp/orca-loop-observation.json
+            /tmp/self-improvement-review-candidates.json
           if-no-files-found: warn
           retention-days: 30
 
