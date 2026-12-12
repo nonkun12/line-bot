@@ -96,3 +96,18 @@ def test_rejects_existing_recovery_state_even_when_not_held():
 def test_fails_closed_on_malformed_durable_state():
     with pytest.raises(ValueError, match="Recovery AI state"):
         register(durable={"completed": [], "recovery_ai": {"schema_version": 1, "tasks": []}})
+
+
+@pytest.mark.parametrize("bad_name", [[], {}, None, 1])
+def test_rejects_non_string_candidate_label_names(bad_name):
+    candidate = issue()
+    candidate["labels"].append({"name": bad_name})
+    with pytest.raises(ValueError, match="labels are invalid"):
+        register(candidate=candidate)
+
+
+def test_rejects_candidate_label_without_name():
+    candidate = issue()
+    candidate["labels"].append({})
+    with pytest.raises(ValueError, match="labels are invalid"):
+        register(candidate=candidate)
