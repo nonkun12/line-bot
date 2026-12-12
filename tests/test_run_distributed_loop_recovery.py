@@ -218,8 +218,12 @@ def test_failed_loop_dispatches_recovery_only_after_uploading_exact_evidence():
     dispatch = workflow.index("      - name: Dispatch bounded Recovery AI for failed Loop")
     assert dispatch > upload
     dispatch_block = workflow[dispatch:]
-    assert "steps.run_task.conclusion == 'failure'" in dispatch_block
+    assert "steps.run_task.conclusion == 'failure'" not in dispatch_block
     assert "steps.upload_durable_evidence.outcome == 'success'" in dispatch_block
+    assert "RECOVERY_DISPATCH=SKIPPED" in dispatch_block
+    assert 'row.get("status") != "FAIL"' in dispatch_block
+    assert 'record.get("last_decision_action") != "REPAIR_ONCE"' in dispatch_block
+    assert "source_sha_mismatch" in dispatch_block
     assert "gh workflow run distributed-loop-auto-recovery.yml" in dispatch_block
     assert 'source_run_id="$SOURCE_RUN_ID"' in dispatch_block
     assert 'source_sha="$SOURCE_SHA"' in dispatch_block
