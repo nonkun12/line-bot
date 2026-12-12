@@ -157,7 +157,7 @@
   "recovery_ai": {
     "checkpoint": null,
     "schema_version": 1,
-    "state_updated_at": "2026-12-12T10:15:06.653208+00:00",
+    "state_updated_at": "2026-12-12T15:08:00.390658+00:00",
     "tasks": {
       "ai-speaker-empty-transcript-no-brain-call": {
         "consecutive_failures": 0,
@@ -1055,6 +1055,22 @@
         "last_fingerprint": "2b5104f2eef6f08c6d68ca8b9123a1c12174d8ab4f2a0f1506e36fae70602330",
         "same_fingerprint_attempts": 1,
         "updated_at": "2026-11-01T22:56:53.616618+00:00"
+      },
+      "review-coverage-gap-5941488e32": {
+        "consecutive_failures": 1,
+        "fingerprints": [
+          "c7d6d5f5c803686d7bf1165c7a4afd68887070ace3cf32126cf47c222c645f98"
+        ],
+        "held": true,
+        "hold_category": "invalid_task",
+        "hold_reason": "non_repairable_failure",
+        "last_category": "invalid_task",
+        "last_decision_action": "HOLD",
+        "last_decision_reason": "non_repairable_failure",
+        "last_failure_code": "invalid_task",
+        "last_fingerprint": "c7d6d5f5c803686d7bf1165c7a4afd68887070ace3cf32126cf47c222c645f98",
+        "same_fingerprint_attempts": 1,
+        "updated_at": "2026-12-12T15:07:55.515454+00:00"
       },
       "review-coverage-gap-703fa3c06b": {
         "consecutive_failures": 2,
