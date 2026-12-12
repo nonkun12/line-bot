@@ -146,6 +146,7 @@ def build_proposals(
     invalid_spec_count = 0
     excluded_task_count = 0
     invalid_issue_number_count = 0
+    approval_state_conflict_count = 0
     max_tasks = queue.get("max_tasks_per_run", 4)
     if type(max_tasks) is not int or not 1 <= max_tasks <= 4:
         raise ValueError("invalid runtime task limit")
@@ -180,6 +181,7 @@ def build_proposals(
         # Fail closed on contradictory metadata: a human execution label must
         # never override an issue body that explicitly says it is review-only.
         if approved and explicitly_review_only:
+            approval_state_conflict_count += 1
             excluded_task_count += 1
             continue
         spec = _spec(issue.get("body", ""))
@@ -254,6 +256,7 @@ def build_proposals(
         "proposal_count": len(proposals),
         "proposals": proposals,
         "rejected_approved_count": len(rejected_approved_tasks),
+        "approval_state_conflict_count": approval_state_conflict_count,
         "rejected_approved_tasks": rejected_approved_tasks,
         "diagnostics": {
             "labeled_open_issue_count": labeled_open_issue_count,
@@ -298,6 +301,7 @@ def main() -> int:
         k: result[k] for k in (
             "status", "approved_count", "proposal_count",
             "rejected_approved_count", "rejected_approved_tasks",
+            "approval_state_conflict_count",
             "diagnostics", "reason"
         )
     }, sort_keys=True))
