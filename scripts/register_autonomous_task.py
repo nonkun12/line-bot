@@ -13,7 +13,7 @@ from typing import Any
 
 SPEC_MARKER = "<!-- autonomous-task-spec -->"
 TASK_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{2,99}$")
-TEST_PATH = re.compile(r"^tests/test_[A-Za-z0-9_]+\.py$")
+TEST_PATH = re.compile(r"^tests/test_[A-Za-z0-9_]+\\.py$")
 
 
 def _read_json(path: Path) -> Any:
@@ -30,9 +30,12 @@ def parse_candidate_issue(issue: dict[str, Any], confirmation: str) -> dict[str,
     if issue.get("state") != "open":
         raise ValueError("candidate issue must be open")
     labels = issue.get("labels")
-    if not isinstance(labels, list) or not all(isinstance(x, dict) for x in labels):
+    if (
+        not isinstance(labels, list)
+        or not all(isinstance(label, dict) and isinstance(label.get("name"), str) for label in labels)
+    ):
         raise ValueError("candidate issue labels are invalid")
-    names = {x.get("name") for x in labels}
+    names = {label["name"] for label in labels}
     if "autonomous-task-candidate" not in names or "autonomous-task-approved" in names:
         raise ValueError("issue must be candidate-only; approval is a separate action")
 
@@ -125,7 +128,7 @@ def main() -> int:
         state = _read_json(args.state)
         queue = _read_json(args.queue)
         updated = register_candidate(issue, catalog, state, queue, args.confirm_issue)
-        args.catalog.write_text(json.dumps(updated, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        args.catalog.write_text(json.dumps(updated, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
     except (ValueError, OSError) as exc:
         print("TASK_REGISTRATION_BLOCKED: " + str(exc))
         return 2
