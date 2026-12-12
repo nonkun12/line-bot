@@ -85,3 +85,23 @@ def test_candidate_adapter_uses_failure_code_category_without_raw_diagnostics():
     assert "/secret" not in serialized
     assert "hidden" not in serialized
     assert "execution_authorized" not in serialized
+
+
+
+def test_candidate_adapter_marks_every_candidate_review_only_and_non_executable():
+    rows = candidates_from_history(sanitize_records([
+        {"kind": "failure", "task_id": "task-review-only", "detail": "ignored"},
+    ]))
+    assert rows
+    assert all(row["status"] == "REVIEW_REQUIRED" for row in rows)
+    assert all(row["requires_human_review"] is True for row in rows)
+    assert all(row["execution_authorized"] is False for row in rows)
+    assert all(row["queue_admission"] == "not_authorized" for row in rows)
+
+
+def test_candidate_adapter_rejects_oversized_state_before_output(tmp_path):
+    state = tmp_path / "state.json"
+    state.write_text(" " * 2_000_001, encoding="utf-8")
+    output = tmp_path / "review-candidates.json"
+    assert main(["--state", str(state), "--output", str(output)]) == 2
+    assert not output.exists()
