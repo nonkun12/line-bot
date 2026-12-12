@@ -128,7 +128,7 @@ def main() -> int:
         state = _read_json(args.state)
         queue = _read_json(args.queue)
         updated = register_candidate(issue, catalog, state, queue, args.confirm_issue)
-        args.catalog.write_text(json.dumps(updated, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+        args.catalog.write_text(json.dumps(updated, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     except (ValueError, OSError) as exc:
         print("TASK_REGISTRATION_BLOCKED: " + str(exc))
         return 2
