@@ -161,9 +161,9 @@ def test_status_uses_exact_scheduler_and_child_artifacts_to_report_hold(monkeypa
             },
         }
         return {
-            "minimal-autonomous-loop.jsonl": json.dumps(row) + "\\n",
+            "minimal-autonomous-loop.jsonl": json.dumps(row) + "\n",
             "distributed-final-report.txt": (
-                "- REA独立検証: NOT_RUN (candidate_not_published)\\n"
+                "- REA独立検証: NOT_RUN (candidate_not_published)\n"
             ),
         }
 
