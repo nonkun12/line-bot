@@ -1,4 +1,4 @@
-"""Deterministic, read-only status reply for explicit Control Tower LINE commands."""
+"""Deterministic, read-only GitHub Loop status for the Control Tower."""
 from __future__ import annotations
 
 import os
@@ -14,6 +14,11 @@ _STATUS_COMMANDS = {
     "分散loop 状況確認",
     "分散ループ 状況確認",
 }
+_WORKFLOWS = (
+    ("30分Scheduler", "distributed-loop-v3-30m-scheduler.yml"),
+    ("開発Loop", "distributed-autonomous-loop.yml"),
+    ("Recovery AI", "distributed-loop-auto-recovery.yml"),
+)
 
 
 def is_control_tower_status_command(message: str) -> bool:
@@ -27,57 +32,58 @@ def build_control_tower_status_reply(
     *,
     get_json: Callable[..., Any] | None = None,
 ) -> str:
-    """Report evidence from GitHub Actions; never infer task counts or success."""
+    """Report independent latest workflow observations; never infer task PASS."""
     repository = str(repository or "").strip()
     if not repository or "/" not in repository:
         return _unavailable("GitHubリポジトリ設定が不正です")
 
     getter = get_json or _get_json
-    url = f"https://api.github.com/repos/{repository}/actions/workflows/distributed-autonomous-loop.yml/runs?per_page=1"
-    try:
-        payload = getter(url, token=token)
-        runs = payload.get("workflow_runs", []) if isinstance(payload, dict) else []
-        run = runs[0] if runs and isinstance(runs[0], dict) else None
-    except Exception:
-        run = None
-
     lines = [
-        "【統括AI 状況確認】",
+        "【GitHub Loop Control Tower】",
         f"対象リポジトリ: {repository}",
     ]
-    if run is None:
-        lines.extend([
-            "分散Loop: 最新実行結果を取得できません（成功とは判定しません）",
-            "Task ID／キュー件数: 未取得",
-        ])
-    else:
+    for label, workflow in _WORKFLOWS:
+        url = (
+            f"https://api.github.com/repos/{repository}/actions/workflows/"
+            f"{workflow}/runs?per_page=1"
+        )
+        try:
+            payload = getter(url, token=token)
+            runs = payload.get("workflow_runs", []) if isinstance(payload, dict) else []
+            run = runs[0] if runs and isinstance(runs[0], dict) else None
+        except Exception:
+            run = None
+
+        if run is None:
+            lines.append(f"{label}: UNKNOWN（最新実行を取得できません）")
+            continue
+
         status = str(run.get("status") or "unknown").lower()
         conclusion = str(run.get("conclusion") or "").lower()
         if status != "completed":
-            state = f"実行中（{status}）"
+            state = f"RUNNING（{status}）"
         elif conclusion == "success":
-            state = "Workflow完了（タスクPASSは未確認）"
+            state = "WORKFLOW_SUCCESS（タスクPASSは未確認）"
         elif conclusion:
-            state = f"失敗または未合格（{conclusion}）"
+            state = f"FAIL（{conclusion}）"
         else:
-            state = "完了状態を確認できません"
+            state = "UNKNOWN（完了判定なし）"
+
         lines.extend([
-            f"分散Loop: {state}",
-            f"最新Run: #{run.get('run_number', '不明')} / {run.get('name') or '名称未取得'}",
-            f"開始: {run.get('created_at') or '未取得'}",
-            f"実行イベント: {run.get('event') or '未取得'}",
-            f"起動時SHA: {str(run.get('head_sha') or '未取得')[:12]}",
-            f"Run URL: {run.get('html_url') or '未取得'}",
-            "注意: Workflow完了はタスクPASSの証拠ではありません。実行ログのPASS／NOT_RUNを確認してください。",
-            "Task ID／キュー件数: Run概要からは未取得（推測しません）",
-            ])
+            f"{label}: {state}",
+            f"  Run: #{run.get('run_number', '不明')} / ID={run.get('id', '不明')}",
+            f"  開始: {run.get('created_at') or '未取得'}",
+            f"  SHA: {str(run.get('head_sha') or '未取得')[:12]}",
+            f"  URL: {run.get('html_url') or '未取得'}",
+        ])
 
     patch_setting = os.environ.get("AUTO_APPLY_PATCH", "false").strip().lower()
     deploy_setting = os.environ.get("AUTO_DEPLOY", "false").strip().lower()
     lines.extend([
+        "REA／タスク単位のPASS: この概要APIだけでは未確認",
         f"自動パッチ適用: {'有効' if patch_setting in {'1', 'true', 'yes', 'on'} else '無効'}",
         f"自動デプロイ: {'有効' if deploy_setting in {'1', 'true', 'yes', 'on'} else '無効'}",
-        "判定: この報告は読み取り専用。マージ／デプロイは実行しません。",
+        "判定: 読み取り専用。実行・承認・HOLD解除・マージ・デプロイは行いません。",
     ])
     return "\n".join(lines)
 
@@ -96,7 +102,7 @@ def _get_json(url: str, *, token: str = "") -> Any:
 
 def _unavailable(reason: str) -> str:
     return (
-        "【統括AI 状況確認】\n"
+        "【GitHub Loop Control Tower】\n"
         f"状態取得不可: {reason}\n"
-        "成功・正常とは判定しません。マージ／デプロイは実行しません。"
+        "成功・正常とは判定しません。実行・マージ・デプロイは行いません。"
     )
