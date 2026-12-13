@@ -2162,13 +2162,18 @@ def test_unwraps_only_single_complete_python_fence_with_test_function():
     assert worker._unwrap_single_test_code_fence(
         "```\n" + source + "\n```"
     ) == source
+    commented = "# harmless note\n" + source
+    assert worker._unwrap_single_test_code_fence(
+        "```python\n" + commented + "\n```"
+    ) == commented
+    invalid_fenced_pass = "```python\npass\n```"
+    assert worker._unwrap_single_test_code_fence(invalid_fenced_pass) == invalid_fenced_pass
 
 
 def test_does_not_unwrap_fenced_prose_or_multiple_or_incomplete_fences():
     source = "def test_generated_boundary():\n    assert True"
     invalid = [
         "Explanation\n```python\n" + source + "\n```",
-        "```python\n# explanation\n" + source + "\n```",
         "```python\n" + source + "\n```\n```python\n" + source + "\n```",
         "```python\n" + source,
         "```python\nimport os\n" + source + "\n```",
