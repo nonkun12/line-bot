@@ -64,7 +64,7 @@ def create_model_client_from_env():
     """Select one explicit provider; Groq is allowlisted for Mac and hosted Loop v3."""
     provider = os.environ.get("RSI_MODEL_PROVIDER", "").strip().lower()
     source = os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower()
-    if provider == "ollama" and source in {"mac-local", "distributed-loop"}:
+    if provider in {"ollama", "opencode-ollama"} and source in {"mac-local", "distributed-loop"}:
         base_url = os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434").strip()
         model = os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0").strip()
         protocol = os.environ.get("RSI_LOCAL_MODEL_PROTOCOL", "ollama").strip().lower()
@@ -74,14 +74,15 @@ def create_model_client_from_env():
             or protocol != "ollama"
         ):
             raise LocalModelError("local_task_model_configuration_not_allowed")
-        # Preserve the task-model selection above while applying the validated
-        # timeout configured for the local client. Direct construction without
-        # this argument silently falls back to 60s and ignores the workflow's
-        # RSI_LOCAL_MODEL_TIMEOUT setting.
         try:
-            timeout = float(os.environ.get("RSI_LOCAL_MODEL_TIMEOUT", "60"))
+            timeout = float(os.environ.get("RSI_LOCAL_MODEL_TIMEOUT", "120"))
         except ValueError:
             raise LocalModelError("local_model_timeout_invalid") from None
+        if provider == "opencode-ollama":
+            if source != "distributed-loop" or os.environ.get("OPENCODE_LOCAL_INFERENCE_VERIFIED", "").casefold() != "true":
+                raise LocalModelError("opencode_local_inference_not_verified")
+            from core.opencode_local_model_client import create_opencode_local_model_client_from_env
+            return create_opencode_local_model_client_from_env()
         return LocalModelClient(base_url, model, protocol, timeout=timeout)
     if provider == "openrouter":
         return create_openrouter_model_client_from_env()
