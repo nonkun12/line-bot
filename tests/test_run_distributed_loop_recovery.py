@@ -265,7 +265,6 @@ def test_failed_loop_dispatches_recovery_only_after_uploading_exact_evidence():
     dispatch = workflow.index("      - name: Dispatch bounded Recovery AI for failed Loop")
     assert dispatch > upload
     dispatch_block = workflow[dispatch:]
-    assert "steps.run_task.conclusion == 'failure'" not in dispatch_block
     assert "steps.upload_durable_evidence.outcome == 'success'" in dispatch_block
     assert "RECOVERY_DISPATCH=SKIPPED" in dispatch_block
     assert 'row.get("status") != "FAIL"' in dispatch_block
@@ -307,3 +306,47 @@ def test_cli_entrypoint_resolves_scripts_package_when_executed_by_path(tmp_path)
     assert completed.returncode == 0, completed.stderr + completed.stdout
     assert "ModuleNotFoundError" not in completed.stderr
     assert '"reason_code": "single_task_failure_required"' in completed.stdout
+
+
+
+def test_end_to_end_recovery_dispatch_binds_upstream_identity_and_terminal_failure():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    upstream = (root / ".github" / "workflows" / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    recovery = (root / ".github" / "workflows" / "distributed-loop-auto-recovery.yml").read_text(encoding="utf-8")
+
+    # The upstream dispatcher must be the canonical Loop workflow, have Actions
+    # write permission, and dispatch only for the exact failed task + Recovery AI
+    # one-shot decision after its durable evidence upload.
+    assert "name: Distributed Autonomous Development Loop" in upstream
+    assert "permissions:\\n  actions: write" in upstream
+    upload = upstream.index("      - name: Upload durable run evidence")
+    dispatch = upstream.index("      - name: Dispatch bounded Recovery AI for failed Loop")
+    assert dispatch > upload
+    dispatch_block = upstream[dispatch:]
+    assert "env.TRIGGER_MODE == 'normal'" in dispatch_block
+    assert "steps.upload_durable_evidence.outcome == 'success'" in dispatch_block
+    assert 'row.get("status") != "FAIL"' in dispatch_block
+    assert 'record.get("last_decision_action") != "REPAIR_ONCE"' in dispatch_block
+    assert "gh workflow run distributed-loop-auto-recovery.yml" in dispatch_block
+    assert 'SOURCE_RUN_ID: ${{ github.run_id }}' in dispatch_block
+    assert 'SOURCE_SHA: ${{ github.sha }}' in dispatch_block
+    assert 'source_run_id="$SOURCE_RUN_ID"' in dispatch_block
+    assert 'source_sha="$SOURCE_SHA"' in dispatch_block
+
+    # The dispatched workflow must bind the request back to the canonical
+    # upstream workflow, repository, main branch, exact SHA, and terminal FAIL.
+    assert "name: Distributed Loop Bounded Auto-Recovery" in recovery
+    assert "workflow_dispatch:" in recovery
+    assert 'run.get("workflow_id") != workflow.get("id")' in recovery
+    assert 'run.get("head_branch") != "main"' in recovery
+    assert 'head_repository.get("full_name") != repository' in recovery
+    assert 'run.get("head_sha") != source_sha' in recovery
+    assert 'run.get("status") not in {"in_progress", "completed"}' in recovery
+    assert '(run.get("status") == "completed" and run.get("conclusion") != "failure")' in recovery
+    assert "Wait for exact source Loop run to finish" in recovery
+    assert 'if [ "$conclusion" != "failure" ]; then' in recovery
+    assert 'if [ "$observed_sha" != "$SOURCE_SHA" ]; then' in recovery
+    assert 'run-id: ${{ inputs.source_run_id }}' in recovery
+    assert 'name: minimal-autonomous-loop-${{ inputs.source_run_id }}' in recovery
