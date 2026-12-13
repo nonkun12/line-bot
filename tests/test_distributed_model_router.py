@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.distributed_model_router import DistributedModelRouter, ModelRouteError
+from core.iphone_model_client import IPhoneModelError
 
 
 class FakeClient:
@@ -10,16 +11,17 @@ class FakeClient:
         self.model = model
         self.content = content
         self.calls = []
+        self.error = None
 
         def create(**kwargs):
             self.calls.append(kwargs)
+            if self.error:
+                raise self.error
             return SimpleNamespace(
                 choices=[SimpleNamespace(message=SimpleNamespace(content=self.content))]
             )
 
-        self.chat = SimpleNamespace(
-            completions=SimpleNamespace(create=create)
-        )
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
 
 
 def test_small_independent_tasks_route_to_iphone():
@@ -52,7 +54,7 @@ def test_code_and_final_decision_route_to_mac():
     assert iphone.calls == []
 
 
-def test_iphone_unavailable_fails_closed_without_mac_fallback():
+def test_strict_iphone_route_fails_closed_without_mac_fallback():
     mac = FakeClient("qwen3:14b", "mac")
     router = DistributedModelRouter(mac_client=mac)
 
@@ -63,6 +65,48 @@ def test_iphone_unavailable_fails_closed_without_mac_fallback():
         )
 
     assert mac.calls == []
+
+
+def test_optional_iphone_task_is_skipped_when_not_connected():
+    mac = FakeClient("qwen3:14b", "mac")
+    router = DistributedModelRouter(mac_client=mac)
+
+    result = router.complete_optional(
+        task_kind="summarize",
+        messages=[{"role": "user", "content": "summarize"}],
+    )
+
+    assert result is None
+    assert mac.calls == []
+
+
+def test_optional_iphone_transport_error_is_skipped_without_mac_fallback():
+    mac = FakeClient("qwen3:14b", "mac")
+    iphone = FakeClient("qwen3-4b", "iphone")
+    iphone.error = IPhoneModelError("iphone_model_request_timeout")
+    router = DistributedModelRouter(mac_client=mac, iphone_client=iphone)
+
+    result = router.complete_optional(
+        task_kind="extract_facts",
+        messages=[{"role": "user", "content": "extract"}],
+    )
+
+    assert result is None
+    assert len(iphone.calls) == 1
+    assert mac.calls == []
+
+
+def test_optional_mac_task_remains_required():
+    mac = FakeClient("qwen3:14b", "mac")
+    router = DistributedModelRouter(mac_client=mac)
+
+    result = router.complete_optional(
+        task_kind="final_decision",
+        messages=[{"role": "user", "content": "decide"}],
+    )
+
+    assert result.choices[0].message.content == "mac"
+    assert len(mac.calls) == 1
 
 
 def test_unknown_task_kind_fails_closed():
