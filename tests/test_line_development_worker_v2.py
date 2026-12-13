@@ -1659,6 +1659,32 @@ def test_safe_api_error_detail_preserves_only_allowlisted_local_model_error_code
     )
 
 
+def test_safe_api_error_detail_preserves_bounded_ollama_response_shape():
+    error = worker.LocalModelError(
+        "local_model_response_content_missing:"
+        "ollama_message_keys=content,role,thinking:"
+        "content_type=str:content_chars=0:thinking_chars=24:"
+        "response_chars=-1:tool_calls=-1:done=True:done_reason=stop"
+    )
+    detail = worker._safe_api_error_detail(error)
+    assert detail == (
+        "local_error=local_model_response_content_missing:"
+        "ollama_message_keys=content,role,thinking:"
+        "content_type=str:content_chars=0:thinking_chars=24:"
+        "response_chars=-1:tool_calls=-1:done=True:done_reason=stop"
+    )
+
+
+def test_safe_api_error_detail_rejects_untrusted_ollama_shape_suffix():
+    error = worker.LocalModelError(
+        "local_model_response_content_missing:"
+        "ollama_message_keys=content:content_type=str:content_chars=0:"
+        "thinking_chars=0:response_chars=-1:tool_calls=-1:done=True:"
+        "done_reason=stop:token=must-not-appear"
+    )
+    assert worker._safe_api_error_detail(error) == ""
+
+
 def test_safe_api_error_detail_does_not_echo_untrusted_local_model_exception_text():
     error = worker.LocalModelError(
         "local_model_request_TimeoutError token=must-not-appear"
