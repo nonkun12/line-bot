@@ -182,6 +182,49 @@ def test_skips_malformed_repair_counter_and_non_test_scope(tmp_path):
     assert result["reason_code"] == "separate_catalog_repair_approval_missing_or_scope_unsafe"
 
 
+def test_invalid_task_failure_stays_held_and_never_invokes_repair(tmp_path):
+    results, state, catalog, task_id = _fixtures(
+        tmp_path,
+        category="invalid_task",
+        record_changes={
+            "last_decision_action": "HOLD",
+            "held": True,
+            "last_failure_code": "invalid_task",
+        },
+    )
+    row = json.loads(results.read_text(encoding="utf-8"))
+    row["failure_code"] = "invalid_task"
+    results.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    calls = []
+
+    result = run_recovery(
+        results, state, catalog,
+        repair_runner=lambda *a, **k: calls.append(True),
+    )
+
+    assert result["status"] == "SKIPPED"
+    assert result["reason_code"] == "recovery_ai_did_not_authorize_repair"
+    assert calls == []
+    persisted = json.loads(state.read_text(encoding="utf-8"))
+    assert persisted["tasks"][task_id]["held"] is True
+    assert persisted["tasks"][task_id]["last_decision_action"] == "HOLD"
+
+
+def test_missing_or_corrupt_evidence_fails_closed_without_repair(tmp_path):
+    results, state, catalog, _ = _fixtures(tmp_path)
+    calls = []
+    results.unlink()
+    result = run_recovery(results, state, catalog, repair_runner=lambda *a, **k: calls.append(True))
+    assert result["status"] == "BLOCKED"
+    assert result["reason_code"] == "recovery_evidence_unreadable"
+    assert calls == []
+
+    results.write_text("{not-json}\n", encoding="utf-8")
+    result = run_recovery(results, state, catalog, repair_runner=lambda *a, **k: calls.append(True))
+    assert result["status"] == "BLOCKED"
+    assert result["reason_code"] == "recovery_evidence_unreadable"
+    assert calls == []
+
 def test_workflow_is_main_only_and_keeps_all_control_gates():
     from pathlib import Path
 
