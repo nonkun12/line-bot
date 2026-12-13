@@ -1,11 +1,15 @@
 """Fail-closed client for the iPhone OnDevice Ollama-compatible API.
 
-This client is deliberately separate from LocalModelClient: it accepts only
-the known USB/link-local iPhone endpoint, requires bearer authentication, and
-keeps normal TLS certificate verification enabled.
+The iPhone currently presents a self-signed certificate without a SAN. This
+client therefore validates the certificate chain against the supplied CA
+bundle and pins the exact observed leaf-certificate SHA-256 fingerprint.
+Hostname checking alone is disabled; certificate verification is not.
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
+import http.client
 import json
 import os
 import ssl
@@ -15,11 +19,47 @@ from urllib.parse import urlsplit
 
 IPHONE_ONDEVICE_URL = "https://169.254.62.41:11434"
 IPHONE_ONDEVICE_MODEL = "qwen3-4b"
+# SHA-256 of the OnDevice certificate observed on the USB connection.
+IPHONE_ONDEVICE_CERT_SHA256 = (
+    "e7500ac4b7503bd64023dd7bb92b27cbcaf825a58fc338f50d7353135a9a9656"
+)
 _MAX_RESPONSE_BYTES = 2_000_000
 
 
 class IPhoneModelError(RuntimeError):
     """Safe, non-secret-bearing iPhone model client error."""
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, host, *, expected_fingerprint, **kwargs):
+        super().__init__(host, **kwargs)
+        self._expected_fingerprint = expected_fingerprint
+
+    def connect(self):
+        # HTTPSConnection completes TLS before returning. The request body and
+        # Authorization header are not sent until this method returns.
+        super().connect()
+        certificate = self.sock.getpeercert(binary_form=True)
+        actual = hashlib.sha256(certificate).hexdigest()
+        if not hmac.compare_digest(actual, self._expected_fingerprint):
+            self.close()
+            raise IPhoneModelError("iphone_model_certificate_pin_mismatch")
+
+
+class _PinnedHTTPSHandler(request.HTTPSHandler):
+    def __init__(self, *, context, expected_fingerprint):
+        super().__init__(context=context)
+        self._expected_fingerprint = expected_fingerprint
+
+    def https_open(self, req):
+        fingerprint = self._expected_fingerprint
+        return self.do_open(
+            lambda host, **kwargs: _PinnedHTTPSConnection(
+                host, expected_fingerprint=fingerprint, **kwargs
+            ),
+            req,
+            context=self._context,
+        )
 
 
 def _redirect_blocker():
@@ -80,7 +120,10 @@ class _Completions:
             "options": {"temperature": float(temperature), "num_predict": token_limit},
             "think": False,
         }
-        body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        try:
+            body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        except (TypeError, ValueError):
+            raise IPhoneModelError("iphone_model_messages_invalid") from None
         req = request.Request(
             self._client.base_url + "/api/chat",
             data=body,
@@ -144,9 +187,12 @@ class IPhoneOnDeviceClient:
         if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not 1 <= timeout <= 120:
             raise IPhoneModelError("iphone_model_timeout_invalid")
         try:
-            # Verification stays enabled. For a private/self-signed OnDevice
-            # certificate, provide its trusted CA via RSI_IPHONE_CA_BUNDLE.
             context = ssl.create_default_context(cafile=ca_bundle or None)
+            # The pinned self-signed certificate has no SAN. Keep CERT_REQUIRED
+            # and CA validation, replacing only hostname matching with leaf pinning.
+            context.check_hostname = False
+            if context.verify_mode != ssl.CERT_REQUIRED:
+                raise ssl.SSLError("certificate verification must remain required")
         except (OSError, ssl.SSLError):
             raise IPhoneModelError("iphone_model_ca_bundle_invalid") from None
         self.model = model
@@ -155,7 +201,10 @@ class IPhoneOnDeviceClient:
         self.opener = request.build_opener(
             request.ProxyHandler({}),
             _redirect_blocker(),
-            request.HTTPSHandler(context=context),
+            _PinnedHTTPSHandler(
+                context=context,
+                expected_fingerprint=IPHONE_ONDEVICE_CERT_SHA256,
+            ),
         )
         self.chat = _Chat(self)
 
