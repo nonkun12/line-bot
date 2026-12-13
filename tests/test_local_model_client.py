@@ -405,3 +405,51 @@ def test_ollama_non_object_response_reports_only_response_type():
             model="lfm3:local",
             messages=[{"role": "user", "content": "generate a test"}],
         )
+
+
+
+def test_qwen14b_unload_requests_keep_alive_zero_only_for_local_ollama():
+    client = LocalModelClient("http://127.0.0.1:11434", "qwen3:14b", "ollama")
+    captured = {}
+
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def read(self, limit):
+            captured["read_limit"] = limit
+            return b'{"done":true}'
+
+    class Opener:
+        def open(self, req, timeout):
+            captured["url"] = req.full_url
+            captured["payload"] = json.loads(req.data)
+            captured["timeout"] = timeout
+            return Response()
+
+    client.opener = Opener()
+    assert client.unload() is True
+    assert captured["url"] == "http://127.0.0.1:11434/api/generate"
+    assert captured["payload"] == {"model": "qwen3:14b", "keep_alive": 0}
+    assert captured["timeout"] == 5.0
+    assert client.unload() is True
+
+
+def test_unload_is_not_available_for_other_models_or_protocols():
+    lfm = LocalModelClient("http://127.0.0.1:11434", "lfm3:local", "ollama")
+    compatible = LocalModelClient("http://127.0.0.1:11434", "qwen3:14b", "openai-compatible")
+    assert lfm.unload() is False
+    assert compatible.unload() is False
+
+
+def test_qwen14b_unload_failure_is_best_effort_and_secret_safe():
+    client = LocalModelClient("http://127.0.0.1:11434", "qwen3:14b", "ollama")
+
+    class Opener:
+        def open(self, _req, timeout):
+            raise OSError("sensitive diagnostic")
+
+    client.opener = Opener()
+    assert client.unload() is False
+    assert client.unload() is False

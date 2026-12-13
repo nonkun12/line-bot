@@ -5,6 +5,7 @@ remote hosts, retries, and cloud fallbacks are disabled.
 """
 from __future__ import annotations
 
+import atexit
 import json
 import os
 from ipaddress import ip_address
@@ -216,6 +217,39 @@ class LocalModelClient:
         self.timeout = float(timeout)
         self.opener = request.build_opener(request.ProxyHandler({}), _redirect_blocker())
         self.chat = _Chat(self)
+        self._unload_result: bool | None = None
+        # Only the explicitly allowlisted Mac Qwen3:14B worker is unloaded.
+        # The worker process runs one guarded task; unload at process exit so
+        # repeated inference calls within that task do not reload the model.
+        if self.protocol == "ollama" and self.model == "qwen3:14b":
+            atexit.register(self.unload)
+
+    def unload(self) -> bool:
+        """Ask the local Ollama daemon to release this model; never mask task results."""
+        if self.protocol != "ollama" or self.model != "qwen3:14b":
+            return False
+        if self._unload_result is not None:
+            return self._unload_result
+        payload = json.dumps(
+            {"model": self.model, "keep_alive": 0},
+            separators=(",", ":"),
+        ).encode("utf-8")
+        req = request.Request(
+            self.base_url + "/api/generate",
+            data=payload,
+            method="POST",
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+        )
+        try:
+            with self.opener.open(req, timeout=5.0) as response:
+                response.read(1024)
+            self._unload_result = True
+            return True
+        except Exception:
+            # Shutdown cleanup is best-effort. Do not leak URLs, prompts, or
+            # exception details, and do not turn a successful Loop task into failure.
+            self._unload_result = False
+            return False
 
 
 def create_local_model_client_from_env():

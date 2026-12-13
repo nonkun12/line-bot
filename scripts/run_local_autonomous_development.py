@@ -28,7 +28,7 @@ def run(command: list[str]) -> subprocess.CompletedProcess[str]:
 
 
 def _configure_mac_models(env: dict[str, str]) -> str | None:
-    """Select Groq development by default and keep independent review local."""
+    """Use explicit Groq only when selected; Ollama Mac tasks default to Qwen3:14B."""
     provider = env.get("RSI_MODEL_PROVIDER", "groq").strip().lower()
     if provider == "groq":
         if env.get("RSI_GROQ_FREE_TIER_CONFIRMED", "").strip().lower() not in _TRUE_VALUES:
@@ -37,8 +37,9 @@ def _configure_mac_models(env: dict[str, str]) -> str | None:
             return "GROQ_API_KEY_MISSING"
         env.setdefault("RSI_GROQ_MODEL", "openai/gpt-oss-20b")
     elif provider == "ollama":
-        # Explicit local-only alternative; never silently switch to it.
-        env.setdefault("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+        # Explicit local-only alternative; never silently switch providers.
+        # Qwen3:14B is the Mac task model; callers may explicitly override it.
+        env.setdefault("RSI_LOCAL_TASK_MODEL_NAME", "qwen3:14b")
     else:
         return "UNSUPPORTED_MAC_DEVELOPMENT_PROVIDER"
 
@@ -75,6 +76,7 @@ def main() -> int:
 
     print(
         f"LOCAL_AUTONOMOUS_DEV=START provider={env['RSI_MODEL_PROVIDER']} "
+        f"task_model={env.get('RSI_LOCAL_TASK_MODEL_NAME', env.get('RSI_GROQ_MODEL', ''))} "
         f"reviewer=ollama/{env['RSI_LOCAL_MODEL_NAME']} run_id={run_id}",
         flush=True,
     )
