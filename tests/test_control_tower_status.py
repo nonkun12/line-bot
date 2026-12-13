@@ -55,7 +55,7 @@ def test_reports_v3_scheduler_child_loop_and_recovery_separately(monkeypatch):
     assert "30分Scheduler: WORKFLOW_SUCCESS" in reply
     assert "開発Loop: FAIL（failure）" in reply
     assert "Recovery AI: UNKNOWN" in reply
-    assert "REA／タスク単位のPASS: この概要APIだけでは未確認" in reply
+    assert "実行連鎖: UNKNOWN（証跡取得機能が未設定）" in reply
     assert "自動パッチ適用: 無効" in reply
     assert "自動デプロイ: 無効" in reply
     assert "実行・承認・HOLD解除・マージ・デプロイは行いません" in reply
@@ -66,7 +66,7 @@ def test_api_failure_is_not_reported_as_success():
         raise RuntimeError("network down")
 
     reply = build_control_tower_status_reply("nonkun12/line-bot", get_json=fail)
-    assert reply.count("UNKNOWN") == 3
+    assert reply.count("UNKNOWN") >= 3
     assert "WORKFLOW_SUCCESS" not in reply
     assert "実行・承認・HOLD解除・マージ・デプロイは行いません" in reply
 
@@ -95,5 +95,87 @@ def test_workflow_success_is_not_task_pass(monkeypatch):
 
     reply = build_control_tower_status_reply("nonkun12/line-bot", get_json=fake_get_json)
     assert reply.count("WORKFLOW_SUCCESS（タスクPASSは未確認）") == 3
-    assert "REA／タスク単位のPASS: この概要APIだけでは未確認" in reply
+    assert "実行連鎖: UNKNOWN（証跡取得機能が未設定）" in reply
     assert "GitHub Loop Control Tower" in reply
+
+
+
+def test_status_uses_exact_scheduler_and_child_artifacts_to_report_hold(monkeypatch):
+    import json
+
+    from core.control_tower_status import build_control_tower_status_reply
+
+    scheduler_id = 1001
+    child_id = 1002
+    source_sha = "a" * 40
+
+    def fake_get_json(url, *, token=""):
+        if "distributed-loop-v3-30m-scheduler.yml/runs" in url:
+            return {"workflow_runs": [{
+                "id": scheduler_id,
+                "path": ".github/workflows/distributed-loop-v3-30m-scheduler.yml",
+                "head_branch": "main",
+                "repository": {"full_name": "nonkun12/line-bot"},
+                "status": "completed",
+                "conclusion": "success",
+                "head_sha": source_sha,
+            }]}
+        if "distributed-autonomous-loop.yml/runs" in url:
+            return {"workflow_runs": []}
+        if "distributed-loop-auto-recovery.yml/runs" in url:
+            return {"workflow_runs": []}
+        if url.endswith(f"/actions/runs/{child_id}"):
+            return {
+                "id": child_id,
+                "path": ".github/workflows/distributed-autonomous-loop.yml",
+                "head_branch": "main",
+                "event": "workflow_dispatch",
+                "head_sha": source_sha,
+                "name": f"Distributed Loop (request_id={scheduler_id})",
+                "repository": {"full_name": "nonkun12/line-bot"},
+            }
+        raise AssertionError(url)
+
+    def fake_artifacts(repository, run_id, name_prefix, *, token=""):
+        if run_id == scheduler_id:
+            return {"scheduler-decision.json": json.dumps({
+                "scheduler_run_id": str(scheduler_id),
+                "request_id": str(scheduler_id),
+                "decision": "DISPATCHED",
+                "child_loop_run_id": str(child_id),
+                "head_sha": source_sha,
+            })}
+        assert run_id == child_id
+        row = {
+            "task_id": "sample-task",
+            "status": "FAIL",
+            "exit_code": 1,
+            "base_sha": source_sha,
+            "recovery_ai": {
+                "recorded": True,
+                "decision": {
+                    "action": "HOLD",
+                    "task_id": "sample-task",
+                    "reason": "non_repairable_failure",
+                },
+            },
+        }
+        return {
+            "minimal-autonomous-loop.jsonl": json.dumps(row) + "\n",
+            "distributed-final-report.txt": (
+                "- REA独立検証: NOT_RUN (candidate_not_published)\n"
+            ),
+        }
+
+    monkeypatch.setenv("AUTO_APPLY_PATCH", "false")
+    monkeypatch.setenv("AUTO_DEPLOY", "false")
+    reply = build_control_tower_status_reply(
+        "nonkun12/line-bot",
+        get_json=fake_get_json,
+        get_artifact_files=fake_artifacts,
+    )
+    assert "実行連鎖: FAIL（correlated）" in reply
+    assert "子Loop Run: 1002" in reply
+    assert "Task: sample-task / FAIL" in reply
+    assert "Recovery AI: HOLD" in reply
+    assert "独立REA: NOT_RUN (candidate_not_published)" in reply
