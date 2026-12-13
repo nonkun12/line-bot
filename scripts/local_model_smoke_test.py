@@ -15,6 +15,7 @@ def main() -> int:
             ],
             temperature=0.0,
             max_completion_tokens=16,
+            include_reasoning=False,
         )
         content = response.choices[0].message.content
         if not isinstance(content, str) or not content.strip():
