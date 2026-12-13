@@ -235,7 +235,7 @@ jobs:
               }
               print("AUTO_RECOVERY=SKIPPED reason=source_loop_has_no_task_result_evidence")
           Path("recovery-evidence/auto-recovery-result.json").write_text(
-              json.dumps(result, ensure_ascii=False, indent=2) + "\\n",
+              json.dumps(result, ensure_ascii=False, indent=2) + "\n",
               encoding="utf-8",
           )
           PY
