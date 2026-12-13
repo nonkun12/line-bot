@@ -38,12 +38,15 @@ def run_in_docker_sandbox(source_code: str, candidate_test: str) -> dict:
                 "returncode": None, "output_tail": ""}
     with tempfile.TemporaryDirectory(prefix="mini-loop-sandbox-") as temporary:
         root = Path(temporary)
+        root.chmod(0o755)
         build_context = root / "build"
         workspace = root / "workspace"
         build_context.mkdir()
+        build_context.chmod(0o755)
         (build_context / "Dockerfile").write_text(SANDBOX_DOCKERFILE, encoding="utf-8")
         (workspace / "scripts").mkdir(parents=True)
         (workspace / "tests").mkdir(parents=True)
+        workspace.chmod(0o755)
         (workspace / SOURCE).write_text(source_code, encoding="utf-8")
         (workspace / TARGET).write_text(candidate_test, encoding="utf-8")
         build_command = [docker, "build", "--tag", SANDBOX_IMAGE, str(build_context)]
