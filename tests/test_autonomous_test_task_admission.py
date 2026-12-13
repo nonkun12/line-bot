@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import ast
 import hashlib
 from pathlib import Path
 
 from scripts.autonomous_task_target_allowlist import TARGETS
-from scripts.autonomous_test_task_admission import build_policy_admission
+from scripts.autonomous_test_task_admission import _imports_source_function, build_policy_admission
 
 
 def _inputs(tmp_path: Path):
@@ -378,3 +379,26 @@ def test_invalid_candidate_ids_are_redacted_from_rejection_diagnostics(tmp_path)
         }]
         serialized = str(result["report"]["candidate_rejections"])
         assert invalid_id not in serialized
+
+
+
+def test_package_imported_source_module_alias_is_recognized():
+    source_path = "scripts/macos_kanban_obsidian_readiness.py"
+    tree = ast.parse(
+        "from scripts import macos_kanban_obsidian_readiness as readiness\\n"
+        "def test_load_env_file():\\n"
+        "    readiness.load_env_file('unused')\\n"
+    )
+
+    assert _imports_source_function(tree, source_path, "load_env_file")
+
+
+def test_package_imported_unrelated_module_is_not_recognized():
+    source_path = "scripts/macos_kanban_obsidian_readiness.py"
+    tree = ast.parse(
+        "from scripts import unrelated_module as readiness\\n"
+        "def test_load_env_file():\\n"
+        "    readiness.load_env_file('unused')\\n"
+    )
+
+    assert not _imports_source_function(tree, source_path, "load_env_file")
