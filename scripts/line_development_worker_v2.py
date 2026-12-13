@@ -749,9 +749,9 @@ def _unwrap_single_test_code_fence(response: str) -> str:
     body = lines[1:-1]
     if any(line.strip().startswith("```") for line in body):
         return response
+    # The AST and append-only validators below are the authority on the body.
+    # Do not reject harmless leading comments before a single test function.
     source = "\n".join(body).strip()
-    if not source.startswith("def test_"):
-        return response
     return source
 
 
