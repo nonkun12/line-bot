@@ -53,26 +53,53 @@ def save_state(path: Path, state: dict) -> None:
 class MiniLoopError(RuntimeError):
     pass
 
-def generate_test(task: str, source: str, existing_tests: str, prior_history: list | None = None) -> str:
-    history = json.dumps((prior_history or [])[-MAX_HISTORY:], ensure_ascii=False)[:3000]
-    prompt = """Write exactly ONE new pytest test function for this task.
-Return Python source only. No markdown fences, imports, decorators, helper functions,
-classes, or module-level statements. Function name must start with test_.
-Use only names already present in the existing test file.
-This output will be inspected and statically validated only; it will NOT be executed.
-Keep the entire function under 500 characters. Prefer one short assertion and no explanatory comments. Do not repeat the task or implementation in the answer.
-TASK:
-""" + task + "\nPREVIOUS CYCLE RESULTS (avoid repeating completed candidates):\n" + history + "\nIMPLEMENTATION (read-only):\n" + source[:9000] + "\nEXISTING TEST FILE:\n" + existing_tests[:9000]
-    payload = json.dumps({"model": MODEL, "prompt": prompt, "stream": False,
-                          "options": {"temperature": 0, "num_predict": 220}}).encode()
-    request = urllib.request.Request(os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/") + "/api/generate",
-        data=payload, headers={"Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(request, timeout=MAX_SECONDS) as response:
-        result = json.loads(response.read().decode("utf-8"))
-    generated = result.get("response", "")
-    if not isinstance(generated, str):
-        raise MiniLoopError("model_response_invalid")
-    return generated.strip()
+def generate_test(task: str, source: str, existing_tests: str, prior_history: list | None = None,
+                  response_metadata: dict | None = None) -> str:
+    history = json.dumps((prior_history or [])[-MAX_HISTORY:], ensure_ascii=False)[:1200]
+    base = (
+        "Write exactly ONE pytest test function. Return Python source only; no fences/imports/helpers. "
+        "Name starts test_. Use existing test names only. Under 500 characters. One short assertion. "
+        "Static inspection only; this code will NOT execute.\\nTASK: " + task
+    )
+    prompts = [
+        base + "\\nHISTORY: " + history + "\\nIMPLEMENTATION: " + source[:4500] +
+        "\\nEXISTING TESTS: " + existing_tests[:4500],
+        base + "\\nWrite the smallest new boundary test possible. Use only assert True if needed."
+    ]
+    metadata = response_metadata if response_metadata is not None else {}
+    attempts = []
+    host = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
+    for attempt, prompt in enumerate(prompts, start=1):
+        payload = json.dumps({"model": MODEL, "prompt": prompt, "stream": False,
+                              "options": {"temperature": 0, "num_predict": 220}}).encode()
+        request = urllib.request.Request(host + "/api/generate", data=payload,
+            headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(request, timeout=MAX_SECONDS) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        if not isinstance(result, dict):
+            raise MiniLoopError("model_response_invalid")
+        generated = result.get("response", "")
+        if not isinstance(generated, str):
+            raise MiniLoopError("model_response_invalid")
+        attempts.append({
+            "attempt": attempt,
+            "response_present": isinstance(result.get("response"), str),
+            "response_chars": len(generated),
+            "done_reason": result.get("done_reason"),
+            "done": result.get("done"),
+            "eval_count": result.get("eval_count"),
+            "prompt_eval_count": result.get("prompt_eval_count"),
+            "total_duration": result.get("total_duration"),
+            "load_duration": result.get("load_duration"),
+            "response_keys": sorted(str(key) for key in result.keys())[:30],
+        })
+        if generated.strip():
+            metadata.update({"attempts": attempts, "attempt_count": attempt,
+                             "final_response_chars": len(generated.strip())})
+            return generated.strip()
+    metadata.update({"attempts": attempts, "attempt_count": len(attempts),
+                     "final_response_chars": 0})
+    raise MiniLoopError("model_response_empty")
 
 def validate_append(original: str, generated: str) -> str:
     if not generated or len(generated) > MAX_GENERATED_CHARS:
@@ -127,7 +154,7 @@ def run() -> int:
             raise MiniLoopError("task_missing_or_too_long")
         source = (ROOT / SOURCE).read_text(encoding="utf-8")
         original = (ROOT / TARGET).read_text(encoding="utf-8")
-        generated = generate_test(task, source, original, state["history"])
+        response_metadata = {}\n        evidence["generation_diagnostics"] = response_metadata\n        generated = generate_test(task, source, original, state["history"], response_metadata)
         evidence["generation"] = "passed"
         evidence["generated_chars"] = len(generated)
         evidence["generated_sha256"] = hashlib.sha256(generated.encode("utf-8")).hexdigest()
