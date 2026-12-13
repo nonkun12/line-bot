@@ -110,6 +110,20 @@ def _safe_repo_file(root: Path, relative: str) -> Path:
     return resolved
 
 
+def _imported_bindings(tree: ast.Module) -> set[str]:
+    """Return names explicitly bound by imports in a test module."""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                names.add(alias.asname or alias.name.split(".", 1)[0])
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name != "*":
+                    names.add(alias.asname or alias.name)
+    return names
+
+
 def _validate_candidate(candidate: object, repo_root: Path) -> dict[str, Any]:
     if not isinstance(candidate, dict):
         raise ValueError("candidate_not_object")
@@ -146,9 +160,12 @@ def _validate_candidate(candidate: object, repo_root: Path) -> dict[str, Any]:
     if (source_function, line) not in _public_functions(source_text):
         raise ValueError("candidate_source_evidence_stale")
     try:
-        ast.parse(test_text)
+        test_tree = ast.parse(test_text)
     except SyntaxError as exc:
         raise ValueError("candidate_test_file_syntax_invalid") from exc
+    required_binding = source_function.split(".", 1)[0]
+    if required_binding not in _imported_bindings(test_tree):
+        raise ValueError("candidate_source_function_not_imported")
     if source_function.rsplit(".", 1)[-1] in _called_symbols(test_text, source_path):
         raise ValueError("candidate_already_referenced_by_test_ast")
     expected_fingerprint = hashlib.sha256(
