@@ -18,7 +18,7 @@ from .local_model_client import LocalModelError
 ALLOWED_BASE_URL = "http://127.0.0.1:11434"
 ALLOWED_MODEL = "lfm3:1.7b-qad-q4_0"
 ALLOWED_PROTOCOL = "ollama"
-MAX_PROMPT_CHARS = 48_000
+MAX_PROMPT_CHARS = 24_000
 MAX_OUTPUT_CHARS = 2_000_000
 
 
@@ -65,7 +65,7 @@ class _Completions:
             if content:
                 sections.append(f"[{role.upper()} MESSAGE]\n{content}")
         prompt = "\n\n".join(sections).strip()
-        if not prompt or len(prompt) > MAX_PROMPT_CHARS:
+        if not prompt or len(prompt) > MAX_PROMPT_CHARS or len(prompt.encode("utf-8")) > 96_000:
             raise OpenCodeLocalModelError("opencode_prompt_size_invalid")
 
         binary = shutil.which("opencode")
