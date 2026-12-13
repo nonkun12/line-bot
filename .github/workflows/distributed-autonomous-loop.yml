@@ -608,13 +608,37 @@ jobs:
             --runtime core/line_development_runtime.py \
             --existing-issues /tmp/autonomous-loop-all-issues.json \
             --output /tmp/catalog-exhaustion-report.json \
-            | tee /tmp/catalog-exhaustion-summary.json; then
+            2> /tmp/work-finder-stderr.txt | tee /tmp/catalog-exhaustion-summary.json; then
             cat /tmp/catalog-exhaustion-report.json >> "$GITHUB_STEP_SUMMARY"
             echo "CATALOG_EXHAUSTION_REPORT_PATH=/tmp/catalog-exhaustion-report.json" >> "$GITHUB_ENV"
           else
             rc=$?
+            python - "$rc" <<'PY' > /tmp/work-finder-discovery-failed.json
+          import hashlib
+          import json
+          import re
+          import sys
+          from pathlib import Path
+          code = int(sys.argv[1])
+          stderr = Path("/tmp/work-finder-stderr.txt").read_bytes() if Path("/tmp/work-finder-stderr.txt").is_file() else b""
+          match = re.search(rb"WORK_FINDER_BLOCKED:\s*([A-Za-z_][A-Za-z0-9_]*)", stderr)
+          error_type = match.group(1).decode("ascii") if match else "unknown"
+          print(json.dumps({
+              "schema_version": 1,
+              "status": "BLOCKED",
+              "reason_code": "discovery_failed",
+              "exit_code": code,
+              "failure_class": "deterministic_input_or_analysis_error" if code == 2 else "unknown",
+              "error_type": error_type,
+              "stderr_sha256": hashlib.sha256(stderr).hexdigest(),
+              "retryable": False,
+              "repair_authorized": False,
+              "execution_authorized": False,
+              "hold_clear_authorized": False,
+          }, sort_keys=True))
+          PY
             printf '{"status":"WORK_FINDER_BLOCKED","reason":"discovery_failed","exit_code":%s}\\n' "$rc" >> "$GITHUB_STEP_SUMMARY"
-            echo "::warning::Work Finder AI discovery failed (exit=$rc); bounded loop outcome classification will continue."
+            echo "::error::Work Finder AI discovery failed (exit=$rc); classified for diagnosis only, no blind retry or repair authorized."
           fi
 
       - name: Provision and verify network-isolated test sandbox
@@ -2369,7 +2393,22 @@ jobs:
                   and policy.get("reason") == "sandbox_not_provisioned"
                   and policy.get("execution_queue_cleared") is True
               )
-              if sandbox_blocked:
+              work_finder_failed = Path("/tmp/work-finder-discovery-failed.json").is_file()
+              if work_finder_failed:
+                  try:
+                      diagnostic = json.loads(Path("/tmp/work-finder-discovery-failed.json").read_text(encoding="utf-8"))
+                  except (OSError, ValueError):
+                      diagnostic = {}
+                  if (diagnostic.get("schema_version") != 1
+                          or diagnostic.get("reason_code") != "discovery_failed"
+                          or diagnostic.get("retryable") is not False
+                          or diagnostic.get("hold_clear_authorized") is not False
+                          or diagnostic.get("repair_authorized") is not False
+                          or diagnostic.get("execution_authorized") is not False):
+                      outcome, reason = "BLOCKED", "work_finder_failure_evidence_invalid"
+                  else:
+                      outcome, reason = "BLOCKED", "discovery_failed"
+              elif sandbox_blocked:
                   outcome, reason = "BLOCKED", "sandbox_not_provisioned"
               elif os.getenv("QUEUE_PROGRESS_INVALID", "").lower() == "true":
                   outcome, reason = "BLOCKED", "queue_progress_evidence_invalid"
@@ -2461,6 +2500,10 @@ jobs:
           # A BLOCKED report must fail the source workflow too. Otherwise workflow_run
           # consumers may see conclusion=success and trust the Sheets artifact despite
           # invalid queue-progress evidence.
+          if [ "$result" = "BLOCKED" ] && [ "$result_reason" = "discovery_failed" ]; then
+            echo "::error::Distributed Loop blocked: Work Finder discovery failed; inspect the retained diagnostic artifact."
+            exit 1
+          fi
           if [ "${QUEUE_PROGRESS_INVALID:-false}" = "true" ]; then
             echo "::error::Distributed Loop blocked: queue progress evidence is invalid."
             exit 1
@@ -2563,6 +2606,7 @@ jobs:
             /tmp/autonomous-*.json
             /tmp/distributed-sheets-log-result.json
             /tmp/distributed-final-report.txt
+            /tmp/work-finder-discovery-failed.json
           if-no-files-found: ignore
 
       - name: Dispatch bounded Recovery AI for failed Loop
@@ -2574,8 +2618,12 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] || [ ! -s /tmp/recovery-ai-state.json ]; then
-            echo "RECOVERY_DISPATCH=SKIPPED reason=exact_task_or_recovery_evidence_missing" >> "$GITHUB_STEP_SUMMARY"
+          if [ ! -s /tmp/recovery-ai-state.json ]; then
+            echo "RECOVERY_DISPATCH=SKIPPED reason=recovery_state_evidence_missing" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] && [ ! -s /tmp/work-finder-discovery-failed.json ]; then
+            echo "RECOVERY_DISPATCH=SKIPPED reason=exact_task_or_discovery_evidence_missing" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           python - <<'PY' > /tmp/recovery-dispatch-decision.txt
@@ -2589,11 +2637,37 @@ jobs:
               raise SystemExit(0)
 
           try:
-              lines = [line for line in Path("/tmp/minimal-autonomous-loop.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
-              rows = [json.loads(line) for line in lines]
               recovery = json.loads(Path("/tmp/recovery-ai-state.json").read_text(encoding="utf-8"))
           except (OSError, UnicodeError, json.JSONDecodeError):
-              skip("evidence_unreadable")
+              skip("recovery_state_evidence_unreadable")
+          diagnostic_path = Path("/tmp/work-finder-discovery-failed.json")
+          if diagnostic_path.is_file():
+              try:
+                  diagnostic = json.loads(diagnostic_path.read_text(encoding="utf-8"))
+              except (OSError, UnicodeError, json.JSONDecodeError):
+                  skip("work_finder_diagnostic_unreadable")
+              if (
+                  diagnostic.get("schema_version") != 1
+                  or diagnostic.get("status") != "BLOCKED"
+                  or diagnostic.get("reason_code") != "discovery_failed"
+                  or type(diagnostic.get("exit_code")) is not int
+                  or diagnostic.get("exit_code") == 0
+                  or diagnostic.get("retryable") is not False
+                  or diagnostic.get("failure_class") not in {"deterministic_input_or_analysis_error", "unknown"}
+                  or not isinstance(diagnostic.get("stderr_sha256"), str)
+                  or not re.fullmatch(r"[0-9a-f]{64}", diagnostic["stderr_sha256"])
+                  or diagnostic.get("repair_authorized") is not False
+                  or diagnostic.get("execution_authorized") is not False
+                  or diagnostic.get("hold_clear_authorized") is not False
+              ):
+                  skip("work_finder_diagnostic_invalid")
+              print("ELIGIBLE_PRE_TASK_DISCOVERY")
+              raise SystemExit(0)
+          try:
+              lines = [line for line in Path("/tmp/minimal-autonomous-loop.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+              rows = [json.loads(line) for line in lines]
+          except (OSError, UnicodeError, json.JSONDecodeError):
+              skip("task_result_evidence_unreadable")
           if len(rows) != 1 or not isinstance(rows[0], dict):
               skip("single_task_result_required")
           row = rows[0]
@@ -2625,12 +2699,12 @@ jobs:
           print("ELIGIBLE")
           PY
           decision="$(cat /tmp/recovery-dispatch-decision.txt)"
-          if [ "$decision" != "ELIGIBLE" ]; then
+          if [ "$decision" != "ELIGIBLE" ] && [ "$decision" != "ELIGIBLE_PRE_TASK_DISCOVERY" ]; then
             echo "RECOVERY_DISPATCH=$decision" >> "$GITHUB_STEP_SUMMARY"
             echo "Recovery AI dispatch skipped: $decision"
             exit 0
           fi
-          echo "RECOVERY_DISPATCH=ELIGIBLE" >> "$GITHUB_STEP_SUMMARY"
+          echo "RECOVERY_DISPATCH=$decision" >> "$GITHUB_STEP_SUMMARY"
           gh workflow run distributed-loop-auto-recovery.yml \
             --repo "$REPOSITORY" --ref main \
             -f source_run_id="$SOURCE_RUN_ID" \
