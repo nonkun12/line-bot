@@ -1,11 +1,15 @@
+import hashlib
 import json
+import ssl
 import unittest
 from unittest.mock import patch
 
 from core.iphone_model_client import (
+    IPHONE_ONDEVICE_CERT_SHA256,
     IPHONE_ONDEVICE_URL,
     IPhoneModelError,
     IPhoneOnDeviceClient,
+    _PinnedHTTPSConnection,
     _validate_endpoint,
 )
 
@@ -39,6 +43,18 @@ class _Opener:
         return self.response
 
 
+class _FakeSocket:
+    def __init__(self, certificate):
+        self.certificate = certificate
+        self.closed = False
+
+    def getpeercert(self, binary_form=False):
+        return self.certificate if binary_form else {}
+
+    def close(self):
+        self.closed = True
+
+
 class IPhoneEndpointTests(unittest.TestCase):
     def test_only_exact_https_endpoint_is_allowed(self):
         self.assertEqual(_validate_endpoint(IPHONE_ONDEVICE_URL), IPHONE_ONDEVICE_URL)
@@ -64,6 +80,8 @@ class IPhoneEndpointTests(unittest.TestCase):
     def test_chat_uses_bearer_auth_and_ollama_api(self, build_opener, ssl_context):
         opener = _Opener(_Response({"message": {"content": "iPhone worker ready"}, "done": True}))
         build_opener.return_value = opener
+        context = ssl_context.return_value
+        context.verify_mode = ssl.CERT_REQUIRED
         client = IPhoneOnDeviceClient("secret-token")
         result = client.chat.completions.create(
             model="qwen3-4b",
@@ -76,14 +94,44 @@ class IPhoneEndpointTests(unittest.TestCase):
         self.assertEqual(payload["model"], "qwen3-4b")
         self.assertFalse(payload["stream"])
         self.assertFalse(payload["think"])
+        self.assertFalse(context.check_hostname)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
         ssl_context.assert_called_once_with(cafile=None)
 
     @patch("core.iphone_model_client.ssl.create_default_context")
     @patch("core.iphone_model_client.request.build_opener")
-    def test_tls_ca_bundle_is_passed_without_disabling_verification(self, build_opener, ssl_context):
+    def test_tls_ca_bundle_is_passed_and_verification_is_not_disabled(self, build_opener, ssl_context):
         build_opener.return_value = _Opener(_Response({"message": {"content": "ok"}}))
+        context = ssl_context.return_value
+        context.verify_mode = ssl.CERT_REQUIRED
         IPhoneOnDeviceClient("key", ca_bundle="/trusted/iphone-ca.pem")
         ssl_context.assert_called_once_with(cafile="/trusted/iphone-ca.pem")
+        self.assertFalse(context.check_hostname)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+
+    def test_certificate_fingerprint_is_pinned_before_request(self):
+        cert = b"observed certificate bytes"
+        fake_socket = _FakeSocket(cert)
+        connection = _PinnedHTTPSConnection(
+            "169.254.62.41",
+            expected_fingerprint=hashlib.sha256(cert).hexdigest(),
+        )
+        with patch("http.client.HTTPSConnection.connect", autospec=True) as connect:
+            connect.side_effect = lambda instance: setattr(instance, "sock", fake_socket)
+            connection.connect()
+        self.assertFalse(fake_socket.closed)
+
+    def test_certificate_pin_mismatch_fails_closed(self):
+        fake_socket = _FakeSocket(b"untrusted certificate")
+        connection = _PinnedHTTPSConnection(
+            "169.254.62.41",
+            expected_fingerprint=IPHONE_ONDEVICE_CERT_SHA256,
+        )
+        with patch("http.client.HTTPSConnection.connect", autospec=True) as connect:
+            connect.side_effect = lambda instance: setattr(instance, "sock", fake_socket)
+            with self.assertRaisesRegex(IPhoneModelError, "certificate_pin_mismatch"):
+                connection.connect()
+        self.assertTrue(fake_socket.closed)
 
     @patch("core.iphone_model_client.ssl.create_default_context")
     @patch("core.iphone_model_client.request.build_opener")
