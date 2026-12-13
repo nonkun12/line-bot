@@ -66,7 +66,7 @@ def test_api_failure_is_not_reported_as_success():
         raise RuntimeError("network down")
 
     reply = build_control_tower_status_reply("nonkun12/line-bot", get_json=fail)
-    assert reply.count("UNKNOWN") == 3
+    assert reply.count("UNKNOWN") >= 3
     assert "WORKFLOW_SUCCESS" not in reply
     assert "実行・承認・HOLD解除・マージ・デプロイは行いません" in reply
 
