@@ -2129,3 +2129,37 @@ def test_does_not_unwrap_fenced_prose_or_multiple_or_incomplete_fences():
     ]
     for response in invalid:
         assert worker._unwrap_single_test_code_fence(response) == response
+
+
+
+def test_iphone_ondevice_provider_is_mac_local_only_and_explicit(monkeypatch):
+    from core.iphone_ondevice_model_client import IPhoneOnDeviceModelClient
+    from core.local_model_client import LocalModelError
+
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "iphone-ondevice")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
+    monkeypatch.setenv("RSI_IPHONE_MODEL_BASE_URL", "https://169.254.62.41:11434")
+    monkeypatch.setenv("RSI_IPHONE_MODEL_NAME", "qwen3-4b")
+    monkeypatch.setenv("ONDEVICE_KEY", "test-only-secret")
+
+    client = worker.create_model_client_from_env()
+
+    assert isinstance(client, IPhoneOnDeviceModelClient)
+    assert client.model == "qwen3-4b"
+    assert client.base_url == "https://169.254.62.41:11434"
+
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    with pytest.raises(LocalModelError, match="source_not_allowed"):
+        worker.create_model_client_from_env()
+
+
+def test_iphone_ondevice_provider_never_falls_back_when_configuration_missing(monkeypatch):
+    from core.local_model_client import LocalModelError
+
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "iphone-ondevice")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
+    monkeypatch.delenv("RSI_IPHONE_MODEL_BASE_URL", raising=False)
+    monkeypatch.delenv("ONDEVICE_KEY", raising=False)
+
+    with pytest.raises(LocalModelError, match="configuration_missing"):
+        worker.create_model_client_from_env()
