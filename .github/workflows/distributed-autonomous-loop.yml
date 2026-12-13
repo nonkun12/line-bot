@@ -621,7 +621,7 @@ jobs:
           from pathlib import Path
           code = int(sys.argv[1])
           stderr = Path("/tmp/work-finder-stderr.txt").read_bytes() if Path("/tmp/work-finder-stderr.txt").is_file() else b""
-          match = re.search(rb"WORK_FINDER_BLOCKED:\\s*([A-Za-z_][A-Za-z0-9_]*)", stderr)
+          match = re.search(rb"WORK_FINDER_BLOCKED:\s*([A-Za-z_][A-Za-z0-9_]*)", stderr)
           error_type = match.group(1).decode("ascii") if match else "unknown"
           print(json.dumps({
               "schema_version": 1,
@@ -2401,6 +2401,8 @@ jobs:
                       diagnostic = {}
                   if (diagnostic.get("schema_version") != 1
                           or diagnostic.get("reason_code") != "discovery_failed"
+                          or diagnostic.get("retryable") is not False
+                          or diagnostic.get("hold_clear_authorized") is not False
                           or diagnostic.get("repair_authorized") is not False
                           or diagnostic.get("execution_authorized") is not False):
                       outcome, reason = "BLOCKED", "work_finder_failure_evidence_invalid"
