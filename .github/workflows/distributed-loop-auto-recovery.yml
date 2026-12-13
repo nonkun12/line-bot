@@ -238,11 +238,25 @@ jobs:
           changed = result.get("changed_paths", [])
           if not isinstance(changed, list) or not all(isinstance(p, str) for p in changed):
               raise SystemExit("recovery changed-path evidence invalid")
+          status = result.get("status")
+          if status not in {"SKIPPED", "REPAIR_VERIFIED", "BLOCKED"}:
+              raise SystemExit("recovery status is missing or unknown")
+          reason = result.get("reason_code", "unspecified")
+          if not isinstance(reason, str) or not reason or "\n" in reason:
+              raise SystemExit("recovery reason code is invalid")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("verified=" + ("true" if result.get("status") == "REPAIR_VERIFIED" else "false") + "\n")
+              output.write("status=" + status + "\n")
+              output.write("reason_code=" + reason + "\n")
+              output.write("verified=" + ("true" if status == "REPAIR_VERIFIED" else "false") + "\n")
               output.write("task_id=" + task_id + "\n")
               output.write("changed_paths_json=" + json.dumps(changed, separators=(",", ":")) + "\n")
-          print("AUTO_RECOVERY_DECISION=" + str(result.get("status")) + " reason=" + str(result.get("reason_code")))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("### Recovery AI outcome\n\n")
+              summary.write("- Status: **" + status + "**\n")
+              summary.write("- Reason: `" + reason + "`\n")
+              summary.write("- Repair executed: " + ("yes" if result.get("repair_executed") is True else "no") + "\n")
+              summary.write("- HOLD cleared / task resumed / merge / deploy: **not authorized**\n")
+          print("AUTO_RECOVERY_DECISION=" + status + " reason=" + reason)
           PY
 
       - name: Preserve the verified repair on a dedicated branch
@@ -345,6 +359,42 @@ jobs:
           - auto-merge/deploy: not performed
 
           Review this patch and its checks before merging. The task will not resume automatically."
+
+      - name: Report final Recovery AI outcome
+        if: always()
+        env:
+          SAFETY_OUTCOME: ${{ steps.safety.outcome }}
+          SAFETY_PROCEED: ${{ steps.safety.outputs.proceed }}
+          EVIDENCE_OUTCOME: ${{ steps.evidence.outcome }}
+          RECOVERY_OUTCOME: ${{ steps.recovery.outcome }}
+          DECISION_STATUS: ${{ steps.decision.outputs.status }}
+          DECISION_REASON: ${{ steps.decision.outputs.reason_code }}
+        run: |
+          set -euo pipefail
+          status="${DECISION_STATUS:-}"
+          reason="${DECISION_REASON:-}"
+          if [ -z "$status" ]; then
+            if [ "$SAFETY_OUTCOME" != "success" ]; then
+              status="BLOCKED"; reason="safety_gate_failed"
+            elif [ "$SAFETY_PROCEED" != "true" ]; then
+              status="SKIPPED"; reason="safety_gate_not_clear"
+            elif [ "$EVIDENCE_OUTCOME" != "success" ]; then
+              status="SKIPPED"; reason="source_evidence_unavailable"
+            elif [ "$RECOVERY_OUTCOME" != "success" ]; then
+              status="BLOCKED"; reason="recovery_step_failed_or_blocked"
+            else
+              status="BLOCKED"; reason="recovery_decision_missing"
+            fi
+          fi
+          {
+            echo "### Final Recovery AI status"
+            echo
+            echo "- **$status**"
+            echo "- Reason: `$reason`"
+            echo "- A green workflow alone does not mean a repair was verified."
+            echo "- HOLD release, task resume, merge, and deploy remain unauthorized."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "FINAL_RECOVERY_STATUS=$status reason=$reason"
 
       - name: Upload auto-recovery evidence
         if: always()
