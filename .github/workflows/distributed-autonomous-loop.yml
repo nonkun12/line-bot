@@ -313,6 +313,31 @@ jobs:
           echo "RSI_LOCAL_TASK_MODEL_NAME=lfm3:1.7b-qad-q4_0" >> "$GITHUB_ENV"
           echo "Verified local-only LFM3 inference: lfm3:1.7b-qad-q4_0"
 
+      # OpenCode is optional: if its local Ollama integration fails, the existing
+      # guarded Python worker falls back to the already-verified direct Ollama client.
+      - name: Install OpenCode CLI
+        id: opencode_install
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          npm install --global @opencode/cli@2.0.21
+          opencode --version
+
+      - name: Verify OpenCode with runner-local LFM3
+        id: opencode_smoke
+        if: always() && steps.opencode_install.outcome == 'success'
+        continue-on-error: true
+        env:
+          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
+          RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
+          RSI_LOCAL_MODEL_PROTOCOL: ollama
+          RSI_LOCAL_MODEL_TIMEOUT: "120"
+          GITHUB_WORKSPACE: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. python -m scripts.opencode_local_model_smoke_test
+          echo "OPENCODE_LOCAL_INFERENCE_VERIFIED=true" >> "$GITHUB_ENV"
+          echo "OPENCODE_DEVELOPER=READY model=ollama/lfm3:1.7b-qad-q4_0" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Collect Orca read-only state snapshot
         id: orca_observer
@@ -833,7 +858,8 @@ jobs:
           ORCA_STATE_PATH: state/queue.json
           FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED || 'false' }}
           RUNNER_LABEL: ubuntu-24.04
-          RSI_MODEL_PROVIDER: ollama
+          RSI_MODEL_PROVIDER: ${{ steps.opencode_smoke.outcome == 'success' && 'opencode-ollama' || 'ollama' }}
+          OPENCODE_LOCAL_INFERENCE_VERIFIED: ${{ steps.opencode_smoke.outcome == 'success' && 'true' || 'false' }}
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
           RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
           # The local model client reads RSI_LOCAL_MODEL_NAME; keep it aligned with the task model.
