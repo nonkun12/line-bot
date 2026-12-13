@@ -385,9 +385,9 @@ def test_invalid_candidate_ids_are_redacted_from_rejection_diagnostics(tmp_path)
 def test_package_imported_source_module_alias_is_recognized():
     source_path = "scripts/macos_kanban_obsidian_readiness.py"
     tree = ast.parse(
-        "from scripts import macos_kanban_obsidian_readiness as readiness\\n"
-        "def test_load_env_file():\\n"
-        "    readiness.load_env_file('unused')\\n"
+        "from scripts import macos_kanban_obsidian_readiness as readiness\n"
+        "def test_load_env_file():\n"
+        "    readiness.load_env_file('unused')\n"
     )
 
     assert _imports_source_function(tree, source_path, "load_env_file")
@@ -396,9 +396,9 @@ def test_package_imported_source_module_alias_is_recognized():
 def test_package_imported_unrelated_module_is_not_recognized():
     source_path = "scripts/macos_kanban_obsidian_readiness.py"
     tree = ast.parse(
-        "from scripts import unrelated_module as readiness\\n"
-        "def test_load_env_file():\\n"
-        "    readiness.load_env_file('unused')\\n"
+        "from scripts import unrelated_module as readiness\n"
+        "def test_load_env_file():\n"
+        "    readiness.load_env_file('unused')\n"
     )
 
     assert not _imports_source_function(tree, source_path, "load_env_file")
