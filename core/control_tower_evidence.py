@@ -115,7 +115,7 @@ def correlate_loop_evidence(
             result["recovery_status"] = "UNKNOWN"
         else:
             decision_record = recovery.get("decision")
-            if not isinstance(decision_record, dict):
+            if not isinstance(decision_record, dict) or decision_record.get("task_id") != task_id:
                 result["recovery_status"] = "UNKNOWN"
             elif decision_record.get("action") == "HOLD":
                 result["recovery_status"] = "HOLD"
