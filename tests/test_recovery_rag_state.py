@@ -109,3 +109,19 @@ def test_rea_rag_state_rejects_untrusted_records(tmp_path):
     }]}))
     with pytest.raises(ValueError):
         import_state(durable, db, "distributed-loop", kind="rea")
+
+
+def test_import_export_provider_error_category(tmp_path):
+    db = tmp_path / "rag.sqlite3"
+    state = tmp_path / "state.json"
+    provider_record = record(
+        task_id="task-provider",
+        status="FAIL",
+        category="provider_error",
+        fingerprint="1" * 64,
+    )
+    state.write_text(json.dumps({"recovery_rag": [provider_record]}))
+    assert import_state(state, db, "distributed-loop") == 1
+    output = tmp_path / "export.json"
+    assert export_state(db, output, "distributed-loop") == 1
+    assert json.loads(output.read_text())["records"] == [provider_record]
