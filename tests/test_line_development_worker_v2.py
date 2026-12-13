@@ -1251,6 +1251,52 @@ def test_append_only_test_plan_retries_invalid_model_output_once(monkeypatch, tm
     assert target.read_text(encoding="utf-8") == original
 
 
+def test_append_only_test_plan_accepts_fenced_function_with_leading_comment(monkeypatch, tmp_path):
+    target = tmp_path / "tests" / "test_sample.py"
+    target.parent.mkdir()
+    original = "def test_existing_contract():\n    assert True\n"
+    target.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(worker, "ROOT", tmp_path)
+    fenced = (
+        "\x60\x60\x60python\n"
+        "# A harmless model note before the test.\n"
+        "def test_new_boundary():\n"
+        "    assert True\n"
+        "\x60\x60\x60"
+    )
+
+    plan, error = worker.build_append_only_test_plan(
+        FakeClient([fenced]),
+        "Add one focused boundary regression",
+        "tests/test_sample.py",
+        original,
+    )
+
+    assert error == ""
+    assert plan is not None
+    assert "def test_new_boundary():" in plan["changes"][0]["new"]
+    assert target.read_text(encoding="utf-8") == original
+
+
+def test_append_only_test_plan_still_rejects_non_function_inside_fence(monkeypatch, tmp_path):
+    target = tmp_path / "tests" / "test_sample.py"
+    target.parent.mkdir()
+    original = "def test_existing_contract():\n    assert True\n"
+    target.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(worker, "ROOT", tmp_path)
+    fenced = "\x60\x60\x60python\npass\n\x60\x60\x60"
+
+    plan, error = worker.build_append_only_test_plan(
+        FakeClient([fenced]),
+        "Add one focused boundary regression",
+        "tests/test_sample.py",
+        original,
+    )
+
+    assert plan is None
+    assert error == "append_only_test_not_single_function"
+    assert target.read_text(encoding="utf-8") == original
+
 
 def test_append_only_test_plan_retries_unsupported_no_change_once(monkeypatch, tmp_path):
     target = tmp_path / "tests" / "test_sample.py"
