@@ -110,18 +110,18 @@ def _safe_repo_file(root: Path, relative: str) -> Path:
     return resolved
 
 
-def _imported_bindings(tree: ast.Module) -> set[str]:
-    """Return names explicitly bound by imports in a test module."""
-    names: set[str] = set()
+def _imports_source_function(tree: ast.Module, source_path: str, source_function: str) -> bool:
+    """Require an explicit import from the exact source module."""
+    module_name = source_path.removesuffix(".py").replace("/", ".")
+    function_binding = source_function.split(".", 1)[0]
     for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                names.add(alias.asname or alias.name.split(".", 1)[0])
-        elif isinstance(node, ast.ImportFrom):
-            for alias in node.names:
-                if alias.name != "*":
-                    names.add(alias.asname or alias.name)
-    return names
+        if isinstance(node, ast.ImportFrom) and node.module == module_name:
+            if any(alias.name == function_binding and alias.asname is None for alias in node.names):
+                return True
+        elif isinstance(node, ast.Import):
+            if any(alias.name == module_name for alias in node.names):
+                return True
+    return False
 
 
 def _validate_candidate(candidate: object, repo_root: Path) -> dict[str, Any]:
@@ -163,8 +163,7 @@ def _validate_candidate(candidate: object, repo_root: Path) -> dict[str, Any]:
         test_tree = ast.parse(test_text)
     except SyntaxError as exc:
         raise ValueError("candidate_test_file_syntax_invalid") from exc
-    required_binding = source_function.split(".", 1)[0]
-    if required_binding not in _imported_bindings(test_tree):
+    if not _imports_source_function(test_tree, source_path, source_function):
         raise ValueError("candidate_source_function_not_imported")
     if source_function.rsplit(".", 1)[-1] in _called_symbols(test_text, source_path):
         raise ValueError("candidate_already_referenced_by_test_ast")
