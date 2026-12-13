@@ -60,11 +60,11 @@ Return Python source only. No markdown fences, imports, decorators, helper funct
 classes, or module-level statements. Function name must start with test_.
 Use only names already present in the existing test file.
 This output will be inspected and statically validated only; it will NOT be executed.
-Keep it deterministic and under 1200 characters.
+Keep the entire function under 500 characters. Prefer one short assertion and no explanatory comments. Do not repeat the task or implementation in the answer.
 TASK:
 """ + task + "\nPREVIOUS CYCLE RESULTS (avoid repeating completed candidates):\n" + history + "\nIMPLEMENTATION (read-only):\n" + source[:9000] + "\nEXISTING TEST FILE:\n" + existing_tests[:9000]
     payload = json.dumps({"model": MODEL, "prompt": prompt, "stream": False,
-                          "options": {"temperature": 0, "num_predict": 500}}).encode()
+                          "options": {"temperature": 0, "num_predict": 220}}).encode()
     request = urllib.request.Request(os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/") + "/api/generate",
         data=payload, headers={"Content-Type": "application/json"}, method="POST")
     with urllib.request.urlopen(request, timeout=MAX_SECONDS) as response:
@@ -129,6 +129,8 @@ def run() -> int:
         original = (ROOT / TARGET).read_text(encoding="utf-8")
         generated = generate_test(task, source, original, state["history"])
         evidence["generation"] = "passed"
+        evidence["generated_chars"] = len(generated)
+        evidence["generated_sha256"] = hashlib.sha256(generated.encode("utf-8")).hexdigest()
         candidate = validate_append(original, generated)
         evidence["validation"] = "passed"
         evidence["generated_test"] = generated
