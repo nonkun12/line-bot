@@ -56,7 +56,7 @@ def test_ollama_payload_and_response_are_adapted(monkeypatch):
 
     assert captured["url"] == "http://127.0.0.1:11434/api/chat"
     assert captured["payload"]["options"]["num_predict"] == 123
-    assert "think" not in captured["payload"]
+    assert captured["payload"]["think"] is False
     assert response.choices[0].message.content == "local answer"
 
 
@@ -320,3 +320,29 @@ def test_ollama_incomplete_completion_has_no_success_finish_reason():
     )
 
     assert response.choices[0].finish_reason is None
+
+
+def test_ollama_thinking_is_opt_in_only():
+    client = LocalModelClient("http://127.0.0.1:11434", "lfm3:local", "ollama")
+    captured = {}
+
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def read(self, _limit):
+            return json.dumps({"message": {"content": "final answer"}}).encode()
+
+    class Opener:
+        def open(self, req, timeout):
+            captured["payload"] = json.loads(req.data)
+            return Response()
+
+    client.opener = Opener()
+    client.chat.completions.create(
+        model="lfm3:local",
+        messages=[{"role": "user", "content": "hello"}],
+        include_reasoning=True,
+    )
+    assert captured["payload"]["think"] is True
