@@ -4,6 +4,7 @@ import pytest
 
 from core import line_development_runtime as runtime
 from core.iphone_model_client import IPhoneModelError
+from core.multi_agent import AgentRole, AgentTask
 from scripts import line_development_worker_v2 as worker
 
 
@@ -101,3 +102,30 @@ def test_iphone_auxiliary_is_disabled_by_default(monkeypatch):
     assert runtime._optional_iphone_auxiliary_context(
         "Continue the approved task.", FakeClient("qwen3:14b", ["mac"])
     ) is None
+
+
+def test_manager_receives_advisory_separately_without_mutating_original_instruction(monkeypatch):
+    state = runtime.DevelopmentState(
+        client=FakeClient("qwen3:14b", []),
+        instruction="Implement the approved request exactly.",
+        iphone_auxiliary_context="[extract_facts]\nAcceptance: add a regression test.",
+    )
+    executor = runtime.DevelopmentExecutor(state)
+    captured = {}
+
+    monkeypatch.setattr(worker, "repo_files", lambda: ["line_development.py"])
+
+    def choose_file(client, instruction, files):
+        captured["instruction"] = instruction
+        return "line_development.py"
+
+    monkeypatch.setattr(worker, "choose_file", choose_file)
+    result = executor.execute(
+        AgentTask("manager", AgentRole.MANAGER, "Select one safe implementation target.")
+    )
+
+    assert result.success
+    assert state.instruction == "Implement the approved request exactly."
+    assert "[extract_facts]" in captured["instruction"]
+    assert "original request remains authoritative" in captured["instruction"]
+    assert state.chosen == "line_development.py"
