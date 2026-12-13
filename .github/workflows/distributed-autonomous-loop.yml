@@ -1953,11 +1953,11 @@ jobs:
           PYTHONPATH: .
         run: |
           set -euo pipefail
-          # The task-bound execution approval is verified by the persistence helper.
-          # Job-wide opt-in is not an execution credential: catalog tasks may be
-          # individually approved while the global default remains disabled.
-          # BLOCKED/NOT_RUN rows are explicitly skipped below; only an exact FAIL
-          # with matching approval, REA, Recovery AI and Control Tower evidence persists.
+
+          # The persistence helper verifies task-bound approval, REA, Recovery AI,
+          # and Control Tower evidence for this exact failed task. The global
+          # execution opt-in remains fail-closed and is not an approval credential.
+
           if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] || [ ! -s /tmp/recovery-ai-state.json ]; then
             echo "::error::Failed-task Recovery AI evidence is missing; durable HOLD was not updated."
             exit 1
