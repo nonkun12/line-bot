@@ -86,7 +86,7 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
         # exhausted 512 tokens without emitting message.content.
         num_predict = 512 if attempt == 1 else 1024
         payload = json.dumps({"model": MODEL, "messages": [{"role": "user", "content": prompt}],
-                              "stream": False, "think": False,
+                              "stream": False, "think": False, "format": output_schema,
                               "options": {"temperature": 0, "num_predict": num_predict}}).encode()
         request = urllib.request.Request(host + "/api/chat", data=payload,
             headers={"Content-Type": "application/json"}, method="POST")
@@ -101,10 +101,12 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
         thinking = message.get("thinking") or ""
         if not isinstance(generated, str) or not isinstance(thinking, str):
             raise MiniLoopError("model_response_invalid")
-        if generated.strip() and done_reason != "length":
+        if generated.strip() and done_reason != "length" and generated.lstrip().startswith("{"):
             try:
                 structured = json.loads(generated)
                 generated = structured["test_source"]
+                if not isinstance(generated, str):
+                    raise TypeError
             except (json.JSONDecodeError, KeyError, TypeError):
                 raise MiniLoopError("model_response_format_invalid") from None
         attempts.append({
