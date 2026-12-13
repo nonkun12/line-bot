@@ -564,3 +564,25 @@ def test_source_module_call_is_coverage():
 
     assert report["candidate_count"] == 0
     assert report["status"] == "NO_SAFE_CANDIDATE"
+
+def test_attribute_call_on_from_imported_source_module_alias_counts_as_coverage(tmp_path: Path):
+    root, catalog, queue, state, runtime = _fixture(tmp_path)
+    (root / "core" / "agent_runtime.py").write_text(
+        "def ask_text(prompt):\\n    return prompt\\n",
+        encoding="utf-8",
+    )
+    (root / "tests" / "test_agent_runtime.py").write_text(
+        """
+from core import agent_runtime as worker
+
+def test_source_module_call_is_coverage():
+    assert worker.ask_text("hello") == "hello"
+""",
+        encoding="utf-8",
+    )
+
+    report = analyze(root, catalog, queue, state, runtime)
+
+    assert report["candidate_count"] == 0
+    assert report["status"] == "NO_SAFE_CANDIDATE"
+
