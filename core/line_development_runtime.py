@@ -227,7 +227,7 @@ def _optional_iphone_auxiliary_context(instruction: str, mac_client: object) -> 
 
         iphone_client = create_iphone_model_client_from_env()
         router = DistributedModelRouter(mac_client=mac_client, iphone_client=iphone_client)
-        executor = IPhoneAuxiliaryExecutor(router, max_tokens=384)
+        # The executor is instantiated per bounded task below.
     except IPhoneModelError:
         print("[IPHONE-AUX] status=skipped reason=unavailable", flush=True)
         return None
