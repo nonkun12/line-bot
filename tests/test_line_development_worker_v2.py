@@ -1967,6 +1967,42 @@ def test_distributed_loop_ollama_uses_only_allowlisted_local_lfm3(monkeypatch):
     assert client.base_url == "http://127.0.0.1:11434"
 
 
+def test_ask_text_retries_only_empty_ollama_completion_at_low_temperature(monkeypatch):
+    from core.local_model_client import LocalModelError
+
+    monkeypatch.delenv("DEV_AI_REASONING_EFFORT", raising=False)
+    attempts = []
+
+    class RetryCompletions:
+        def create(self, **kwargs):
+            attempts.append(kwargs.copy())
+            if len(attempts) == 1:
+                raise LocalModelError(
+                    "local_model_response_content_missing:ollama_message_keys=content,role"
+                )
+            return _Response("def test_boundary():\n    assert True\n")
+
+    client = type(
+        "Client",
+        (),
+        {
+            "model": "lfm3:1.7b-qad-q4_0",
+            "protocol": "ollama",
+            "chat": type("Chat", (), {"completions": RetryCompletions()})(),
+        },
+    )()
+
+    result = worker.ask_text(client, "system", "prompt", max_tokens=700)
+
+    assert result == "def test_boundary():\n    assert True\n"
+    assert len(attempts) == 2
+    assert attempts[0]["temperature"] == 0.0
+    assert attempts[1]["temperature"] == 0.2
+    assert attempts[0]["messages"] == attempts[1]["messages"]
+    assert attempts[0]["max_completion_tokens"] == attempts[1]["max_completion_tokens"] == 700
+    assert attempts[0]["include_reasoning"] is attempts[1]["include_reasoning"] is False
+
+
 def test_ask_text_directly_requests_bounded_plain_text(monkeypatch):
     monkeypatch.setenv("DEV_AI_REASONING_EFFORT", "medium")
     captured = {}

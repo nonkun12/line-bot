@@ -263,15 +263,29 @@ def ask(client: LocalModelClient, system: str, user: str, max_tokens: int = MAX_
     return response.choices[0].message.content or ""
 
 def ask_text(client: LocalModelClient, system: str, user: str, max_tokens: int = MAX_RESPONSE_TOKENS) -> str:
-    """Request bounded plain text without enabling the provider's JSON mode."""
-    response = client.chat.completions.create(
-        model=getattr(client, "model", MODEL) or "unknown",
-        messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-        temperature=0.0,
-        max_completion_tokens=max_tokens,
-        reasoning_effort=os.environ.get("DEV_AI_REASONING_EFFORT", "low"),
-        include_reasoning=False,
-    )
+    """Request bounded plain text; retry one empty Ollama completion at low nonzero temperature."""
+    kwargs = {
+        "model": getattr(client, "model", MODEL) or "unknown",
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "temperature": 0.0,
+        "max_completion_tokens": max_tokens,
+        "reasoning_effort": os.environ.get("DEV_AI_REASONING_EFFORT", "low"),
+        "include_reasoning": False,
+    }
+    try:
+        response = client.chat.completions.create(**kwargs)
+    except LocalModelError as exc:
+        # Some Ollama/LFM3 chat completions terminate with done_reason=stop
+        # but an empty content field at temperature=0. Retry only this exact
+        # failure, once, without exposing or promoting the thinking channel.
+        if (
+            getattr(client, "protocol", "") != "ollama"
+            or not str(exc).startswith("local_model_response_content_missing")
+        ):
+            raise
+        retry_kwargs = dict(kwargs)
+        retry_kwargs["temperature"] = 0.2
+        response = client.chat.completions.create(**retry_kwargs)
     return response.choices[0].message.content or ""
 
 
