@@ -60,6 +60,8 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
         "Write exactly ONE pytest test function. Return Python source only; no fences/imports/helpers. "
         "Use one new unique test name starting with test_; never reuse an existing name. "
         "Include one meaningful assertion (never assert True). Stay under 500 characters. "
+        "Use only a plain test function and simple expressions/assertions. Do not use with, try, "
+        "for, while, lambda, nested functions, async, classes, imports, global, or nonlocal. "
         "Static inspection only; this code will NOT execute.\nTASK: " + task
     )
     prompts = [
@@ -155,8 +157,9 @@ def validate_append(original: str, generated: str) -> str:
         raise MiniLoopError("test_arguments_not_allowed")
     forbidden = (ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal, ast.ClassDef,
                  ast.AsyncFunctionDef, ast.Lambda, ast.With, ast.AsyncWith)
-    if any(isinstance(node, forbidden) for node in ast.walk(function)):
-        raise MiniLoopError("unsafe_ast_node")
+    unsafe_node = next((node for node in ast.walk(function) if isinstance(node, forbidden)), None)
+    if unsafe_node is not None:
+        raise MiniLoopError(f"unsafe_ast_node:{type(unsafe_node).__name__}")
     forbidden_calls = {"eval", "exec", "compile", "__import__", "open", "input"}
     for node in ast.walk(function):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in forbidden_calls:
@@ -196,7 +199,31 @@ def run() -> int:
         evidence["generation"] = "passed"
         evidence["generated_chars"] = len(generated)
         evidence["generated_sha256"] = hashlib.sha256(generated.encode("utf-8")).hexdigest()
-        candidate = validate_append(original, generated)
+        try:
+            candidate = validate_append(original, generated)
+        except MiniLoopError as first_validation_error:
+            if not str(first_validation_error).startswith("unsafe_ast_node:"):
+                raise
+            retry_metadata = {}
+            retry_task = (
+                task + "\nPrevious draft rejected by static policy: "
+                + str(first_validation_error)
+                + ". Regenerate exactly one simple pytest test function using only "
+                  "assertions and simple expressions. Do not use with, try, loops, "
+                  "lambda, nested functions, async, classes, or imports."
+            )
+            generated = generate_test(
+                retry_task, source, original, state["history"], retry_metadata
+            )
+            evidence["generation_diagnostics"]["validation_retry"] = {
+                "trigger": str(first_validation_error),
+                "attempts": retry_metadata.get("attempts", []),
+                "attempt_count": retry_metadata.get("attempt_count"),
+                "response_chars": retry_metadata.get("final_response_chars"),
+            }
+            evidence["generated_chars"] = len(generated)
+            evidence["generated_sha256"] = hashlib.sha256(generated.encode("utf-8")).hexdigest()
+            candidate = validate_append(original, generated)
         evidence["validation"] = "passed"
         evidence["generated_test"] = generated
         evidence["candidate_sha256"] = hashlib.sha256(candidate.encode("utf-8")).hexdigest()
