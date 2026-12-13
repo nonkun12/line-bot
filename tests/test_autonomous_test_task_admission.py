@@ -324,6 +324,24 @@ def test_candidate_without_exact_source_import_is_rejected(tmp_path):
     assert catalog["tasks"] == []
 
 
+def test_candidate_import_from_unrelated_module_is_rejected(tmp_path):
+    report, queue, catalog, state, task_id, test_path = _inputs(tmp_path)
+    source_path = TARGETS[0][0]
+    test_text = "from unrelated_module import target\\n\\ndef test_existing():\\n    assert True\\n"
+    (tmp_path / test_path).write_text(test_text, encoding="utf-8")
+    _refresh_candidate_fingerprint(report, source_path, test_path, tmp_path)
+
+    result = build_policy_admission(report, queue, catalog, state, tmp_path)
+
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["candidate_rejections"] == [{
+        "id": task_id,
+        "reason": "candidate_source_function_not_imported",
+    }]
+    assert result["queue"]["tasks"] == []
+    assert catalog["tasks"] == []
+
+
 def test_direct_imported_target_call_remains_excluded(tmp_path):
     report, queue, catalog, state, _, test_path = _inputs(tmp_path)
     source_path = TARGETS[0][0]
