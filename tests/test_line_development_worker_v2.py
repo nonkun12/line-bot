@@ -2129,3 +2129,35 @@ def test_does_not_unwrap_fenced_prose_or_multiple_or_incomplete_fences():
     ]
     for response in invalid:
         assert worker._unwrap_single_test_code_fence(response) == response
+
+def test_ask_uses_bounded_ollama_empty_content_retry(monkeypatch):
+    from core.local_model_client import LocalModelError
+
+    attempts = []
+
+    class RetryCompletions:
+        def create(self, **kwargs):
+            attempts.append(kwargs.copy())
+            if len(attempts) == 1:
+                raise LocalModelError(
+                    "local_model_response_content_missing:ollama_message_keys=content,role"
+                )
+            return _Response("READY")
+
+    client = type(
+        "Client",
+        (),
+        {
+            "model": "lfm3:1.7b-qad-q4_0",
+            "protocol": "ollama",
+            "chat": type("Chat", (), {"completions": RetryCompletions()})(),
+        },
+    )()
+
+    assert worker.ask(client, "system", "prompt", max_tokens=64) == "READY"
+    assert len(attempts) == 2
+    assert attempts[0]["temperature"] == 0.0
+    assert attempts[1]["temperature"] == 0.2
+    assert attempts[0]["messages"] == attempts[1]["messages"]
+    assert attempts[0]["max_completion_tokens"] == attempts[1]["max_completion_tokens"] == 64
+
