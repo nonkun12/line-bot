@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MODEL = "lfm3:1.7b-qad-q4_0"
+DEFAULT_MODEL = "lfm3:1.7b-qad-q4_0"\n\ndef selected_model() -> str:\n    """Return the configured local Ollama model, preserving the free default."""\n    configured = os.environ.get("MINI_LOOP_MODEL", "").strip()\n    return configured or DEFAULT_MODEL
 TARGET = "tests/test_free_deterministic_loop.py"
 SOURCE = "scripts/free_deterministic_loop.py"
 MAX_GENERATED_CHARS = 1200
@@ -85,7 +85,7 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
         # The compact retry gets a larger output budget: observed LFM3 runs
         # exhausted 512 tokens without emitting message.content.
         num_predict = 512 if attempt == 1 else 1024
-        payload = json.dumps({"model": MODEL, "messages": [{"role": "user", "content": prompt}],
+        payload = json.dumps({"model": selected_model(), "messages": [{"role": "user", "content": prompt}],
                               "stream": False, "think": False, "format": output_schema,
                               "options": {"temperature": 0, "num_predict": num_predict}}).encode()
         request = urllib.request.Request(host + "/api/chat", data=payload,
@@ -196,7 +196,7 @@ def validate_append(original: str, generated: str) -> str:
 def run() -> int:
     started = time.monotonic()
     evidence = {"schema": "mini-loop-evidence-v2", "timestamp": datetime.now(timezone.utc).isoformat(),
-        "model": MODEL, "task": os.environ.get("MINI_LOOP_TASK", "").strip(), "target": TARGET,
+        "model": selected_model(), "task": os.environ.get("MINI_LOOP_TASK", "").strip(), "target": TARGET,
         "status": "BLOCKED", "generation": "not_started", "validation": "not_started",
         "execution": "DISABLED_STATIC_ONLY", "repository_modified": False, "failure_reason": None}
     code = 1
