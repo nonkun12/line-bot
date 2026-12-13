@@ -70,10 +70,10 @@ class _Completions:
                 "stream": False,
                 "options": {"temperature": float(temperature), "num_predict": token_limit},
             }
-            # Ollama's think flag is model-specific; disable reasoning only when
-            # the caller explicitly requests a final-answer-only response.
-            if include_reasoning is False:
-                payload["think"] = False
+            # LFM3 may return an empty content field with reasoning-only output
+            # when thinking is enabled. Default to final-answer-only for the
+            # OpenAI-compatible surface; callers must explicitly opt in.
+            payload["think"] = include_reasoning is True
             if response_format is not None:
                 format_type = response_format.get("type")
                 if format_type == "json_object":
