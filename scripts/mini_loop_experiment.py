@@ -58,13 +58,14 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
     history = json.dumps((prior_history or [])[-MAX_HISTORY:], ensure_ascii=False)[:1200]
     base = (
         "Write exactly ONE pytest test function. Return Python source only; no fences/imports/helpers. "
-        "Name starts test_. Use existing test names only. Under 500 characters. One short assertion. "
-        "Static inspection only; this code will NOT execute.\\nTASK: " + task
+        "Use one new unique test name starting with test_; never reuse an existing name. " 
+        "Include one meaningful assertion (never assert True). Stay under 500 characters. "
+        "Static inspection only; this code will NOT execute.\nTASK: " + task
     )
     prompts = [
-        base + "\\nHISTORY: " + history + "\\nIMPLEMENTATION: " + source[:4500] +
-        "\\nEXISTING TESTS: " + existing_tests[:4500],
-        base + "\\nWrite the smallest new boundary test possible. Use only assert True if needed."
+        base + "\nHISTORY: " + history + "\nIMPLEMENTATION: " + source[:4500] +
+        "\nEXISTING TESTS: " + existing_tests[:4500],
+        base + "\nWrite the smallest new boundary test possible. Use only assert True if needed."
     ]
     metadata = response_metadata if response_metadata is not None else {}
     attempts = []
@@ -88,13 +89,14 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
         thinking = message.get("thinking") or ""
         if not isinstance(generated, str) or not isinstance(thinking, str):
             raise MiniLoopError("model_response_invalid")
+        done_reason = result.get("done_reason")
         attempts.append({
             "attempt": attempt,
             "endpoint": "api_chat",
             "response_present": isinstance(message.get("content"), str),
             "response_chars": len(generated),
             "thinking_chars": len(thinking),
-            "done_reason": result.get("done_reason"),
+            "done_reason": done_reason,
             "done": result.get("done"),
             "eval_count": result.get("eval_count"),
             "prompt_eval_count": result.get("prompt_eval_count"),
@@ -103,13 +105,20 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
             "response_keys": sorted(str(key) for key in result.keys())[:30],
             "message_keys": sorted(str(key) for key in message.keys())[:20],
         })
+        # Ollama can return partial content with done_reason=length. Never
+        # pass a truncated response to static validation; use the bounded retry.
+        if done_reason == "length":
+            continue
         if generated.strip():
             metadata.update({"attempts": attempts, "attempt_count": attempt,
-                             "final_response_chars": len(generated.strip())})
+                             "final_response_chars": len(generated.strip()),
+                             "failure_reason": None})
             return generated.strip()
+    truncated = any(item["done_reason"] == "length" for item in attempts)
+    failure = "model_response_truncated" if truncated else "model_response_empty"
     metadata.update({"attempts": attempts, "attempt_count": len(attempts),
-                     "final_response_chars": 0})
-    raise MiniLoopError("model_response_empty")
+                     "final_response_chars": 0, "failure_reason": failure})
+    raise MiniLoopError(failure)
 
 def validate_append(original: str, generated: str) -> str:
     if not generated or len(generated) > MAX_GENERATED_CHARS:
