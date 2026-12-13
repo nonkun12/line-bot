@@ -71,9 +71,9 @@ def test_generate_test_retries_empty_response_with_short_prompt(monkeypatch):
     import json
     from scripts import mini_loop_experiment as mini
     responses = [
-        {"response": "", "done": True, "done_reason": "stop", "eval_count": 0},
-        {"response": "def test_retry():\\n    assert True", "done": True,
-         "done_reason": "stop", "eval_count": 6, "prompt_eval_count": 20,
+        {"message": {"content": "", "thinking": ""}, "done": True, "done_reason": "stop", "eval_count": 0},
+        {"message": {"content": "def test_retry():\\n    assert True", "thinking": ""},
+         "done": True, "done_reason": "stop", "eval_count": 6, "prompt_eval_count": 20,
          "total_duration": 123, "load_duration": 45},
     ]
     requests = []
@@ -94,6 +94,8 @@ def test_generate_test_retries_empty_response_with_short_prompt(monkeypatch):
     request_payloads = [json.loads(request.data.decode()) for request in requests]
     assert all(item["think"] is False for item in request_payloads)
     assert all(item["options"]["num_predict"] == 512 for item in request_payloads)
+    assert all(request.full_url.endswith("/api/chat") for request in requests)
+    assert all(item["messages"][0]["role"] == "user" for item in request_payloads)
     assert len(requests[1].data) < len(requests[0].data)
     assert diagnostics["attempt_count"] == 2
     assert diagnostics["attempts"][0]["response_chars"] == 0
@@ -106,8 +108,8 @@ def test_generate_test_reports_empty_after_bounded_retry(monkeypatch):
     class FakeResponse:
         def __enter__(self): return self
         def __exit__(self, *args): return False
-        def read(self): return json.dumps({"response": "", "done": True,
-                                           "done_reason": "stop"}).encode()
+        def read(self): return json.dumps({"message": {"content": "", "thinking": ""},
+                                           "done": True, "done_reason": "stop"}).encode()
     monkeypatch.setattr(mini.urllib.request, "urlopen", lambda *args, **kwargs: FakeResponse())
     diagnostics = {}
     with pytest.raises(MiniLoopError, match="model_response_empty"):
