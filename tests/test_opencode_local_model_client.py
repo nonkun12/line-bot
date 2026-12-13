@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+import subprocess
+
+import pytest
+
+from core.opencode_local_model_client import (
+    OpenCodeLocalModelClient,
+    OpenCodeLocalModelError,
+)
+
+
+def _configured_root(tmp_path):
+    (tmp_path / "opencode.json").write_text("{}", encoding="utf-8")
+    agent_dir = tmp_path / ".opencode" / "agents"
+    agent_dir.mkdir(parents=True)
+    (agent_dir / "loop-developer.md").write_text("read-only", encoding="utf-8")
+    return tmp_path
+
+
+def test_opencode_client_invokes_only_the_configured_local_agent(monkeypatch, tmp_path):
+    import core.opencode_local_model_client as module
+
+    root = _configured_root(tmp_path)
+    monkeypatch.setattr(module.shutil, "which", lambda name: "/usr/bin/opencode")
+    captured = {}
+
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        captured["kwargs"] = kwargs
+        return subprocess.CompletedProcess(command, 0, stdout="PLAN_OK\n", stderr="")
+
+    monkeypatch.setattr(module.subprocess, "run", fake_run)
+    client = OpenCodeLocalModelClient(
+        "http://127.0.0.1:11434",
+        "lfm3:1.7b-qad-q4_0",
+        "ollama",
+        timeout=90,
+        repo_root=root,
+    )
+    response = client.chat.completions.create(
+        model=client.model,
+        messages=[
+            {"role": "system", "content": "Return a plan."},
+            {"role": "user", "content": "Inspect the test boundary."},
+        ],
+        temperature=0,
+        max_completion_tokens=200,
+    )
+
+    assert response.choices[0].message.content == "PLAN_OK"
+    assert response.choices[0].finish_reason == "stop"
+    assert captured["command"][1:5] == [
+        "run", "--standalone", "--agent", "loop-developer"
+    ]
+    assert captured["command"][5:7] == [
+        "--model", "ollama/lfm3:1.7b-qad-q4_0"
+    ]
+    prompt = captured["command"][-1]
+    assert "[SYSTEM MESSAGE]\nReturn a plan." in prompt
+    assert "[USER MESSAGE]\nInspect the test boundary." in prompt
+    assert captured["kwargs"]["cwd"] == root
+    assert captured["kwargs"]["timeout"] == 90
+    assert captured["kwargs"]["env"]["OPENCODE_DISABLE_FREE_MODELS"] == "1"
+
+
+@pytest.mark.parametrize(
+    "base_url,model,protocol",
+    [
+        ("https://remote.example/v1", "lfm3:1.7b-qad-q4_0", "ollama"),
+        ("http://127.0.0.1:11434", "unapproved-model", "ollama"),
+        ("http://127.0.0.1:11434", "lfm3:1.7b-qad-q4_0", "openai-compatible"),
+    ],
+)
+def test_opencode_client_rejects_non_allowlisted_model_or_endpoint(
+    base_url, model, protocol
+):
+    with pytest.raises(OpenCodeLocalModelError, match="configuration_not_allowed"):
+        OpenCodeLocalModelClient(base_url, model, protocol)
+
+
+def test_opencode_client_requires_guarded_project_configuration(tmp_path, monkeypatch):
+    import core.opencode_local_model_client as module
+
+    monkeypatch.setattr(module.shutil, "which", lambda name: "/usr/bin/opencode")
+    client = OpenCodeLocalModelClient(
+        "http://127.0.0.1:11434",
+        "lfm3:1.7b-qad-q4_0",
+        "ollama",
+        repo_root=tmp_path,
+    )
+    with pytest.raises(OpenCodeLocalModelError, match="guarded_config_missing"):
+        client.chat.completions.create(
+            model=client.model,
+            messages=[{"role": "user", "content": "test"}],
+        )
+
+
+def test_opencode_client_rejects_unsupported_response_schema(tmp_path, monkeypatch):
+    import core.opencode_local_model_client as module
+
+    _configured_root(tmp_path)
+    monkeypatch.setattr(module.shutil, "which", lambda name: "/usr/bin/opencode")
+    client = OpenCodeLocalModelClient(
+        "http://127.0.0.1:11434",
+        "lfm3:1.7b-qad-q4_0",
+        "ollama",
+        repo_root=tmp_path,
+    )
+    with pytest.raises(OpenCodeLocalModelError, match="response_format_not_supported"):
+        client.chat.completions.create(
+            model=client.model,
+            messages=[{"role": "user", "content": "test"}],
+            response_format={"type": "json_object"},
+        )
+
+
+def test_opencode_client_sanitizes_process_failure(tmp_path, monkeypatch):
+    import core.opencode_local_model_client as module
+
+    _configured_root(tmp_path)
+    monkeypatch.setattr(module.shutil, "which", lambda name: "/usr/bin/opencode")
+
+    def fail(command, **kwargs):
+        return subprocess.CompletedProcess(command, 17, stdout="", stderr="secret output")
+
+    monkeypatch.setattr(module.subprocess, "run", fail)
+    client = OpenCodeLocalModelClient(
+        "http://127.0.0.1:11434",
+        "lfm3:1.7b-qad-q4_0",
+        "ollama",
+        repo_root=tmp_path,
+    )
+    with pytest.raises(OpenCodeLocalModelError, match="opencode_exit_17"):
+        client.chat.completions.create(
+            model=client.model,
+            messages=[{"role": "user", "content": "test"}],
+        )
