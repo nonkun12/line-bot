@@ -3,7 +3,10 @@ from pathlib import Path
 
 import pytest
 
-from scripts.persist_recovery_failure_hold import (\n    persist_failure_hold,\n    validate_run_local_test_policy_admission,\n)
+from scripts.persist_recovery_failure_hold import (
+    persist_failure_hold,
+    validate_run_local_test_policy_admission,
+)
 from scripts.recovery_ai import RecoveryStore
 
 
