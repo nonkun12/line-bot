@@ -45,7 +45,7 @@ def build_control_tower_status_reply(
     for label, workflow in _WORKFLOWS:
         url = (
             f"https://api.github.com/repos/{repository}/actions/workflows/"
-            f"{workflow}/runs?per_page=1"
+            f"{workflow}/runs?branch=main&per_page=1"
         )
         try:
             payload = getter(url, token=token)
