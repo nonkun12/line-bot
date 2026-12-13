@@ -13,7 +13,7 @@ from scripts.rea_rag import record_rea_evaluation
 STATUSES = {"PASS", "NO_CHANGE", "FAIL", "TIMEOUT", "STOPPED", "BLOCKED"}
 CATEGORIES = {
     "network_transient", "service_unavailable", "rate_limited",
-    "test_regression", "timeout", "process_crash", "invalid_task",
+    "test_regression", "timeout", "process_crash", "invalid_task", "provider_error",
     "invalid_evidence", "security_violation", "state_persistence_failure",
     "unknown",
 }
