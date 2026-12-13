@@ -70,22 +70,26 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
     attempts = []
     host = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
     for attempt, prompt in enumerate(prompts, start=1):
-        payload = json.dumps({"model": MODEL, "prompt": prompt, "stream": False, "think": False,
+        payload = json.dumps({"model": MODEL, "messages": [{"role": "user", "content": prompt}],
+                              "stream": False, "think": False,
                               "options": {"temperature": 0, "num_predict": 512}}).encode()
-        request = urllib.request.Request(host + "/api/generate", data=payload,
+        request = urllib.request.Request(host + "/api/chat", data=payload,
             headers={"Content-Type": "application/json"}, method="POST")
         with urllib.request.urlopen(request, timeout=MAX_SECONDS) as response:
             result = json.loads(response.read().decode("utf-8"))
-        if not isinstance(result, dict):
+        if not isinstance(result, dict) or not isinstance(result.get("message"), dict):
             raise MiniLoopError("model_response_invalid")
-        generated = result.get("response", "")
-        if not isinstance(generated, str):
+        message = result["message"]
+        generated = message.get("content", "")
+        thinking = message.get("thinking", "")
+        if not isinstance(generated, str) or not isinstance(thinking, str):
             raise MiniLoopError("model_response_invalid")
         attempts.append({
             "attempt": attempt,
-            "response_present": isinstance(result.get("response"), str),
+            "endpoint": "api_chat",
+            "response_present": isinstance(message.get("content"), str),
             "response_chars": len(generated),
-            "thinking_chars": len(result.get("thinking", "")) if isinstance(result.get("thinking", ""), str) else None,
+            "thinking_chars": len(thinking),
             "done_reason": result.get("done_reason"),
             "done": result.get("done"),
             "eval_count": result.get("eval_count"),
@@ -93,6 +97,7 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
             "total_duration": result.get("total_duration"),
             "load_duration": result.get("load_duration"),
             "response_keys": sorted(str(key) for key in result.keys())[:30],
+            "message_keys": sorted(str(key) for key in message.keys())[:20],
         })
         if generated.strip():
             metadata.update({"attempts": attempts, "attempt_count": attempt,
