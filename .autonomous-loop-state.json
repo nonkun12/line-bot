@@ -157,7 +157,7 @@
   "recovery_ai": {
     "checkpoint": null,
     "schema_version": 1,
-    "state_updated_at": "2026-12-13T09:54:35.309792+00:00",
+    "state_updated_at": "2026-12-13T22:33:27.067801+00:00",
     "tasks": {
       "ai-speaker-empty-transcript-no-brain-call": {
         "consecutive_failures": 0,
@@ -1255,6 +1255,22 @@
         "resumed_at": "2026-11-03T10:21:47.063007+00:00",
         "same_fingerprint_attempts": 4,
         "updated_at": "2026-11-03T10:22:03.089476+00:00"
+      },
+      "review-coverage-gap-f84ea1ba57": {
+        "consecutive_failures": 1,
+        "fingerprints": [
+          "9617ff0f7b47ee4d6b00a24a1551f4232b1318f42b5ba60b5ae534750eb7dc95"
+        ],
+        "held": true,
+        "hold_category": "provider_error",
+        "hold_reason": "non_repairable_failure",
+        "last_category": "provider_error",
+        "last_decision_action": "HOLD",
+        "last_decision_reason": "non_repairable_failure",
+        "last_failure_code": "provider_local_model_error",
+        "last_fingerprint": "9617ff0f7b47ee4d6b00a24a1551f4232b1318f42b5ba60b5ae534750eb7dc95",
+        "same_fingerprint_attempts": 1,
+        "updated_at": "2026-12-13T22:33:23.476974+00:00"
       },
       "review-development-repair-planner-contract-20261030": {
         "consecutive_failures": 1,
