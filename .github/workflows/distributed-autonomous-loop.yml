@@ -608,26 +608,37 @@ jobs:
             --runtime core/line_development_runtime.py \
             --existing-issues /tmp/autonomous-loop-all-issues.json \
             --output /tmp/catalog-exhaustion-report.json \
-            | tee /tmp/catalog-exhaustion-summary.json; then
+            2> /tmp/work-finder-stderr.txt | tee /tmp/catalog-exhaustion-summary.json; then
             cat /tmp/catalog-exhaustion-report.json >> "$GITHUB_STEP_SUMMARY"
             echo "CATALOG_EXHAUSTION_REPORT_PATH=/tmp/catalog-exhaustion-report.json" >> "$GITHUB_ENV"
           else
             rc=$?
             python - "$rc" <<'PY' > /tmp/work-finder-discovery-failed.json
-          import json, sys
+          import hashlib
+          import json
+          import re
+          import sys
+          from pathlib import Path
           code = int(sys.argv[1])
+          stderr = Path("/tmp/work-finder-stderr.txt").read_bytes() if Path("/tmp/work-finder-stderr.txt").is_file() else b""
+          match = re.search(rb"WORK_FINDER_BLOCKED:\\s*([A-Za-z_][A-Za-z0-9_]*)", stderr)
+          error_type = match.group(1).decode("ascii") if match else "unknown"
           print(json.dumps({
               "schema_version": 1,
               "status": "BLOCKED",
               "reason_code": "discovery_failed",
               "exit_code": code,
+              "failure_class": "deterministic_input_or_analysis_error" if code == 2 else "unknown",
+              "error_type": error_type,
+              "stderr_sha256": hashlib.sha256(stderr).hexdigest(),
+              "retryable": False,
               "repair_authorized": False,
               "execution_authorized": False,
               "hold_clear_authorized": False,
           }, sort_keys=True))
           PY
             printf '{"status":"WORK_FINDER_BLOCKED","reason":"discovery_failed","exit_code":%s}\\n' "$rc" >> "$GITHUB_STEP_SUMMARY"
-            echo "::error::Work Finder AI discovery failed (exit=$rc); final Loop outcome is BLOCKED and recovery evidence is retained."
+            echo "::error::Work Finder AI discovery failed (exit=$rc); classified for diagnosis only, no blind retry or repair authorized."
           fi
 
       - name: Provision and verify network-isolated test sandbox
