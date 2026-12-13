@@ -105,3 +105,15 @@ def test_registry_require_repository_returns_exact_match_and_rejects_unknown():
     assert registry.require_repository("owner/sample").name == "sample"
     with pytest.raises(KeyError, match="unknown repository"):
         registry.require_repository("owner/missing")
+
+def test_list_projects_returns_ordered_snapshot_without_exposing_registry():
+    first = DEFAULT_PROJECT
+    second = ProjectRecord(name="sample-app", repository="nonkun12/sample-app")
+    registry = ProjectRegistry([first, second])
+
+    projects = registry.list_projects()
+
+    assert projects == [first, second]
+    projects.clear()
+    assert registry.list_projects() == [first, second]
+    assert ProjectRegistry([]).list_projects() == []
