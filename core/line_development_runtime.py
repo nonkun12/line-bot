@@ -252,9 +252,10 @@ def _optional_iphone_auxiliary_context(instruction: str, mac_client: object) -> 
             256,
         ),
     )
-    completed: list[str] = []
-    for task_kind, task_prompt, token_budget in task_specs:
-        task = AgentTask(
+    from .distributed_runtime import DistributedDevelopmentCoordinator
+
+    tasks = tuple(
+        AgentTask(
             f"iphone-optional-{task_kind}",
             AgentRole.GENERAL,
             (
@@ -263,18 +264,44 @@ def _optional_iphone_auxiliary_context(instruction: str, mac_client: object) -> 
             ),
             resources=frozenset({f"model-task:{task_kind}"}),
         )
-        try:
-            result = IPhoneAuxiliaryExecutor(router, max_tokens=token_budget).execute(task)
-        except Exception as exc:
-            print(
-                f"[IPHONE-AUX] task={task_kind} status=skipped error_class={type(exc).__name__}",
-                flush=True,
+        for task_kind, task_prompt, _token_budget in task_specs
+    )
+    executor_by_budget = {
+        task_kind: IPhoneAuxiliaryExecutor(router, max_tokens=token_budget)
+        for task_kind, _task_prompt, token_budget in task_specs
+    }
+
+    class _BudgetedIPhoneExecutor:
+        def execute(self, task: AgentTask) -> AgentResult:
+            task_kind = next(
+                resource[len("model-task:"):]
+                for resource in task.resources
+                if resource.startswith("model-task:")
             )
-            continue
-        if not result.success or result.summary == "optional_iphone_skipped":
+            return executor_by_budget[task_kind].execute(task)
+
+    try:
+        report = DistributedDevelopmentCoordinator(
+            {AgentRole.GENERAL: _BudgetedIPhoneExecutor()}
+        ).run(tasks).report
+    except Exception as exc:
+        print(
+            f"[IPHONE-AUX] graph status=skipped error_class={type(exc).__name__}",
+            flush=True,
+        )
+        return None
+
+    completed: list[str] = []
+    for item in report.completed:
+        task_kind = next(
+            resource[len("model-task:"):]
+            for resource in item.task.resources
+            if resource.startswith("model-task:")
+        )
+        if not item.result.success or item.result.summary == "optional_iphone_skipped":
             print(f"[IPHONE-AUX] task={task_kind} status=skipped", flush=True)
             continue
-        completed.append(f"[{task_kind}]\n{result.summary[:1500]}")
+        completed.append(f"[{task_kind}]\n{item.result.summary[:1500]}")
         print(f"[IPHONE-AUX] task={task_kind} status=completed", flush=True)
 
     if not completed:
