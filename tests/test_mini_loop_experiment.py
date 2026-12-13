@@ -278,3 +278,31 @@ def test_run_retries_once_after_unsafe_ast_rejection(tmp_path, monkeypatch):
     assert result["validation"] == "passed"
     assert result["status"] == "VALIDATED_NOT_EXECUTED"
     assert result["generation_diagnostics"]["validation_retry"]["trigger"] == "unsafe_ast_node:With"
+
+
+def test_generate_test_requests_bounded_json_schema_output(monkeypatch):
+    import json
+    from scripts import mini_loop_experiment as mini
+
+    class FakeResponse:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self):
+            return json.dumps({
+                "message": {"content": json.dumps({
+                    "test_source": "def test_structured_output():\\n    assert len('loop') == 4"
+                })},
+                "done": True, "done_reason": "stop", "eval_count": 24,
+            }).encode()
+
+    captured = {}
+    def fake_urlopen(request, timeout):
+        captured.update(json.loads(request.data.decode()))
+        return FakeResponse()
+
+    monkeypatch.setattr(mini.urllib.request, "urlopen", fake_urlopen)
+    generated = mini.generate_test("task", "source", ORIGINAL)
+    assert generated.startswith("def test_structured_output")
+    assert captured["format"]["type"] == "object"
+    assert captured["format"]["required"] == ["test_source"]
+    mini.validate_append(ORIGINAL, generated)
