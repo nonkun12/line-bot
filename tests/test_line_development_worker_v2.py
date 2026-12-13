@@ -2160,4 +2160,3 @@ def test_ask_uses_bounded_ollama_empty_content_retry(monkeypatch):
     assert attempts[1]["temperature"] == 0.2
     assert attempts[0]["messages"] == attempts[1]["messages"]
     assert attempts[0]["max_completion_tokens"] == attempts[1]["max_completion_tokens"] == 64
-
