@@ -262,7 +262,7 @@ def test_run_retries_once_after_unsafe_ast_rejection(tmp_path, monkeypatch):
     monkeypatch.setenv("MINI_LOOP_STATE", str(state_path))
 
     responses = iter([
-        "def test_first_draft():\n    with pytest.raises(ValueError):\n        int('x')",
+        "def test_first_draft():\n    with pytest.raises(ValueError):\n        int('x')\n    assert 1 + 1 == 2",
         "def test_retry_draft():\n    assert 1 + 1 == 2",
     ])
     calls = []
