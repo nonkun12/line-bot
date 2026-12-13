@@ -108,3 +108,53 @@ def test_auxiliary_executor_does_not_accept_mac_only_task_kind():
 
     with pytest.raises(ValueError, match="one_allowlisted_iphone_task_resource_required"):
         executor.execute(task)
+
+
+def test_distributed_runtime_continues_required_mac_work_when_iphone_is_absent():
+    from core.distributed_runtime import DistributedDevelopmentCoordinator
+
+    class MacExecutor:
+        def __init__(self):
+            self.calls = []
+
+        def execute(self, task):
+            self.calls.append(task.task_id)
+            return AgentResult(task.task_id, True, "required Mac task completed")
+
+    mac_model = FakeClient("qwen3:14b")
+    mac_executor = MacExecutor()
+    iphone_executor = IPhoneAuxiliaryExecutor(
+        DistributedModelRouter(mac_client=mac_model)
+    )
+    coordinator = DistributedDevelopmentCoordinator(
+        {
+            AgentRole.MANAGER: mac_executor,
+            AgentRole.IPHONE_AUXILIARY: iphone_executor,
+        }
+    )
+
+    report = coordinator.run(
+        (
+            AgentTask(
+                task_id="optional-summary",
+                role=AgentRole.IPHONE_AUXILIARY,
+                instruction="Summarize context.",
+                resources=frozenset({"model-task:summarize"}),
+            ),
+            AgentTask(
+                task_id="required-decision",
+                role=AgentRole.MANAGER,
+                instruction="Make the required decision.",
+                depends_on=("optional-summary",),
+            ),
+        )
+    ).report
+
+    assert report.success
+    assert report.integration_ready
+    assert mac_executor.calls == ["required-decision"]
+    assert mac_model.calls == []
+    assert [item.result.summary for item in report.completed] == [
+        "optional_iphone_skipped",
+        "required Mac task completed",
+    ]
