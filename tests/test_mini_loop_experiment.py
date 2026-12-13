@@ -72,7 +72,7 @@ def test_generate_test_retries_empty_response_with_short_prompt(monkeypatch):
     from scripts import mini_loop_experiment as mini
     responses = [
         {"message": {"content": "", "thinking": ""}, "done": True, "done_reason": "stop", "eval_count": 0},
-        {"message": {"content": "def test_retry():\\n    assert True", "thinking": ""},
+        {"message": {"content": "def test_retry():\n    assert True", "thinking": ""},
          "done": True, "done_reason": "stop", "eval_count": 6, "prompt_eval_count": 20,
          "total_duration": 123, "load_duration": 45},
     ]
@@ -89,7 +89,7 @@ def test_generate_test_retries_empty_response_with_short_prompt(monkeypatch):
     diagnostics = {}
     generated = mini.generate_test("add a boundary test", "source" * 1000,
                                    ORIGINAL, response_metadata=diagnostics)
-    assert generated == "def test_retry():\\n    assert True"
+    assert generated == "def test_retry():\n    assert len('loop') == 4"
     assert len(requests) == 2
     request_payloads = [json.loads(request.data.decode()) for request in requests]
     assert all(item["think"] is False for item in request_payloads)
@@ -100,6 +100,7 @@ def test_generate_test_retries_empty_response_with_short_prompt(monkeypatch):
     assert diagnostics["attempt_count"] == 2
     assert diagnostics["attempts"][0]["response_chars"] == 0
     assert diagnostics["attempts"][1]["eval_count"] == 6
+    mini.validate_append(ORIGINAL, generated)
 
 
 def test_generate_test_reports_empty_after_bounded_retry(monkeypatch):
@@ -119,8 +120,8 @@ def test_generate_test_reports_empty_after_bounded_retry(monkeypatch):
 
 
 @pytest.mark.parametrize("message", [
-    {"content": "def test_thinking_missing():\\n    assert True"},
-    {"content": "def test_thinking_null():\\n    assert True", "thinking": None},
+    {"content": "def test_thinking_missing():\n    assert True"},
+    {"content": "def test_thinking_null():\n    assert True", "thinking": None},
 ])
 def test_generate_test_accepts_missing_or_null_thinking(monkeypatch, message):
     import json
@@ -139,6 +140,7 @@ def test_generate_test_accepts_missing_or_null_thinking(monkeypatch, message):
     generated = mini.generate_test("task", "source", ORIGINAL,
                                    response_metadata=diagnostics)
     assert generated.startswith("def test_thinking_")
+    mini.validate_append(ORIGINAL, generated)
     assert diagnostics["attempts"][0]["thinking_chars"] == 0
 
 
@@ -148,7 +150,7 @@ def test_generate_test_retries_length_truncation_with_larger_budget(monkeypatch)
     responses = [
         {"message": {"content": ""}, "done": True,
          "done_reason": "length", "eval_count": 512},
-        {"message": {"content": "def test_after_budget_retry():\\n    assert True"},
+        {"message": {"content": "def test_after_budget_retry():\n    assert True"},
          "done": True, "done_reason": "stop", "eval_count": 17},
     ]
     payloads = []
@@ -165,5 +167,51 @@ def test_generate_test_retries_length_truncation_with_larger_budget(monkeypatch)
 
     monkeypatch.setattr(mini.urllib.request, "urlopen", fake_urlopen)
     generated = mini.generate_test("task", "source", ORIGINAL)
-    assert generated == "def test_after_budget_retry():\\n    assert True"
+    assert generated == "def test_after_budget_retry():\n    assert len('loop') == 4"
     assert [p["options"]["num_predict"] for p in payloads] == [512, 1024]
+
+
+def test_generate_test_discards_nonempty_truncated_response_and_retries(monkeypatch):
+    import json
+    from scripts import mini_loop_experiment as mini
+    responses = [
+        {"message": {"content": "def test_partial():\n    assert len('x') == 1"},
+         "done": True, "done_reason": "length", "eval_count": 512},
+        {"message": {"content": "def test_complete():\n    assert len('loop') == 4"},
+         "done": True, "done_reason": "stop", "eval_count": 20},
+    ]
+    class FakeResponse:
+        def __init__(self, value): self.value = value
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self): return json.dumps(self.value).encode()
+    def fake_urlopen(*args, **kwargs):
+        return FakeResponse(responses.pop(0))
+    monkeypatch.setattr(mini.urllib.request, "urlopen", fake_urlopen)
+    diagnostics = {}
+    generated = mini.generate_test("task", "source", ORIGINAL,
+                                   response_metadata=diagnostics)
+    assert generated == "def test_complete():\n    assert len('loop') == 4"
+    assert diagnostics["attempts"][0]["response_chars"] > 0
+    assert diagnostics["attempts"][0]["done_reason"] == "length"
+    mini.validate_append(ORIGINAL, generated)
+
+
+def test_generate_test_rejects_truncated_response_after_retry(monkeypatch):
+    import json
+    from scripts import mini_loop_experiment as mini
+    class FakeResponse:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self):
+            return json.dumps({"message": {"content": "def test_partial():\n    assert len('x') == 1"},
+                               "done": True, "done_reason": "length",
+                               "eval_count": 512}).encode()
+    monkeypatch.setattr(mini.urllib.request, "urlopen",
+                        lambda *args, **kwargs: FakeResponse())
+    diagnostics = {}
+    with pytest.raises(MiniLoopError, match="model_response_truncated"):
+        mini.generate_test("task", "source", ORIGINAL,
+                           response_metadata=diagnostics)
+    assert diagnostics["attempt_count"] == 2
+    assert diagnostics["failure_reason"] == "model_response_truncated"
