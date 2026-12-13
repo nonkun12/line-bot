@@ -262,16 +262,47 @@ def ask(client: LocalModelClient, system: str, user: str, max_tokens: int = MAX_
     )
     return response.choices[0].message.content or ""
 
+def _ollama_retry_reason(exc: LocalModelError) -> str | None:
+    """Return a retry class only for explicitly allowlisted transient local failures."""
+    code = str(exc)
+    if code.startswith("local_model_response_content_missing:") or code == "local_model_response_content_missing":
+        return "empty_response"
+    if code in {
+        "local_model_request_TimeoutError",
+        "local_model_request_URLError",
+        "local_model_request_ConnectionError",
+        "local_model_request_ConnectionResetError",
+        "local_model_request_ConnectionRefusedError",
+        "local_model_request_RemoteDisconnected",
+        "local_model_request_IncompleteRead",
+    }:
+        return "transport"
+    if re.fullmatch(r"local_model_http_(?:408|425|429|5[0-9]{2})", code):
+        return "http_transient"
+    return None
+
+
 def ask_text(client: LocalModelClient, system: str, user: str, max_tokens: int = MAX_RESPONSE_TOKENS) -> str:
-    """Request bounded plain text without enabling the provider's JSON mode."""
-    response = client.chat.completions.create(
-        model=getattr(client, "model", MODEL) or "unknown",
-        messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-        temperature=0.0,
-        max_completion_tokens=max_tokens,
-        reasoning_effort=os.environ.get("DEV_AI_REASONING_EFFORT", "low"),
-        include_reasoning=False,
-    )
+    """Request bounded plain text; perform at most one allowlisted transient Ollama retry."""
+    kwargs = {
+        "model": getattr(client, "model", MODEL) or "unknown",
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "temperature": 0.0,
+        "max_completion_tokens": max_tokens,
+        "reasoning_effort": os.environ.get("DEV_AI_REASONING_EFFORT", "low"),
+        "include_reasoning": False,
+    }
+    try:
+        response = client.chat.completions.create(**kwargs)
+    except LocalModelError as exc:
+        reason = _ollama_retry_reason(exc) if getattr(client, "protocol", "") == "ollama" else None
+        if reason is None:
+            raise
+        retry_kwargs = dict(kwargs)
+        if reason == "empty_response":
+            retry_kwargs["temperature"] = 0.2
+        print(f"[LOCAL_MODEL_RETRY] class={reason} attempt=1/1", flush=True)
+        response = client.chat.completions.create(**retry_kwargs)
     return response.choices[0].message.content or ""
 
 

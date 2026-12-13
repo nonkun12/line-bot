@@ -1967,6 +1967,73 @@ def test_distributed_loop_ollama_uses_only_allowlisted_local_lfm3(monkeypatch):
     assert client.base_url == "http://127.0.0.1:11434"
 
 
+
+def test_ask_text_retries_allowlisted_transient_ollama_errors_once(monkeypatch):
+    from core.local_model_client import LocalModelError
+
+    attempts = []
+
+    class RetryCompletions:
+        def create(self, **kwargs):
+            attempts.append(kwargs.copy())
+            if len(attempts) == 1:
+                raise LocalModelError("local_model_request_TimeoutError")
+            return _Response("ok")
+
+    client = type(
+        "Client", (),
+        {"model": "lfm3:1.7b-qad-q4_0", "protocol": "ollama",
+         "chat": type("Chat", (), {"completions": RetryCompletions()})()},
+    )()
+    assert worker.ask_text(client, "system", "prompt") == "ok"
+    assert len(attempts) == 2
+    assert attempts[0] == attempts[1]
+
+
+def test_ask_text_does_not_retry_permanent_or_unknown_ollama_errors():
+    import pytest
+    from core.local_model_client import LocalModelError
+
+    for code in ("local_model_http_400", "local_model_redirect_blocked",
+                 "local_model_name_mismatch", "provider_local_model_error"):
+        attempts = []
+
+        class FailCompletions:
+            def create(self, **kwargs):
+                attempts.append(kwargs.copy())
+                raise LocalModelError(code)
+
+        client = type(
+            "Client", (),
+            {"model": "lfm3:1.7b-qad-q4_0", "protocol": "ollama",
+             "chat": type("Chat", (), {"completions": FailCompletions()})()},
+        )()
+        with pytest.raises(LocalModelError):
+            worker.ask_text(client, "system", "prompt")
+        assert len(attempts) == 1, code
+
+
+def test_ask_text_does_not_retry_transient_error_for_non_ollama_client():
+    import pytest
+    from core.local_model_client import LocalModelError
+
+    attempts = []
+
+    class FailCompletions:
+        def create(self, **kwargs):
+            attempts.append(kwargs.copy())
+            raise LocalModelError("local_model_request_TimeoutError")
+
+    client = type(
+        "Client", (),
+        {"model": "fixture-model", "protocol": "openai",
+         "chat": type("Chat", (), {"completions": FailCompletions()})()},
+    )()
+    with pytest.raises(LocalModelError):
+        worker.ask_text(client, "system", "prompt")
+    assert len(attempts) == 1
+
+
 def test_ask_text_directly_requests_bounded_plain_text(monkeypatch):
     monkeypatch.setenv("DEV_AI_REASONING_EFFORT", "medium")
     captured = {}
