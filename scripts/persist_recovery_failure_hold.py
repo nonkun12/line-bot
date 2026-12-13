@@ -172,7 +172,8 @@ def validate_run_local_test_policy_admission(
         policy.get("status") != "POLICY_ADMITTED"
         or policy.get("policy_version") != "test-only-append-v1"
         or policy.get("execution_scope") != "one_test_file_append_only"
-        or type(policy.get("max_tasks_per_cycle")) is not int\n        or policy.get("max_tasks_per_cycle") != 1
+        or type(policy.get("max_tasks_per_cycle")) is not int
+        or policy.get("max_tasks_per_cycle") != 1
         or policy.get("admitted_task_id") != task_id
         or policy.get("base_sha") != base_sha
         or policy.get("local_model_inference_verified") is not True
