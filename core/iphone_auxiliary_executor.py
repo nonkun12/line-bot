@@ -1,6 +1,6 @@
 """Optional iPhone-only executor for explicitly marked auxiliary tasks.
 
-Tasks must use the dedicated IPHONE_AUXILIARY role and declare exactly one
+Tasks must use the GENERAL role with this dedicated executor and declare exactly one
 model-task:<allowlisted-kind> resource. Missing/disconnected iPhone work is
 recorded as skipped so required Mac tasks can continue; it is never rerouted
 to the Mac model by this adapter.
@@ -27,8 +27,8 @@ class IPhoneAuxiliaryExecutor:
 
     @staticmethod
     def _task_kind(task: AgentTask) -> str:
-        if not isinstance(task, AgentTask) or task.role is not AgentRole.IPHONE_AUXILIARY:
-            raise ValueError("iphone_auxiliary_role_required")
+        if not isinstance(task, AgentTask) or task.role is not AgentRole.GENERAL:
+            raise ValueError("general_role_required_for_iphone_auxiliary")
         markers = [
             resource[len(_TASK_RESOURCE_PREFIX):]
             for resource in task.resources
