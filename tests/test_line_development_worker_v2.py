@@ -2106,3 +2106,26 @@ def test_distributed_loop_opencode_rejects_unverified_or_remote_lane(monkeypatch
     monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://example.com:11434")
     with pytest.raises(LocalModelError, match="configuration_not_allowed"):
         worker.create_model_client_from_env()
+
+
+def test_unwraps_only_single_complete_python_fence_with_test_function():
+    source = "def test_generated_boundary():\n    assert True"
+    assert worker._unwrap_single_test_code_fence(
+        "```python\n" + source + "\n```"
+    ) == source
+    assert worker._unwrap_single_test_code_fence(
+        "```\n" + source + "\n```"
+    ) == source
+
+
+def test_does_not_unwrap_fenced_prose_or_multiple_or_incomplete_fences():
+    source = "def test_generated_boundary():\n    assert True"
+    invalid = [
+        "Explanation\n```python\n" + source + "\n```",
+        "```python\n# explanation\n" + source + "\n```",
+        "```python\n" + source + "\n```\n```python\n" + source + "\n```",
+        "```python\n" + source,
+        "```python\nimport os\n" + source + "\n```",
+    ]
+    for response in invalid:
+        assert worker._unwrap_single_test_code_fence(response) == response

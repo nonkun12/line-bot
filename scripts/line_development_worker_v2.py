@@ -734,6 +734,24 @@ def _referenced_implementation_context(instruction: str) -> str:
     return f"{relative}:{line}\n{snippet[:2400]}" if snippet else ""
 
 
+
+
+def _unwrap_single_test_code_fence(response: str) -> str:
+    """Unwrap only one complete Python fence containing a test function."""
+    lines = response.strip().splitlines()
+    if len(lines) < 3 or lines[0].strip().lower() not in {"```", "```python", "```py"}:
+        return response
+    if lines[-1].strip() != "```":
+        return response
+    body = lines[1:-1]
+    if any(line.strip().startswith("```") for line in body):
+        return response
+    source = "\n".join(body).strip()
+    if not source.startswith("def test_"):
+        return response
+    return source
+
+
 def build_append_only_test_plan(
     client: LocalModelClient,
     instruction: str,
@@ -772,6 +790,7 @@ The function name must start with test_. The new test MUST directly call the exa
         generated = ask_text(
             client, system, prompt, max_tokens=MAX_APPEND_ONLY_RESPONSE_TOKENS
         ).strip()
+        generated = _unwrap_single_test_code_fence(generated)
     except Exception as exc:
         detail = _safe_api_error_detail(exc)
         model = re.sub(r"[^A-Za-z0-9_./-]", "", getattr(client, "model", MODEL))[:100] or "unknown"

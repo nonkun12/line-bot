@@ -585,3 +585,31 @@ def test_source_module_call_is_coverage():
 
     assert report["candidate_count"] == 0
     assert report["status"] == "NO_SAFE_CANDIDATE"
+
+
+def test_from_package_import_of_source_module_alias_counts_as_coverage(tmp_path: Path):
+    root, catalog, queue, state, runtime = _fixture(tmp_path)
+    (root / "core" / "agent_runtime.py").write_text(
+        "def uncovered_boundary(value):\n    return value\n", encoding="utf-8"
+    )
+    (root / "tests" / "test_agent_runtime.py").write_text(
+        "from core import agent_runtime as worker\n"
+        "def test_call():\n    assert worker.uncovered_boundary('value') == 'value'\n",
+        encoding="utf-8",
+    )
+    report = analyze(root, catalog, queue, state, runtime)
+    assert report["candidate_count"] == 0
+    assert report["status"] == "NO_SAFE_CANDIDATE"
+    assert report["discovery_diagnostics"]["referenced_symbol_count"] == 1
+
+
+def test_from_package_import_of_sibling_module_does_not_hide_candidate(tmp_path: Path):
+    root, catalog, queue, state, runtime = _fixture(tmp_path)
+    (root / "tests" / "test_agent_runtime.py").write_text(
+        "from core import unrelated_module as worker\n"
+        "def test_call():\n    assert worker.uncovered_boundary('value') == 'value'\n",
+        encoding="utf-8",
+    )
+    report = analyze(root, catalog, queue, state, runtime)
+    assert report["candidate_count"] == 1
+    assert report["candidates"][0]["source_function"] == "uncovered_boundary"
