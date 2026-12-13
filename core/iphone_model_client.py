@@ -118,7 +118,6 @@ class _Completions:
             "messages": messages,
             "stream": False,
             "options": {"temperature": float(temperature), "num_predict": token_limit},
-            "think": False,
         }
         try:
             body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
