@@ -33,6 +33,7 @@ class AgentRole(str, Enum):
     MUSIC = "music"
     VIDEO = "video"
     IDEA = "idea"
+    IPHONE_AUXILIARY = "iphone_auxiliary"
 
 
 @dataclass(frozen=True)
