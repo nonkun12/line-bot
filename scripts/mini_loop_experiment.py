@@ -64,11 +64,20 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
         "for, while, lambda, nested functions, async, classes, imports, global, or nonlocal. "
         "Static inspection only; this code will NOT execute.\nTASK: " + task
     )
+    # Keep the prompt compact and constrain the response shape. LFM3 can
+    # consume its entire token budget without emitting message.content when
+    # asked for free-form Python; JSON-schema output bounds the response.
     prompts = [
-        base + "\nHISTORY: " + history + "\nIMPLEMENTATION: " + source[:4500] +
-        "\nEXISTING TESTS: " + existing_tests[:4500],
-        base + "\nWrite the smallest meaningful boundary test possible. Never use assert True."
+        base + "\nHISTORY: " + history + "\nIMPLEMENTATION: " + source[:1800] +
+        "\nEXISTING TESTS: " + existing_tests[:1800],
+        base + "\nReturn the smallest meaningful boundary test as JSON only."
     ]
+    output_schema = {
+        "type": "object",
+        "properties": {"test_source": {"type": "string"}},
+        "required": ["test_source"],
+        "additionalProperties": False,
+    }
     metadata = response_metadata if response_metadata is not None else {}
     attempts = []
     host = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
@@ -91,6 +100,12 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
         thinking = message.get("thinking") or ""
         if not isinstance(generated, str) or not isinstance(thinking, str):
             raise MiniLoopError("model_response_invalid")
+        if generated.strip() and done_reason != "length":
+            try:
+                structured = json.loads(generated)
+                generated = structured["test_source"]
+            except (json.JSONDecodeError, KeyError, TypeError):
+                raise MiniLoopError("model_response_format_invalid") from None
         done_reason = result.get("done_reason")
         attempts.append({
             "attempt": attempt,
