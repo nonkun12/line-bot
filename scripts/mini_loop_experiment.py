@@ -70,8 +70,8 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
     attempts = []
     host = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
     for attempt, prompt in enumerate(prompts, start=1):
-        payload = json.dumps({"model": MODEL, "prompt": prompt, "stream": False,
-                              "options": {"temperature": 0, "num_predict": 220}}).encode()
+        payload = json.dumps({"model": MODEL, "prompt": prompt, "stream": False, "think": False,
+                              "options": {"temperature": 0, "num_predict": 512}}).encode()
         request = urllib.request.Request(host + "/api/generate", data=payload,
             headers={"Content-Type": "application/json"}, method="POST")
         with urllib.request.urlopen(request, timeout=MAX_SECONDS) as response:
@@ -85,6 +85,7 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
             "attempt": attempt,
             "response_present": isinstance(result.get("response"), str),
             "response_chars": len(generated),
+            "thinking_chars": len(result.get("thinking", "")) if isinstance(result.get("thinking", ""), str) else None,
             "done_reason": result.get("done_reason"),
             "done": result.get("done"),
             "eval_count": result.get("eval_count"),
