@@ -108,6 +108,8 @@ def build_control_tower_status_reply(
             import json
             decision = json.loads(decision_text)
             child_id = decision.get("child_loop_run_id")
+            if isinstance(child_id, str) and child_id.isascii() and child_id.isdecimal() and not child_id.startswith("0"):
+                child_id = int(child_id)
             if type(child_id) is not int:
                 chain = correlate_loop_evidence(
                     scheduler, scheduler_artifacts, None, None, repository=repository
