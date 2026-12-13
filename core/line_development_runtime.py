@@ -279,7 +279,7 @@ def _optional_iphone_auxiliary_context(instruction: str, mac_client: object) -> 
 
     if not completed:
         return None
-    return "\n\n".join(completed)[:4000]
+    return "\n\n".join(completed)[:1200]
 
 
 def _run_mac_local_independent_review(base_sha: str, target_sha: str) -> str:
