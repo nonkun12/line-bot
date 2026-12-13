@@ -2,7 +2,7 @@ import ast
 import pytest
 from scripts.mini_loop_experiment import MiniLoopError, validate_append, load_state, save_state, STATE_SCHEMA
 
-ORIGINAL = "def test_existing():\n    assert True\n"
+ORIGINAL = "def test_existing():\n    assert len('loop') == 4\n"
 
 def test_accepts_one_additive_test_function():
     result = validate_append(ORIGINAL, "def test_new_boundary():\n    assert 1 + 1 == 2")
@@ -20,6 +20,13 @@ def test_accepts_one_additive_test_function():
 def test_rejects_invalid_or_unsafe_generated_source(generated):
     with pytest.raises(MiniLoopError):
         validate_append(ORIGINAL, generated)
+
+def test_rejects_vacuous_or_missing_assertions():
+    with pytest.raises(MiniLoopError, match="vacuous_assertion_rejected"):
+        validate_append(ORIGINAL, "def test_vacuous():\n    assert True")
+    with pytest.raises(MiniLoopError, match="test_assertion_required"):
+        validate_append(ORIGINAL, "def test_empty():\n    pass")
+
 
 def test_rejects_markdown_fences():
     with pytest.raises(MiniLoopError, match="markdown_or_whitespace_rejected"):
@@ -72,7 +79,7 @@ def test_generate_test_retries_empty_response_with_short_prompt(monkeypatch):
     from scripts import mini_loop_experiment as mini
     responses = [
         {"message": {"content": "", "thinking": ""}, "done": True, "done_reason": "stop", "eval_count": 0},
-        {"message": {"content": "def test_retry():\n    assert True", "thinking": ""},
+        {"message": {"content": "def test_retry():\n    assert len('loop') == 4", "thinking": ""},
          "done": True, "done_reason": "stop", "eval_count": 6, "prompt_eval_count": 20,
          "total_duration": 123, "load_duration": 45},
     ]
@@ -120,8 +127,8 @@ def test_generate_test_reports_empty_after_bounded_retry(monkeypatch):
 
 
 @pytest.mark.parametrize("message", [
-    {"content": "def test_thinking_missing():\n    assert True"},
-    {"content": "def test_thinking_null():\n    assert True", "thinking": None},
+    {"content": "def test_thinking_missing():\n    assert len('loop') == 4"},
+    {"content": "def test_thinking_null():\n    assert len('loop') == 4", "thinking": None},
 ])
 def test_generate_test_accepts_missing_or_null_thinking(monkeypatch, message):
     import json
@@ -150,7 +157,7 @@ def test_generate_test_retries_length_truncation_with_larger_budget(monkeypatch)
     responses = [
         {"message": {"content": ""}, "done": True,
          "done_reason": "length", "eval_count": 512},
-        {"message": {"content": "def test_after_budget_retry():\n    assert True"},
+        {"message": {"content": "def test_after_budget_retry():\n    assert len('loop') == 4"},
          "done": True, "done_reason": "stop", "eval_count": 17},
     ]
     payloads = []
