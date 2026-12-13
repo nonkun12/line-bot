@@ -64,6 +64,7 @@ jobs:
           MINI_LOOP_EVIDENCE: artifacts/mini-loop/evidence.json
           MINI_LOOP_STATE: .mini-loop-state/state.json
           OLLAMA_HOST: http://127.0.0.1:11434
+          MINI_LOOP_EXECUTION_MODE: docker
         run: python scripts/mini_loop_experiment.py
 
       - name: Save persistent Mini LOOP state
