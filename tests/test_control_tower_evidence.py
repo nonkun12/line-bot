@@ -50,7 +50,7 @@ def child_artifacts(action="HOLD", status="FAIL", rea_line="- REA独立検証: N
         "base_sha": SHA,
         "recovery_ai": {
             "recorded": True,
-            "decision": {"action": action, "reason": "non_repairable_failure"},
+            "decision": {"action": action, "reason": "non_repairable_failure", "task_id": "sample-task"},
         },
     }
     return {
