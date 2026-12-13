@@ -749,9 +749,17 @@ def _unwrap_single_test_code_fence(response: str) -> str:
     body = lines[1:-1]
     if any(line.strip().startswith("```") for line in body):
         return response
-    # The AST and append-only validators below are the authority on the body.
-    # Do not reject harmless leading comments before a single test function.
+    # Preserve malformed fenced output (for example, a fenced "pass") so the
+    # bounded output retry can ask the model for a valid test function. Harmless
+    # leading comments are accepted only when the first non-comment statement
+    # is a test function; AST and append-only validators remain authoritative.
     source = "\n".join(body).strip()
+    code_lines = [
+        line for line in body
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    if not code_lines or not code_lines[0].lstrip().startswith("def test_"):
+        return response
     return source
 
 
