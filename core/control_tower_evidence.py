@@ -59,7 +59,7 @@ def correlate_loop_evidence(
         scheduler_name = f"scheduler-decision-{scheduler_id}-"
         decision_files = [
             value for name, value in scheduler_artifacts.items()
-            if name.startswith(scheduler_name) and name.endswith(".json")
+            if (name == "scheduler-decision.json" or name.startswith(scheduler_name)) and name.endswith(".json")
         ]
         if len(decision_files) != 1:
             raise ValueError("scheduler_decision_artifact_missing_or_ambiguous")
@@ -93,9 +93,10 @@ def correlate_loop_evidence(
             raise ValueError("child_run_identity_mismatch")
 
         expected_artifact = f"minimal-autonomous-loop-{child_id}"
-        if expected_artifact not in child_artifacts:
+        task_artifact = child_artifacts.get(expected_artifact) or child_artifacts.get("minimal-autonomous-loop.jsonl")
+        if task_artifact is None:
             raise ValueError("child_task_artifact_missing")
-        rows = _jsonl_rows(child_artifacts[expected_artifact])
+        rows = _jsonl_rows(task_artifact)
         row = rows[0]
         task_id = row.get("task_id")
         if (
