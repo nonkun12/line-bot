@@ -316,6 +316,20 @@ def test_run_retries_once_after_multiple_top_level_functions(tmp_path, monkeypat
     assert result["generation_diagnostics"]["validation_retry"]["trigger"] == "exactly_one_function_required"
 
 
+def test_selected_model_uses_configured_local_ollama_model(monkeypatch):
+    from scripts import mini_loop_experiment as mini
+    monkeypatch.setenv("MINI_LOOP_MODEL", "qwen3:14b")
+    assert mini.selected_model() == "qwen3:14b"
+
+
+def test_selected_model_preserves_lfm3_default_when_unset_or_blank(monkeypatch):
+    from scripts import mini_loop_experiment as mini
+    monkeypatch.delenv("MINI_LOOP_MODEL", raising=False)
+    assert mini.selected_model() == "lfm3:1.7b-qad-q4_0"
+    monkeypatch.setenv("MINI_LOOP_MODEL", "   ")
+    assert mini.selected_model() == "lfm3:1.7b-qad-q4_0"
+
+
 def test_generate_test_requests_bounded_json_schema_output(monkeypatch):
     import json
     from scripts import mini_loop_experiment as mini
