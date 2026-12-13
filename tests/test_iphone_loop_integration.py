@@ -67,10 +67,23 @@ def test_iphone_runs_classification_fact_extraction_and_test_drafting(monkeypatc
     assert "[draft_test_cases]" in result
     assert len(iphone.calls) == 3
     assert sorted(call["max_tokens"] for call in iphone.calls) == [96, 192, 256]
-    user_prompts = [call["messages"][1]["content"] for call in iphone.calls]
-    assert "Classify the request" in user_prompts[0]
-    assert "Extract only explicit requirements" in user_prompts[1]
-    assert "Draft at most five concise" in user_prompts[2]
+    calls_by_prompt = {
+        next(
+            marker
+            for marker in (
+                "Classify the request",
+                "Extract only explicit requirements",
+                "Draft at most five concise",
+            )
+            if marker in call["messages"][1]["content"]
+        ): call
+        for call in iphone.calls
+    }
+    assert set(calls_by_prompt) == {
+        "Classify the request",
+        "Extract only explicit requirements",
+        "Draft at most five concise",
+    }
     assert all(call["model"] == "qwen3-4b" for call in iphone.calls)
     assert mac.calls == []
 
@@ -108,7 +121,7 @@ def test_manager_receives_advisory_separately_without_mutating_original_instruct
     state = runtime.DevelopmentState(
         client=FakeClient("qwen3:14b", []),
         instruction="Implement the approved request exactly.",
-        iphone_auxiliary_context="[extract_facts]\nAcceptance: add a regression test.",
+        iphone_auxiliary_context="[extract_facts]\\nAcceptance: add a regression test.",
     )
     executor = runtime.DevelopmentExecutor(state)
     captured = {}
