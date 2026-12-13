@@ -17,6 +17,30 @@ class LocalModelError(RuntimeError):
     pass
 
 
+def _ollama_response_shape(data) -> str:
+    """Describe response structure without logging model output or reasoning."""
+    if not isinstance(data, dict):
+        return f"ollama_response_type={type(data).__name__}"
+    message = data.get("message")
+    message_keys = sorted(key for key in message if isinstance(key, str)) if isinstance(message, dict) else []
+    content = message.get("content") if isinstance(message, dict) else None
+    thinking = message.get("thinking") if isinstance(message, dict) else None
+    response = data.get("response")
+    tool_calls = message.get("tool_calls") if isinstance(message, dict) else None
+    done_reason = data.get("done_reason")
+    safe_reason = done_reason if isinstance(done_reason, str) and all(char.isalnum() or char in "_.-" for char in done_reason) else "invalid_or_missing"
+    return (
+        f"ollama_message_keys={','.join(message_keys) or 'none'}"
+        f":content_type={type(content).__name__}"
+        f":content_chars={len(content) if isinstance(content, str) else -1}"
+        f":thinking_chars={len(thinking) if isinstance(thinking, str) else -1}"
+        f":response_chars={len(response) if isinstance(response, str) else -1}"
+        f":tool_calls={len(tool_calls) if isinstance(tool_calls, list) else -1}"
+        f":done={data.get('done') is True}"
+        f":done_reason={safe_reason}"
+    )
+
+
 def _is_loopback(hostname: str) -> bool:
     if not hostname:
         return False
@@ -137,7 +161,11 @@ class _Completions:
             except (KeyError, IndexError, TypeError):
                 content = None
         if not isinstance(content, str) or not content.strip():
-            raise LocalModelError("local_model_response_content_missing")
+            detail = (
+                f":{_ollama_response_shape(data)}"
+                if self._client.protocol == "ollama" else ""
+            )
+            raise LocalModelError(f"local_model_response_content_missing{detail}")
         return SimpleNamespace(
             choices=[SimpleNamespace(
                 message=SimpleNamespace(content=content),
