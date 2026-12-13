@@ -123,8 +123,19 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
 def validate_append(original: str, generated: str) -> str:
     if not generated or len(generated) > MAX_GENERATED_CHARS:
         raise MiniLoopError("generated_size_invalid")
-    if chr(96) * 3 in generated or generated.strip() != generated:
+    if generated.strip() != generated:
         raise MiniLoopError("markdown_or_whitespace_rejected")
+    fence = chr(96) * 3
+    if generated.startswith(fence):
+        lines = generated.splitlines()
+        if (len(lines) < 3 or lines[0] not in (fence, fence + "python")
+                or lines[-1] != fence or fence in "\\n".join(lines[1:-1])):
+            raise MiniLoopError("markdown_or_whitespace_rejected")
+        generated = "\\n".join(lines[1:-1]).strip()
+    elif fence in generated:
+        raise MiniLoopError("markdown_or_whitespace_rejected")
+    if not generated or len(generated) > MAX_GENERATED_CHARS:
+        raise MiniLoopError("generated_size_invalid")
     try:
         before, addition = ast.parse(original), ast.parse(generated)
     except SyntaxError:
