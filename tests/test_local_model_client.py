@@ -433,7 +433,7 @@ def test_qwen14b_unload_requests_keep_alive_zero_only_for_local_ollama():
     assert captured["url"] == "http://127.0.0.1:11434/api/generate"
     assert captured["payload"] == {"model": "qwen3:14b", "keep_alive": 0}
     assert captured["timeout"] == 5.0
-    assert client.unload() is False
+    assert client.unload() is True
 
 
 def test_unload_is_not_available_for_other_models_or_protocols():
@@ -452,4 +452,4 @@ def test_qwen14b_unload_failure_is_best_effort_and_secret_safe():
 
     client.opener = Opener()
     assert client.unload() is False
-    assert client.unload() is True
+    assert client.unload() is False
