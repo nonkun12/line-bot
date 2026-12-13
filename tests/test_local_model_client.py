@@ -346,3 +346,62 @@ def test_ollama_thinking_is_opt_in_only():
         include_reasoning=True,
     )
     assert captured["payload"]["think"] is True
+
+
+def test_ollama_empty_content_reports_response_shape_without_output_values():
+    client = LocalModelClient("http://127.0.0.1:11434", "lfm3:local", "ollama")
+
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def read(self, _limit):
+            return json.dumps({
+                "message": {"role": "assistant", "content": "", "thinking": "private reasoning text"},
+                "done": True,
+                "done_reason": "stop",
+            }).encode()
+
+    class Opener:
+        def open(self, req, timeout):
+            return Response()
+
+    client.opener = Opener()
+    with pytest.raises(LocalModelError) as caught:
+        client.chat.completions.create(
+            model="lfm3:local",
+            messages=[{"role": "user", "content": "generate a test"}],
+        )
+
+    message = str(caught.value)
+    assert "local_model_response_content_missing" in message
+    assert "ollama_message_keys=content,role,thinking" in message
+    assert "content_chars=0" in message
+    assert "thinking_chars=22" in message
+    assert "done=True" in message
+    assert "done_reason=stop" in message
+    assert "private reasoning text" not in message
+
+
+def test_ollama_non_object_response_reports_only_response_type():
+    client = LocalModelClient("http://127.0.0.1:11434", "lfm3:local", "ollama")
+
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def read(self, _limit):
+            return b'[]'
+
+    class Opener:
+        def open(self, req, timeout):
+            return Response()
+
+    client.opener = Opener()
+    with pytest.raises(LocalModelError, match="ollama_response_type=list"):
+        client.chat.completions.create(
+            model="lfm3:local",
+            messages=[{"role": "user", "content": "generate a test"}],
+        )
