@@ -26,7 +26,7 @@ class FakeClient:
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
 
 
-def make_task(*, role=AgentRole.IPHONE_AUXILIARY, resources=frozenset({"model-task:summarize"})):
+def make_task(*, role=AgentRole.GENERAL, resources=frozenset({"model-task:summarize"})):
     return AgentTask(
         task_id="aux-summary",
         role=role,
@@ -79,8 +79,8 @@ def test_non_auxiliary_role_is_rejected():
         DistributedModelRouter(mac_client=FakeClient("qwen3:14b"))
     )
 
-    with pytest.raises(ValueError, match="iphone_auxiliary_role_required"):
-        executor.execute(make_task(role=AgentRole.TESTER))
+    with pytest.raises(ValueError, match="general_role_required_for_iphone_auxiliary"):
+        executor.execute(make_task(role=AgentRole.MANAGER))
 
 
 @pytest.mark.parametrize(
@@ -129,7 +129,7 @@ def test_distributed_runtime_continues_required_mac_work_when_iphone_is_absent()
     coordinator = DistributedDevelopmentCoordinator(
         {
             AgentRole.MANAGER: mac_executor,
-            AgentRole.IPHONE_AUXILIARY: iphone_executor,
+            AgentRole.GENERAL: iphone_executor,
         }
     )
 
@@ -137,7 +137,7 @@ def test_distributed_runtime_continues_required_mac_work_when_iphone_is_absent()
         (
             AgentTask(
                 task_id="optional-summary",
-                role=AgentRole.IPHONE_AUXILIARY,
+                role=AgentRole.GENERAL,
                 instruction="Summarize context.",
                 resources=frozenset({"model-task:summarize"}),
             ),
