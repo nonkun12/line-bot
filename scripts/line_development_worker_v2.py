@@ -68,9 +68,12 @@ def create_model_client_from_env():
         base_url = os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434").strip()
         model = os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0").strip()
         protocol = os.environ.get("RSI_LOCAL_MODEL_PROTOCOL", "ollama").strip().lower()
+        allowed_models = {"lfm3:1.7b-qad-q4_0"}
+        if source == "mac-local":
+            allowed_models.add("qwen3:14b")
         if (
             base_url != "http://127.0.0.1:11434"
-            or model != "lfm3:1.7b-qad-q4_0"
+            or model not in allowed_models
             or protocol != "ollama"
         ):
             raise LocalModelError("local_task_model_configuration_not_allowed")
