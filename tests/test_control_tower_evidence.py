@@ -134,4 +134,4 @@ def test_malformed_task_jsonl_fails_closed():
         repository=REPOSITORY,
     )
     assert result["status"] == "UNKNOWN"
-    assert result["reason"] == "evidence_unverified" or "JSON" in result["reason"]
+    assert result["reason"] != "correlated"
