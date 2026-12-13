@@ -3,7 +3,10 @@ from pathlib import Path
 
 import pytest
 
-from scripts.persist_recovery_failure_hold import persist_failure_hold
+from scripts.persist_recovery_failure_hold import (
+    persist_failure_hold,
+    validate_run_local_test_policy_admission,
+)
 from scripts.recovery_ai import RecoveryStore
 
 
@@ -176,3 +179,71 @@ def test_accepts_legacy_recovery_record_with_category_matching_failure_code(tmp_
     durable.write_text(json.dumps(durable_data), encoding="utf-8")
 
     assert persist_failure_hold(durable, local, results, verify_only=True) == "task-failed"
+
+
+def _policy_admission_fixture(tmp_path: Path):
+    _, _, results, _, row = _fixture(tmp_path)
+    row["instruction_sha256"] = "d" * 64
+    row["execution_approval"].update({
+        "reason_code": "run_local_test_policy_admission",
+        "scope": "run_local_test_policy",
+        "actor": "policy-admission-run-12345",
+        "instruction_sha256": "d" * 64,
+        "allowed_paths_sha256": "e" * 64,
+        "consumption": {
+            "gate": "PASS",
+            "reason_code": "approval_consumed_once",
+            "marker_ref": "refs/heads/rsi-approval-consumed/" + "f" * 64,
+            "marker_sha": "a" * 40,
+        },
+    })
+    results.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    policy_path = tmp_path / "policy-admission.json"
+    policy_path.write_text(json.dumps({
+        "status": "POLICY_ADMITTED",
+        "policy_version": "test-only-append-v1",
+        "execution_scope": "one_test_file_append_only",
+        "max_tasks_per_cycle": 1,
+        "admitted_task_id": "task-failed",
+        "base_sha": "a" * 40,
+        "admitted_allowed_path": "tests/test_example.py",
+        "admitted_source_path": "scripts/example.py",
+        "admitted_source_function": "collect_checks",
+        "admitted_catalog_sha256": "c" * 64,
+        "local_model_inference_verified": True,
+        "durable_state_modified": False,
+        "persistent_catalog_modified": False,
+        "held_tasks_resumed": False,
+    }), encoding="utf-8")
+    return policy_path, results
+
+
+def test_accepts_exact_run_bound_single_file_test_policy_admission(tmp_path):
+    policy, results = _policy_admission_fixture(tmp_path)
+
+    assert validate_run_local_test_policy_admission(policy, results, "12345") == "task-failed"
+
+
+def test_rejects_run_local_policy_admission_that_mutated_durable_state(tmp_path):
+    policy, results = _policy_admission_fixture(tmp_path)
+    admission = json.loads(policy.read_text(encoding="utf-8"))
+    admission["durable_state_modified"] = True
+    policy.write_text(json.dumps(admission), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="missing or unsafe"):
+        validate_run_local_test_policy_admission(policy, results, "12345")
+
+
+def test_rejects_run_local_policy_admission_for_another_task_or_run(tmp_path):
+    policy, results = _policy_admission_fixture(tmp_path)
+    admission = json.loads(policy.read_text(encoding="utf-8"))
+    admission["admitted_task_id"] = "different-task"
+    policy.write_text(json.dumps(admission), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="missing or unsafe"):
+        validate_run_local_test_policy_admission(policy, results, "12345")
+
+    admission["admitted_task_id"] = "task-failed"
+    policy.write_text(json.dumps(admission), encoding="utf-8")
+    with pytest.raises(ValueError, match="execution approval"):
+        validate_run_local_test_policy_admission(policy, results, "54321")

@@ -1920,12 +1920,25 @@ jobs:
           PYTHONPATH: .
         run: |
           set -euo pipefail
-          # Recovery AI failure persistence is valid only when the job-level
-          # execution opt-in was explicitly enabled. A run-local FAIL-shaped
-          # wrapper row from a pre-execution BLOCKED gate is not task failure.
+          # General autonomous execution remains opt-in. A separately verified,
+          # single-file test-only policy admission may persist its own failure HOLD
+          # even while general execution is disabled; pre-execution BLOCKED rows may not.
           if [ "${AUTONOMOUS_LOOP_EXECUTION_ENABLED:-false}" != "true" ]; then
-            echo "Execution opt-in is disabled; pre-execution BLOCKED/observation runs cannot create Recovery AI HOLD records."
-            exit 0
+            if [ ! -s /tmp/autonomous-loop-policy-admission.json ]; then
+              echo "Execution opt-in is disabled and no run-local test policy admission exists; skipping Recovery AI HOLD persistence."
+              exit 0
+            fi
+            python - <<'PY'
+          import os
+          from pathlib import Path
+          from scripts.persist_recovery_failure_hold import validate_run_local_test_policy_admission
+          task_id = validate_run_local_test_policy_admission(
+              Path("/tmp/autonomous-loop-policy-admission.json"),
+              Path("/tmp/minimal-autonomous-loop.jsonl"),
+              os.environ.get("GITHUB_RUN_ID", ""),
+          )
+          print(f"Verified run-local test-only admission for Recovery AI HOLD persistence: {task_id}")
+          PY
           fi
           if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] || [ ! -s /tmp/recovery-ai-state.json ]; then
             echo "::error::Failed-task Recovery AI evidence is missing; durable HOLD was not updated."

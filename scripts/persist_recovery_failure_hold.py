@@ -139,6 +139,98 @@ def _validated_failure(results_path: Path, recovery: dict[str, Any]) -> tuple[st
     return task_id, record
 
 
+
+def validate_run_local_test_policy_admission(
+    policy_path: Path, results_path: Path, run_id: str
+) -> str:
+    """Verify the narrow one-file test policy before persisting its failure HOLD.
+
+    This does not enable general autonomous execution. It only recognizes the
+    explicit, run-bound test-only admission emitted by the workflow itself.
+    """
+    policy = _read_json(policy_path)
+    lines = [line for line in results_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if len(lines) != 1:
+        raise ValueError("run-local policy admission requires exactly one task result")
+    try:
+        row = json.loads(lines[0])
+    except json.JSONDecodeError as exc:
+        raise ValueError("task result JSON is invalid") from exc
+    if not isinstance(row, dict) or row.get("status") != "FAIL":
+        raise ValueError("run-local policy admission requires an exact FAIL result")
+
+    task_id = row.get("task_id")
+    base_sha = row.get("base_sha")
+    if not isinstance(task_id, str) or not _TASK_ID.fullmatch(task_id):
+        raise ValueError("run-local policy task identity is invalid")
+    if not isinstance(base_sha, str) or not _SHA.fullmatch(base_sha) or row.get("produced_sha") != base_sha:
+        raise ValueError("run-local policy task SHA is invalid or changed")
+    if not isinstance(run_id, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", run_id):
+        raise ValueError("run ID is invalid")
+
+    if (
+        policy.get("status") != "POLICY_ADMITTED"
+        or policy.get("policy_version") != "test-only-append-v1"
+        or policy.get("execution_scope") != "one_test_file_append_only"
+        or type(policy.get("max_tasks_per_cycle")) is not int
+        or policy.get("max_tasks_per_cycle") != 1
+        or policy.get("admitted_task_id") != task_id
+        or policy.get("base_sha") != base_sha
+        or policy.get("local_model_inference_verified") is not True
+        or policy.get("durable_state_modified") is not False
+        or policy.get("persistent_catalog_modified") is not False
+        or policy.get("held_tasks_resumed") is not False
+    ):
+        raise ValueError("run-local test policy admission is missing or unsafe")
+
+    allowed_path = policy.get("admitted_allowed_path")
+    source_path = policy.get("admitted_source_path")
+    source_function = policy.get("admitted_source_function")
+    if (
+        not isinstance(allowed_path, str)
+        or not re.fullmatch(r"tests/test_[A-Za-z0-9_]+\.py", allowed_path)
+        or not isinstance(source_path, str)
+        or not re.fullmatch(r"scripts/[A-Za-z0-9_./-]+\.py", source_path)
+        or ".." in source_path.split("/")
+        or not isinstance(source_function, str)
+        or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,79}", source_function)
+    ):
+        raise ValueError("run-local test policy paths or source identity are invalid")
+    if not isinstance(policy.get("admitted_catalog_sha256"), str) or not _FINGERPRINT.fullmatch(policy["admitted_catalog_sha256"]):
+        raise ValueError("run-local test policy catalog digest is invalid")
+
+    approval = row.get("execution_approval")
+    if not isinstance(approval, dict):
+        raise ValueError("run-local execution approval is missing")
+    if (
+        approval.get("gate") != "PASS"
+        or approval.get("execution_authorized") is not True
+        or approval.get("scope") != "run_local_test_policy"
+        or approval.get("reason_code") != "run_local_test_policy_admission"
+        or approval.get("actor") != f"policy-admission-run-{run_id}"
+        or approval.get("task_id") != task_id
+        or approval.get("base_sha") != base_sha
+        or approval.get("instruction_sha256") != row.get("instruction_sha256")
+        or not isinstance(approval.get("instruction_sha256"), str)
+        or not _FINGERPRINT.fullmatch(approval["instruction_sha256"])
+        or not isinstance(approval.get("allowed_paths_sha256"), str)
+        or not _FINGERPRINT.fullmatch(approval["allowed_paths_sha256"])
+    ):
+        raise ValueError("run-local execution approval does not match exact policy admission")
+    consumption = approval.get("consumption")
+    marker_ref = consumption.get("marker_ref") if isinstance(consumption, dict) else None
+    if (
+        not isinstance(consumption, dict)
+        or consumption.get("gate") != "PASS"
+        or consumption.get("reason_code") != "approval_consumed_once"
+        or consumption.get("marker_sha") != base_sha
+        or not isinstance(marker_ref, str)
+        or not re.fullmatch(r"refs/heads/rsi-approval-consumed/[0-9a-f]{64}", marker_ref)
+    ):
+        raise ValueError("run-local approval consumption evidence is invalid")
+    return task_id
+
+
 def persist_failure_hold(durable_path: Path, recovery_path: Path, results_path: Path, *, verify_only: bool = False) -> str:
     durable = _read_json(durable_path)
     recovery = _read_json(recovery_path)
