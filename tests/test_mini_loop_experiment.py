@@ -280,7 +280,41 @@ def test_run_retries_once_after_unsafe_ast_rejection(tmp_path, monkeypatch):
     assert result["generation_diagnostics"]["validation_retry"]["trigger"] == "unsafe_ast_node:With"
 
 
-def test_generate_test_requests_bounded_json_schema_output(monkeypatch):
+
+
+def test_run_retries_once_after_multiple_top_level_functions(tmp_path, monkeypatch):
+    import json
+    from scripts import mini_loop_experiment as mini
+
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "scripts" / "free_deterministic_loop.py").write_text("VALUE = 1\\n")
+    (tmp_path / "tests" / "test_free_deterministic_loop.py").write_text(ORIGINAL)
+    monkeypatch.setattr(mini, "ROOT", tmp_path)
+    evidence_path = tmp_path / "evidence.json"
+    state_path = tmp_path / "state.json"
+    monkeypatch.setenv("MINI_LOOP_TASK", "add one boundary test")
+    monkeypatch.setenv("MINI_LOOP_EVIDENCE", str(evidence_path))
+    monkeypatch.setenv("MINI_LOOP_STATE", str(state_path))
+
+    responses = iter([
+        "def test_first_draft():\\n    assert 1 + 1 == 2\\n\\ndef helper():\\n    return 2",
+        "def test_retry_draft():\\n    assert 1 + 1 == 2",
+    ])
+    calls = []
+    def fake_generate(task, source, existing, history, metadata):
+        calls.append(task)
+        return next(responses)
+    monkeypatch.setattr(mini, "generate_test", fake_generate)
+
+    assert mini.run() == 0
+    result = json.loads(evidence_path.read_text())
+    assert len(calls) == 2
+    assert "exactly_one_function_required" in calls[1]
+    assert result["validation"] == "passed"
+    assert result["status"] == "VALIDATED_NOT_EXECUTED"
+    assert result["generation_diagnostics"]["validation_retry"]["trigger"] == "exactly_one_function_required"
+\n\ndef test_generate_test_requests_bounded_json_schema_output(monkeypatch):
     import json
     from scripts import mini_loop_experiment as mini
 
