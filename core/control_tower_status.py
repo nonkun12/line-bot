@@ -101,7 +101,7 @@ def build_control_tower_status_reply(
             scheduler_artifacts = artifact_getter(
                 repository, scheduler_id, f"scheduler-decision-{scheduler_id}-", token=token
             )
-            decision_text = next(
+            decision_text = scheduler_artifacts.get("scheduler-decision.json") or next(
                 value for name, value in scheduler_artifacts.items()
                 if name.endswith(".json") and name.startswith(f"scheduler-decision-{scheduler_id}-")
             )
