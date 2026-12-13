@@ -64,11 +64,20 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
         "for, while, lambda, nested functions, async, classes, imports, global, or nonlocal. "
         "Static inspection only; this code will NOT execute.\nTASK: " + task
     )
+    # Keep the prompt compact and constrain the response shape. LFM3 can
+    # consume its entire token budget without emitting message.content when
+    # asked for free-form Python; JSON-schema output bounds the response.
     prompts = [
-        base + "\nHISTORY: " + history + "\nIMPLEMENTATION: " + source[:4500] +
-        "\nEXISTING TESTS: " + existing_tests[:4500],
-        base + "\nWrite the smallest meaningful boundary test possible. Never use assert True."
+        base + "\nHISTORY: " + history + "\nIMPLEMENTATION: " + source[:1800] +
+        "\nEXISTING TESTS: " + existing_tests[:1800],
+        base + "\nReturn the smallest meaningful boundary test as JSON only."
     ]
+    output_schema = {
+        "type": "object",
+        "properties": {"test_source": {"type": "string"}},
+        "required": ["test_source"],
+        "additionalProperties": False,
+    }
     metadata = response_metadata if response_metadata is not None else {}
     attempts = []
     host = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
@@ -77,7 +86,7 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
         # exhausted 512 tokens without emitting message.content.
         num_predict = 512 if attempt == 1 else 1024
         payload = json.dumps({"model": MODEL, "messages": [{"role": "user", "content": prompt}],
-                              "stream": False, "think": False,
+                              "stream": False, "think": False, "format": output_schema,
                               "options": {"temperature": 0, "num_predict": num_predict}}).encode()
         request = urllib.request.Request(host + "/api/chat", data=payload,
             headers={"Content-Type": "application/json"}, method="POST")
@@ -86,12 +95,20 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
         if not isinstance(result, dict) or not isinstance(result.get("message"), dict):
             raise MiniLoopError("model_response_invalid")
         message = result["message"]
+        done_reason = result.get("done_reason")
         generated = message.get("content", "")
         # Ollama may omit thinking or return it as null; neither invalidates content.
         thinking = message.get("thinking") or ""
         if not isinstance(generated, str) or not isinstance(thinking, str):
             raise MiniLoopError("model_response_invalid")
-        done_reason = result.get("done_reason")
+        if generated.strip() and done_reason != "length" and generated.lstrip().startswith("{"):
+            try:
+                structured = json.loads(generated)
+                generated = structured["test_source"]
+                if not isinstance(generated, str):
+                    raise TypeError
+            except (json.JSONDecodeError, KeyError, TypeError):
+                raise MiniLoopError("model_response_format_invalid") from None
         attempts.append({
             "attempt": attempt,
             "endpoint": "api_chat",
