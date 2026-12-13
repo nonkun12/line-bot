@@ -242,7 +242,7 @@ def test_rejects_with_statement_with_specific_ast_diagnostic():
     with pytest.raises(MiniLoopError, match="unsafe_ast_node:With"):
         validate_append(
             ORIGINAL,
-            "def test_with_block():\\n    with open('unused') as handle:\\n        assert handle"
+            "def test_with_block():\n    with open('unused') as handle:\n        assert handle"
         )
 
 
@@ -252,7 +252,7 @@ def test_run_retries_once_after_unsafe_ast_rejection(tmp_path, monkeypatch):
 
     (tmp_path / "scripts").mkdir()
     (tmp_path / "tests").mkdir()
-    (tmp_path / "scripts" / "free_deterministic_loop.py").write_text("VALUE = 1\\n")
+    (tmp_path / "scripts" / "free_deterministic_loop.py").write_text("VALUE = 1\n")
     (tmp_path / "tests" / "test_free_deterministic_loop.py").write_text(ORIGINAL)
     monkeypatch.setattr(mini, "ROOT", tmp_path)
     evidence_path = tmp_path / "evidence.json"
@@ -262,8 +262,8 @@ def test_run_retries_once_after_unsafe_ast_rejection(tmp_path, monkeypatch):
     monkeypatch.setenv("MINI_LOOP_STATE", str(state_path))
 
     responses = iter([
-        "def test_first_draft():\\n    with pytest.raises(ValueError):\\n        int('x')",
-        "def test_retry_draft():\\n    assert 1 + 1 == 2",
+        "def test_first_draft():\n    with pytest.raises(ValueError):\n        int('x')",
+        "def test_retry_draft():\n    assert 1 + 1 == 2",
     ])
     calls = []
     def fake_generate(task, source, existing, history, metadata):
