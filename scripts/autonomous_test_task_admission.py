@@ -114,10 +114,17 @@ def _imports_source_function(tree: ast.Module, source_path: str, source_function
     """Require an explicit import from the exact source module."""
     module_name = source_path.removesuffix(".py").replace("/", ".")
     function_binding = source_function.split(".", 1)[0]
+    package_name, _, module_leaf = module_name.rpartition(".")
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == module_name:
-            if any(alias.name == function_binding and alias.asname is None for alias in node.names):
-                return True
+        if isinstance(node, ast.ImportFrom):
+            if node.module == module_name:
+                if any(alias.name == function_binding and alias.asname is None for alias in node.names):
+                    return True
+            elif node.level == 0 and node.module == package_name:
+                # Match the analyzer's support for "from package import module as alias".
+                # The paired test may call the source function through that module alias.
+                if any(alias.name == module_leaf and alias.name != "*" for alias in node.names):
+                    return True
         elif isinstance(node, ast.Import):
             if any(alias.name == module_name for alias in node.names):
                 return True
