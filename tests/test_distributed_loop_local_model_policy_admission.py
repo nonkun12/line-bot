@@ -39,12 +39,19 @@ def test_distributed_loop_task_client_receives_verified_lfm3_timeout():
     assert 'RSI_LOCAL_MODEL_TIMEOUT: "120"' in block
 
 
-def test_issue_comment_loop_trigger_does_not_enable_task_discovery_or_work_finder():
+def test_issue_comment_loop_trigger_enables_only_bounded_trusted_discovery():
     text = WORKFLOW.read_text(encoding="utf-8")
     discovery = next(line for line in text.splitlines() if line.strip().startswith("TASK_DISCOVERY_ENABLED:"))
     finder = next(line for line in text.splitlines() if line.strip().startswith("WORK_FINDER_ENABLED:"))
-    assert "github.event_name == 'issue_comment'" not in discovery
-    assert "github.event_name == 'issue_comment'" not in finder
+    for line in (discovery, finder):
+        assert "github.event_name == 'issue_comment'" in line
+        assert "github.event.issue.pull_request" in line
+        assert "github.event.comment.author_association == 'OWNER'" in line
+        assert "github.event.comment.author_association == 'MEMBER'" in line
+        assert "github.event.comment.author_association == 'COLLABORATOR'" in line
+        assert "github.event.comment.body == '/distributed-loop max_tasks=1'" in line
+        assert "github.event.comment.body == '/distributed-loop max_tasks=4'" in line
+        assert "github.event.comment.body == '/distributed-loop task_id='" not in line
     assert "inputs.enable_task_discovery" in discovery
     assert "inputs.enable_task_discovery" in finder
 
