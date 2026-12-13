@@ -182,7 +182,22 @@ def test_scheduled_loop_keeps_task_discovery_out_of_the_execution_lane():
     assert "type: boolean" in discovery_input
     assert "TASK_DISCOVERY_ENABLED:" in source
     assert "github.event.inputs.enable_task_discovery == 'true'" in source
-    assert "TASK_DISCOVERY_ENABLED: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.enable_task_discovery == 'true' }}" in source
+    assert "github.event_name == 'workflow_dispatch' && github.event.inputs.enable_task_discovery == 'true'" in source
+    assert "github.event_name == 'issue_comment' && github.event.issue.pull_request" in source
+    for command in (
+        "/distributed-loop",
+        "/distributed-loop max_tasks=1",
+        "/distributed-loop max_tasks=2",
+        "/distributed-loop max_tasks=3",
+        "/distributed-loop max_tasks=4",
+    ):
+        assert f"github.event.comment.body == '{command}'" in source
+    assert "github.event.comment.author_association == 'OWNER'" in source
+    assert "github.event.comment.author_association == 'MEMBER'" in source
+    assert "github.event.comment.author_association == 'COLLABORATOR'" in source
+    assert "AUTONOMOUS_LOOP_EXECUTION_ENABLED: ${{ vars.AUTONOMOUS_LOOP_EXECUTION_ENABLED || 'false' }}" in source
+    assert "AUTO_APPLY_PATCH: 'false'" in source
+    assert "AUTO_DEPLOY: 'false'" in source
 
     # Scheduled cycles may gather deduplication context and run the read-only
     # analyzer, but must not publish proposals or create issues.
