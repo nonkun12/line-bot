@@ -32,6 +32,7 @@ def test_mac_local_qwen14b_is_allowlisted_without_widening_distributed_loop(monk
     monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
     monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "qwen3:14b")
     monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
+    monkeypatch.delenv("RSI_LOCAL_MODEL_NAME", raising=False)
 
     client = worker.create_model_client_from_env()
     assert client.model == "qwen3:14b"
