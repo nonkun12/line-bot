@@ -317,6 +317,29 @@ def test_run_retries_once_after_multiple_top_level_functions(tmp_path, monkeypat
 
 
 
+
+def test_docker_sandbox_executes_in_real_container_when_available():
+    import shutil
+    import subprocess
+    from scripts import mini_loop_experiment as mini
+    docker = shutil.which("docker")
+    if not docker:
+        pytest.skip("Docker CLI unavailable")
+    try:
+        ready = subprocess.run(
+            [docker, "info"], text=True, capture_output=True, timeout=5, check=False
+        ).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        ready = False
+    if not ready:
+        pytest.skip("Docker daemon unavailable")
+    result = mini.run_in_docker_sandbox(
+        "VALUE = 1\n",
+        "def test_sandbox_fixture():\n    assert 1 + 1 == 2\n",
+    )
+    assert result["status"] == "PASS", result
+
+
 def test_docker_sandbox_fails_closed_when_docker_is_unavailable(monkeypatch):
     from scripts import mini_loop_experiment as mini
     monkeypatch.setattr(mini.shutil, "which", lambda name: None)
