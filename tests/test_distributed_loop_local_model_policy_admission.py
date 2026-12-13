@@ -37,3 +37,24 @@ def test_distributed_loop_task_client_receives_verified_lfm3_timeout():
     next_step = text.find('\n      - name:', task + 1)
     block = text[task:] if next_step < 0 else text[task:next_step]
     assert 'RSI_LOCAL_MODEL_TIMEOUT: "120"' in block
+
+
+def test_issue_comment_loop_trigger_does_not_enable_task_discovery_or_work_finder():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    discovery = next(line for line in text.splitlines() if line.strip().startswith("TASK_DISCOVERY_ENABLED:"))
+    finder = next(line for line in text.splitlines() if line.strip().startswith("WORK_FINDER_ENABLED:"))
+    assert "github.event_name == 'issue_comment'" not in discovery
+    assert "github.event_name == 'issue_comment'" not in finder
+    assert "inputs.enable_task_discovery" in discovery
+    assert "inputs.enable_task_discovery" in finder
+
+
+def test_task_api_chat_preflight_runs_before_local_model_proof():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    inference = text.index("- name: Start and verify local LFM3 inference")
+    api_check = text.index("python -m scripts.local_model_smoke_test", inference)
+    proof = text.index("LOCAL_MODEL_INFERENCE_VERIFIED=true", inference)
+    admission = text.index("- name: Policy-admit one verified test-only task", inference)
+    assert inference < api_check < proof < admission
+    assert "RSI_LOCAL_MODEL_PROTOCOL=ollama" in text[inference:proof]
+    assert "RSI_LOCAL_MODEL_NAME=lfm3:1.7b-qad-q4_0" in text[inference:proof]

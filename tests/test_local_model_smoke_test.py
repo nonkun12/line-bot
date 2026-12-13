@@ -15,6 +15,7 @@ def test_smoke_test_reports_pass_without_exposing_response(monkeypatch, capsys):
             def create(self, **kwargs):
                 assert kwargs["temperature"] == 0.0
                 assert kwargs["max_completion_tokens"] == 16
+                assert kwargs["include_reasoning"] is False
                 return SimpleNamespace(
                     choices=[SimpleNamespace(message=SimpleNamespace(content="LOCAL_MODEL_OK"))]
                 )
