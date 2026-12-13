@@ -18,7 +18,11 @@ from typing import Any
 
 from scripts.autonomous_task_refill import _validate_task, read_json
 from scripts.autonomous_task_target_allowlist import TARGETS
-from scripts.catalog_exhaustion_analyzer import _called_symbols, _public_functions
+from scripts.catalog_exhaustion_analyzer import (
+    _called_symbols,
+    _covered_cli_entrypoints,
+    _public_functions,
+)
 
 POLICY_VERSION = "test-only-append-v1"
 TASK_ID = re.compile(r"^review-coverage-gap-[a-f0-9]{10}$")
@@ -170,7 +174,12 @@ def _validate_candidate(candidate: object, repo_root: Path) -> dict[str, Any]:
         test_tree = ast.parse(test_text)
     except SyntaxError as exc:
         raise ValueError("candidate_test_file_syntax_invalid") from exc
-    if not _imports_source_function(test_tree, source_path, source_function):
+    imported_source = _imports_source_function(test_tree, source_path, source_function)
+    exercised_cli_entrypoint = (
+        source_function == "main"
+        and "main" in _covered_cli_entrypoints(source_text, test_text, source_path)
+    )
+    if not imported_source and not exercised_cli_entrypoint:
         raise ValueError("candidate_source_function_not_imported")
     if source_function.rsplit(".", 1)[-1] in _called_symbols(test_text, source_path):
         raise ValueError("candidate_already_referenced_by_test_ast")
