@@ -4,12 +4,15 @@ from pathlib import Path
 WORKFLOW = Path(".github/workflows/distributed-autonomous-loop.yml")
 
 
-def test_failed_hold_readback_is_promoted_after_verification():
+def _persist_step():
     workflow = WORKFLOW.read_text(encoding="utf-8")
-    persist_start = workflow.index("      - name: Persist failed task Recovery AI HOLD only")
-    persist_end = workflow.index("      - name: Advisory Creator-Critic review", persist_start)
-    persist_step = workflow[persist_start:persist_end]
+    start = workflow.index("      - name: Persist failed task Recovery AI HOLD only")
+    end = workflow.index("      - name: Advisory Creator-Critic review", start)
+    return workflow, workflow[start:end]
 
+
+def test_failed_hold_readback_is_promoted_after_verification():
+    _, persist_step = _persist_step()
     verify = persist_step.index("--verify-only")
     promote = persist_step.index(
         "cp /tmp/recovery-ai-failure-readback.json /tmp/recovery-ai-state-readback.json"
@@ -19,31 +22,31 @@ def test_failed_hold_readback_is_promoted_after_verification():
 
 def test_candidate_pool_consumes_the_promoted_readback_path():
     workflow = WORKFLOW.read_text(encoding="utf-8")
-    candidate_start = workflow.index("      - name: Build review-only self-improvement candidate pool")
-    candidate_end = workflow.index("      - name: Upload review-only self-improvement candidates", candidate_start)
-    candidate_step = workflow[candidate_start:candidate_end]
-
-    assert "/tmp/recovery-ai-state-readback.json" in candidate_step
+    start = workflow.index("      - name: Build review-only self-improvement candidate pool")
+    end = workflow.index("      - name: Upload review-only self-improvement candidates", start)
+    assert "/tmp/recovery-ai-state-readback.json" in workflow[start:end]
 
 
-def test_failed_hold_persistence_requires_explicit_job_execution_opt_in():
-    workflow = WORKFLOW.read_text(encoding="utf-8")
-    persist_start = workflow.index("      - name: Persist failed task Recovery AI HOLD only")
-    persist_end = workflow.index("      - name: Advisory Creator-Critic review", persist_start)
-    persist_step = workflow[persist_start:persist_end]
-
-    opt_in_guard = persist_step.index('if [ "${AUTONOMOUS_LOOP_EXECUTION_ENABLED:-false}" != "true" ]; then')
-    helper_call = persist_step.index("python -m scripts.persist_recovery_failure_hold")
-    assert opt_in_guard < helper_call
-    assert 'AUTONOMOUS_LOOP_EXECUTION_ENABLED: ${{ vars.AUTONOMOUS_LOOP_EXECUTION_ENABLED || \'false\' }}' in workflow
+def test_failure_hold_persistence_uses_task_bound_approval_not_job_wide_opt_in():
+    workflow, persist_step = _persist_step()
+    assert "AUTONOMOUS_LOOP_EXECUTION_ENABLED" not in persist_step
+    assert "python -m scripts.persist_recovery_failure_hold" in persist_step
+    assert "execution_approval" in Path("scripts/persist_recovery_failure_hold.py").read_text(encoding="utf-8")
+    # Keep the global default fail-closed; it is not a substitute for task approval.
+    assert "AUTONOMOUS_LOOP_EXECUTION_ENABLED: ${{ vars.AUTONOMOUS_LOOP_EXECUTION_ENABLED || 'false' }}" in workflow
 
 
-def test_failed_hold_persistence_explicitly_skips_when_execution_is_disabled():
-    workflow = WORKFLOW.read_text(encoding="utf-8")
-    persist_start = workflow.index("      - name: Persist failed task Recovery AI HOLD only")
-    persist_end = workflow.index("      - name: Advisory Creator-Critic review", persist_start)
-    persist_step = workflow[persist_start:persist_end]
+def test_preexecution_blocked_and_not_run_are_skipped_before_persistence():
+    _, persist_step = _persist_step()
+    assert 'all(row.get("status") in {"BLOCKED", "NOT_RUN"} for row in rows)' in persist_step
+    assert 'elif len(rows) == 1 and rows[0].get("status") == "FAIL"' in persist_step
+    assert 'print("SKIP")' in persist_step
+    assert "ambiguous or mixed task result evidence; refusing HOLD persistence" in persist_step
 
-    guard = persist_step[persist_step.index("if [ \"${AUTONOMOUS_LOOP_EXECUTION_ENABLED") :]
-    assert 'echo "Execution opt-in is disabled;' in guard
-    assert "exit 0" in guard
+
+def test_exact_failure_only_then_persist_and_read_back():
+    _, persist_step = _persist_step()
+    classify = persist_step.index("persistence_kind=")
+    helper = persist_step.index("python -m scripts.persist_recovery_failure_hold")
+    readback = persist_step.index("--verify-only")
+    assert classify < helper < readback
