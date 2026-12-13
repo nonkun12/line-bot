@@ -182,7 +182,7 @@ def test_scheduled_loop_keeps_task_discovery_out_of_the_execution_lane():
     assert "type: boolean" in discovery_input
     assert "TASK_DISCOVERY_ENABLED:" in source
     assert "github.event.inputs.enable_task_discovery == 'true'" in source
-    assert "inputs.enable_task_discovery" not in source
+    assert "TASK_DISCOVERY_ENABLED: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.enable_task_discovery == 'true' }}" in source
 
     # Scheduled cycles may gather deduplication context and run the read-only
     # analyzer, but must not publish proposals or create issues.
