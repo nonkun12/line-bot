@@ -28,9 +28,23 @@ def test_rejects_vacuous_or_missing_assertions():
         validate_append(ORIGINAL, "def test_empty():\n    pass")
 
 
-def test_rejects_markdown_fences():
+def test_accepts_one_outer_python_markdown_fence():
+    fenced = chr(96) * 3 + "python\ndef test_fenced_boundary():\n    assert len('loop') == 4\n" + chr(96) * 3
+    result = validate_append(ORIGINAL, fenced)
+    tree = ast.parse(result)
+    assert tree.body[-1].name == "test_fenced_boundary"
+
+
+@pytest.mark.parametrize("generated", [
+    "prose\n" + chr(96) * 3 + "python\ndef test_x():\n    assert True\n" + chr(96) * 3,
+    chr(96) * 3 + "python\ndef test_x():\n    assert True\n",
+    chr(96) * 3 + "python\ndef test_x():\n    assert True\n" + chr(96) * 3 + "\nextra",
+    chr(96) * 3 + "python\ndef test_x():\n    " + chr(96) * 3 + "inner\n" + chr(96) * 3,
+])
+def test_rejects_malformed_or_embedded_markdown_fences(generated):
     with pytest.raises(MiniLoopError, match="markdown_or_whitespace_rejected"):
-        validate_append(ORIGINAL, chr(96) * 3 + "python\ndef test_x():\n    pass\n" + chr(96) * 3)
+        validate_append(ORIGINAL, generated)
+
 
 def test_rejects_oversized_generated_source():
     with pytest.raises(MiniLoopError, match="generated_size_invalid"):
