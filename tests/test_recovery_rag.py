@@ -136,3 +136,20 @@ def test_build_task_context_is_namespace_isolated_and_empty_without_matches(tmp_
         task_id="task-42",
         instruction="timeout",
     ) == ""
+
+
+def test_record_provider_error_outcome_is_supported(tmp_path):
+    db_path = tmp_path / "recovery-rag.sqlite3"
+    record_outcome(
+        db_path,
+        namespace="engineering",
+        task_id="task-provider",
+        status="FAIL",
+        category="provider_error",
+        fingerprint="1" * 64,
+    )
+    results = search_prior_outcomes(
+        db_path, namespace="engineering", query="provider_error"
+    )
+    assert len(results) == 1
+    assert results[0]["metadata"]["category"] == "provider_error"
