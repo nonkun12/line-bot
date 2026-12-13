@@ -248,6 +248,10 @@ def test_workflow_is_main_only_and_keeps_all_control_gates():
     assert "Persist mandatory post-repair review barrier" in workflow
     assert "Open a PR for the independently verified repair" in workflow
     assert "auto-merge/deploy: not performed" in workflow
+    assert "Recovery AI outcome" in workflow
+    assert 'status not in {"SKIPPED", "REPAIR_VERIFIED", "BLOCKED"}' in workflow
+    assert "Report final Recovery AI outcome" in workflow
+    assert "FINAL_RECOVERY_STATUS=" in workflow
 
 
 def test_failed_loop_dispatches_recovery_only_after_uploading_exact_evidence():
