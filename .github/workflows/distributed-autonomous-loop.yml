@@ -49,7 +49,7 @@ on:
           - '3'
           - '4'
       enable_task_discovery:
-        description: 'Run expensive issue scanning and review-only task discovery (manual opt-in)'
+        description: 'Run issue scanning and review-only task discovery (disable to skip)'
         required: false
         default: true
         type: boolean
@@ -174,7 +174,7 @@ jobs:
     env:
       MAX_TASKS: ${{ github.event_name == 'schedule' && '1' || github.event_name == 'workflow_dispatch' && github.event.inputs.execution_approval == 'APPROVE_EXECUTION' && '1' || github.event_name == 'workflow_dispatch' && github.event.inputs.max_tasks || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=1' && '1' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=2' && '2' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=3' && '3' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=4' && '4' || github.event_name == 'pull_request_target' && '4' || '1' }}
       TRIGGER_MODE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.mode || 'normal' }}
-      # Keep the 30-minute execution lane lean; discovery is opt-in for manual dispatches.
+      # Manual dispatch defaults to bounded review-only discovery; callers may explicitly disable it.
       TASK_DISCOVERY_ENABLED: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.enable_task_discovery == 'true' }}
       # Scheduled cycles run read-only candidate analysis; manual discovery defaults on but can be explicitly disabled.
       WORK_FINDER_ENABLED: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.enable_task_discovery == 'true') }}
