@@ -58,7 +58,7 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
     history = json.dumps((prior_history or [])[-MAX_HISTORY:], ensure_ascii=False)[:1200]
     base = (
         "Write exactly ONE pytest test function. Return Python source only; no fences/imports/helpers. "
-        "Use one new unique test name starting with test_; never reuse an existing name. " 
+        "Use one new unique test name starting with test_; never reuse an existing name. "
         "Include one meaningful assertion (never assert True). Stay under 500 characters. "
         "Static inspection only; this code will NOT execute.\nTASK: " + task
     )
