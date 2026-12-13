@@ -65,6 +65,8 @@ def correlate_loop_evidence(
             raise ValueError("scheduler_decision_artifact_missing_or_ambiguous")
         decision = json.loads(decision_files[0])
         child_id = decision.get("child_loop_run_id")
+        if isinstance(child_id, str) and re.fullmatch(r"[1-9][0-9]{0,19}", child_id):
+            child_id = int(child_id)
         source_sha = decision.get("head_sha")
         if (
             decision.get("scheduler_run_id") != str(scheduler_id)
