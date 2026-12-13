@@ -136,7 +136,8 @@ class IPhoneEndpointTests(unittest.TestCase):
 
     @patch("core.iphone_model_client.ssl.create_default_context")
     @patch("core.iphone_model_client.request.build_opener")
-    def test_model_mismatch_is_rejected(self, build_opener, _ssl_context):
+    def test_model_mismatch_is_rejected(self, build_opener, ssl_context):
+        ssl_context.return_value.verify_mode = ssl.CERT_REQUIRED
         build_opener.return_value = _Opener(_Response({"message": {"content": "unused"}}))
         client = IPhoneOnDeviceClient("key")
         with self.assertRaisesRegex(IPhoneModelError, "name_mismatch"):
@@ -144,7 +145,8 @@ class IPhoneEndpointTests(unittest.TestCase):
 
     @patch("core.iphone_model_client.ssl.create_default_context")
     @patch("core.iphone_model_client.request.build_opener")
-    def test_request_error_does_not_leak_api_key(self, build_opener, _ssl_context):
+    def test_request_error_does_not_leak_api_key(self, build_opener, ssl_context):
+        ssl_context.return_value.verify_mode = ssl.CERT_REQUIRED
         build_opener.return_value = _Opener(error=OSError("failed with secret-token"))
         client = IPhoneOnDeviceClient("secret-token")
         with self.assertRaises(IPhoneModelError) as raised:
