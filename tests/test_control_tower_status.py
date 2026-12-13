@@ -51,6 +51,7 @@ def test_reports_v3_scheduler_child_loop_and_recovery_separately(monkeypatch):
         "nonkun12/line-bot", "test-token", get_json=fake_get_json
     )
     assert len(seen) == 3
+    assert all("?branch=main&per_page=1" in url for url in seen)
     assert "30分Scheduler: WORKFLOW_SUCCESS" in reply
     assert "開発Loop: FAIL（failure）" in reply
     assert "Recovery AI: UNKNOWN" in reply
