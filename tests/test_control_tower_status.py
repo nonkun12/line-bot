@@ -142,7 +142,7 @@ def test_status_uses_exact_scheduler_and_child_artifacts_to_report_hold(monkeypa
                 "scheduler_run_id": str(scheduler_id),
                 "request_id": str(scheduler_id),
                 "decision": "DISPATCHED",
-                "child_loop_run_id": child_id,
+                "child_loop_run_id": str(child_id),
                 "head_sha": source_sha,
             })}
         assert run_id == child_id
