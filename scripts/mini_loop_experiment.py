@@ -219,15 +219,17 @@ def run() -> int:
         try:
             candidate = validate_append(original, generated)
         except MiniLoopError as first_validation_error:
-            if not str(first_validation_error).startswith("unsafe_ast_node:"):
-                raise
+            # A model may return helper functions or an otherwise recoverable
+            # shape error even when its response is syntactically valid. Give it
+            # exactly one constrained repair attempt; the same static validator
+            # remains authoritative and a second rejection stays BLOCKED.
             retry_metadata = {}
             retry_task = (
-                task + "\nPrevious draft rejected by static policy: "
+                task + "\nPrevious draft rejected by validator: "
                 + str(first_validation_error)
-                + ". Regenerate exactly one simple pytest test function using only "
-                  "assertions and simple expressions. Do not use with, try, loops, "
-                  "lambda, nested functions, async, classes, or imports."
+                + ". Regenerate ONLY ONE top-level pytest function named test_*. "
+                  "Do not include helper functions, classes, imports, markdown, "
+                  "or prose. Use only simple expressions and meaningful assertions."
             )
             generated = generate_test(
                 retry_task, source, original, state["history"], retry_metadata
