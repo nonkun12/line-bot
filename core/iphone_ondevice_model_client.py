@@ -108,7 +108,7 @@ class IPhoneOnDeviceModelClient:
         except ValueError:
             raise IPhoneModelError("iphone_model_endpoint_invalid") from None
         if (
-            parsed.scheme != "https" or not host_ip.is_private or port == 0
+            parsed.scheme != "https" or not host_ip.is_private or host_ip.is_loopback or port == 0
             or parsed.username is not None or parsed.password is not None
             or parsed.query or parsed.fragment or parsed.path not in ("", "/")
             or not model or not api_key or len(api_key) > 4096
