@@ -8,12 +8,14 @@ from scripts import line_development_worker_v2 as worker
 
 
 class FakeClient:
-    def __init__(self, model, content):
+    def __init__(self, model, contents):
         self.model = model
+        self.contents = list(contents)
         self.calls = []
 
         def create(**kwargs):
             self.calls.append(kwargs)
+            content = self.contents.pop(0) if self.contents else "extra response"
             return SimpleNamespace(
                 choices=[SimpleNamespace(
                     message=SimpleNamespace(content=content),
@@ -44,26 +46,33 @@ def test_mac_local_qwen14b_is_allowlisted_without_widening_distributed_loop(monk
     assert runtime._provider_block_reason("") == "distributed_loop_ollama_configuration_not_allowed"
 
 
-def test_iphone_instruction_summary_runs_only_when_explicitly_enabled(monkeypatch):
-    mac = FakeClient("qwen3:14b", "mac must not be called")
-    iphone = FakeClient("qwen3-4b", "• Keep the request bounded")
+def test_iphone_runs_classification_fact_extraction_and_test_drafting(monkeypatch):
+    mac = FakeClient("qwen3:14b", ["mac must not run"])
+    iphone = FakeClient(
+        "qwen3-4b",
+        ["feature-request", "Explicit acceptance: add one regression test.", "1. Valid input passes\\n2. Invalid input is rejected"],
+    )
     monkeypatch.setenv("RSI_IPHONE_AUXILIARY_ENABLED", "true")
     monkeypatch.setattr(
         "core.iphone_model_client.create_iphone_model_client_from_env",
         lambda: iphone,
     )
 
-    result = runtime._optional_iphone_instruction_summary("Add one focused regression test.", mac)
+    result = runtime._optional_iphone_auxiliary_context("Add one focused regression test.", mac)
 
-    assert result == "• Keep the request bounded"
-    assert len(iphone.calls) == 1
-    assert iphone.calls[0]["model"] == "qwen3-4b"
-    assert iphone.calls[0]["max_tokens"] == 256
+    assert "[classify]" in result
+    assert "[extract_facts]" in result
+    assert "[draft_test_cases]" in result
+    assert len(iphone.calls) == 3
+    assert [call["max_tokens"] for call in iphone.calls] == [96, 192, 256]
+    assert "Classify the request" in iphone.calls[0]["messages"][0]["content"]
+    assert "Extract only explicit requirements" in iphone.calls[0]["messages"][0]["content"] or "Classify" in iphone.calls[0]["messages"][1]["content"]
+    assert all(call["model"] == "qwen3-4b" for call in iphone.calls)
     assert mac.calls == []
 
 
 def test_iphone_unavailable_does_not_block_required_mac_runtime(monkeypatch, capsys):
-    mac = FakeClient("qwen3:14b", "mac")
+    mac = FakeClient("qwen3:14b", ["mac"])
     monkeypatch.setenv("RSI_IPHONE_AUXILIARY_ENABLED", "true")
 
     def unavailable():
@@ -74,7 +83,7 @@ def test_iphone_unavailable_does_not_block_required_mac_runtime(monkeypatch, cap
         unavailable,
     )
 
-    assert runtime._optional_iphone_instruction_summary("Continue the approved task.", mac) is None
+    assert runtime._optional_iphone_auxiliary_context("Continue the approved task.", mac) is None
     assert mac.calls == []
     assert "status=skipped" in capsys.readouterr().out
 
@@ -86,6 +95,6 @@ def test_iphone_auxiliary_is_disabled_by_default(monkeypatch):
         lambda: (_ for _ in ()).throw(AssertionError("iPhone must not be initialized")),
     )
 
-    assert runtime._optional_iphone_instruction_summary(
-        "Continue the approved task.", FakeClient("qwen3:14b", "mac")
+    assert runtime._optional_iphone_auxiliary_context(
+        "Continue the approved task.", FakeClient("qwen3:14b", ["mac"])
     ) is None
