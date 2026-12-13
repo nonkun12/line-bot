@@ -327,7 +327,7 @@ def test_candidate_without_exact_source_import_is_rejected(tmp_path):
 def test_candidate_import_from_unrelated_module_is_rejected(tmp_path):
     report, queue, catalog, state, task_id, test_path = _inputs(tmp_path)
     source_path = TARGETS[0][0]
-    test_text = "from unrelated_module import target\\n\\ndef test_existing():\\n    assert True\\n"
+    test_text = "from unrelated_module import target\n\ndef test_existing():\n    assert True\n"
     (tmp_path / test_path).write_text(test_text, encoding="utf-8")
     _refresh_candidate_fingerprint(report, source_path, test_path, tmp_path)
 
