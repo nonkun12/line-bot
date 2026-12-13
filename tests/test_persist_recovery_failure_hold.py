@@ -197,7 +197,7 @@ def _policy_admission_fixture(tmp_path: Path):
             "marker_sha": "a" * 40,
         },
     })
-    results.write_text(json.dumps(row) + "\\n", encoding="utf-8")
+    results.write_text(json.dumps(row) + "\n", encoding="utf-8")
     policy_path = tmp_path / "policy-admission.json"
     policy_path.write_text(json.dumps({
         "status": "POLICY_ADMITTED",
