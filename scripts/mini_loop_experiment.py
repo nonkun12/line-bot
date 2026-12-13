@@ -129,9 +129,9 @@ def validate_append(original: str, generated: str) -> str:
     if generated.startswith(fence):
         lines = generated.splitlines()
         if (len(lines) < 3 or lines[0] not in (fence, fence + "python")
-                or lines[-1] != fence or fence in "\\n".join(lines[1:-1])):
+                or lines[-1] != fence or fence in "\n".join(lines[1:-1])):
             raise MiniLoopError("markdown_or_whitespace_rejected")
-        generated = "\\n".join(lines[1:-1]).strip()
+        generated = "\n".join(lines[1:-1]).strip()
     elif fence in generated:
         raise MiniLoopError("markdown_or_whitespace_rejected")
     if not generated or len(generated) > MAX_GENERATED_CHARS:
