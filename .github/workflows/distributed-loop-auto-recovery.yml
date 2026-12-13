@@ -206,6 +206,11 @@ jobs:
                   or diagnostic.get("reason_code") != "discovery_failed"
                   or type(diagnostic.get("exit_code")) is not int
                   or diagnostic.get("exit_code") == 0
+                  or diagnostic.get("retryable") is not False
+                  or diagnostic.get("failure_class") not in {"deterministic_input_or_analysis_error", "unknown"}
+                  or not isinstance(diagnostic.get("stderr_sha256"), str)
+                  or len(diagnostic["stderr_sha256"]) != 64
+                  or any(ch not in "0123456789abcdef" for ch in diagnostic["stderr_sha256"])
                   or diagnostic.get("repair_authorized") is not False
                   or diagnostic.get("execution_authorized") is not False
                   or diagnostic.get("hold_clear_authorized") is not False
