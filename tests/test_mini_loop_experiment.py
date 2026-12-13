@@ -91,6 +91,9 @@ def test_generate_test_retries_empty_response_with_short_prompt(monkeypatch):
                                    ORIGINAL, response_metadata=diagnostics)
     assert generated == "def test_retry():\\n    assert True"
     assert len(requests) == 2
+    request_payloads = [json.loads(request.data.decode()) for request in requests]
+    assert all(item["think"] is False for item in request_payloads)
+    assert all(item["options"]["num_predict"] == 512 for item in request_payloads)
     assert len(requests[1].data) < len(requests[0].data)
     assert diagnostics["attempt_count"] == 2
     assert diagnostics["attempts"][0]["response_chars"] == 0
