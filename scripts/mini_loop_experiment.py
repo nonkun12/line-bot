@@ -154,7 +154,9 @@ def run() -> int:
             raise MiniLoopError("task_missing_or_too_long")
         source = (ROOT / SOURCE).read_text(encoding="utf-8")
         original = (ROOT / TARGET).read_text(encoding="utf-8")
-        response_metadata = {}\n        evidence["generation_diagnostics"] = response_metadata\n        generated = generate_test(task, source, original, state["history"], response_metadata)
+        response_metadata = {}
+        evidence["generation_diagnostics"] = response_metadata
+        generated = generate_test(task, source, original, state["history"], response_metadata)
         evidence["generation"] = "passed"
         evidence["generated_chars"] = len(generated)
         evidence["generated_sha256"] = hashlib.sha256(generated.encode("utf-8")).hexdigest()
