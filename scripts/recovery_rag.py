@@ -23,6 +23,7 @@ _ALLOWED_CATEGORIES = frozenset({
     "invalid_evidence",
     "security_violation",
     "state_persistence_failure",
+    "provider_error",
     "unknown",
 })
 
