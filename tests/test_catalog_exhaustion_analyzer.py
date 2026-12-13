@@ -585,4 +585,3 @@ def test_source_module_call_is_coverage():
 
     assert report["candidate_count"] == 0
     assert report["status"] == "NO_SAFE_CANDIDATE"
-
