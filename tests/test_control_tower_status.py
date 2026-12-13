@@ -55,7 +55,7 @@ def test_reports_v3_scheduler_child_loop_and_recovery_separately(monkeypatch):
     assert "30分Scheduler: WORKFLOW_SUCCESS" in reply
     assert "開発Loop: FAIL（failure）" in reply
     assert "Recovery AI: UNKNOWN" in reply
-    assert "REA／タスク単位のPASS: この概要APIだけでは未確認" in reply
+    assert "実行連鎖: UNKNOWN（証跡取得機能が未設定）" in reply
     assert "自動パッチ適用: 無効" in reply
     assert "自動デプロイ: 無効" in reply
     assert "実行・承認・HOLD解除・マージ・デプロイは行いません" in reply
@@ -95,5 +95,5 @@ def test_workflow_success_is_not_task_pass(monkeypatch):
 
     reply = build_control_tower_status_reply("nonkun12/line-bot", get_json=fake_get_json)
     assert reply.count("WORKFLOW_SUCCESS（タスクPASSは未確認）") == 3
-    assert "REA／タスク単位のPASS: この概要APIだけでは未確認" in reply
+    assert "実行連鎖: UNKNOWN（証跡取得機能が未設定）" in reply
     assert "GitHub Loop Control Tower" in reply
