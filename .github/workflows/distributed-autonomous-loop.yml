@@ -1954,13 +1954,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Recovery AI failure persistence is valid only when the job-level
-          # execution opt-in was explicitly enabled. A run-local FAIL-shaped
-          # wrapper row from a pre-execution BLOCKED gate is not task failure.
-          if [ "${AUTONOMOUS_LOOP_EXECUTION_ENABLED:-false}" != "true" ]; then
-            echo "Execution opt-in is disabled; pre-execution BLOCKED/observation runs cannot create Recovery AI HOLD records."
-            exit 0
-          fi
+          # The persistence helper verifies task-bound approval, REA, Recovery AI,
+          # and Control Tower evidence for this exact failed task. The global
+          # execution opt-in remains fail-closed and is not an approval credential.
 
           if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] || [ ! -s /tmp/recovery-ai-state.json ]; then
             echo "::error::Failed-task Recovery AI evidence is missing; durable HOLD was not updated."
