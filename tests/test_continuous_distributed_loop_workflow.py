@@ -178,10 +178,11 @@ def test_scheduled_loop_keeps_task_discovery_out_of_the_execution_lane():
     source = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
 
     discovery_input = source.split("      enable_task_discovery:", 1)[1].split("      request_id:", 1)[0]
-    assert "default: false" in discovery_input
+    assert "default: true" in discovery_input
     assert "type: boolean" in discovery_input
     assert "TASK_DISCOVERY_ENABLED:" in source
-    assert "inputs.enable_task_discovery" in source
+    assert "github.event.inputs.enable_task_discovery == 'true'" in source
+    assert "inputs.enable_task_discovery" not in source
 
     # Scheduled cycles may gather deduplication context and run the read-only
     # analyzer, but must not publish proposals or create issues.
@@ -205,6 +206,7 @@ def test_scheduled_loop_keeps_task_discovery_out_of_the_execution_lane():
     assert "WORK_FINDER_ENABLED:" in source
     sandbox = source.split("      - name: Provision and verify network-isolated test sandbox", 1)[1].split("      - name:", 1)[0]
     assert "steps.runtime_queue.outputs.has_tasks == 'true'" in sandbox
+    assert "env.TASK_DISCOVERY_ENABLED == 'true'" in sandbox
     assert "env.WORK_FINDER_ENABLED == 'true'" in sandbox
 
     assert "      - name: Run one bounded autonomous task" in source
