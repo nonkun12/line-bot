@@ -110,6 +110,20 @@ def _safe_repo_file(root: Path, relative: str) -> Path:
     return resolved
 
 
+def _imports_source_function(tree: ast.Module, source_path: str, source_function: str) -> bool:
+    """Require an explicit import from the exact source module."""
+    module_name = source_path.removesuffix(".py").replace("/", ".")
+    function_binding = source_function.split(".", 1)[0]
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == module_name:
+            if any(alias.name == function_binding and alias.asname is None for alias in node.names):
+                return True
+        elif isinstance(node, ast.Import):
+            if any(alias.name == module_name for alias in node.names):
+                return True
+    return False
+
+
 def _validate_candidate(candidate: object, repo_root: Path) -> dict[str, Any]:
     if not isinstance(candidate, dict):
         raise ValueError("candidate_not_object")
@@ -146,9 +160,11 @@ def _validate_candidate(candidate: object, repo_root: Path) -> dict[str, Any]:
     if (source_function, line) not in _public_functions(source_text):
         raise ValueError("candidate_source_evidence_stale")
     try:
-        ast.parse(test_text)
+        test_tree = ast.parse(test_text)
     except SyntaxError as exc:
         raise ValueError("candidate_test_file_syntax_invalid") from exc
+    if not _imports_source_function(test_tree, source_path, source_function):
+        raise ValueError("candidate_source_function_not_imported")
     if source_function.rsplit(".", 1)[-1] in _called_symbols(test_text, source_path):
         raise ValueError("candidate_already_referenced_by_test_ast")
     expected_fingerprint = hashlib.sha256(
