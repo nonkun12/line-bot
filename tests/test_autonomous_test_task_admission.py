@@ -417,7 +417,7 @@ def test_guarded_cli_main_is_admitted_when_paired_test_runs_exact_script(tmp_pat
     test_text = (
         'import subprocess\\n'
         'def test_cli_entrypoint():\\n'
-        '    subprocess.run(["python", "core/agent_events.py"], check=False)\\n'
+        '    subprocess.run(["python", "agent_events.py"], cwd="core", check=False)\\n'
     )
     (tmp_path / source_path).write_text(source_text, encoding="utf-8")
     (tmp_path / test_path).write_text(test_text, encoding="utf-8")
@@ -448,7 +448,7 @@ def test_cli_basename_without_guarded_main_is_not_admitted(tmp_path):
     test_text = (
         'import subprocess\\n'
         'def test_cli_entrypoint():\\n'
-        '    subprocess.run(["python", "core/agent_events.py"], check=False)\\n'
+        '    subprocess.run(["python", "agent_events.py"], cwd="core", check=False)\\n'
     )
     (tmp_path / source_path).write_text(source_text, encoding="utf-8")
     (tmp_path / test_path).write_text(test_text, encoding="utf-8")
