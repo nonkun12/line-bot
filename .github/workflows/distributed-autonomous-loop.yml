@@ -320,7 +320,7 @@ jobs:
         continue-on-error: true
         run: |
           set -euo pipefail
-          npm install --global @opencode/cli@2.0.21
+          npm install --global @opencode/cli@latest
           opencode --version
 
       - name: Verify OpenCode with runner-local LFM3
