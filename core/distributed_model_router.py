@@ -5,6 +5,8 @@ configuration, dispatch hosted jobs, or fall back between devices.
 """
 from __future__ import annotations
 
+from core.iphone_model_client import IPhoneModelError
+
 
 IPHONE_TASKS = frozenset({"summarize", "classify", "extract_facts", "draft_test_cases"})
 MAC_TASKS = frozenset({"code_generation", "code_review", "architecture", "final_decision"})
@@ -15,7 +17,7 @@ class ModelRouteError(RuntimeError):
 
 
 class DistributedModelRouter:
-    """Route explicitly classified tasks to one device without implicit fallback."""
+    """Route explicit tasks; optional iPhone work never blocks required Mac work."""
 
     def __init__(self, *, mac_client, iphone_client=None):
         if mac_client is None:
@@ -46,8 +48,6 @@ class DistributedModelRouter:
             raise ModelRouteError("messages_invalid")
         if target == "iphone":
             if self._iphone_client is None:
-                # Deliberately fail closed. Never silently spend Mac memory by
-                # retrying the task on the larger model.
                 raise ModelRouteError("iphone_model_unavailable")
             client = self._iphone_client
         else:
@@ -59,3 +59,38 @@ class DistributedModelRouter:
             temperature=temperature,
             max_tokens=max_tokens,
         )
+
+    def complete_optional(
+        self,
+        *,
+        task_kind: str,
+        messages: list[dict],
+        temperature: float = 0.0,
+        max_tokens: int = 1024,
+    ):
+        """Run optional iPhone work when reachable; return None if unavailable.
+
+        Required Mac tasks still execute normally. iPhone failures are skipped,
+        never retried on Mac, and never prevent the caller's main Loop task.
+        """
+        target = self.target_for(task_kind)
+        if target == "mac":
+            return self.complete(
+                task_kind=task_kind,
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+        if not isinstance(messages, list) or not messages:
+            raise ModelRouteError("messages_invalid")
+        if self._iphone_client is None:
+            return None
+        try:
+            return self.complete(
+                task_kind=task_kind,
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+        except IPhoneModelError:
+            return None
