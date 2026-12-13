@@ -24,7 +24,7 @@ def scheduler_artifacts():
             "scheduler_run_id": str(SCHEDULER_ID),
             "request_id": str(SCHEDULER_ID),
             "decision": "DISPATCHED",
-            "child_loop_run_id": CHILD_ID,
+            "child_loop_run_id": str(CHILD_ID),
             "head_sha": SHA,
         })
     }
