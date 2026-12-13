@@ -613,8 +613,24 @@ def _safe_api_error_detail(exc: Exception) -> str:
         r"local_model_http_(?:408|425|429|5[0-9]{2})",
         local_error,
     )
+    # Preserve only the exact bounded Ollama shape emitted by
+    # core.local_model_client. Do not forward arbitrary exception suffixes.
+    local_ollama_shape = re.fullmatch(
+        r"local_model_response_content_missing:"
+        r"ollama_message_keys=(?:none|[A-Za-z0-9_.-]{1,40}(?:,[A-Za-z0-9_.-]{1,40}){0,11}):"
+        r"content_type=[A-Za-z0-9_]{1,30}:"
+        r"content_chars=(?:-1|[0-9]{1,7}):"
+        r"thinking_chars=(?:-1|[0-9]{1,7}):"
+        r"response_chars=(?:-1|[0-9]{1,7}):"
+        r"tool_calls=(?:-1|[0-9]{1,7}):"
+        r"done=(?:True|False):"
+        r"done_reason=(?:invalid_or_missing|[A-Za-z0-9_.-]{1,40})",
+        local_error,
+    )
     if local_request_code:
         parts.append(f"local_model_error={local_error}")
+    elif local_ollama_shape:
+        parts.append(f"local_error={local_error}")
     elif local_http_code or re.fullmatch(r"local_model_[A-Za-z0-9_]{1,100}", local_error):
         parts.append(f"local_error={local_error}")
     status = getattr(exc, "status_code", None)
