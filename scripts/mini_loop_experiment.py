@@ -6,7 +6,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_MODEL = "lfm3:1.7b-qad-q4_0"\n\ndef selected_model() -> str:\n    """Return the configured local Ollama model, preserving the free default."""\n    configured = os.environ.get("MINI_LOOP_MODEL", "").strip()\n    return configured or DEFAULT_MODEL
+DEFAULT_MODEL = "lfm3:1.7b-qad-q4_0"
+
+def selected_model() -> str:
+    """Return the configured local Ollama model, preserving the free default."""
+    configured = os.environ.get("MINI_LOOP_MODEL", "").strip()
+    return configured or DEFAULT_MODEL
 TARGET = "tests/test_free_deterministic_loop.py"
 SOURCE = "scripts/free_deterministic_loop.py"
 MAX_GENERATED_CHARS = 1200
