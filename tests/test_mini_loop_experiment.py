@@ -290,7 +290,7 @@ def test_generate_test_requests_bounded_json_schema_output(monkeypatch):
         def read(self):
             return json.dumps({
                 "message": {"content": json.dumps({
-                    "test_source": "def test_structured_output():\\n    assert len('loop') == 4"
+                    "test_source": "def test_structured_output():\n    assert len('loop') == 4"
                 })},
                 "done": True, "done_reason": "stop", "eval_count": 24,
             }).encode()
