@@ -14,34 +14,50 @@ def test_recognizes_explicit_status_commands_only():
     assert not is_control_tower_status_command("統括AIを強化して")
 
 
-def test_reports_real_latest_run_and_keeps_status_read_only(monkeypatch):
+def test_reports_v3_scheduler_child_loop_and_recovery_separately(monkeypatch):
     monkeypatch.setenv("AUTO_APPLY_PATCH", "false")
     monkeypatch.setenv("AUTO_DEPLOY", "false")
+    seen = []
 
     def fake_get_json(url, *, token=""):
-        assert "distributed-autonomous-loop.yml/runs" in url
-        return {"workflow_runs": [{
-            "status": "completed",
-            "conclusion": "failure",
-            "run_number": 42,
-            "name": "Distributed Autonomous Development Loop",
-            "created_at": "2026-10-16T00:00:00Z",
-            "event": "workflow_dispatch",
-            "head_sha": "1234567890abcdef",
-            "html_url": "https://github.com/nonkun12/line-bot/actions/runs/42",
-        }]}
+        seen.append(url)
+        if "distributed-loop-v3-30m-scheduler.yml/runs" in url:
+            return {"workflow_runs": [{
+                "id": 101,
+                "status": "completed",
+                "conclusion": "success",
+                "run_number": 42,
+                "name": "Distributed Loop v3 Scheduler",
+                "created_at": "2026-12-14T00:00:00Z",
+                "head_sha": "1234567890abcdef",
+                "html_url": "https://github.com/nonkun12/line-bot/actions/runs/101",
+            }]}
+        if "distributed-autonomous-loop.yml/runs" in url:
+            return {"workflow_runs": [{
+                "id": 102,
+                "status": "completed",
+                "conclusion": "failure",
+                "run_number": 43,
+                "name": "Distributed Autonomous Development Loop",
+                "created_at": "2026-12-14T00:05:00Z",
+                "head_sha": "abcdef1234567890",
+                "html_url": "https://github.com/nonkun12/line-bot/actions/runs/102",
+            }]}
+        if "distributed-loop-auto-recovery.yml/runs" in url:
+            return {"workflow_runs": []}
+        raise AssertionError(f"unexpected workflow URL: {url}")
 
     reply = build_control_tower_status_reply(
         "nonkun12/line-bot", "test-token", get_json=fake_get_json
     )
-    assert "失敗または未合格（failure）" in reply
-    assert "最新Run: #42" in reply
-    assert "起動時SHA: 1234567890ab" in reply
-    assert "Task ID／キュー件数: Run概要からは未取得" in reply
-    assert "Workflow完了（タスクPASSは未確認）" not in reply
+    assert len(seen) == 3
+    assert "30分Scheduler: WORKFLOW_SUCCESS" in reply
+    assert "開発Loop: FAIL（failure）" in reply
+    assert "Recovery AI: UNKNOWN" in reply
+    assert "REA／タスク単位のPASS: この概要APIだけでは未確認" in reply
     assert "自動パッチ適用: 無効" in reply
     assert "自動デプロイ: 無効" in reply
-    assert "マージ／デプロイは実行しません" in reply
+    assert "実行・承認・HOLD解除・マージ・デプロイは行いません" in reply
 
 
 def test_api_failure_is_not_reported_as_success():
@@ -49,8 +65,9 @@ def test_api_failure_is_not_reported_as_success():
         raise RuntimeError("network down")
 
     reply = build_control_tower_status_reply("nonkun12/line-bot", get_json=fail)
-    assert "取得できません" in reply
-    assert "成功とは判定しません" in reply
+    assert reply.count("UNKNOWN") == 3
+    assert "WORKFLOW_SUCCESS" not in reply
+    assert "実行・承認・HOLD解除・マージ・デプロイは行いません" in reply
 
 
 def test_missing_repository_fails_closed():
@@ -59,24 +76,23 @@ def test_missing_repository_fails_closed():
     assert "成功・正常とは判定しません" in reply
 
 
-def test_workflow_success_does_not_claim_task_pass(monkeypatch):
+def test_workflow_success_is_not_task_pass(monkeypatch):
     monkeypatch.setenv("AUTO_APPLY_PATCH", "false")
     monkeypatch.setenv("AUTO_DEPLOY", "false")
 
-    def fake_get_json(_url, *, token=""):
+    def fake_get_json(url, *, token=""):
         return {"workflow_runs": [{
+            "id": 103,
             "status": "completed",
             "conclusion": "success",
-            "run_number": 43,
-            "name": "Distributed Autonomous Development Loop",
-            "created_at": "2026-10-16T00:00:00Z",
-            "event": "workflow_dispatch",
+            "run_number": 44,
+            "name": "workflow",
+            "created_at": "2026-12-14T00:00:00Z",
             "head_sha": "abcdef1234567890",
-            "html_url": "https://github.com/nonkun12/line-bot/actions/runs/43",
+            "html_url": "https://github.com/nonkun12/line-bot/actions/runs/103",
         }]}
 
     reply = build_control_tower_status_reply("nonkun12/line-bot", get_json=fake_get_json)
-    assert "Workflow完了（タスクPASSは未確認）" in reply
-    assert "注意: Workflow完了はタスクPASSの証拠ではありません" in reply
-    assert "GitHub Actions上は成功" not in reply
-    assert "起動時SHA: abcdef123456" in reply
+    assert reply.count("WORKFLOW_SUCCESS（タスクPASSは未確認）") == 3
+    assert "REA／タスク単位のPASS: この概要APIだけでは未確認" in reply
+    assert "GitHub Loop Control Tower" in reply
