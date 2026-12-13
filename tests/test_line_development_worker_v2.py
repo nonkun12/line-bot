@@ -1287,14 +1287,14 @@ def test_append_only_test_plan_still_rejects_non_function_inside_fence(monkeypat
     fenced = "\x60\x60\x60python\npass\n\x60\x60\x60"
 
     plan, error = worker.build_append_only_test_plan(
-        FakeClient([fenced]),
+        FakeClient([fenced, fenced]),
         "Add one focused boundary regression",
         "tests/test_sample.py",
         original,
     )
 
     assert plan is None
-    assert error == "append_only_test_not_single_function"
+    assert error == "append_only_test_output_invalid_after_retry:markdown_fence"
     assert target.read_text(encoding="utf-8") == original
 
 
