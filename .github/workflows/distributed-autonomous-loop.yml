@@ -2605,8 +2605,12 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] || [ ! -s /tmp/recovery-ai-state.json ]; then
-            echo "RECOVERY_DISPATCH=SKIPPED reason=exact_task_or_recovery_evidence_missing" >> "$GITHUB_STEP_SUMMARY"
+          if [ ! -s /tmp/recovery-ai-state.json ]; then
+            echo "RECOVERY_DISPATCH=SKIPPED reason=recovery_state_evidence_missing" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] && [ ! -s /tmp/work-finder-discovery-failed.json ]; then
+            echo "RECOVERY_DISPATCH=SKIPPED reason=exact_task_or_discovery_evidence_missing" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           python - <<'PY' > /tmp/recovery-dispatch-decision.txt
@@ -2620,11 +2624,33 @@ jobs:
               raise SystemExit(0)
 
           try:
-              lines = [line for line in Path("/tmp/minimal-autonomous-loop.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
-              rows = [json.loads(line) for line in lines]
               recovery = json.loads(Path("/tmp/recovery-ai-state.json").read_text(encoding="utf-8"))
           except (OSError, UnicodeError, json.JSONDecodeError):
-              skip("evidence_unreadable")
+              skip("recovery_state_evidence_unreadable")
+          diagnostic_path = Path("/tmp/work-finder-discovery-failed.json")
+          if diagnostic_path.is_file():
+              try:
+                  diagnostic = json.loads(diagnostic_path.read_text(encoding="utf-8"))
+              except (OSError, UnicodeError, json.JSONDecodeError):
+                  skip("work_finder_diagnostic_unreadable")
+              if (
+                  diagnostic.get("schema_version") != 1
+                  or diagnostic.get("status") != "BLOCKED"
+                  or diagnostic.get("reason_code") != "discovery_failed"
+                  or type(diagnostic.get("exit_code")) is not int
+                  or diagnostic.get("exit_code") == 0
+                  or diagnostic.get("repair_authorized") is not False
+                  or diagnostic.get("execution_authorized") is not False
+                  or diagnostic.get("hold_clear_authorized") is not False
+              ):
+                  skip("work_finder_diagnostic_invalid")
+              print("ELIGIBLE_PRE_TASK_DISCOVERY")
+              raise SystemExit(0)
+          try:
+              lines = [line for line in Path("/tmp/minimal-autonomous-loop.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+              rows = [json.loads(line) for line in lines]
+          except (OSError, UnicodeError, json.JSONDecodeError):
+              skip("task_result_evidence_unreadable")
           if len(rows) != 1 or not isinstance(rows[0], dict):
               skip("single_task_result_required")
           row = rows[0]
@@ -2656,12 +2682,12 @@ jobs:
           print("ELIGIBLE")
           PY
           decision="$(cat /tmp/recovery-dispatch-decision.txt)"
-          if [ "$decision" != "ELIGIBLE" ]; then
+          if [ "$decision" != "ELIGIBLE" ] && [ "$decision" != "ELIGIBLE_PRE_TASK_DISCOVERY" ]; then
             echo "RECOVERY_DISPATCH=$decision" >> "$GITHUB_STEP_SUMMARY"
             echo "Recovery AI dispatch skipped: $decision"
             exit 0
           fi
-          echo "RECOVERY_DISPATCH=ELIGIBLE" >> "$GITHUB_STEP_SUMMARY"
+          echo "RECOVERY_DISPATCH=$decision" >> "$GITHUB_STEP_SUMMARY"
           gh workflow run distributed-loop-auto-recovery.yml \
             --repo "$REPOSITORY" --ref main \
             -f source_run_id="$SOURCE_RUN_ID" \
