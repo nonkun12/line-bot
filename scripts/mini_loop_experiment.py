@@ -65,7 +65,7 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
     prompts = [
         base + "\nHISTORY: " + history + "\nIMPLEMENTATION: " + source[:4500] +
         "\nEXISTING TESTS: " + existing_tests[:4500],
-        base + "\nWrite the smallest new boundary test possible. Use only assert True if needed."
+        base + "\nWrite the smallest meaningful boundary test possible. Never use assert True."
     ]
     metadata = response_metadata if response_metadata is not None else {}
     attempts = []
@@ -132,6 +132,12 @@ def validate_append(original: str, generated: str) -> str:
     if len(addition.body) != 1 or not isinstance(addition.body[0], ast.FunctionDef):
         raise MiniLoopError("exactly_one_function_required")
     function = addition.body[0]
+    assertions = [node for node in ast.walk(function) if isinstance(node, ast.Assert)]
+    if not assertions:
+        raise MiniLoopError("test_assertion_required")
+    if any(isinstance(node.test, ast.Constant) and node.test.value is True
+           for node in assertions):
+        raise MiniLoopError("vacuous_assertion_rejected")
     if not function.name.startswith("test_") or function.decorator_list:
         raise MiniLoopError("test_function_shape_invalid")
     if function.args.args or function.args.posonlyargs or function.args.kwonlyargs:
