@@ -95,6 +95,7 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
         if not isinstance(result, dict) or not isinstance(result.get("message"), dict):
             raise MiniLoopError("model_response_invalid")
         message = result["message"]
+        done_reason = result.get("done_reason")
         generated = message.get("content", "")
         # Ollama may omit thinking or return it as null; neither invalidates content.
         thinking = message.get("thinking") or ""
@@ -106,7 +107,6 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
                 generated = structured["test_source"]
             except (json.JSONDecodeError, KeyError, TypeError):
                 raise MiniLoopError("model_response_format_invalid") from None
-        done_reason = result.get("done_reason")
         attempts.append({
             "attempt": attempt,
             "endpoint": "api_chat",
