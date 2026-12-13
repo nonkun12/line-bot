@@ -320,7 +320,7 @@ def test_end_to_end_recovery_dispatch_binds_upstream_identity_and_terminal_failu
     # write permission, and dispatch only for the exact failed task + Recovery AI
     # one-shot decision after its durable evidence upload.
     assert "name: Distributed Autonomous Development Loop" in upstream
-    assert "permissions:\\n  actions: write" in upstream
+    assert "permissions:\n  actions: write" in upstream
     upload = upstream.index("      - name: Upload durable run evidence")
     dispatch = upstream.index("      - name: Dispatch bounded Recovery AI for failed Loop")
     assert dispatch > upload
