@@ -22,13 +22,20 @@ def _ollama_response_shape(data) -> str:
     if not isinstance(data, dict):
         return f"ollama_response_type={type(data).__name__}"
     message = data.get("message")
-    message_keys = sorted(key for key in message if isinstance(key, str)) if isinstance(message, dict) else []
+    raw_keys = sorted(key for key in message if isinstance(key, str)) if isinstance(message, dict) else []
+    message_keys = [
+        "".join(char for char in key[:40] if char.isalnum() or char in "_.-")
+        for key in raw_keys[:12]
+    ]
     content = message.get("content") if isinstance(message, dict) else None
     thinking = message.get("thinking") if isinstance(message, dict) else None
     response = data.get("response")
     tool_calls = message.get("tool_calls") if isinstance(message, dict) else None
     done_reason = data.get("done_reason")
-    safe_reason = done_reason if isinstance(done_reason, str) and all(char.isalnum() or char in "_.-" for char in done_reason) else "invalid_or_missing"
+    safe_reason = (
+        "".join(char for char in done_reason[:40] if char.isalnum() or char in "_.-")
+        if isinstance(done_reason, str) else "invalid_or_missing"
+    ) or "invalid_or_missing"
     return (
         f"ollama_message_keys={','.join(message_keys) or 'none'}"
         f":content_type={type(content).__name__}"
