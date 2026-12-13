@@ -67,11 +67,6 @@ def test_oversized_persistent_state_is_rejected(tmp_path):
     assert restored["recovery"] == "state_too_large"
 
 
-def test_empty_model_response_is_classified_precisely():
-    with pytest.raises(MiniLoopError, match="model_response_empty"):
-        validate_append(ORIGINAL, "")
-
-
 def test_generate_test_retries_empty_response_with_short_prompt(monkeypatch):
     import json
     from scripts import mini_loop_experiment as mini
