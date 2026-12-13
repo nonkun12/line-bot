@@ -1,5 +1,6 @@
 import json
 import os
+import json
 import subprocess
 import sys
 
@@ -2065,4 +2066,43 @@ def test_distributed_loop_ollama_rejects_invalid_configured_timeout(monkeypatch)
     monkeypatch.setenv("RSI_LOCAL_MODEL_TIMEOUT", "121")
 
     with pytest.raises(LocalModelError, match="timeout_invalid"):
+        worker.create_model_client_from_env()
+
+
+
+def test_distributed_loop_opencode_uses_only_verified_local_lfm3(monkeypatch):
+    from core.opencode_local_model_client import OpenCodeLocalModelClient
+
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "opencode-ollama")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_TIMEOUT", "120")
+    monkeypatch.setenv("OPENCODE_LOCAL_INFERENCE_VERIFIED", "true")
+
+    client = worker.create_model_client_from_env()
+
+    assert isinstance(client, OpenCodeLocalModelClient)
+    assert client.model == "lfm3:1.7b-qad-q4_0"
+    assert client.protocol == "opencode-ollama"
+    assert client.base_url == "http://127.0.0.1:11434"
+
+
+def test_distributed_loop_opencode_rejects_unverified_or_remote_lane(monkeypatch):
+    import pytest
+    from core.local_model_client import LocalModelError
+
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "opencode-ollama")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
+    monkeypatch.setenv("OPENCODE_LOCAL_INFERENCE_VERIFIED", "false")
+    with pytest.raises(LocalModelError, match="inference_not_verified"):
+        worker.create_model_client_from_env()
+
+    monkeypatch.setenv("OPENCODE_LOCAL_INFERENCE_VERIFIED", "true")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://example.com:11434")
+    with pytest.raises(LocalModelError, match="configuration_not_allowed"):
         worker.create_model_client_from_env()

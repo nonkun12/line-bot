@@ -173,21 +173,26 @@ def _provider_block_reason(task_id: str) -> str | None:
         return None
     provider = os.environ.get("RSI_MODEL_PROVIDER", "").strip().lower()
     source = os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower()
-    if provider == "ollama" and source in {"mac-local", "distributed-loop"}:
+    if provider in {"ollama", "opencode-ollama"} and source in {"mac-local", "distributed-loop"}:
         local_model = os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "").strip()
         base_url = os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "").strip()
         protocol = os.environ.get("RSI_LOCAL_MODEL_PROTOCOL", "").strip().lower()
         if source == "distributed-loop":
             # Hosted Loop starts its own runner-local Ollama daemon and verifies
-            # the exact LFM3 model before this task step. Never permit a remote
-            # endpoint, alternate model, or protocol here.
+            # the exact LFM3 model before this task step. OpenCode is an optional
+            # read-only planning frontend; the Python worker remains the only
+            # patch applier. Never permit remote endpoints or model fallback.
             if (
                 local_model == "lfm3:1.7b-qad-q4_0"
                 and base_url == "http://127.0.0.1:11434"
                 and protocol == "ollama"
             ):
+                if provider == "opencode-ollama":
+                    return None if os.environ.get("OPENCODE_LOCAL_INFERENCE_VERIFIED", "").casefold() == "true" else "opencode_local_inference_not_verified"
                 return None
             return "distributed_loop_ollama_configuration_not_allowed"
+        if provider == "opencode-ollama":
+            return "opencode_provider_disallowed_for_mac_local"
         review_model = os.environ.get("RSI_LOCAL_MODEL_NAME", "").strip()
         if (
             local_model == "lfm3:1.7b-qad-q4_0"

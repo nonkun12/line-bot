@@ -2049,3 +2049,20 @@ def test_openclaw_main_review_gap_plan_is_idempotent(monkeypatch, tmp_path):
 
     assert error is None
     assert plan == {"no_change": True, "source": "deterministic_autonomous_task"}
+
+
+
+def test_provider_block_reason_requires_verified_opencode_local_lane(monkeypatch):
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "opencode-ollama")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
+    monkeypatch.setenv("OPENCODE_LOCAL_INFERENCE_VERIFIED", "false")
+    assert runtime._provider_block_reason("review-coverage-gap-4f1b715515") == "opencode_local_inference_not_verified"
+
+    monkeypatch.setenv("OPENCODE_LOCAL_INFERENCE_VERIFIED", "true")
+    assert runtime._provider_block_reason("review-coverage-gap-4f1b715515") is None
+
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
+    assert runtime._provider_block_reason("review-coverage-gap-4f1b715515") == "opencode_provider_disallowed_for_mac_local"
