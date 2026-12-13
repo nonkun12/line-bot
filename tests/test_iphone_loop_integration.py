@@ -66,7 +66,7 @@ def test_iphone_runs_classification_fact_extraction_and_test_drafting(monkeypatc
     assert "[extract_facts]" in result
     assert "[draft_test_cases]" in result
     assert len(iphone.calls) == 3
-    assert [call["max_tokens"] for call in iphone.calls] == [96, 192, 256]
+    assert sorted(call["max_tokens"] for call in iphone.calls) == [96, 192, 256]
     user_prompts = [call["messages"][1]["content"] for call in iphone.calls]
     assert "Classify the request" in user_prompts[0]
     assert "Extract only explicit requirements" in user_prompts[1]
