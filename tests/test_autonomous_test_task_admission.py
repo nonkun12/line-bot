@@ -402,3 +402,69 @@ def test_package_imported_unrelated_module_is_not_recognized():
     )
 
     assert not _imports_source_function(tree, source_path, "load_env_file")
+
+
+
+def test_guarded_cli_main_is_admitted_when_paired_test_runs_exact_script(tmp_path):
+    report, queue, catalog, state, task_id, test_path = _inputs(tmp_path)
+    source_path = TARGETS[0][0]
+    source_text = (
+        'def main():\\n'
+        '    return 0\\n'
+        'if __name__ == "__main__":\\n'
+        '    main()\\n'
+    )
+    test_text = (
+        'import subprocess\\n'
+        'def test_cli_entrypoint():\\n'
+        '    subprocess.run(["python", "core/agent_events.py"], check=False)\\n'
+    )
+    (tmp_path / source_path).write_text(source_text, encoding="utf-8")
+    (tmp_path / test_path).write_text(test_text, encoding="utf-8")
+    report["candidates"][0].update({
+        "id": "review-coverage-gap-" + hashlib.sha256(
+            f"{source_path}:main".encode("utf-8")
+        ).hexdigest()[:10],
+        "source_function": "main",
+        "evidence": f"{source_path}:1",
+        "fingerprint": hashlib.sha256(
+            f"{source_path}\\0main\\0{1}\\0"
+            f"{hashlib.sha256(source_text.encode()).hexdigest()}\\0"
+            f"{hashlib.sha256(test_text.encode()).hexdigest()}".encode()
+        ).hexdigest(),
+    })
+
+    result = build_policy_admission(report, queue, catalog, state, tmp_path)
+
+    assert result["report"]["status"] == "POLICY_ADMITTED"
+    assert result["report"]["admitted_source_function"] == "main"
+    assert result["queue"]["tasks"][0]["allowed_paths"] == [test_path]
+
+
+def test_cli_basename_without_guarded_main_is_not_admitted(tmp_path):
+    report, queue, catalog, state, _, test_path = _inputs(tmp_path)
+    source_path = TARGETS[0][0]
+    source_text = "def main():\\n    return 0\\n"
+    test_text = (
+        'import subprocess\\n'
+        'def test_cli_entrypoint():\\n'
+        '    subprocess.run(["python", "core/agent_events.py"], check=False)\\n'
+    )
+    (tmp_path / source_path).write_text(source_text, encoding="utf-8")
+    (tmp_path / test_path).write_text(test_text, encoding="utf-8")
+    report["candidates"][0].update({
+        "source_function": "main",
+        "evidence": f"{source_path}:1",
+        "fingerprint": hashlib.sha256(
+            f"{source_path}\\0target\\0{1}\\0"
+            f"{hashlib.sha256(source_text.encode()).hexdigest()}\\0"
+            f"{hashlib.sha256(test_text.encode()).hexdigest()}".encode()
+        ).hexdigest(),
+    })
+
+    result = build_policy_admission(report, queue, catalog, state, tmp_path)
+
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["candidate_rejections"][0]["reason"] == "candidate_source_function_not_imported"
+    assert result["queue"]["tasks"] == []
+    assert catalog["tasks"] == []
