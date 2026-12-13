@@ -10,7 +10,7 @@ MODEL = "lfm3:1.7b-qad-q4_0"
 TARGET = "tests/test_free_deterministic_loop.py"
 SOURCE = "scripts/free_deterministic_loop.py"
 MAX_GENERATED_CHARS = 1200
-MAX_SECONDS = 180
+MAX_SECONDS = 240
 STATE_SCHEMA = "mini-loop-persistent-state-v1"
 MAX_STATE_BYTES = 16_384
 MAX_HISTORY = 10
@@ -58,21 +58,25 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
     history = json.dumps((prior_history or [])[-MAX_HISTORY:], ensure_ascii=False)[:1200]
     base = (
         "Write exactly ONE pytest test function. Return Python source only; no fences/imports/helpers. "
-        "Name starts test_. Use existing test names only. Under 500 characters. One short assertion. "
-        "Static inspection only; this code will NOT execute.\\nTASK: " + task
+        "Use one new unique test name starting with test_; never reuse an existing name. "
+        "Include one meaningful assertion (never assert True). Stay under 500 characters. "
+        "Static inspection only; this code will NOT execute.\nTASK: " + task
     )
     prompts = [
-        base + "\\nHISTORY: " + history + "\\nIMPLEMENTATION: " + source[:4500] +
-        "\\nEXISTING TESTS: " + existing_tests[:4500],
-        base + "\\nWrite the smallest new boundary test possible. Use only assert True if needed."
+        base + "\nHISTORY: " + history + "\nIMPLEMENTATION: " + source[:4500] +
+        "\nEXISTING TESTS: " + existing_tests[:4500],
+        base + "\nWrite the smallest meaningful boundary test possible. Never use assert True."
     ]
     metadata = response_metadata if response_metadata is not None else {}
     attempts = []
     host = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
     for attempt, prompt in enumerate(prompts, start=1):
+        # The compact retry gets a larger output budget: observed LFM3 runs
+        # exhausted 512 tokens without emitting message.content.
+        num_predict = 512 if attempt == 1 else 1024
         payload = json.dumps({"model": MODEL, "messages": [{"role": "user", "content": prompt}],
                               "stream": False, "think": False,
-                              "options": {"temperature": 0, "num_predict": 512}}).encode()
+                              "options": {"temperature": 0, "num_predict": num_predict}}).encode()
         request = urllib.request.Request(host + "/api/chat", data=payload,
             headers={"Content-Type": "application/json"}, method="POST")
         with urllib.request.urlopen(request, timeout=MAX_SECONDS) as response:
@@ -81,16 +85,18 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
             raise MiniLoopError("model_response_invalid")
         message = result["message"]
         generated = message.get("content", "")
-        thinking = message.get("thinking", "")
+        # Ollama may omit thinking or return it as null; neither invalidates content.
+        thinking = message.get("thinking") or ""
         if not isinstance(generated, str) or not isinstance(thinking, str):
             raise MiniLoopError("model_response_invalid")
+        done_reason = result.get("done_reason")
         attempts.append({
             "attempt": attempt,
             "endpoint": "api_chat",
             "response_present": isinstance(message.get("content"), str),
             "response_chars": len(generated),
             "thinking_chars": len(thinking),
-            "done_reason": result.get("done_reason"),
+            "done_reason": done_reason,
             "done": result.get("done"),
             "eval_count": result.get("eval_count"),
             "prompt_eval_count": result.get("prompt_eval_count"),
@@ -99,13 +105,20 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
             "response_keys": sorted(str(key) for key in result.keys())[:30],
             "message_keys": sorted(str(key) for key in message.keys())[:20],
         })
+        # Ollama can return partial content with done_reason=length. Never
+        # pass a truncated response to static validation; use the bounded retry.
+        if done_reason == "length":
+            continue
         if generated.strip():
             metadata.update({"attempts": attempts, "attempt_count": attempt,
-                             "final_response_chars": len(generated.strip())})
+                             "final_response_chars": len(generated.strip()),
+                             "failure_reason": None})
             return generated.strip()
+    truncated = any(item["done_reason"] == "length" for item in attempts)
+    failure = "model_response_truncated" if truncated else "model_response_empty"
     metadata.update({"attempts": attempts, "attempt_count": len(attempts),
-                     "final_response_chars": 0})
-    raise MiniLoopError("model_response_empty")
+                     "final_response_chars": 0, "failure_reason": failure})
+    raise MiniLoopError(failure)
 
 def validate_append(original: str, generated: str) -> str:
     if not generated or len(generated) > MAX_GENERATED_CHARS:
@@ -119,6 +132,12 @@ def validate_append(original: str, generated: str) -> str:
     if len(addition.body) != 1 or not isinstance(addition.body[0], ast.FunctionDef):
         raise MiniLoopError("exactly_one_function_required")
     function = addition.body[0]
+    assertions = [node for node in ast.walk(function) if isinstance(node, ast.Assert)]
+    if not assertions:
+        raise MiniLoopError("test_assertion_required")
+    if any(isinstance(node.test, ast.Constant) and node.test.value is True
+           for node in assertions):
+        raise MiniLoopError("vacuous_assertion_rejected")
     if not function.name.startswith("test_") or function.decorator_list:
         raise MiniLoopError("test_function_shape_invalid")
     if function.args.args or function.args.posonlyargs or function.args.kwonlyargs:
