@@ -163,6 +163,13 @@ def _called_symbols(test_source: str, source_rel: str) -> set[str]:
             if module == source_module:
                 for alias in node.names:
                     imported_names[alias.asname or alias.name] = alias.name
+            elif node.level == 0:
+                # Support "from package import module as alias" when the
+                # imported module resolves to this exact paired source module.
+                for alias in node.names:
+                    imported_module = f"{module}.{alias.name}" if module else alias.name
+                    if alias.name != "*" and imported_module == source_module:
+                        imported_modules.add(alias.asname or alias.name)
 
     def root_name(expr: ast.expr) -> str | None:
         while isinstance(expr, ast.Attribute):
