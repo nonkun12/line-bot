@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Manual one-task Mini LOOP: generate and statically validate one test; never execute it."""
 from __future__ import annotations
-import ast, hashlib, json, os, time, urllib.request
+import ast, hashlib, json, os, shutil, subprocess, tempfile, time, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MODEL = "lfm3:1.7b-qad-q4_0"
+DEFAULT_MODEL = "lfm3:1.7b-qad-q4_0"
+
+def selected_model() -> str:
+    """Return the configured local Ollama model, preserving the free default."""
+    configured = os.environ.get("MINI_LOOP_MODEL", "").strip()
+    return configured or DEFAULT_MODEL
 TARGET = "tests/test_free_deterministic_loop.py"
 SOURCE = "scripts/free_deterministic_loop.py"
 MAX_GENERATED_CHARS = 1200
@@ -14,6 +19,90 @@ MAX_SECONDS = 240
 STATE_SCHEMA = "mini-loop-persistent-state-v1"
 MAX_STATE_BYTES = 16_384
 MAX_HISTORY = 10
+
+SANDBOX_IMAGE = "mini-loop-pytest-sandbox:py313-v1"
+SANDBOX_DOCKERFILE = """FROM python:3.13-slim
+RUN python -m pip install --no-cache-dir --disable-pip-version-check pytest==8.3.5
+WORKDIR /workspace
+USER 65534:65534
+"""
+SANDBOX_BUILD_TIMEOUT_SECONDS = 180
+SANDBOX_RUN_TIMEOUT_SECONDS = 90
+
+
+def run_in_docker_sandbox(source_code: str, candidate_test: str) -> dict:
+    """Execute the candidate in a disposable, networkless, resource-limited container."""
+    docker = shutil.which("docker")
+    if not docker:
+        return {"status": "BLOCKED", "failure_reason": "docker_unavailable",
+                "returncode": None, "output_tail": ""}
+    with tempfile.TemporaryDirectory(prefix="mini-loop-sandbox-") as temporary:
+        root = Path(temporary)
+        root.chmod(0o755)
+        build_context = root / "build"
+        workspace = root / "workspace"
+        build_context.mkdir()
+        build_context.chmod(0o755)
+        (build_context / "Dockerfile").write_text(SANDBOX_DOCKERFILE, encoding="utf-8")
+        (workspace / "scripts").mkdir(parents=True)
+        (workspace / "tests").mkdir(parents=True)
+        workspace.chmod(0o755)
+        (workspace / SOURCE).write_text(source_code, encoding="utf-8")
+        (workspace / TARGET).write_text(candidate_test, encoding="utf-8")
+        build_command = [docker, "build", "--tag", SANDBOX_IMAGE, str(build_context)]
+        try:
+            build = subprocess.run(
+                build_command, text=True, capture_output=True,
+                timeout=SANDBOX_BUILD_TIMEOUT_SECONDS, check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return {"status": "BLOCKED", "failure_reason": "sandbox_image_build_timeout",
+                    "returncode": None, "output_tail": ""}
+        if build.returncode != 0:
+            return {"status": "BLOCKED", "failure_reason": "sandbox_image_build_failed",
+                    "returncode": build.returncode,
+                    "output_tail": (build.stdout + "\n" + build.stderr)[-2000:]}
+        mount = f"type=bind,source={workspace},target=/workspace,readonly"
+        command = [
+            docker, "run", "--rm",
+            "--network", "none",
+            "--read-only",
+            "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges:true",
+            "--pids-limit", "64",
+            "--memory", "256m",
+            "--memory-swap", "256m",
+            "--cpus", "1",
+            "--user", "65534:65534",
+            "--mount", mount,
+            "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777",
+            "--env", "HOME=/tmp",
+            "--env", "TMPDIR=/tmp",
+            "--env", "PYTHONDONTWRITEBYTECODE=1",
+            "--env", "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1",
+            "--workdir", "/workspace",
+            SANDBOX_IMAGE,
+            "python", "-m", "pytest", "-q", "--tb=short",
+            "-p", "no:cacheprovider", TARGET,
+        ]
+        try:
+            result = subprocess.run(
+                command, text=True, capture_output=True,
+                timeout=SANDBOX_RUN_TIMEOUT_SECONDS, check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            output = (exc.stdout or "") + "\n" + (exc.stderr or "")
+            return {"status": "FAIL", "failure_reason": "sandbox_execution_timeout",
+                    "returncode": None, "output_tail": output[-3000:]}
+        passed = result.returncode == 0
+        return {
+            "status": "PASS" if passed else "FAIL",
+            "failure_reason": None if passed else "sandbox_pytest_failed",
+            "returncode": result.returncode,
+            "output_tail": (result.stdout + "\n" + result.stderr)[-3000:],
+        }
+
+
 
 def load_state(path: Path) -> dict:
     empty = {"schema": STATE_SCHEMA, "cycle": 0, "history": []}
@@ -85,7 +174,7 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
         # The compact retry gets a larger output budget: observed LFM3 runs
         # exhausted 512 tokens without emitting message.content.
         num_predict = 512 if attempt == 1 else 1024
-        payload = json.dumps({"model": MODEL, "messages": [{"role": "user", "content": prompt}],
+        payload = json.dumps({"model": selected_model(), "messages": [{"role": "user", "content": prompt}],
                               "stream": False, "think": False, "format": output_schema,
                               "options": {"temperature": 0, "num_predict": num_predict}}).encode()
         request = urllib.request.Request(host + "/api/chat", data=payload,
@@ -196,9 +285,9 @@ def validate_append(original: str, generated: str) -> str:
 def run() -> int:
     started = time.monotonic()
     evidence = {"schema": "mini-loop-evidence-v2", "timestamp": datetime.now(timezone.utc).isoformat(),
-        "model": MODEL, "task": os.environ.get("MINI_LOOP_TASK", "").strip(), "target": TARGET,
+        "model": selected_model(), "task": os.environ.get("MINI_LOOP_TASK", "").strip(), "target": TARGET,
         "status": "BLOCKED", "generation": "not_started", "validation": "not_started",
-        "execution": "DISABLED_STATIC_ONLY", "repository_modified": False, "failure_reason": None}
+        "execution": "DISABLED_STATIC_ONLY", "repository_modified": False, "failure_reason": None, "pytest": None}
     code = 1
     state_path = Path(os.environ.get("MINI_LOOP_STATE", ".mini-loop-state/state.json"))
     state = load_state(state_path)
@@ -246,9 +335,25 @@ def run() -> int:
         evidence["validation"] = "passed"
         evidence["generated_test"] = generated
         evidence["candidate_sha256"] = hashlib.sha256(candidate.encode("utf-8")).hexdigest()
-        evidence["status"] = "VALIDATED_NOT_EXECUTED"
-        evidence["failure_reason"] = "generated_code_execution_disabled_pending_real_sandbox"
-        code = 0
+        execution_mode = os.environ.get("MINI_LOOP_EXECUTION_MODE", "disabled").strip().lower()
+        if execution_mode == "docker":
+            sandbox_result = run_in_docker_sandbox(source, candidate)
+            evidence["pytest"] = sandbox_result
+            evidence["execution"] = "DOCKER_SANDBOX"
+            if sandbox_result["status"] == "PASS":
+                evidence["status"] = "EXECUTED_PASS"
+                evidence["failure_reason"] = None
+                code = 0
+            else:
+                evidence["status"] = "BLOCKED" if sandbox_result["status"] == "BLOCKED" else "EXECUTED_FAIL"
+                evidence["failure_reason"] = sandbox_result["failure_reason"]
+                code = 1
+        elif execution_mode in ("", "disabled"):
+            evidence["status"] = "VALIDATED_NOT_EXECUTED"
+            evidence["failure_reason"] = "generated_code_execution_disabled"
+            code = 0
+        else:
+            raise MiniLoopError("execution_mode_unsupported")
     except Exception as exc:
         evidence["failure_reason"] = str(exc)[:180] if isinstance(exc, MiniLoopError) else type(exc).__name__
     finally:
