@@ -84,6 +84,17 @@ def create_model_client_from_env():
             from core.opencode_local_model_client import create_opencode_local_model_client_from_env
             return create_opencode_local_model_client_from_env()
         return LocalModelClient(base_url, model, protocol, timeout=timeout)
+    if provider == "iphone-ondevice":
+        if source != "mac-local":
+            raise LocalModelError("iphone_model_source_not_allowed")
+        from core.iphone_ondevice_model_client import (
+            IPhoneModelError,
+            create_iphone_model_client_from_env,
+        )
+        try:
+            return create_iphone_model_client_from_env()
+        except IPhoneModelError as exc:
+            raise LocalModelError(str(exc)) from None
     if provider == "openrouter":
         return create_openrouter_model_client_from_env()
     if provider == "groq" and source in {"mac-local", "distributed-loop"}:
