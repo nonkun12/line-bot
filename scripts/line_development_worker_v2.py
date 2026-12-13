@@ -253,15 +253,8 @@ def repo_files() -> list[str]:
 
 
 def ask(client: LocalModelClient, system: str, user: str, max_tokens: int = MAX_RESPONSE_TOKENS) -> str:
-    response = client.chat.completions.create(
-        model=getattr(client, "model", MODEL) or "unknown",
-        messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-        temperature=0.0,
-        max_completion_tokens=max_tokens,
-        reasoning_effort=os.environ.get("DEV_AI_REASONING_EFFORT", "low"),
-        include_reasoning=False,
-    )
-    return response.choices[0].message.content or ""
+    """Use the same bounded Ollama empty-content recovery for every worker prompt."""
+    return ask_text(client, system, user, max_tokens=max_tokens)
 
 def ask_text(client: LocalModelClient, system: str, user: str, max_tokens: int = MAX_RESPONSE_TOKENS) -> str:
     """Request bounded plain text; retry one empty Ollama completion at low nonzero temperature."""
