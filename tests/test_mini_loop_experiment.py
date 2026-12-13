@@ -65,3 +65,54 @@ def test_oversized_persistent_state_is_rejected(tmp_path):
     restored = load_state(path)
     assert restored["cycle"] == 0
     assert restored["recovery"] == "state_too_large"
+
+
+def test_empty_model_response_is_classified_precisely():
+    with pytest.raises(MiniLoopError, match="model_response_empty"):
+        validate_append(ORIGINAL, "")
+
+
+def test_generate_test_retries_empty_response_with_short_prompt(monkeypatch):
+    import json
+    from scripts import mini_loop_experiment as mini
+    responses = [
+        {"response": "", "done": True, "done_reason": "stop", "eval_count": 0},
+        {"response": "def test_retry():\\n    assert True", "done": True,
+         "done_reason": "stop", "eval_count": 6, "prompt_eval_count": 20,
+         "total_duration": 123, "load_duration": 45},
+    ]
+    requests = []
+    class FakeResponse:
+        def __init__(self, value): self.value = value
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self): return json.dumps(self.value).encode()
+    def fake_urlopen(request, timeout):
+        requests.append(request)
+        return FakeResponse(responses.pop(0))
+    monkeypatch.setattr(mini.urllib.request, "urlopen", fake_urlopen)
+    diagnostics = {}
+    generated = mini.generate_test("add a boundary test", "source" * 1000,
+                                   ORIGINAL, response_metadata=diagnostics)
+    assert generated == "def test_retry():\\n    assert True"
+    assert len(requests) == 2
+    assert len(requests[1].data) < len(requests[0].data)
+    assert diagnostics["attempt_count"] == 2
+    assert diagnostics["attempts"][0]["response_chars"] == 0
+    assert diagnostics["attempts"][1]["eval_count"] == 6
+
+
+def test_generate_test_reports_empty_after_bounded_retry(monkeypatch):
+    import json
+    from scripts import mini_loop_experiment as mini
+    class FakeResponse:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self): return json.dumps({"response": "", "done": True,
+                                           "done_reason": "stop"}).encode()
+    monkeypatch.setattr(mini.urllib.request, "urlopen", lambda *args, **kwargs: FakeResponse())
+    diagnostics = {}
+    with pytest.raises(MiniLoopError, match="model_response_empty"):
+        mini.generate_test("task", "source", ORIGINAL, response_metadata=diagnostics)
+    assert diagnostics["attempt_count"] == 2
+    assert diagnostics["final_response_chars"] == 0
