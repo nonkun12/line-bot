@@ -206,7 +206,7 @@ def run() -> int:
                 raise
             retry_metadata = {}
             retry_task = (
-                task + "\\nPrevious draft rejected by static policy: "
+                task + "\nPrevious draft rejected by static policy: "
                 + str(first_validation_error)
                 + ". Regenerate exactly one simple pytest test function using only "
                   "assertions and simple expressions. Do not use with, try, loops, "
