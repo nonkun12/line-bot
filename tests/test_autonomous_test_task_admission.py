@@ -453,10 +453,13 @@ def test_cli_basename_without_guarded_main_is_not_admitted(tmp_path):
     (tmp_path / source_path).write_text(source_text, encoding="utf-8")
     (tmp_path / test_path).write_text(test_text, encoding="utf-8")
     report["candidates"][0].update({
+        "id": "review-coverage-gap-" + hashlib.sha256(
+            f"{source_path}:main".encode("utf-8")
+        ).hexdigest()[:10],
         "source_function": "main",
         "evidence": f"{source_path}:1",
         "fingerprint": hashlib.sha256(
-            f"{source_path}\\0target\\0{1}\\0"
+            f"{source_path}\\0main\\0{1}\\0"
             f"{hashlib.sha256(source_text.encode()).hexdigest()}\\0"
             f"{hashlib.sha256(test_text.encode()).hexdigest()}".encode()
         ).hexdigest(),
