@@ -14,7 +14,8 @@ def _inputs(tmp_path: Path):
     source.parent.mkdir(parents=True, exist_ok=True)
     test.parent.mkdir(parents=True, exist_ok=True)
     source_text = "def target(value):\n    return value\n"
-    test_text = "def test_existing():\n    assert True\n"
+    module = source_path.removesuffix(".py").replace("/", ".")
+    test_text = f"from {module} import target\n\ndef test_existing():\n    assert True\n"
     source.write_text(source_text, encoding="utf-8")
     test.write_text(test_text, encoding="utf-8")
     task_id = "review-coverage-gap-" + hashlib.sha256(
@@ -136,7 +137,8 @@ def _reviewed_reentry_inputs(tmp_path: Path):
     source_path = "scripts/line_development_worker_v2.py"
     test_path = "tests/test_line_development_worker_v2.py"
     source_text = "def has_python_compile_failure(value):\n    return value\n"
-    test_text = "def test_existing_worker_behavior():\n    assert True\n"
+    module = source_path.removesuffix(".py").replace("/", ".")
+    test_text = f"from {module} import has_python_compile_failure\n\ndef test_existing_worker_behavior():\n    assert True\n"
     source = tmp_path / source_path
     test = tmp_path / test_path
     source.parent.mkdir(parents=True, exist_ok=True)
@@ -295,8 +297,31 @@ def test_dynamic_loader_attribute_call_matches_analyzer_call_semantics(tmp_path)
 
     result = build_policy_admission(report, queue, catalog, state, tmp_path)
 
-    assert result["report"]["status"] == "POLICY_ADMITTED"
-    assert result["report"]["admitted_task_id"] == task_id
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["candidate_rejections"] == [{
+        "id": task_id,
+        "reason": "candidate_source_function_not_imported",
+    }]
+    assert result["queue"]["tasks"] == []
+    assert catalog["tasks"] == []
+
+
+def test_candidate_without_exact_source_import_is_rejected(tmp_path):
+    report, queue, catalog, state, task_id, test_path = _inputs(tmp_path)
+    source_path = TARGETS[0][0]
+    test_text = "def test_existing():\n    assert True\n"
+    (tmp_path / test_path).write_text(test_text, encoding="utf-8")
+    _refresh_candidate_fingerprint(report, source_path, test_path, tmp_path)
+
+    result = build_policy_admission(report, queue, catalog, state, tmp_path)
+
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["candidate_rejections"] == [{
+        "id": task_id,
+        "reason": "candidate_source_function_not_imported",
+    }]
+    assert result["queue"]["tasks"] == []
+    assert catalog["tasks"] == []
 
 
 def test_direct_imported_target_call_remains_excluded(tmp_path):
