@@ -58,3 +58,13 @@ def test_held_task_resume_is_removed_from_normal_loop_and_is_review_only():
     assert "failure_run_id" in review
     assert "--cause-fixed" in review
     assert "resume_requires_review" in review
+
+
+def test_every_blocked_final_outcome_fails_source_workflow():
+    workflow = (ROOT / ".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    marker = 'if [ "$result" = "BLOCKED" ]; then'
+    assert marker in workflow
+    block = workflow.split(marker, 1)[1].split("\n          fi", 1)[0]
+    assert 'echo "::error::Distributed Loop blocked:' in block
+    assert "exit 1" in block
+    assert '&& [ "$result_reason" = "discovery_failed" ]' not in workflow
