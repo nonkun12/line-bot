@@ -1869,9 +1869,12 @@ def test_mac_local_review_holds_on_empty_or_verdict_only_response(monkeypatch, t
                 )]
             )
 
+    from pathlib import Path
+
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
     monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
-    monkeypatch.setenv("MAC_LOCAL_REVIEW_REPORT_PATH", str(tmp_path / "review.txt"))
+    report_path = Path("/tmp") / f"mac-local-review-{id(tmp_path)}.txt"
+    monkeypatch.setenv("MAC_LOCAL_REVIEW_REPORT_PATH", str(report_path))
     monkeypatch.setattr(
         runtime.worker,
         "run",
@@ -1882,12 +1885,17 @@ def test_mac_local_review_holds_on_empty_or_verdict_only_response(monkeypatch, t
         lambda: SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions("VERDICT: PASS"))),
     )
 
-    with pytest.raises(RuntimeError, match="mac_local_independent_review_hold"):
-        runtime._run_mac_local_independent_review("a" * 40, "b" * 40)
+    try:
+        with pytest.raises(RuntimeError, match="mac_local_independent_review_hold"):
+            runtime._run_mac_local_independent_review("a" * 40, "b" * 40)
+    finally:
+        report_path.unlink(missing_ok=True)
 
 
 
 def test_provider_block_reason_allows_only_qwen_and_lfm_independent_pairs(monkeypatch):
+    monkeypatch.setattr(runtime.platform, "system", lambda: "Darwin")
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     monkeypatch.setenv("RSI_MODEL_PROVIDER", "ollama")
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
     monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "qwen2.5vl:7b")
