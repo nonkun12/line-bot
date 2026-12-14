@@ -273,14 +273,31 @@ def validate_append(original: str, generated: str, source: str | None = None) ->
         }
         if not target_functions:
             raise MiniLoopError("target_source_functions_missing")
-        asserted_target_call = any(
-            isinstance(node, ast.Call)
-            and (
-                (isinstance(node.func, ast.Name) and node.func.id in target_functions)
-                or (isinstance(node.func, ast.Attribute) and node.func.attr in target_functions)
+        def calls_target(node):
+            return any(
+                isinstance(child, ast.Call)
+                and (
+                    (isinstance(child.func, ast.Name) and child.func.id in target_functions)
+                    or (isinstance(child.func, ast.Attribute) and child.func.attr in target_functions)
+                )
+                for child in ast.walk(node)
             )
-            for assertion in assertions
-            for node in ast.walk(assertion.test)
+
+        # Accept direct calls in an assertion, or a call assigned to a local
+        # whose value is then asserted. A call elsewhere in the test is not enough.
+        asserted_names = {
+            child.id for assertion in assertions for child in ast.walk(assertion.test)
+            if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Load)
+        }
+        assigned_target_names = {
+            target.id
+            for statement in ast.walk(function)
+            if isinstance(statement, ast.Assign) and calls_target(statement.value)
+            for target in statement.targets
+            if isinstance(target, ast.Name)
+        }
+        asserted_target_call = any(calls_target(assertion.test) for assertion in assertions) or bool(
+            asserted_names & assigned_target_names
         )
         if not asserted_target_call:
             raise MiniLoopError("target_behavior_assertion_required")
