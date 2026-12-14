@@ -54,7 +54,10 @@ def _configure_mac_models(env: dict[str, str]) -> str | None:
     else:
         env.setdefault("RSI_LOCAL_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
     env.setdefault("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
-    env.setdefault("MAC_LOCAL_REVIEW_REPORT_PATH", "/tmp/mac-local-independent-review.txt")
+    env.setdefault(
+        "MAC_LOCAL_REVIEW_REPORT_PATH",
+        f"/tmp/mac-local-independent-review-{env.get('GITHUB_RUN_ID', 'manual')}.txt",
+    )
     return None
 
 
