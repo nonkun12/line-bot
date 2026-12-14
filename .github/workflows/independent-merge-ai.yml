@@ -36,10 +36,27 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - name: Verify billing guard and exact PR identity
+
+      - name: Verify free-only runner eligibility
+        env:
+          RUNNER_LABEL: ubuntu-24.04
         run: |
           set -euo pipefail
           test "$FREE_ONLY_BILLING_GUARD_CONFIRMED" = "true"
+          python - <<'PY'
+          import json, os, urllib.request
+          from scripts.github_actions_billing_guard import evaluate_actions_billing_guard
+          repo=os.environ["GITHUB_REPOSITORY"]; token=os.environ["GH_TOKEN"]
+          req=urllib.request.Request("https://api.github.com/repos/"+repo,headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json"})
+          with urllib.request.urlopen(req,timeout=10) as r: meta=json.loads(r.read(1000000).decode())
+          decision=evaluate_actions_billing_guard(repository_private=meta.get("private"),runner_label=os.environ["RUNNER_LABEL"],owner_confirmed=os.environ["FREE_ONLY_BILLING_GUARD_CONFIRMED"])
+          print("BILLING_GUARD="+decision["decision"])
+          if decision["dispatch"]!="true": raise SystemExit("MERGE_AI_BLOCKED=billing_guard")
+          PY
+
+      - name: Verify exact PR identity
+        run: |
+          set -euo pipefail
           [[ "$PR_NUMBER" =~ ^[1-9][0-9]{0,7}$ ]]
           [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
           gh pr view "$PR_NUMBER" --json isDraft,baseRefName,headRefOid,headRepository > /tmp/pr.json
@@ -51,13 +68,14 @@ jobs:
           if p["headRefOid"]!=os.environ["EXPECTED_SHA"]: raise SystemExit("MERGE_AI_BLOCKED=sha")
           if (p.get("headRepository") or {}).get("nameWithOwner")!=os.environ["GITHUB_REPOSITORY"]: raise SystemExit("MERGE_AI_BLOCKED=fork")
           PY
-      - name: Require successful exact-SHA CI and REA
+
+      - name: Require successful exact-SHA CI
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$EXPECTED_SHA&per_page=100" > /tmp/runs.json
           python - <<'PY'
           import json,os
-          required={"Pytest","AI Code Review","Python syntax scan","REA Independent Verification"}
+          required={"Pytest","AI Code Review","Python syntax scan"}
           rs=[r for r in json.load(open("/tmp/runs.json")).get("workflow_runs",[]) if r.get("head_sha")==os.environ["EXPECTED_SHA"]]
           latest={}
           for r in rs:
@@ -68,6 +86,35 @@ jobs:
           PY
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" | jq 'add' > /tmp/files.json
           gh pr diff "$PR_NUMBER" > /tmp/diff.patch
+
+      - name: Retrieve successful REA receipt for the exact target SHA
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/rea-independent-verification.yml/runs?per_page=100" > /tmp/rea-runs.json
+          python - <<'PY' > /tmp/rea-run-ids.txt
+          import json
+          doc=json.load(open("/tmp/rea-runs.json"))
+          runs=[r for r in doc.get("workflow_runs",[]) if r.get("status")=="completed" and r.get("conclusion")=="success"]
+          runs.sort(key=lambda r:r.get("created_at",""),reverse=True)
+          for r in runs: print(r["id"])
+          PY
+          found=false
+          while read -r run_id; do
+            [ -n "$run_id" ] || continue
+            dir="/tmp/rea-$run_id"
+            mkdir -p "$dir"
+            if ! gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name "rea-independent-verification-$run_id" --dir "$dir" 2>/dev/null; then continue; fi
+            receipt="$(find "$dir" -name rea-independent-verification.json -type f -print -quit)"
+            [ -n "$receipt" ] || continue
+            verified="$(python -c 'import json,sys; print(json.load(open(sys.argv[1])).get("verified_sha",""))' "$receipt")"
+            if [ "$verified" = "$EXPECTED_SHA" ]; then
+              cp "$receipt" /tmp/rea-receipt.json
+              found=true
+              break
+            fi
+          done < /tmp/rea-run-ids.txt
+          test "$found" = true
+
       - name: Start independent local Gemma model
         run: |
           set -euo pipefail
@@ -85,11 +132,13 @@ jobs:
           test "$ready" = true
           ollama pull gemma3:4b
           ollama show gemma3:4b >/dev/null
+
       - name: Run read-only independent Merge AI
         run: |
           set -euo pipefail
-          python -m scripts.independent_merge_ai --runs /tmp/runs.json --files /tmp/files.json --diff /tmp/diff.patch --sha "$EXPECTED_SHA" --output /tmp/merge-ai-decision.json
+          python -m scripts.independent_merge_ai --runs /tmp/runs.json --files /tmp/files.json --diff /tmp/diff.patch --sha "$EXPECTED_SHA" --rea-receipt /tmp/rea-receipt.json --output /tmp/merge-ai-decision.json
           cat /tmp/merge-ai-decision.json >> "$GITHUB_STEP_SUMMARY"
+
       - name: Save decision evidence
         if: always()
         uses: actions/upload-artifact@v4
