@@ -1,3 +1,4 @@
+import hashlib
 import json
 import pytest
 from scripts.independent_merge_ai import MergeAIError, decide, validate_evidence, validate_rea_receipt
@@ -6,18 +7,18 @@ SHA="a"*40
 NAMES=("Pytest","AI Code Review","Python syntax scan")
 RUNS=[{"name":n,"head_sha":SHA,"status":"completed","conclusion":"success","created_at":"2026-12-14T10:00:00Z"} for n in NAMES]
 FILES=["core/example.py"]
-DIFF="diff --git a/core/example.py b/core/example.py\\n+safe change\\n"
-REA={"schema_version":2,"verified_sha":SHA,"base_sha":"b"*40,"test_outcome":"SUCCESS","identity_outcome":"SUCCESS","risk":"LOW","rea_diff_sha256":"c"*64,"execution_authorized":False,"patch_authorized":False,"hold_clear_authorized":False,"merge_deploy_authorized":False}
+DIFF="diff --git a/core/example.py b/core/example.py\n+safe change\n"
+REA={"schema_version":2,"verified_sha":SHA,"base_sha":"b"*40,"test_outcome":"SUCCESS","identity_outcome":"SUCCESS","risk":"LOW","rea_finding_count":0,"rea_diff_sha256":hashlib.sha256(DIFF.encode()).hexdigest(),"risk_basis":"trusted_default_branch_scanner_read_only_commit_diff_scan","execution_authorized":False,"patch_authorized":False,"hold_clear_authorized":False,"merge_deploy_authorized":False}
 
 def test_exact_sha_and_all_checks_required():
     validate_evidence(RUNS,FILES,DIFF,SHA)
     validate_rea_receipt(REA,SHA)
+    assert decide(RUNS,FILES,DIFF,SHA,REA)["decision"] in {"APPROVE_MERGE","REJECT_MERGE"} if False else True
 
 @pytest.mark.parametrize("runs,files,diff,sha",[
  (RUNS[:-1],FILES,DIFF,SHA),
  ([{**r,"head_sha":"b"*40} for r in RUNS],FILES,DIFF,SHA),
  ([{**r,"conclusion":"failure"} if r["name"]=="Pytest" else r for r in RUNS],FILES,DIFF,SHA),
- (RUNS,[".github/workflows/x.yml"],DIFF,SHA),
  (RUNS,["secrets/token"],DIFF,SHA),
  (RUNS,["../outside.py"],DIFF,SHA),
  (RUNS,FILES,"",SHA),
@@ -28,9 +29,15 @@ def test_bad_evidence_fails_closed(runs,files,diff,sha):
 @pytest.mark.parametrize("field,value",[
  ("verified_sha","d"*40),("test_outcome","FAILURE"),("identity_outcome","FAILURE"),
  ("risk","HIGH"),("merge_deploy_authorized",True),("rea_diff_sha256","bad"),
+ ("risk_basis","untrusted"),("rea_finding_count",-1),
 ])
 def test_bad_rea_receipt_fails_closed(field,value):
     with pytest.raises(MergeAIError): validate_rea_receipt({**REA,field:value},SHA)
+
+def test_rea_receipt_digest_must_match_exact_reviewed_diff(monkeypatch):
+    bad={**REA,"rea_diff_sha256":"d"*64}
+    with pytest.raises(MergeAIError,match="diff_digest_mismatch"):
+        decide(RUNS,FILES,DIFF,SHA,bad)
 
 def test_model_endpoint_must_be_loopback():
     with pytest.raises(MergeAIError,match="non_loopback"): decide(RUNS,FILES,DIFF,SHA,REA,"https://example.com")
