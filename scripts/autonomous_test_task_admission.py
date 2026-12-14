@@ -115,24 +115,53 @@ def _safe_repo_file(root: Path, relative: str) -> Path:
 
 
 def _imports_source_function(tree: ast.Module, source_path: str, source_function: str) -> bool:
-    """Require an explicit import from the exact source module."""
+    """Require an explicit import of the paired source module, not its candidate symbol."""
     module_name = source_path.removesuffix(".py").replace("/", ".")
-    function_binding = source_function.split(".", 1)[0]
     package_name, _, module_leaf = module_name.rpartition(".")
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
-            if node.module == module_name:
-                if any(alias.name == function_binding and alias.asname is None for alias in node.names):
+            if node.level == 0 and node.module == module_name:
+                # Existing tests commonly import sibling helpers while the candidate
+                # function is precisely the missing coverage target.
+                if any(alias.name != "*" for alias in node.names):
                     return True
             elif node.level == 0 and node.module == package_name:
-                # Match the analyzer's support for "from package import module as alias".
-                # The paired test may call the source function through that module alias.
                 if any(alias.name == module_leaf and alias.name != "*" for alias in node.names):
                     return True
         elif isinstance(node, ast.Import):
             if any(alias.name == module_name for alias in node.names):
                 return True
     return False
+
+
+def _loads_exact_source_file(tree: ast.Module, source_path: str) -> bool:
+    """Recognize the repository's importlib-based test loader for this exact file."""
+    calls = {
+        node.func.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+    }
+    if not {"spec_from_file_location", "module_from_spec", "exec_module"}.issubset(calls):
+        return False
+    return any(
+        isinstance(node, ast.Constant) and node.value == source_path
+        for node in ast.walk(tree)
+    )
+
+
+def _calls_dynamic_loaded_source_function(
+    tree: ast.Module, source_path: str, source_function: str
+) -> bool:
+    """Conservatively detect calls made after the exact source file is loaded dynamically."""
+    if not _loads_exact_source_file(tree, source_path):
+        return False
+    target = source_function.rsplit(".", 1)[-1]
+    return any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == target
+        for node in ast.walk(tree)
+    )
 
 
 def _validate_candidate(candidate: object, repo_root: Path) -> dict[str, Any]:
@@ -174,14 +203,20 @@ def _validate_candidate(candidate: object, repo_root: Path) -> dict[str, Any]:
         test_tree = ast.parse(test_text)
     except SyntaxError as exc:
         raise ValueError("candidate_test_file_syntax_invalid") from exc
-    imported_source = _imports_source_function(test_tree, source_path, source_function)
+    imported_source = (
+        _imports_source_function(test_tree, source_path, source_function)
+        or _loads_exact_source_file(test_tree, source_path)
+    )
     exercised_cli_entrypoint = (
         source_function == "main"
         and "main" in _covered_cli_entrypoints(source_text, test_text, source_path)
     )
     if not imported_source and not exercised_cli_entrypoint:
         raise ValueError("candidate_source_function_not_imported")
-    if source_function.rsplit(".", 1)[-1] in _called_symbols(test_text, source_path):
+    if (
+        source_function.rsplit(".", 1)[-1] in _called_symbols(test_text, source_path)
+        or _calls_dynamic_loaded_source_function(test_tree, source_path, source_function)
+    ):
         raise ValueError("candidate_already_referenced_by_test_ast")
     expected_fingerprint = hashlib.sha256(
         f"{source_path}\0{source_function}\0{line}\0"
