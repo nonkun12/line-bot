@@ -134,32 +134,103 @@ def _imports_source_function(tree: ast.Module, source_path: str, source_function
     return False
 
 
+def _exact_dynamic_loader_functions(tree: ast.Module, source_path: str) -> dict[str, str]:
+    """Return loader function names only when importlib calls share one exact source path."""
+    loaders: dict[str, str] = {}
+    for function in (node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))):
+        assignments = [
+            node for node in ast.walk(function)
+            if isinstance(node, (ast.Assign, ast.AnnAssign))
+        ]
+        path_names = {
+            target.id
+            for node in assignments
+            if isinstance(node, ast.Assign)
+            and any(isinstance(part, ast.Constant) and part.value == source_path for part in ast.walk(node.value))
+            for target in node.targets
+            if isinstance(target, ast.Name)
+        }
+        path_names.update(
+            node.target.id
+            for node in assignments
+            if isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.value is not None
+            and any(isinstance(part, ast.Constant) and part.value == source_path for part in ast.walk(node.value))
+        )
+        spec_names: set[str] = set()
+        module_names: set[str] = set()
+        for node in assignments:
+            value = node.value
+            targets = (
+                [target for target in node.targets if isinstance(target, ast.Name)]
+                if isinstance(node, ast.Assign)
+                else [node.target] if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+                else []
+            )
+            if not isinstance(value, ast.Call) or not isinstance(value.func, ast.Attribute):
+                continue
+            if value.func.attr == "spec_from_file_location" and len(value.args) >= 2:
+                if isinstance(value.args[1], ast.Name) and value.args[1].id in path_names:
+                    spec_names.update(target.id for target in targets)
+            elif value.func.attr == "module_from_spec" and value.args:
+                if isinstance(value.args[0], ast.Name) and value.args[0].id in spec_names:
+                    module_names.update(target.id for target in targets)
+        for node in ast.walk(function):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "exec_module"
+                and isinstance(node.func.value, ast.Attribute)
+                and node.func.value.attr == "loader"
+                and isinstance(node.func.value.value, ast.Name)
+                and node.func.value.value.id in spec_names
+                and len(node.args) == 1
+                and isinstance(node.args[0], ast.Name)
+                and node.args[0].id in module_names
+            ):
+                if any(
+                    isinstance(ret, ast.Return)
+                    and isinstance(ret.value, ast.Name)
+                    and ret.value.id in module_names
+                    for ret in ast.walk(function)
+                ):
+                    loaders[function.name] = node.args[0].id
+    return loaders
+
+
 def _loads_exact_source_file(tree: ast.Module, source_path: str) -> bool:
-    """Recognize the repository's importlib-based test loader for this exact file."""
-    calls = {
-        node.func.attr
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-    }
-    if not {"spec_from_file_location", "module_from_spec", "exec_module"}.issubset(calls):
-        return False
-    return any(
-        isinstance(node, ast.Constant) and node.value == source_path
-        for node in ast.walk(tree)
-    )
+    """Require a single function to connect the exact path, spec, module, and loader."""
+    return bool(_exact_dynamic_loader_functions(tree, source_path))
 
 
 def _calls_dynamic_loaded_source_function(
     tree: ast.Module, source_path: str, source_function: str
 ) -> bool:
-    """Conservatively detect calls made after the exact source file is loaded dynamically."""
-    if not _loads_exact_source_file(tree, source_path):
-        return False
+    """Detect candidate calls through the module returned by the exact dynamic loader."""
     target = source_function.rsplit(".", 1)[-1]
+    loaders = _exact_dynamic_loader_functions(tree, source_path)
+    loaded_aliases: set[str] = set()
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, (ast.Assign, ast.AnnAssign))
+            and isinstance(node.value, ast.Call)
+            and isinstance(node.value.func, ast.Name)
+            and node.value.func.id in loaders
+        ):
+            targets = (
+                [item for item in node.targets if isinstance(item, ast.Name)]
+                if isinstance(node, ast.Assign)
+                else [node.target] if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+                else []
+            )
+            loaded_aliases.update(item.id for item in targets)
     return any(
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and node.func.attr == target
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id in loaded_aliases
         for node in ast.walk(tree)
     )
 
