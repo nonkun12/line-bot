@@ -499,6 +499,7 @@ def test_qwen25vl_unload_releases_the_exact_ollama_model(monkeypatch):
 
     monkeypatch.setattr(local_client.platform, "system", lambda: "Darwin")
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
     monkeypatch.setattr(local_client.atexit, "register", lambda _callback: None)
     client = LocalModelClient("http://127.0.0.1:11434", "qwen2.5vl:7b", "ollama")
     captured = {}
