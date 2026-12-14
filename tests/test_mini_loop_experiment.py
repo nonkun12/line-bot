@@ -23,9 +23,10 @@ def test_rejects_invalid_or_unsafe_generated_source(generated):
 
 def test_rejects_assertion_that_does_not_call_target_behavior():
     target_source = "def calculate_progress(queue):\n    return len(queue)\n"
+    target_original = "from scripts.free_deterministic_loop import calculate_progress\n" + ORIGINAL
     with pytest.raises(MiniLoopError, match="target_behavior_assertion_required"):
         validate_append(
-            ORIGINAL,
+            target_original,
             "def test_trivial():\n    assert len('') == 0",
             target_source,
         )
@@ -33,12 +34,13 @@ def test_rejects_assertion_that_does_not_call_target_behavior():
 
 def test_requires_target_call_inside_assertion():
     target_source = "def calculate_progress(queue):\n    return len(queue)\n"
+    target_original = "from scripts.free_deterministic_loop import calculate_progress\n" + ORIGINAL
     candidate = (
         "def test_empty_queue_progress():\n"
         "    result = calculate_progress([])\n"
         "    assert result == 0"
     )
-    result = validate_append(ORIGINAL, candidate, target_source)
+    result = validate_append(target_original, candidate, target_source)
     assert "test_empty_queue_progress" in result
 
 
@@ -282,7 +284,8 @@ def test_run_retries_once_after_unsafe_ast_rejection(tmp_path, monkeypatch):
     (tmp_path / "scripts").mkdir()
     (tmp_path / "tests").mkdir()
     (tmp_path / "scripts" / "free_deterministic_loop.py").write_text("def calculate_progress(queue):\n    return len(queue)\n")
-    (tmp_path / "tests" / "test_free_deterministic_loop.py").write_text(ORIGINAL)
+    target_original = "from scripts.free_deterministic_loop import calculate_progress\n" + ORIGINAL
+    (tmp_path / "tests" / "test_free_deterministic_loop.py").write_text(target_original)
     monkeypatch.setattr(mini, "ROOT", tmp_path)
     evidence_path = tmp_path / "evidence.json"
     state_path = tmp_path / "state.json"
@@ -318,7 +321,8 @@ def test_run_retries_once_after_multiple_top_level_functions(tmp_path, monkeypat
     (tmp_path / "scripts").mkdir()
     (tmp_path / "tests").mkdir()
     (tmp_path / "scripts" / "free_deterministic_loop.py").write_text("def calculate_progress(queue):\n    return len(queue)\n")
-    (tmp_path / "tests" / "test_free_deterministic_loop.py").write_text(ORIGINAL)
+    target_original = "from scripts.free_deterministic_loop import calculate_progress\n" + ORIGINAL
+    (tmp_path / "tests" / "test_free_deterministic_loop.py").write_text(target_original)
     monkeypatch.setattr(mini, "ROOT", tmp_path)
     evidence_path = tmp_path / "evidence.json"
     state_path = tmp_path / "state.json"
