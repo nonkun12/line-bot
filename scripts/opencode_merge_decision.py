@@ -16,6 +16,7 @@ from core.opencode_local_model_client import (
     create_opencode_local_model_client_from_env,
 )
 
+_SHA = re.compile(r"^[0-9a-f]{40}$")
 _REQUIRED_WORKFLOWS = (
     "Pytest",
     "AI Code Review",
@@ -30,10 +31,13 @@ class MergeDecisionError(ValueError):
 
 
 def validate_merge_evidence(
-    workflow_runs: list[dict[str, Any]], changed_files: list[str], diff: str
+    workflow_runs: list[dict[str, Any]], changed_files: list[str], diff: str,
+    expected_head_sha: str,
 ) -> None:
     if not isinstance(workflow_runs, list) or not isinstance(changed_files, list):
         raise MergeDecisionError("merge_evidence_invalid")
+    if not isinstance(expected_head_sha, str) or not _SHA.fullmatch(expected_head_sha):
+        raise MergeDecisionError("expected_head_sha_invalid")
     if not changed_files or len(changed_files) > 100:
         raise MergeDecisionError("changed_file_count_invalid")
     if not isinstance(diff, str) or not diff.strip() or len(diff) > 18000:
@@ -45,7 +49,7 @@ def validate_merge_evidence(
             raise MergeDecisionError("sensitive_path_changed")
     latest: dict[str, dict[str, Any]] = {}
     for run in workflow_runs:
-        if not isinstance(run, dict):
+        if not isinstance(run, dict) or run.get("head_sha") != expected_head_sha:
             continue
         name = run.get("name")
         if name in _REQUIRED_WORKFLOWS:
@@ -66,8 +70,9 @@ def decide_merge(
     changed_files: list[str],
     diff: str,
     client: Any,
+    expected_head_sha: str,
 ) -> dict[str, str]:
-    validate_merge_evidence(workflow_runs, changed_files, diff)
+    validate_merge_evidence(workflow_runs, changed_files, diff, expected_head_sha)
     prompt = (
         "You are the same OpenCode development AI that produced this repository change. "
         "Make the final merge decision. Return APPROVE_MERGE only when the diff is correct, "
@@ -117,6 +122,7 @@ def decide_merge(
 
 def main() -> int:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--head-sha", required=True)
     parser.add_argument("--workflow-runs", required=True, type=Path)
     parser.add_argument("--files", required=True, type=Path)
     parser.add_argument("--diff", required=True, type=Path)
@@ -133,9 +139,9 @@ def main() -> int:
             if isinstance(item, dict) and isinstance(item.get("filename"), str)
         ]
         diff = args.diff.read_text(encoding="utf-8")
-        validate_merge_evidence(workflow_runs, changed_files, diff)
+        validate_merge_evidence(workflow_runs, changed_files, diff, args.head_sha)
         client = create_opencode_local_model_client_from_env()
-        result = decide_merge(workflow_runs, changed_files, diff, client)
+        result = decide_merge(workflow_runs, changed_files, diff, client, args.head_sha)
         args.output.write_text(json.dumps(result, sort_keys=True) + "\n", encoding="utf-8")
     except (
         OSError,
