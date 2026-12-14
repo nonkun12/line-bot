@@ -228,7 +228,7 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
                      "final_response_chars": 0, "failure_reason": failure})
     raise MiniLoopError(failure)
 
-def validate_append(original: str, generated: str) -> str:
+def validate_append(original: str, generated: str, source: str | None = None) -> str:
     if not generated or len(generated) > MAX_GENERATED_CHARS:
         raise MiniLoopError("generated_size_invalid")
     if generated.strip() != generated:
@@ -261,6 +261,46 @@ def validate_append(original: str, generated: str) -> str:
     assertions = [node for node in ast.walk(function) if isinstance(node, ast.Assert)]
     if not assertions:
         raise MiniLoopError("test_assertion_required")
+    if source is not None:
+        try:
+            source_tree = ast.parse(source)
+        except SyntaxError:
+            raise MiniLoopError("target_source_syntax_invalid") from None
+        target_functions = {
+            node.name for node in source_tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and not node.name.startswith("_")
+        }
+        if not target_functions:
+            raise MiniLoopError("target_source_functions_missing")
+        def calls_target(node):
+            return any(
+                isinstance(child, ast.Call)
+                and (
+                    (isinstance(child.func, ast.Name) and child.func.id in target_functions)
+                    or (isinstance(child.func, ast.Attribute) and child.func.attr in target_functions)
+                )
+                for child in ast.walk(node)
+            )
+
+        # Accept direct calls in an assertion, or a call assigned to a local
+        # whose value is then asserted. A call elsewhere in the test is not enough.
+        asserted_names = {
+            child.id for assertion in assertions for child in ast.walk(assertion.test)
+            if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Load)
+        }
+        assigned_target_names = {
+            target.id
+            for statement in ast.walk(function)
+            if isinstance(statement, ast.Assign) and calls_target(statement.value)
+            for target in statement.targets
+            if isinstance(target, ast.Name)
+        }
+        asserted_target_call = any(calls_target(assertion.test) for assertion in assertions) or bool(
+            asserted_names & assigned_target_names
+        )
+        if not asserted_target_call:
+            raise MiniLoopError("target_behavior_assertion_required")
     if any(isinstance(node.test, ast.Constant) and node.test.value is True
            for node in assertions):
         raise MiniLoopError("vacuous_assertion_rejected")
@@ -347,7 +387,7 @@ def run() -> int:
         evidence["generated_chars"] = len(generated)
         evidence["generated_sha256"] = hashlib.sha256(generated.encode("utf-8")).hexdigest()
         try:
-            candidate = validate_append(original, generated)
+            candidate = validate_append(original, generated, source)
         except MiniLoopError as first_validation_error:
             # A model may return helper functions or an otherwise recoverable
             # shape error even when its response is syntactically valid. Give it
@@ -374,7 +414,7 @@ def run() -> int:
             evidence["generated_chars"] = len(generated)
             evidence["generated_sha256"] = hashlib.sha256(generated.encode("utf-8")).hexdigest()
             evidence["generated_candidate_preview"] = generated[:MAX_GENERATED_CHARS]
-            candidate = validate_append(original, generated)
+            candidate = validate_append(original, generated, source)
         evidence["validation"] = "passed"
         evidence["generated_test"] = generated
         evidence["candidate_sha256"] = hashlib.sha256(candidate.encode("utf-8")).hexdigest()
