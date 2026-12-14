@@ -149,6 +149,21 @@ def _loads_exact_source_file(tree: ast.Module, source_path: str) -> bool:
     )
 
 
+def _calls_dynamic_loaded_source_function(
+    tree: ast.Module, source_path: str, source_function: str
+) -> bool:
+    """Conservatively detect calls made after the exact source file is loaded dynamically."""
+    if not _loads_exact_source_file(tree, source_path):
+        return False
+    target = source_function.rsplit(".", 1)[-1]
+    return any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == target
+        for node in ast.walk(tree)
+    )
+
+
 def _validate_candidate(candidate: object, repo_root: Path) -> dict[str, Any]:
     if not isinstance(candidate, dict):
         raise ValueError("candidate_not_object")
@@ -198,7 +213,10 @@ def _validate_candidate(candidate: object, repo_root: Path) -> dict[str, Any]:
     )
     if not imported_source and not exercised_cli_entrypoint:
         raise ValueError("candidate_source_function_not_imported")
-    if source_function.rsplit(".", 1)[-1] in _called_symbols(test_text, source_path):
+    if (
+        source_function.rsplit(".", 1)[-1] in _called_symbols(test_text, source_path)
+        or _calls_dynamic_loaded_source_function(test_tree, source_path, source_function)
+    ):
         raise ValueError("candidate_already_referenced_by_test_ast")
     expected_fingerprint = hashlib.sha256(
         f"{source_path}\0{source_function}\0{line}\0"
