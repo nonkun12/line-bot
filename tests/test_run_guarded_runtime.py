@@ -145,7 +145,7 @@ def test_run_local_policy_catalog_accepts_owner_one_task_issue_comment(monkeypat
         "issue": {"pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2000"}},
         "comment": {
             "user": {"login": "nonkun12"},
-            "body": "/distributed-loop max_tasks=1",
+            "body": f"/distributed-loop execute_task_id={task_id} confirm_execution=true reviewed=true",
             "author_association": "OWNER",
         },
     }), encoding="utf-8")
@@ -177,6 +177,8 @@ def test_run_local_policy_catalog_accepts_owner_one_task_issue_comment(monkeypat
     [
         ("MEMBER", "/distributed-loop max_tasks=1", "nonkun12", "nonkun12/line-bot"),
         ("OWNER", "/distributed-loop max_tasks=2", "nonkun12", "nonkun12/line-bot"),
+        ("OWNER", "/distributed-loop max_tasks=1", "nonkun12", "nonkun12/line-bot"),
+        ("OWNER", "/distributed-loop execute_task_id=other-task confirm_execution=true reviewed=true", "nonkun12", "nonkun12/line-bot"),
         ("OWNER", "/distributed-loop max_tasks=1", "someone-else", "nonkun12/line-bot"),
         ("OWNER", "/distributed-loop max_tasks=1", "nonkun12", "attacker/fork"),
     ],
