@@ -340,6 +340,33 @@ def _load_verified_iphone_advisory_context(task_id: str) -> str | None:
     return context
 
 
+def _write_mac_local_review_report(review: str, requested_report_path: Path) -> Path:
+    """Write a private, new report directly under the fixed system /tmp root."""
+    temp_root = Path("/tmp").resolve()
+    report_parent = requested_report_path.parent.resolve(strict=False)
+    report_name = requested_report_path.name
+    if report_parent != temp_root or report_name in {"", ".", ".."}:
+        raise RuntimeError("mac_local_review_report_path_outside_tmp")
+    report_path = temp_root / report_name
+    # Never follow or overwrite an existing path: this blocks symlink and
+    # hard-link replacement attacks. The report is private to the current user.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        report_fd = os.open(str(report_path), flags, 0o600)
+    except FileExistsError:
+        raise RuntimeError("mac_local_review_report_path_already_exists") from None
+    try:
+        with os.fdopen(report_fd, "w", encoding="utf-8") as report_file:
+            report_file.write(review[:12000] + "\n")
+    except Exception:
+        try:
+            report_path.unlink()
+        except OSError:
+            pass
+        raise
+    return report_path
+
+
 def _run_mac_local_independent_review(base_sha: str, target_sha: str) -> str:
     """Require a separate loopback Ollama review before a Mac-created branch is published."""
     if os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower() != "mac-local":
@@ -403,28 +430,7 @@ def _run_mac_local_independent_review(base_sha: str, target_sha: str) -> str:
             "/tmp/mac-local-independent-review.txt",
         )
     ).expanduser()
-    temp_root = Path("/tmp").resolve()
-    report_parent = requested_report_path.parent.resolve(strict=False)
-    report_name = requested_report_path.name
-    if report_parent != temp_root or report_name in {"", ".", ".."}:
-        raise RuntimeError("mac_local_review_report_path_outside_tmp")
-    report_path = temp_root / report_name
-    # Never follow or overwrite an existing path: this blocks symlink and
-    # hard-link replacement attacks. The report is private to the current user.
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        report_fd = os.open(str(report_path), flags, 0o600)
-    except FileExistsError:
-        raise RuntimeError("mac_local_review_report_path_already_exists") from None
-    try:
-        with os.fdopen(report_fd, "w", encoding="utf-8") as report_file:
-            report_file.write(review[:12000] + "\n")
-    except Exception:
-        try:
-            report_path.unlink()
-        except OSError:
-            pass
-        raise
+    _write_mac_local_review_report(review, requested_report_path)
     review_lines = review.strip().splitlines()
     first_line = review_lines[0].strip() if review_lines else ""
     if first_line != "VERDICT: PASS" or not any(line.strip() for line in review_lines[1:]):
