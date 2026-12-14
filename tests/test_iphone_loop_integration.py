@@ -27,25 +27,31 @@ class FakeClient:
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
 
 
-def test_mac_local_qwen14b_is_allowlisted_without_widening_distributed_loop(monkeypatch):
+def test_mac_local_qwen25vl_is_allowlisted_without_widening_distributed_loop(monkeypatch):
+    import core.local_model_client as local_model_client
+
+    monkeypatch.setattr(local_model_client.platform, "system", lambda: "Darwin")
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     monkeypatch.setenv("RSI_MODEL_PROVIDER", "ollama")
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
     monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
-    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "qwen3:14b")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "qwen2.5vl:7b")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
     monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
-    monkeypatch.delenv("RSI_LOCAL_MODEL_NAME", raising=False)
 
     client = worker.create_model_client_from_env()
-    assert client.model == "qwen3:14b"
-    assert runtime._provider_block_reason("") == "mac_local_ollama_configuration_not_allowed"
-
-    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
+    assert client.model == "qwen2.5vl:7b"
     assert runtime._provider_block_reason("") is None
 
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "qwen2.5vl:7b")
     with pytest.raises(Exception, match="configuration_not_allowed"):
         worker.create_model_client_from_env()
     assert runtime._provider_block_reason("") == "distributed_loop_ollama_configuration_not_allowed"
+
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    assert worker.create_model_client_from_env().model == "lfm3:1.7b-qad-q4_0"
+    assert runtime._provider_block_reason("") is None
 
 
 def test_iphone_runs_classification_fact_extraction_and_test_drafting(monkeypatch):

@@ -1765,7 +1765,7 @@ def test_mac_local_review_rejects_report_path_outside_tmp(monkeypatch):
 
     fake_client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
-    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
     monkeypatch.setenv("MAC_LOCAL_REVIEW_REPORT_PATH", "/etc/mac-local-review.txt")
     monkeypatch.setattr(
         runtime.worker,
@@ -1798,7 +1798,7 @@ def test_mac_local_review_prompt_requires_evidence_backed_findings(monkeypatch):
 
     fake_client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
-    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
     monkeypatch.setenv("MAC_LOCAL_REVIEW_REPORT_PATH", str(report_path))
     monkeypatch.setattr(
         runtime.worker,
@@ -1837,7 +1837,7 @@ def test_mac_local_review_holds_when_response_is_truncated(monkeypatch, tmp_path
 
     fake_client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
-    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
     monkeypatch.setenv("MAC_LOCAL_REVIEW_REPORT_PATH", str(tmp_path / "review.txt"))
     monkeypatch.setattr(
         runtime.worker,
@@ -1869,9 +1869,12 @@ def test_mac_local_review_holds_on_empty_or_verdict_only_response(monkeypatch, t
                 )]
             )
 
+    from pathlib import Path
+
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
-    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
-    monkeypatch.setenv("MAC_LOCAL_REVIEW_REPORT_PATH", str(tmp_path / "review.txt"))
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    report_path = Path("/tmp") / f"mac-local-review-{id(tmp_path)}.txt"
+    monkeypatch.setenv("MAC_LOCAL_REVIEW_REPORT_PATH", str(report_path))
     monkeypatch.setattr(
         runtime.worker,
         "run",
@@ -1882,24 +1885,54 @@ def test_mac_local_review_holds_on_empty_or_verdict_only_response(monkeypatch, t
         lambda: SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions("VERDICT: PASS"))),
     )
 
-    with pytest.raises(RuntimeError, match="mac_local_independent_review_hold"):
-        runtime._run_mac_local_independent_review("a" * 40, "b" * 40)
+    try:
+        with pytest.raises(RuntimeError, match="mac_local_independent_review_hold"):
+            runtime._run_mac_local_independent_review("a" * 40, "b" * 40)
+    finally:
+        report_path.unlink(missing_ok=True)
 
 
 
-def test_provider_block_reason_allows_only_local_lfm3_with_separate_gemma_review(monkeypatch):
+def test_provider_block_reason_allows_only_qwen_and_lfm_independent_pairs(monkeypatch):
+    monkeypatch.setattr(runtime.platform, "system", lambda: "Darwin")
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     monkeypatch.setenv("RSI_MODEL_PROVIDER", "ollama")
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
-    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
-    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "qwen2.5vl:7b")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
     monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
     monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
     assert runtime._provider_block_reason("") is None
 
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "qwen2.5vl:7b")
+    assert runtime._provider_block_reason("") is None
+
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    assert runtime._provider_block_reason("") == "mac_local_ollama_configuration_not_allowed"
+
     monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "unapproved-model")
     assert runtime._provider_block_reason("") == "mac_local_ollama_configuration_not_allowed"
 
-    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    for bad_model in ("Qwen2.5vl:7b", "QWEN2.5VL:7B", "qwen2.5vl:7b-q4_0"):
+        monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", bad_model)
+        monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+        assert runtime._provider_block_reason("") == "mac_local_ollama_configuration_not_allowed"
+
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "qwen2.5vl:7b")
+    for bad_url in (
+        "http://127.0.0.1:11434/",
+        "http://localhost:11434",
+        "http://[::1]:11434",
+    ):
+        monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", bad_url)
+        assert runtime._provider_block_reason("") == "mac_local_ollama_configuration_not_allowed"
+
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
+    monkeypatch.delenv("RSI_LOCAL_MODEL_NAME", raising=False)
+    assert runtime._provider_block_reason("") == "mac_local_ollama_configuration_not_allowed"
+
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "github-actions")
     assert runtime._provider_block_reason("") == "free_openrouter_provider_not_configured"
 
@@ -2066,3 +2099,26 @@ def test_provider_block_reason_requires_verified_opencode_local_lane(monkeypatch
 
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
     assert runtime._provider_block_reason("review-coverage-gap-4f1b715515") == "opencode_provider_disallowed_for_mac_local"
+
+
+def test_mac_local_review_report_rejects_tmpdir_escape(monkeypatch, tmp_path):
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    outside_report = tmp_path / ".zshrc"
+    import pytest
+    with pytest.raises(RuntimeError, match="mac_local_review_report_path_outside_tmp"):
+        runtime._write_mac_local_review_report("VERDICT: PASS\nreview", outside_report)
+
+
+def test_mac_local_review_report_does_not_overwrite_existing_hardlink_or_file(tmp_path):
+    import os
+    import pytest
+    from pathlib import Path
+
+    report = Path("/tmp") / f"line-bot-review-test-{os.getpid()}.txt"
+    report.write_text("preserve", encoding="utf-8")
+    try:
+        with pytest.raises(RuntimeError, match="mac_local_review_report_path_already_exists"):
+            runtime._write_mac_local_review_report("VERDICT: PASS\nreview", report)
+        assert report.read_text(encoding="utf-8") == "preserve"
+    finally:
+        report.unlink(missing_ok=True)

@@ -1996,7 +1996,7 @@ def test_groq_completions_adapter_drops_only_local_reasoning_option():
 
 
 
-def test_mac_local_ollama_selects_only_allowlisted_lfm3(monkeypatch):
+def test_mac_local_ollama_keeps_lfm3_available_as_backup(monkeypatch):
     monkeypatch.setenv("RSI_MODEL_PROVIDER", "ollama")
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
     monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
@@ -2006,6 +2006,24 @@ def test_mac_local_ollama_selects_only_allowlisted_lfm3(monkeypatch):
     client = worker.create_model_client_from_env()
 
     assert client.model == "lfm3:1.7b-qad-q4_0"
+    assert client.protocol == "ollama"
+    assert client.base_url == "http://127.0.0.1:11434"
+
+
+def test_mac_local_ollama_selects_qwen25vl_as_development_model(monkeypatch):
+    import core.local_model_client as local_model_client
+
+    monkeypatch.setattr(local_model_client.platform, "system", lambda: "Darwin")
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "ollama")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "qwen2.5vl:7b")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
+
+    client = worker.create_model_client_from_env()
+
+    assert client.model == "qwen2.5vl:7b"
     assert client.protocol == "ollama"
     assert client.base_url == "http://127.0.0.1:11434"
 
@@ -2039,6 +2057,12 @@ def test_distributed_loop_ollama_uses_only_allowlisted_local_lfm3(monkeypatch):
     assert client.model == "lfm3:1.7b-qad-q4_0"
     assert client.protocol == "ollama"
     assert client.base_url == "http://127.0.0.1:11434"
+
+    import pytest
+    from core.local_model_client import LocalModelError
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "qwen2.5vl:7b")
+    with pytest.raises(LocalModelError, match="configuration_not_allowed"):
+        worker.create_model_client_from_env()
 
 
 def test_ask_text_retries_only_empty_ollama_completion_at_low_temperature(monkeypatch):

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -195,11 +196,21 @@ def _provider_block_reason(task_id: str) -> str | None:
         if provider == "opencode-ollama":
             return "opencode_provider_disallowed_for_mac_local"
         review_model = os.environ.get("RSI_LOCAL_MODEL_NAME", "").strip()
+        allowed_local_model_pairs = {
+            ("qwen2.5vl:7b", "lfm3:1.7b-qad-q4_0"),
+            ("lfm3:1.7b-qad-q4_0", "qwen2.5vl:7b"),
+        }
         if (
-            local_model in {"lfm3:1.7b-qad-q4_0", "qwen3:14b"}
-            and review_model == "gemma4:12b"
+            (local_model, review_model) in allowed_local_model_pairs
             and base_url == "http://127.0.0.1:11434"
             and protocol == "ollama"
+            and not (
+                "qwen2.5vl:7b" in {local_model, review_model}
+                and (
+                    platform.system() != "Darwin"
+                    or os.environ.get("GITHUB_ACTIONS", "").strip().lower() == "true"
+                )
+            )
         ):
             return None
         return "mac_local_ollama_configuration_not_allowed"
@@ -329,6 +340,33 @@ def _load_verified_iphone_advisory_context(task_id: str) -> str | None:
     return context
 
 
+def _write_mac_local_review_report(review: str, requested_report_path: Path) -> Path:
+    """Write a private, new report directly under the fixed system /tmp root."""
+    temp_root = Path("/tmp").resolve()
+    report_parent = requested_report_path.parent.resolve(strict=False)
+    report_name = requested_report_path.name
+    if report_parent != temp_root or report_name in {"", ".", ".."}:
+        raise RuntimeError("mac_local_review_report_path_outside_tmp")
+    report_path = temp_root / report_name
+    # Never follow or overwrite an existing path: this blocks symlink and
+    # hard-link replacement attacks. The report is private to the current user.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        report_fd = os.open(str(report_path), flags, 0o600)
+    except FileExistsError:
+        raise RuntimeError("mac_local_review_report_path_already_exists") from None
+    try:
+        with os.fdopen(report_fd, "w", encoding="utf-8") as report_file:
+            report_file.write(review[:12000] + "\n")
+    except Exception:
+        try:
+            report_path.unlink()
+        except OSError:
+            pass
+        raise
+    return report_path
+
+
 def _run_mac_local_independent_review(base_sha: str, target_sha: str) -> str:
     """Require a separate loopback Ollama review before a Mac-created branch is published."""
     if os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower() != "mac-local":
@@ -389,19 +427,10 @@ def _run_mac_local_independent_review(base_sha: str, target_sha: str) -> str:
     requested_report_path = Path(
         os.environ.get(
             "MAC_LOCAL_REVIEW_REPORT_PATH",
-            "/tmp/mac-local-independent-review.txt",
+            f"/tmp/mac-local-independent-review-{target_sha[:12]}.txt",
         )
     ).expanduser()
-    temp_root = Path("/tmp").resolve()
-    report_path = requested_report_path.resolve(strict=False)
-    try:
-        report_path.relative_to(temp_root)
-    except ValueError as exc:
-        raise RuntimeError("mac_local_review_report_path_outside_tmp") from exc
-    if report_path == temp_root:
-        raise RuntimeError("mac_local_review_report_path_invalid")
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(review[:12000] + "\n", encoding="utf-8")
+    _write_mac_local_review_report(review, requested_report_path)
     review_lines = review.strip().splitlines()
     first_line = review_lines[0].strip() if review_lines else ""
     if first_line != "VERDICT: PASS" or not any(line.strip() for line in review_lines[1:]):
@@ -3433,7 +3462,11 @@ def execute(instruction: str) -> int:
     improvement_result = observe_self_improvement(
         report,
         state.chosen,
-        allow_external_ai=not deterministic_task,
+        allow_external_ai=(
+            not deterministic_task
+            and os.environ.get("RSI_MODEL_PROVIDER", "").strip().lower()
+            not in {"ollama", "opencode-ollama"}
+        ),
     )
     if not report.success or not report.integration_ready:
         _rollback_to_clean_baseline(baseline_sha)
@@ -3492,8 +3525,11 @@ def execute(instruction: str) -> int:
         if produced.returncode != 0 or not produced.stdout.strip():
             raise RuntimeError("produced_commit_sha_unavailable")
         produced_sha = produced.stdout.strip()
-        raw_allowed_paths = os.environ.get("AUTONOMOUS_ALLOWED_PATHS", "")
-        allowed_paths = json.loads(raw_allowed_paths)
+        raw_allowed_paths = os.environ.get("AUTONOMOUS_ALLOWED_PATHS", "").strip()
+        # A local launcher cannot predict the model-selected target in advance.
+        # Bind post-generation REA to the exact paths actually touched instead
+        # of parsing an unset ambient variable or granting a broad path list.
+        allowed_paths = json.loads(raw_allowed_paths) if raw_allowed_paths else list(touched)
         postgen_report = verify_generated_commit(
             worker.ROOT,
             base_sha=baseline_sha,

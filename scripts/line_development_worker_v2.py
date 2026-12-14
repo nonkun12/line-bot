@@ -70,7 +70,7 @@ def create_model_client_from_env():
         protocol = os.environ.get("RSI_LOCAL_MODEL_PROTOCOL", "ollama").strip().lower()
         allowed_models = {"lfm3:1.7b-qad-q4_0"}
         if source == "mac-local":
-            allowed_models.add("qwen3:14b")
+            allowed_models.add("qwen2.5vl:7b")
         if (
             base_url != "http://127.0.0.1:11434"
             or model not in allowed_models
