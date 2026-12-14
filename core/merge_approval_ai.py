@@ -36,8 +36,9 @@ def evaluate_merge_approval_candidate(
     """Evaluate trusted, already-fetched PR/check/reviewer/REA evidence.
 
     All evidence must refer to the exact PR head SHA. Reviewer identities must
-    be distinct and must not include the PR author. A PASS is only a candidate
-    for a separate human/device-signed approval flow, never merge authority.
+    be distinct and must not include the PR author. GitHub login comparisons
+    are case-insensitive. A PASS is only a candidate for a separate
+    human/device-signed approval flow, never merge authority.
     """
     if not isinstance(pull_request, dict):
         return _hold("pull_request_metadata_missing")
@@ -55,6 +56,7 @@ def evaluate_merge_approval_candidate(
     author = pull_request.get("author")
     if not isinstance(author, str) or not author.strip():
         return _hold("pull_request_author_missing")
+    author_key = author.strip().casefold()
 
     if stop_state != "INACTIVE":
         return _hold("stop_state_not_inactive")
@@ -77,15 +79,17 @@ def evaluate_merge_approval_candidate(
         if not isinstance(decision, dict):
             return _hold("review_decision_invalid")
         identity = decision.get("reviewer")
+        if not isinstance(identity, str) or not identity.strip():
+            return _hold("review_decision_not_independent_sha_bound")
+        identity_key = identity.strip().casefold()
         if (
-            not isinstance(identity, str) or not identity.strip()
-            or identity == author or identity in reviewers
+            identity_key == author_key or identity_key in reviewers
             or decision.get("decision") != "APPROVE"
             or decision.get("head_sha") != sha
             or decision.get("independent") is not True
         ):
             return _hold("review_decision_not_independent_sha_bound")
-        reviewers.add(identity)
+        reviewers.add(identity_key)
 
     if not isinstance(rea_evidence, dict):
         return _hold("rea_evidence_missing")
