@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 45
     env:
       OLLAMA_HOST: 127.0.0.1:11434
+      OLLAMA_HOST_URL: http://127.0.0.1:11434
       OLLAMA_MODELS: ${{ github.workspace }}/.ollama-models
       QWEN_MODEL: qwen3.5:9b
       LFM_MODEL: lfm3:1.7b-qad-q4_0
