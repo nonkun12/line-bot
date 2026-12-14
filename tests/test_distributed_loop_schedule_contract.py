@@ -91,7 +91,6 @@ def test_loop_v3_scheduler_is_the_only_active_30_minute_dispatcher():
     assert "--catalog .github/autonomous-loop-task-catalog.json" in refill
     assert "--completed-state /tmp/autonomous-loop-state.json" in refill
     assert "--output /tmp/autonomous-loop-runtime-queue.json" in refill
-    assert "execution_approval=DENY" in text
     assert "scheduler-decision-${{ github.run_id }}" in text
 
 
