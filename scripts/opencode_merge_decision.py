@@ -36,7 +36,7 @@ def validate_merge_evidence(
         raise MergeDecisionError("merge_evidence_invalid")
     if not changed_files or len(changed_files) > 100:
         raise MergeDecisionError("changed_file_count_invalid")
-    if not isinstance(diff, str) or not diff.strip() or len(diff) > 22000:
+    if not isinstance(diff, str) or not diff.strip() or len(diff) > 18000:
         raise MergeDecisionError("diff_missing_or_too_large")
     for path in changed_files:
         if not isinstance(path, str) or not path or path.startswith("/") or ".." in path.split("/"):
