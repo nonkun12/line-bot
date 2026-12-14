@@ -2073,3 +2073,26 @@ def test_provider_block_reason_requires_verified_opencode_local_lane(monkeypatch
 
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
     assert runtime._provider_block_reason("review-coverage-gap-4f1b715515") == "opencode_provider_disallowed_for_mac_local"
+
+
+def test_mac_local_review_report_rejects_tmpdir_escape(monkeypatch, tmp_path):
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    outside_report = tmp_path / ".zshrc"
+    import pytest
+    with pytest.raises(RuntimeError, match="mac_local_review_report_path_outside_tmp"):
+        runtime._write_mac_local_review_report("VERDICT: PASS\nreview", outside_report)
+
+
+def test_mac_local_review_report_does_not_overwrite_existing_hardlink_or_file(tmp_path):
+    import os
+    import pytest
+    from pathlib import Path
+
+    report = Path("/tmp") / f"line-bot-review-test-{os.getpid()}.txt"
+    report.write_text("preserve", encoding="utf-8")
+    try:
+        with pytest.raises(RuntimeError, match="mac_local_review_report_path_already_exists"):
+            runtime._write_mac_local_review_report("VERDICT: PASS\nreview", report)
+        assert report.read_text(encoding="utf-8") == "preserve"
+    finally:
+        report.unlink(missing_ok=True)
