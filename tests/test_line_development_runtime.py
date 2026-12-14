@@ -1914,7 +1914,25 @@ def test_provider_block_reason_allows_only_qwen_and_lfm_independent_pairs(monkey
     monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "unapproved-model")
     assert runtime._provider_block_reason("") == "mac_local_ollama_configuration_not_allowed"
 
+    for bad_model in ("Qwen2.5vl:7b", "QWEN2.5VL:7B", "qwen2.5vl:7b-q4_0"):
+        monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", bad_model)
+        monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+        assert runtime._provider_block_reason("") == "mac_local_ollama_configuration_not_allowed"
+
     monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "qwen2.5vl:7b")
+    for bad_url in (
+        "http://127.0.0.1:11434/",
+        "http://localhost:11434",
+        "http://[::1]:11434",
+    ):
+        monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", bad_url)
+        assert runtime._provider_block_reason("") == "mac_local_ollama_configuration_not_allowed"
+
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
+    monkeypatch.delenv("RSI_LOCAL_MODEL_NAME", raising=False)
+    assert runtime._provider_block_reason("") == "mac_local_ollama_configuration_not_allowed"
+
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "github-actions")
     assert runtime._provider_block_reason("") == "free_openrouter_provider_not_configured"
 
