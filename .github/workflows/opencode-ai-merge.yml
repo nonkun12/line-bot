@@ -198,6 +198,7 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=. python -m scripts.opencode_merge_decision \
+            --head-sha "$HEAD_SHA" \
             --workflow-runs /tmp/opencode-workflow-runs.json \
             --files /tmp/opencode-pr-files.json \
             --diff /tmp/opencode-pr.diff \
