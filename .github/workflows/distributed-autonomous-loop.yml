@@ -945,7 +945,7 @@ jobs:
       # one-task/test-only scope validation. Missing OpenCode proof fails closed.
       - name: OpenCode decides bounded task admission
         id: execution_approval
-        if: success() && env.TRIGGER_MODE == 'normal' && steps.runtime_queue.outputs.has_tasks == 'true'
+        if: success() && env.TRIGGER_MODE == 'normal'
         env:
           APPROVAL_QUEUE_PATH: ${{ env.AUTONOMOUS_LOOP_TASK_QUEUE || '/tmp/autonomous-loop-policy-runtime-queue.json' }}
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
@@ -956,7 +956,8 @@ jobs:
           OPENCODE_LOCAL_INFERENCE_VERIFIED: ${{ steps.opencode_smoke.outcome == 'success' && 'true' || 'false' }}
         run: |
           set -euo pipefail
-          if [ "${OPENCODE_LOCAL_INFERENCE_VERIFIED}" != "true" ]; then
+          task_count="$(python -c 'import json,os; from pathlib import Path; p=Path(os.environ["APPROVAL_QUEUE_PATH"]); q=json.loads(p.read_text(encoding="utf-8")); print(len(q.get("tasks", [])) if isinstance(q, dict) and isinstance(q.get("tasks"), list) else -1)')"
+          if [ "$task_count" -gt 0 ] && [ "${OPENCODE_LOCAL_INFERENCE_VERIFIED}" != "true" ]; then
             echo "::error::OpenCode local inference is not verified; task admission denied."
             exit 1
           fi
