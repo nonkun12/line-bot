@@ -50,6 +50,12 @@ def test_merge_hard_prerequisites_fail_closed(runs, files, diff, reason):
         validate_merge_evidence(runs, files, diff, HEAD_SHA)
 
 
+def test_checks_from_another_head_sha_cannot_authorize_merge():
+    stale_runs = [{**run, "head_sha": "b" * 40} for run in RUNS]
+    with pytest.raises(MergeDecisionError, match="required_workflow_missing"):
+        validate_merge_evidence(stale_runs, FILES, DIFF, HEAD_SHA)
+
+
 def test_opencode_approves_only_after_all_required_checks_pass():
     result = decide_merge(
         RUNS, FILES, DIFF,
