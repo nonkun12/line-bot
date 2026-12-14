@@ -66,7 +66,7 @@ def test_diff_over_expanded_limit_is_rejected():
 
 def test_read_diff_preserves_exact_crlf_bytes(tmp_path):
     from scripts.independent_merge_ai import read_diff
-    raw = b"diff --git a/core/example.py b/core/example.py\\r\\n+line one\\r\\n+line two\\r\\n"
+    raw = b"diff --git a/core/example.py b/core/example.py" + bytes([13, 10]) + b"+line one" + bytes([13, 10]) + b"+line two" + bytes([13, 10])
     path = tmp_path / "diff.patch"
     path.write_bytes(raw)
     assert read_diff(path).encode("utf-8") == raw
@@ -75,6 +75,6 @@ def test_read_diff_preserves_exact_crlf_bytes(tmp_path):
 def test_read_diff_rejects_non_utf8_bytes(tmp_path):
     from scripts.independent_merge_ai import read_diff
     path = tmp_path / "diff.patch"
-    path.write_bytes(b"\\xff\\xfe")
+    path.write_bytes(bytes([0xff, 0xfe]))
     with pytest.raises(MergeAIError, match="diff_not_utf8"):
         read_diff(path)
