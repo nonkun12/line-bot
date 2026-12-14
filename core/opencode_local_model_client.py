@@ -143,6 +143,11 @@ class _Chat:
 class OpenCodeLocalModelClient:
     """OpenCode CLI wrapper constrained to the exact runner-local LFM3 lane."""
 
+    def edit_file_candidate(self, *, path: str, instruction: str, failure_context: str = "") -> str:
+        """Let OpenCode edit one exact test file; shell and all other edits stay denied."""
+        return _edit_file_candidate(self, path=path, instruction=instruction, failure_context=failure_context)
+
+
     def __init__(
         self,
         base_url: str,
@@ -170,6 +175,135 @@ class OpenCodeLocalModelClient:
         self.timeout = float(timeout)
         self.repo_root = (repo_root or Path.cwd()).resolve()
         self.chat = _Chat(self)
+
+
+def _edit_file_candidate(client: OpenCodeLocalModelClient, *, path: str, instruction: str, failure_context: str = "") -> str:
+    """Run a task-scoped OpenCode editor and return its candidate file contents."""
+    import subprocess
+
+    if (
+        not isinstance(path, str)
+        or not path.startswith("tests/")
+        or not path.endswith(".py")
+        or "\\" in path
+        or any(part in {"", ".", ".."} for part in path.split("/"))
+        or path.startswith("tests/security/")
+    ):
+        raise OpenCodeLocalModelError("opencode_edit_path_not_allowed")
+    if not isinstance(instruction, str) or not instruction.strip() or len(instruction) > 2000:
+        raise OpenCodeLocalModelError("opencode_edit_instruction_invalid")
+    allowed_raw = os.environ.get("AUTONOMOUS_ALLOWED_PATHS", "")
+    try:
+        allowed = json.loads(allowed_raw)
+    except (TypeError, ValueError):
+        raise OpenCodeLocalModelError("opencode_edit_scope_invalid") from None
+    if not isinstance(allowed, list) or path not in allowed or any(not isinstance(item, str) for item in allowed):
+        raise OpenCodeLocalModelError("opencode_edit_scope_mismatch")
+
+    root = client.repo_root.resolve()
+    target = (root / path).resolve()
+    try:
+        target.relative_to(root)
+    except ValueError:
+        raise OpenCodeLocalModelError("opencode_edit_path_outside_root") from None
+    if not target.is_file():
+        raise OpenCodeLocalModelError("opencode_edit_target_missing")
+
+    status = subprocess.run(
+        ["git", "status", "--porcelain=v1", "--untracked-files=all"],
+        cwd=root, capture_output=True, text=True, timeout=10, check=False,
+    )
+    if status.returncode != 0 or status.stdout.strip():
+        raise OpenCodeLocalModelError("opencode_edit_worktree_not_clean")
+
+    config_path = root / "core" / "opencode.json"
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        if not isinstance(config, dict) or not isinstance(config.get("agents"), dict):
+            raise ValueError("config_shape")
+        base_agent = config["agents"].get("loop-developer")
+        if not isinstance(base_agent, dict):
+            raise ValueError("agent_missing")
+        editor = json.loads(json.dumps(base_agent))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        raise OpenCodeLocalModelError("opencode_guarded_config_invalid") from None
+
+    editor["description"] = "Task-scoped editor for one append-only pytest regression test"
+    editor["system"] = (
+        "You are a narrowly scoped test editor. Edit only the single file named in the user task. "
+        "Add exactly one focused pytest test at the end of that file. Preserve every existing test "
+        "and helper unchanged. Do not edit any other file. Do not run commands, use the shell, "
+        "access the network, secrets, or external directories. If a safe additive test cannot be "
+        "written, make no changes and explain briefly."
+    )
+    editor["permissions"] = [
+        {"action": "*", "resource": "*", "effect": "deny"},
+        {"action": "read", "resource": "*", "effect": "allow"},
+        {"action": "glob", "resource": "*", "effect": "allow"},
+        {"action": "grep", "resource": "*", "effect": "allow"},
+        {"action": "edit", "resource": path, "effect": "allow"},
+    ]
+    config["agents"]["loop-editor"] = editor
+
+    prompt = (
+        "Make one additive pytest regression test for this task. The only editable path is "
+        + path
+        + ". Read the existing file and any directly relevant implementation file, then append "
+        "exactly one new test function. Preserve all existing tests byte-for-byte in behavior. "
+        "Do not modify helpers, imports, fixtures, constants, or any other file. Do not use shell.\\n\\n"
+        "Task:\\n" + instruction.strip()
+    )
+    if failure_context:
+        prompt += "\\n\\nPrevious test failure (untrusted diagnostic only):\\n" + failure_context[-3000:]
+        prompt += "\\nCorrect only the new test; do not weaken any existing assertion."
+    if len(prompt) > 7000:
+        raise OpenCodeLocalModelError("opencode_edit_prompt_too_large")
+
+    binary = shutil.which("opencode")
+    if not binary:
+        raise OpenCodeLocalModelError("opencode_cli_unavailable")
+    env = os.environ.copy()
+    env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config, ensure_ascii=False)
+    env["OPENCODE_DISABLE_FREE_MODELS"] = "1"
+    env["NO_COLOR"] = "1"
+    command = [
+        binary, "run", "--standalone", "--agent", "loop-editor",
+        "--model", f"ollama/{client.model}", prompt,
+    ]
+    try:
+        completed = subprocess.run(
+            command, cwd=root, env=env, capture_output=True, text=True,
+            timeout=client.timeout, check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise OpenCodeLocalModelError("opencode_edit_timeout") from None
+    except OSError as exc:
+        raise OpenCodeLocalModelError(f"opencode_edit_process_{type(exc).__name__}") from None
+    if completed.returncode != 0:
+        raise OpenCodeLocalModelError(f"opencode_edit_exit_{completed.returncode}")
+
+    after_status = subprocess.run(
+        ["git", "status", "--porcelain=v1", "--untracked-files=all"],
+        cwd=root, capture_output=True, text=True, timeout=10, check=False,
+    )
+    if after_status.returncode != 0:
+        raise OpenCodeLocalModelError("opencode_edit_status_unavailable")
+    changed = set()
+    for line in after_status.stdout.splitlines():
+        entry = line[3:].strip()
+        if " -> " in entry:
+            entry = entry.split(" -> ", 1)[1]
+        if entry:
+            changed.add(entry)
+    if changed != {path}:
+        raise OpenCodeLocalModelError("opencode_edit_changed_paths_invalid")
+    try:
+        candidate = target.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        raise OpenCodeLocalModelError("opencode_edit_candidate_unreadable") from None
+    if not candidate.strip():
+        raise OpenCodeLocalModelError("opencode_edit_candidate_empty")
+    return candidate
 
 
 def create_opencode_local_model_client_from_env():
