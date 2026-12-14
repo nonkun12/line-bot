@@ -73,7 +73,7 @@ def test_workflow_uses_opencode_admission_instead_of_manual_task_approval():
     from pathlib import Path
 
     workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
-    gate = workflow.index("- name: Verify exact task-bound execution approval")
+    gate = workflow.index("- name: OpenCode decides bounded task admission")
     runner = workflow.index("- name: Run one bounded autonomous task")
     segment = workflow[gate:runner]
     assert "opencode_task_admission" in segment
