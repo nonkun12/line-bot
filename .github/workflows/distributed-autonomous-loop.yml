@@ -6,30 +6,6 @@ on:
     types: [created]
   workflow_dispatch:
     inputs:
-      execution_approval:
-        description: 'Explicitly approve one task-bound execution'
-        required: false
-        default: 'DENY'
-        type: choice
-        options:
-          - 'DENY'
-          - 'APPROVE_EXECUTION'
-      approval_task_id:
-        description: 'Exact task ID from the selected queue item'
-        required: false
-        type: string
-      approval_allowed_paths_sha256:
-        description: 'SHA-256 of the canonical sorted allowed_paths list'
-        required: false
-        type: string
-      approval_instruction_sha256:
-        description: 'SHA-256 of the exact selected task instruction'
-        required: false
-        type: string
-      approval_base_sha:
-        description: 'Exact base commit SHA shown by the blocked preflight'
-        required: false
-        type: string
       policy_dispatch:
         description: 'Internal scheduler source for bounded test-only policy admission'
         required: false
@@ -60,6 +36,16 @@ on:
         type: string
       selected_task_id:
         description: 'Optional exact catalog task ID selected by the trusted 30-minute scheduler'
+        required: false
+        default: ''
+        type: string
+      iphone_advisory_payload_b64:
+        description: 'Optional base64 Ed25519-signed iPhone advisory payload (short-lived, task-bound)'
+        required: false
+        default: ''
+        type: string
+      iphone_advisory_signature_b64:
+        description: 'Detached Ed25519 signature for the iPhone advisory payload'
         required: false
         default: ''
         type: string
@@ -140,6 +126,12 @@ jobs:
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.resume_task_id == '') ||
       (
+        github.event_name == 'workflow_dispatch' &&
+        github.event.inputs.resume_task_id != '' &&
+        github.event.inputs.confirm_cause_fixed == 'true' &&
+        github.event.inputs.confirm_resume_review == 'true'
+      ) ||
+      (
         github.event_name == 'issue_comment' &&
         github.event.issue.pull_request &&
         startsWith(github.event.comment.body, '/distributed-loop resume_task_id=') &&
@@ -172,7 +164,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      MAX_TASKS: ${{ github.event_name == 'schedule' && '1' || github.event_name == 'workflow_dispatch' && github.event.inputs.execution_approval == 'APPROVE_EXECUTION' && '1' || github.event_name == 'workflow_dispatch' && github.event.inputs.max_tasks || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=1' && '1' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=2' && '2' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=3' && '3' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=4' && '4' || github.event_name == 'pull_request_target' && '4' || '1' }}
+      MAX_TASKS: ${{ github.event_name == 'schedule' && '1' || github.event_name == 'workflow_dispatch' && github.event.inputs.max_tasks || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=1' && '1' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=2' && '2' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=3' && '3' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=4' && '4' || github.event_name == 'pull_request_target' && '4' || '1' }}
       TRIGGER_MODE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.mode || 'normal' }}
       # Discovery is enabled only for workflow_dispatch opt-in or the exact trusted issue-comment run commands.
       TASK_DISCOVERY_ENABLED: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.enable_task_discovery == 'true') || (github.event_name == 'issue_comment' && github.event.issue.pull_request && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR') && (github.event.comment.body == '/distributed-loop' || github.event.comment.body == '/distributed-loop max_tasks=1' || github.event.comment.body == '/distributed-loop max_tasks=2' || github.event.comment.body == '/distributed-loop max_tasks=3' || github.event.comment.body == '/distributed-loop max_tasks=4')) }}
@@ -320,7 +312,12 @@ jobs:
         continue-on-error: true
         run: |
           set -euo pipefail
-          npm install --global @opencode/cli@latest
+          opencode_prefix="$RUNNER_TEMP/opencode"
+          mkdir -p "$opencode_prefix"
+          npm install --global --prefix "$opencode_prefix" @opencode/cli@latest
+          echo "$opencode_prefix/bin" >> "$GITHUB_PATH"
+          export PATH="$opencode_prefix/bin:$PATH"
+          command -v opencode
           opencode --version
 
       - name: Verify OpenCode with runner-local LFM3
@@ -469,7 +466,7 @@ jobs:
         if: success() && env.TRIGGER_MODE == 'normal'
         env:
           SELECTED_TASK_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.selected_task_id || '' }}
-          ISSUE_COMMENT_BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || '' }}
+          ISSUE_COMMENT_BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || (github.event_name == 'workflow_dispatch' && github.event.inputs.resume_task_id != '' && github.event.inputs.confirm_cause_fixed == 'true' && github.event.inputs.confirm_resume_review == 'true' && format('/distributed-loop resume_task_id={0} confirm_cause_fixed=true reviewed=true', github.event.inputs.resume_task_id)) || '' }}
           # Model-required catalog tasks are queueable only after the earlier
           # runner-local LFM3 inference step has verified this exact free lane.
           RSI_MODEL_PROVIDER: ollama
@@ -505,6 +502,54 @@ jobs:
             "${refill_args[@]}" \
             | tee /tmp/autonomous-loop-refill-report.json
           echo "AUTONOMOUS_LOOP_TASK_QUEUE=/tmp/autonomous-loop-runtime-queue.json" >> "$GITHUB_ENV"
+
+      - name: Verify optional signed iPhone advisory
+        if: success() && env.TRIGGER_MODE == 'normal' && github.event_name == 'workflow_dispatch'
+        env:
+          IPHONE_ADVISORY_PAYLOAD_B64: ${{ github.event.inputs.iphone_advisory_payload_b64 || '' }}
+          IPHONE_ADVISORY_SIGNATURE_B64: ${{ github.event.inputs.iphone_advisory_signature_b64 || '' }}
+          IPHONE_ADVISORY_PUBLIC_KEY_PEM: ${{ secrets.IPHONE_ADVISORY_ED25519_PUBLIC_KEY_PEM }}
+        run: |
+          set -euo pipefail
+          payload="${IPHONE_ADVISORY_PAYLOAD_B64:-}"
+          signature="${IPHONE_ADVISORY_SIGNATURE_B64:-}"
+          if [ -z "$payload" ] && [ -z "$signature" ]; then
+            echo "IPHONE_ADVISORY=SKIPPED reason=not_supplied"
+            exit 0
+          fi
+          if [ -z "$payload" ] || [ -z "$signature" ] || [ -z "${IPHONE_ADVISORY_PUBLIC_KEY_PEM:-}" ]; then
+            echo "::warning::IPHONE_ADVISORY=REJECTED reason=incomplete_configuration"
+            exit 0
+          fi
+          task_id="$(python - <<'PY'
+          import json
+          from pathlib import Path
+          queue = json.loads(Path("/tmp/autonomous-loop-runtime-queue.json").read_text(encoding="utf-8"))
+          tasks = queue.get("tasks") if isinstance(queue, dict) else None
+          if not isinstance(tasks, list) or not tasks or not isinstance(tasks[0], dict):
+              raise SystemExit(1)
+          value = tasks[0].get("id") or tasks[0].get("task_id")
+          if not isinstance(value, str) or not value:
+              raise SystemExit(1)
+          print(value)
+          PY
+          )" || {
+            echo "::warning::IPHONE_ADVISORY=SKIPPED reason=no_selected_task"
+            exit 0
+          }
+          if PYTHONPATH=. python -m scripts.iphone_advisory_envelope verify \
+            --task-id "$task_id" \
+            --base-sha "${AUTONOMOUS_START_SHA:-$GITHUB_SHA}" \
+            --output /tmp/iphone-advisory-context.txt; then
+            {
+              echo "IPHONE_ADVISORY_VERIFIED_TASK_ID=$task_id"
+              echo "IPHONE_ADVISORY_CONTEXT_AVAILABLE=true"
+            } >> "$GITHUB_ENV"
+            echo "Verified task-bound iPhone advisory for $task_id" >> "$GITHUB_STEP_SUMMARY"
+          else
+            rm -f /tmp/iphone-advisory-context.txt
+            echo "::warning::IPHONE_ADVISORY=REJECTED; continuing without optional context"
+          fi
 
       - name: Check whether the bounded runtime queue has work
         id: runtime_queue
@@ -608,13 +653,37 @@ jobs:
             --runtime core/line_development_runtime.py \
             --existing-issues /tmp/autonomous-loop-all-issues.json \
             --output /tmp/catalog-exhaustion-report.json \
-            | tee /tmp/catalog-exhaustion-summary.json; then
+            2> /tmp/work-finder-stderr.txt | tee /tmp/catalog-exhaustion-summary.json; then
             cat /tmp/catalog-exhaustion-report.json >> "$GITHUB_STEP_SUMMARY"
             echo "CATALOG_EXHAUSTION_REPORT_PATH=/tmp/catalog-exhaustion-report.json" >> "$GITHUB_ENV"
           else
             rc=$?
+            python - "$rc" <<'PY' > /tmp/work-finder-discovery-failed.json
+          import hashlib
+          import json
+          import re
+          import sys
+          from pathlib import Path
+          code = int(sys.argv[1])
+          stderr = Path("/tmp/work-finder-stderr.txt").read_bytes() if Path("/tmp/work-finder-stderr.txt").is_file() else b""
+          match = re.search(rb"WORK_FINDER_BLOCKED:\s*([A-Za-z_][A-Za-z0-9_]*)", stderr)
+          error_type = match.group(1).decode("ascii") if match else "unknown"
+          print(json.dumps({
+              "schema_version": 1,
+              "status": "BLOCKED",
+              "reason_code": "discovery_failed",
+              "exit_code": code,
+              "failure_class": "deterministic_input_or_analysis_error" if code == 2 else "unknown",
+              "error_type": error_type,
+              "stderr_sha256": hashlib.sha256(stderr).hexdigest(),
+              "retryable": False,
+              "repair_authorized": False,
+              "execution_authorized": False,
+              "hold_clear_authorized": False,
+          }, sort_keys=True))
+          PY
             printf '{"status":"WORK_FINDER_BLOCKED","reason":"discovery_failed","exit_code":%s}\\n' "$rc" >> "$GITHUB_STEP_SUMMARY"
-            echo "::warning::Work Finder AI discovery failed (exit=$rc); bounded loop outcome classification will continue."
+            echo "::error::Work Finder AI discovery failed (exit=$rc); classified for diagnosis only, no blind retry or repair authorized."
           fi
 
       - name: Provision and verify network-isolated test sandbox
@@ -703,7 +772,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           POLICY_DISPATCH_SOURCE: ${{ github.event_name == 'schedule' && 'schedule' || inputs.policy_dispatch || 'manual' }}
-          ISSUE_COMMENT_BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || '' }}
+          ISSUE_COMMENT_BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || (github.event_name == 'workflow_dispatch' && github.event.inputs.resume_task_id != '' && github.event.inputs.confirm_cause_fixed == 'true' && github.event.inputs.confirm_resume_review == 'true' && format('/distributed-loop resume_task_id={0} confirm_cause_fixed=true reviewed=true', github.event.inputs.resume_task_id)) || '' }}
         run: |
           set -euo pipefail
           POLICY_QUEUE=/tmp/autonomous-loop-policy-runtime-queue.json
@@ -847,6 +916,31 @@ jobs:
             gh issue create --title "$title" --body "$body" --label autonomous-task-candidate
           done < <(jq -c '.[]' /tmp/autonomous-loop-task-issue-drafts.json)
           echo "Created $count review-only task candidate issue(s); no execution approval was granted."
+
+      # OpenCode makes the task-level execution decision after deterministic
+      # one-task/test-only scope validation. Missing OpenCode proof fails closed.
+      - name: OpenCode decides bounded task admission
+        id: execution_approval
+        if: success() && env.TRIGGER_MODE == 'normal'
+        env:
+          APPROVAL_QUEUE_PATH: ${{ env.AUTONOMOUS_LOOP_TASK_QUEUE || '/tmp/autonomous-loop-policy-runtime-queue.json' }}
+          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
+          RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
+          RSI_LOCAL_MODEL_PROTOCOL: ollama
+          RSI_LOCAL_MODEL_TIMEOUT: "120"
+          GITHUB_WORKSPACE: ${{ github.workspace }}
+          OPENCODE_LOCAL_INFERENCE_VERIFIED: ${{ steps.opencode_smoke.outcome == 'success' && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          task_count="$(python -c 'import json,os; from pathlib import Path; p=Path(os.environ["APPROVAL_QUEUE_PATH"]); q=json.loads(p.read_text(encoding="utf-8")); print(len(q.get("tasks", [])) if isinstance(q, dict) and isinstance(q.get("tasks"), list) else -1)')"
+          if [ "$task_count" -gt 0 ] && [ "${OPENCODE_LOCAL_INFERENCE_VERIFIED}" != "true" ]; then
+            echo "::error::OpenCode local inference is not verified; task admission denied."
+            exit 1
+          fi
+          PYTHONPATH=. python -m scripts.opencode_task_admission \
+            --queue "$APPROVAL_QUEUE_PATH" \
+            --output /tmp/opencode-task-admission.json
+          cat /tmp/opencode-task-admission.json >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run one bounded autonomous task
         id: run_task
@@ -1082,6 +1176,19 @@ jobs:
             exit 0
           fi
           exit "$loop_rc"
+
+      - name: Record pre-execution OpenCode admission block
+        if: ${{ always() && steps.execution_approval.outcome == 'failure' && steps.run_task.conclusion == 'skipped' }}
+        run: |
+          set -euo pipefail
+          touch /tmp/autonomous-loop-approval-blocked
+          {
+            echo "### Execution approval"
+            echo
+            echo "- Status: **BLOCKED before task execution**"
+            echo "- Task runner: skipped; no task result is fabricated."
+            echo "- Execution / patch / HOLD clear / merge / deploy: **not authorized**"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Diagnose held tasks with REA (read-only)
         if: ${{ always() && env.TRIGGER_MODE == 'normal' }}
@@ -1962,7 +2069,7 @@ jobs:
             echo "::error::Failed-task Recovery AI evidence is missing; durable HOLD was not updated."
             exit 1
           fi
-          # A pre-execution BLOCKED result (for example execution_approval=DENY)
+          # A pre-execution BLOCKED result from OpenCode admission
           # is not a failed task and must never be converted into a Recovery AI HOLD.
           # The persistence helper intentionally accepts exactly one verified FAIL.
           persistence_kind="$(python - <<'PY'
@@ -2369,7 +2476,22 @@ jobs:
                   and policy.get("reason") == "sandbox_not_provisioned"
                   and policy.get("execution_queue_cleared") is True
               )
-              if sandbox_blocked:
+              work_finder_failed = Path("/tmp/work-finder-discovery-failed.json").is_file()
+              if work_finder_failed:
+                  try:
+                      diagnostic = json.loads(Path("/tmp/work-finder-discovery-failed.json").read_text(encoding="utf-8"))
+                  except (OSError, ValueError):
+                      diagnostic = {}
+                  if (diagnostic.get("schema_version") != 1
+                          or diagnostic.get("reason_code") != "discovery_failed"
+                          or diagnostic.get("retryable") is not False
+                          or diagnostic.get("hold_clear_authorized") is not False
+                          or diagnostic.get("repair_authorized") is not False
+                          or diagnostic.get("execution_authorized") is not False):
+                      outcome, reason = "BLOCKED", "work_finder_failure_evidence_invalid"
+                  else:
+                      outcome, reason = "BLOCKED", "discovery_failed"
+              elif sandbox_blocked:
                   outcome, reason = "BLOCKED", "sandbox_not_provisioned"
               elif os.getenv("QUEUE_PROGRESS_INVALID", "").lower() == "true":
                   outcome, reason = "BLOCKED", "queue_progress_evidence_invalid"
@@ -2386,6 +2508,7 @@ jobs:
                       requested_tasks=int(os.getenv("REQUESTED_TASKS", "4")),
                       queue_completed=int(os.getenv("QUEUE_COMPLETED", "0")),
                       queue_total=int(os.getenv("QUEUE_TOTAL", "0")),
+                      execution_approval_blocked=Path("/tmp/autonomous-loop-approval-blocked").exists(),
                   )
           except Exception as exc:
               # Do not leak exception messages or environment data into the report.
@@ -2458,9 +2581,12 @@ jobs:
             gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file /tmp/distributed-final-report.txt || true
           fi
 
-          # A BLOCKED report must fail the source workflow too. Otherwise workflow_run
-          # consumers may see conclusion=success and trust the Sheets artifact despite
-          # invalid queue-progress evidence.
+          # Any BLOCKED final outcome must fail the source workflow. A successful
+          # Actions conclusion must never contradict the authoritative Loop report.
+          if [ "$result" = "BLOCKED" ]; then
+            echo "::error::Distributed Loop blocked: ${result_reason}. No task execution is reported as successful."
+            exit 1
+          fi
           if [ "${QUEUE_PROGRESS_INVALID:-false}" = "true" ]; then
             echo "::error::Distributed Loop blocked: queue progress evidence is invalid."
             exit 1
@@ -2563,6 +2689,7 @@ jobs:
             /tmp/autonomous-*.json
             /tmp/distributed-sheets-log-result.json
             /tmp/distributed-final-report.txt
+            /tmp/work-finder-discovery-failed.json
           if-no-files-found: ignore
 
       - name: Dispatch bounded Recovery AI for failed Loop
@@ -2574,8 +2701,16 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] || [ ! -s /tmp/recovery-ai-state.json ]; then
-            echo "RECOVERY_DISPATCH=SKIPPED reason=exact_task_or_recovery_evidence_missing" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f /tmp/autonomous-loop-approval-blocked ]; then
+            echo "RECOVERY_DISPATCH=SKIPPED reason=execution_approval_blocked_no_task_ran" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ ! -s /tmp/recovery-ai-state.json ]; then
+            echo "RECOVERY_DISPATCH=SKIPPED reason=recovery_state_evidence_missing" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] && [ ! -s /tmp/work-finder-discovery-failed.json ]; then
+            echo "RECOVERY_DISPATCH=SKIPPED reason=exact_task_or_discovery_evidence_missing" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           python - <<'PY' > /tmp/recovery-dispatch-decision.txt
@@ -2589,11 +2724,37 @@ jobs:
               raise SystemExit(0)
 
           try:
-              lines = [line for line in Path("/tmp/minimal-autonomous-loop.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
-              rows = [json.loads(line) for line in lines]
               recovery = json.loads(Path("/tmp/recovery-ai-state.json").read_text(encoding="utf-8"))
           except (OSError, UnicodeError, json.JSONDecodeError):
-              skip("evidence_unreadable")
+              skip("recovery_state_evidence_unreadable")
+          diagnostic_path = Path("/tmp/work-finder-discovery-failed.json")
+          if diagnostic_path.is_file():
+              try:
+                  diagnostic = json.loads(diagnostic_path.read_text(encoding="utf-8"))
+              except (OSError, UnicodeError, json.JSONDecodeError):
+                  skip("work_finder_diagnostic_unreadable")
+              if (
+                  diagnostic.get("schema_version") != 1
+                  or diagnostic.get("status") != "BLOCKED"
+                  or diagnostic.get("reason_code") != "discovery_failed"
+                  or type(diagnostic.get("exit_code")) is not int
+                  or diagnostic.get("exit_code") == 0
+                  or diagnostic.get("retryable") is not False
+                  or diagnostic.get("failure_class") not in {"deterministic_input_or_analysis_error", "unknown"}
+                  or not isinstance(diagnostic.get("stderr_sha256"), str)
+                  or not re.fullmatch(r"[0-9a-f]{64}", diagnostic["stderr_sha256"])
+                  or diagnostic.get("repair_authorized") is not False
+                  or diagnostic.get("execution_authorized") is not False
+                  or diagnostic.get("hold_clear_authorized") is not False
+              ):
+                  skip("work_finder_diagnostic_invalid")
+              print("ELIGIBLE_PRE_TASK_DISCOVERY")
+              raise SystemExit(0)
+          try:
+              lines = [line for line in Path("/tmp/minimal-autonomous-loop.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+              rows = [json.loads(line) for line in lines]
+          except (OSError, UnicodeError, json.JSONDecodeError):
+              skip("task_result_evidence_unreadable")
           if len(rows) != 1 or not isinstance(rows[0], dict):
               skip("single_task_result_required")
           row = rows[0]
@@ -2625,12 +2786,12 @@ jobs:
           print("ELIGIBLE")
           PY
           decision="$(cat /tmp/recovery-dispatch-decision.txt)"
-          if [ "$decision" != "ELIGIBLE" ]; then
+          if [ "$decision" != "ELIGIBLE" ] && [ "$decision" != "ELIGIBLE_PRE_TASK_DISCOVERY" ]; then
             echo "RECOVERY_DISPATCH=$decision" >> "$GITHUB_STEP_SUMMARY"
             echo "Recovery AI dispatch skipped: $decision"
             exit 0
           fi
-          echo "RECOVERY_DISPATCH=ELIGIBLE" >> "$GITHUB_STEP_SUMMARY"
+          echo "RECOVERY_DISPATCH=$decision" >> "$GITHUB_STEP_SUMMARY"
           gh workflow run distributed-loop-auto-recovery.yml \
             --repo "$REPOSITORY" --ref main \
             -f source_run_id="$SOURCE_RUN_ID" \

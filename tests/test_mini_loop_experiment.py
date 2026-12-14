@@ -21,6 +21,29 @@ def test_rejects_invalid_or_unsafe_generated_source(generated):
     with pytest.raises(MiniLoopError):
         validate_append(ORIGINAL, generated)
 
+def test_rejects_assertion_that_does_not_call_target_behavior():
+    target_source = "def calculate_progress(queue):\n    return len(queue)\n"
+    target_original = "from scripts.free_deterministic_loop import calculate_progress\n" + ORIGINAL
+    with pytest.raises(MiniLoopError, match="target_behavior_assertion_required"):
+        validate_append(
+            target_original,
+            "def test_trivial():\n    assert len('') == 0",
+            target_source,
+        )
+
+
+def test_requires_target_call_inside_assertion():
+    target_source = "def calculate_progress(queue):\n    return len(queue)\n"
+    target_original = "from scripts.free_deterministic_loop import calculate_progress\n" + ORIGINAL
+    candidate = (
+        "def test_empty_queue_progress():\n"
+        "    result = calculate_progress([])\n"
+        "    assert result == 0"
+    )
+    result = validate_append(target_original, candidate, target_source)
+    assert "test_empty_queue_progress" in result
+
+
 def test_rejects_vacuous_or_missing_assertions():
     with pytest.raises(MiniLoopError, match="vacuous_assertion_rejected"):
         validate_append(ORIGINAL, "def test_vacuous():\n    assert True")
@@ -238,6 +261,14 @@ def test_generate_test_rejects_truncated_response_after_retry(monkeypatch):
     assert diagnostics["failure_reason"] == "model_response_truncated"
 
 
+def test_rejects_undefined_tmp_path_name_before_execution():
+    with pytest.raises(MiniLoopError, match="undefined_name:tmp_path"):
+        validate_append(
+            ORIGINAL,
+            "def test_undefined_fixture():\n    result = tmp_path / \"result.json\"\n    assert result.name == \"result.json\"",
+        )
+
+
 def test_rejects_with_statement_with_specific_ast_diagnostic():
     with pytest.raises(MiniLoopError, match="unsafe_ast_node:With"):
         validate_append(
@@ -252,8 +283,9 @@ def test_run_retries_once_after_unsafe_ast_rejection(tmp_path, monkeypatch):
 
     (tmp_path / "scripts").mkdir()
     (tmp_path / "tests").mkdir()
-    (tmp_path / "scripts" / "free_deterministic_loop.py").write_text("VALUE = 1\n")
-    (tmp_path / "tests" / "test_free_deterministic_loop.py").write_text(ORIGINAL)
+    (tmp_path / "scripts" / "free_deterministic_loop.py").write_text("def calculate_progress(queue):\n    return len(queue)\n")
+    target_original = "from scripts.free_deterministic_loop import calculate_progress\n" + ORIGINAL
+    (tmp_path / "tests" / "test_free_deterministic_loop.py").write_text(target_original)
     monkeypatch.setattr(mini, "ROOT", tmp_path)
     evidence_path = tmp_path / "evidence.json"
     state_path = tmp_path / "state.json"
@@ -262,8 +294,8 @@ def test_run_retries_once_after_unsafe_ast_rejection(tmp_path, monkeypatch):
     monkeypatch.setenv("MINI_LOOP_STATE", str(state_path))
 
     responses = iter([
-        "def test_first_draft():\n    with pytest.raises(ValueError):\n        int('x')\n    assert 1 + 1 == 2",
-        "def test_retry_draft():\n    assert 1 + 1 == 2",
+        "def test_first_draft():\n    with pytest.raises(ValueError):\n        int('x')\n    assert calculate_progress([]) == 0",
+        "def test_retry_draft():\n    assert calculate_progress([]) == 0",
     ])
     calls = []
     def fake_generate(task, source, existing, history, metadata):
@@ -288,8 +320,9 @@ def test_run_retries_once_after_multiple_top_level_functions(tmp_path, monkeypat
 
     (tmp_path / "scripts").mkdir()
     (tmp_path / "tests").mkdir()
-    (tmp_path / "scripts" / "free_deterministic_loop.py").write_text("VALUE = 1\n")
-    (tmp_path / "tests" / "test_free_deterministic_loop.py").write_text(ORIGINAL)
+    (tmp_path / "scripts" / "free_deterministic_loop.py").write_text("def calculate_progress(queue):\n    return len(queue)\n")
+    target_original = "from scripts.free_deterministic_loop import calculate_progress\n" + ORIGINAL
+    (tmp_path / "tests" / "test_free_deterministic_loop.py").write_text(target_original)
     monkeypatch.setattr(mini, "ROOT", tmp_path)
     evidence_path = tmp_path / "evidence.json"
     state_path = tmp_path / "state.json"
@@ -298,8 +331,8 @@ def test_run_retries_once_after_multiple_top_level_functions(tmp_path, monkeypat
     monkeypatch.setenv("MINI_LOOP_STATE", str(state_path))
 
     responses = iter([
-        "def test_first_draft():\n    assert 1 + 1 == 2\n\ndef helper():\n    return 2",
-        "def test_retry_draft():\n    assert 1 + 1 == 2",
+        "def test_first_draft():\n    assert calculate_progress([]) == 0\n\ndef helper():\n    return 2",
+        "def test_retry_draft():\n    assert calculate_progress([]) == 0",
     ])
     calls = []
     def fake_generate(task, source, existing, history, metadata):

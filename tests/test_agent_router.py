@@ -38,3 +38,8 @@ def test_route_instruction_is_case_insensitive() -> None:
 def test_route_instruction_rejects_blank_instruction() -> None:
     with pytest.raises(ValueError, match="instruction is required"):
         route_instruction("   ")
+
+@pytest.mark.parametrize("instruction", [None, 123])
+def test_route_instruction_rejects_non_string_instruction(instruction: object) -> None:
+    with pytest.raises(TypeError, match="instruction must be a string"):
+        route_instruction(instruction)  # type: ignore[arg-type]

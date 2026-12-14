@@ -237,6 +237,17 @@ def test_final_outcome_missing_evidence_fails_closed():
     ) == ("BLOCKED", "missing_task_evidence")
 
 
+def test_final_outcome_task_bound_approval_block_is_not_missing_evidence():
+    assert loop.classify_final_outcome(
+        [],
+        loop_outcome="skipped",
+        publish_outcome="skipped",
+        state_outcome="skipped",
+        sheets_outcome="success",
+        execution_approval_blocked=True,
+    ) == ("BLOCKED", "execution_approval_blocked")
+
+
 def test_final_outcome_empty_queue_marker_mismatch_is_blocked():
     assert loop.classify_final_outcome(
         ["PASS"],

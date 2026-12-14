@@ -870,6 +870,7 @@ Return only one concise pytest function under 1400 characters.
                 f"append_only_test_output_retry_failed:{type(exc).__name__}:"
                 f"model={model}:local_protocol={protocol}{suffix}"
             )
+        generated = _unwrap_single_test_code_fence(generated)
         if not generated or (chr(96) * 3) in generated or len(generated) > 1400:
             reason = (
                 "empty" if not generated

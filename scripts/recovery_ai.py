@@ -172,17 +172,30 @@ class RecoveryStore:
         tests = _normalized_tests(failing_tests)
         fingerprint = failure_fingerprint(task_id, category, tests)
         data = self._read()
-        previous = data["tasks"].get(task_id, {})
-        if not isinstance(previous, dict):
-            raise RecoveryStateError("task recovery record invalid")
-        if previous and ("held" not in previous or type(previous.get("held")) is not bool):
-            raise RecoveryStateError("recovery hold state ambiguous")
+        if task_id in data["tasks"]:
+            previous = data["tasks"][task_id]
+            # Existing records must carry the complete safety-critical history.
+            # Treating an empty/malformed record as a new task could reset the
+            # one-repair-per-fingerprint budget and authorize another repair.
+            if not isinstance(previous, dict):
+                raise RecoveryStateError("task recovery record invalid")
+            if "held" not in previous or type(previous.get("held")) is not bool:
+                raise RecoveryStateError("recovery hold state ambiguous")
+            if "consecutive_failures" not in previous:
+                raise RecoveryStateError("consecutive failure count missing")
+            if "fingerprints" not in previous:
+                raise RecoveryStateError("failure fingerprint history missing")
+        else:
+            previous = {}
         previous_count = previous.get("consecutive_failures", 0)
         if type(previous_count) is not int or previous_count < 0:
             raise RecoveryStateError("consecutive failure count invalid")
         count = previous_count + 1
         history = previous.get("fingerprints", [])
-        if not isinstance(history, list) or not all(isinstance(x, str) for x in history):
+        if (
+            not isinstance(history, list)
+            or not all(isinstance(item, str) and re.fullmatch(r"[0-9a-f]{64}", item) for item in history)
+        ):
             raise RecoveryStateError("failure fingerprint history invalid")
         same_count = sum(1 for item in history if item == fingerprint)
         now = utc_now()
@@ -312,8 +325,7 @@ class RecoveryStore:
             "merge_deploy_authorized": False,
         }
         data = self._read()
-        record = data["tasks"].get(task_id)
-        if record is None:
+        if task_id not in data["tasks"]:
             # Verification itself is not task completion. Create a dedicated
             # review HOLD without incrementing failure counters or fabricating
             # a task failure category.
@@ -329,6 +341,13 @@ class RecoveryStore:
                 "updated_at": utc_now(),
             }
             data["tasks"][task_id] = record
+        else:
+            record = data["tasks"][task_id]
+            # Never reinterpret an existing null/incomplete record as a new task.
+            if not isinstance(record, dict):
+                raise RecoveryStateError("task recovery record invalid")
+            if "held" not in record or type(record.get("held")) is not bool:
+                raise RecoveryStateError("recovery hold state ambiguous")
         if not isinstance(record, dict):
             raise RecoveryStateError("task recovery record invalid")
         if record.get("held") is not True:

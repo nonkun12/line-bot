@@ -507,3 +507,68 @@ def test_record_failure_rejects_corrupt_failure_counter_without_mutation(tmp_pat
 def test_record_failure_rejects_invalid_transient_attempt(attempt):
     with pytest.raises(ValueError, match="transient_attempt must be a positive integer"):
         RecoveryStore.__new__(RecoveryStore).record_failure("task-a", "network_transient", transient_attempt=attempt)
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        {},
+        {"held": False},
+        {"held": False, "consecutive_failures": 0},
+        {"held": "false", "consecutive_failures": 0, "fingerprints": []},
+        {"held": False, "consecutive_failures": 0, "fingerprints": ["not-a-sha256"]},
+    ],
+)
+def test_record_failure_rejects_incomplete_existing_record_without_repair(tmp_path, record):
+    path = tmp_path / "state.json"
+    store = RecoveryStore(path)
+    original = {
+        "schema_version": 1,
+        "tasks": {"task-a": record},
+        "checkpoint": None,
+    }
+    store._write(original)
+    before = json.loads(path.read_text(encoding="utf-8"))
+
+    with pytest.raises(RecoveryStateError):
+        store.record_failure("task-a", "test_regression", ["tests/test_x.py::test_y"])
+
+    after = json.loads(path.read_text(encoding="utf-8"))
+    assert after["tasks"]["task-a"] == before["tasks"]["task-a"]
+
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        None,
+        [],
+        {},
+        {"held": "false"},
+        {"held": 0},
+    ],
+)
+def test_independent_verification_rejects_corrupt_existing_record_without_mutation(tmp_path, record):
+    path = tmp_path / "state.json"
+    store = RecoveryStore(path)
+    store._write({
+        "schema_version": 1,
+        "tasks": {"task-rea": record},
+        "checkpoint": None,
+    })
+    before = path.read_text(encoding="utf-8")
+    evidence = {
+        "status": "VERIFIED_PENDING_REVIEW",
+        "candidate_sha": "a" * 40,
+        "candidate_branch": "rea-candidate/123",
+        "verification_run_id": 123,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+
+    with pytest.raises(RecoveryStateError):
+        store.record_independent_verification_pending_review("task-rea", evidence=evidence)
+
+    assert path.read_text(encoding="utf-8") == before

@@ -309,6 +309,26 @@ def _optional_iphone_auxiliary_context(instruction: str, mac_client: object) -> 
     return "\n\n".join(completed)[:1200]
 
 
+def _load_verified_iphone_advisory_context(task_id: str) -> str | None:
+    """Load only the workflow-verified, exact-task advisory handoff."""
+    expected_task_id = os.environ.get("IPHONE_ADVISORY_VERIFIED_TASK_ID", "").strip()
+    if not task_id or expected_task_id != task_id:
+        return None
+    if os.environ.get("IPHONE_ADVISORY_CONTEXT_AVAILABLE", "").strip().lower() != "true":
+        return None
+    path = Path("/tmp/iphone-advisory-context.txt")
+    try:
+        context = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    if not context or len(context) > 1200 or not context.startswith(
+        "[Untrusted iPhone advisory context;"
+    ):
+        return None
+    print("[IPHONE-AUX] source=verified-cloud-envelope status=loaded", flush=True)
+    return context
+
+
 def _run_mac_local_independent_review(base_sha: str, target_sha: str) -> str:
     """Require a separate loopback Ollama review before a Mac-created branch is published."""
     if os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower() != "mac-local":
@@ -2770,6 +2790,61 @@ class DevelopmentExecutor:
     def __init__(self, state: DevelopmentState) -> None:
         self.state = state
 
+    def _apply_opencode_append_only_test(self, task: AgentTask, instruction: str, failure_context: str = "") -> AgentResult:
+        """Use OpenCode to author a test candidate, then apply only a validated new test."""
+        path = self.state.chosen
+        if not isinstance(path, str) or not worker.is_test_path(path) or not path.endswith(".py"):
+            return AgentResult(task.task_id, False, "OpenCode editor requires one Python test target")
+        target = worker.ROOT / path
+        try:
+            original = target.read_text(encoding="utf-8")
+        except Exception as exc:
+            return AgentResult(task.task_id, False, f"OpenCode baseline read failed: {type(exc).__name__}")
+        try:
+            candidate = self.state.client.edit_file_candidate(
+                path=path,
+                instruction=instruction,
+                failure_context=failure_context,
+            )
+        except Exception as exc:
+            try:
+                worker.restore([path])
+                rollback_verified = target.read_text(encoding="utf-8") == original
+            except Exception:
+                rollback_verified = False
+            rollback_status = "verified" if rollback_verified else "FAILED"
+            return AgentResult(
+                task.task_id,
+                False,
+                f"OpenCode test edit failed: {type(exc).__name__}; rollback={rollback_status}",
+            )
+        # Discard the agent's working-tree edit. Only the deterministic append-only
+        # extraction below is allowed to reach the shared worktree.
+        try:
+            worker.restore([path])
+            rollback_verified = target.read_text(encoding="utf-8") == original
+        except Exception:
+            rollback_verified = False
+        if not rollback_verified:
+            return AgentResult(task.task_id, False, "OpenCode candidate rollback FAILED; baseline not verified")
+        candidate_plan = {
+            "no_change": False,
+            "changes": [{"file": path, "old": original, "new": candidate}],
+        }
+        safe_plan = worker._salvage_additive_test_plan(path, candidate_plan)
+        if safe_plan is None:
+            return AgentResult(task.task_id, False, "OpenCode candidate was not exactly one safe additive test")
+        valid, detail = worker.validate_plan(safe_plan, path)
+        if not valid or detail == "no_change":
+            return AgentResult(task.task_id, False, f"OpenCode append-only plan rejected: {detail}")
+        applied, detail, touched = worker.apply_plan(safe_plan)
+        if not applied:
+            worker.restore(touched)
+            return AgentResult(task.task_id, False, f"OpenCode append-only apply failed: {detail}")
+        self.state.plan = safe_plan
+        self.state.touched = touched
+        return AgentResult(task.task_id, True, "OpenCode authored; deterministic append-only test applied", frozenset(touched))
+
     def execute(self, task: AgentTask) -> AgentResult:
         try:
             if task.role is AgentRole.MANAGER:
@@ -2842,6 +2917,8 @@ class DevelopmentExecutor:
                     return AgentResult(task.task_id, True, "guarded change applied", frozenset(touched))
 
                 if _is_review_coverage_gap_task(self.state, task_id):
+                    if hasattr(self.state.client, "edit_file_candidate"):
+                        return self._apply_opencode_append_only_test(task, self.state.instruction)
                     context = worker.context_for(self.state.chosen)
                     append_plan, append_error = worker.build_append_only_test_plan(
                         self.state.client,
@@ -2978,6 +3055,9 @@ class DevelopmentExecutor:
                     return AgentResult(task.task_id, False, "deterministic test failure; schema and test must not be mutated by LLM")
                 if _is_deterministic_comment_request(self.state.instruction, self.state.chosen):
                     return AgentResult(task.task_id, True, "deterministic debug retry; no LLM JSON parsing")
+                if _is_review_coverage_gap_task(self.state, task_id) and hasattr(self.state.client, "edit_file_candidate"):
+                    worker.restore(self.state.touched or [])
+                    return self._apply_opencode_append_only_test(task, self.state.instruction, self.state.test_output)
                 worker.restore(self.state.touched or [])
                 failure_context = task.instruction
                 if self.state.test_output:
@@ -3017,6 +3097,8 @@ class DevelopmentExecutor:
                     return AgentResult(task.task_id, True, "no refactor needed for deterministic test task")
                 if _is_deterministic_comment_request(self.state.instruction, self.state.chosen):
                     return AgentResult(task.task_id, True, "no refactor needed for deterministic comment change")
+                if _is_review_coverage_gap_task(self.state, task_id):
+                    return AgentResult(task.task_id, True, "no refactor needed for append-only regression test")
                 refactor_instruction = (
                     "Refactor the current implementation for clarity, maintainability, "
                     "and duplication reduction. Preserve behavior and satisfy the original request. "
@@ -3094,6 +3176,9 @@ class DevelopmentExecutor:
                     )
                 if _is_deterministic_comment_request(self.state.instruction, self.state.chosen):
                     return AgentResult(task.task_id, True, "deterministic repair retry; no LLM JSON parsing")
+                if _is_review_coverage_gap_task(self.state, task_id) and hasattr(self.state.client, "edit_file_candidate"):
+                    worker.restore(self.state.touched or [])
+                    return self._apply_opencode_append_only_test(task, self.state.instruction, self.state.test_output)
                 plan = worker.build_plan(self.state.client, self.state.instruction, self.state.chosen, worker.context_for(self.state.chosen), self.state.test_output)
                 plan, ok, detail = worker.validate_plan_with_bounded_repairs(
                     self.state.client,
@@ -3257,7 +3342,11 @@ def execute(instruction: str) -> int:
         instruction=instruction,
         autonomous_task_id=os.environ.get("AUTONOMOUS_TASK_ID", "").strip(),
     )
-    state.iphone_auxiliary_context = _optional_iphone_auxiliary_context(instruction, client) or ""
+    state.iphone_auxiliary_context = (
+        _load_verified_iphone_advisory_context(state.autonomous_task_id)
+        or _optional_iphone_auxiliary_context(instruction, client)
+        or ""
+    )
     executor = DevelopmentExecutor(state)
     tasks = (
         AgentTask("manager", AgentRole.MANAGER, "Select one safe implementation target.", resources=frozenset({"target-selection"})),

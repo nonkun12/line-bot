@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import ast
 import hashlib
 from pathlib import Path
 
 from scripts.autonomous_task_target_allowlist import TARGETS
-from scripts.autonomous_test_task_admission import build_policy_admission
+from scripts.autonomous_test_task_admission import _imports_source_function, build_policy_admission
 
 
 def _inputs(tmp_path: Path):
@@ -14,7 +15,8 @@ def _inputs(tmp_path: Path):
     source.parent.mkdir(parents=True, exist_ok=True)
     test.parent.mkdir(parents=True, exist_ok=True)
     source_text = "def target(value):\n    return value\n"
-    test_text = "def test_existing():\n    assert True\n"
+    module = source_path.removesuffix(".py").replace("/", ".")
+    test_text = f"from {module} import target\n\ndef test_existing():\n    assert True\n"
     source.write_text(source_text, encoding="utf-8")
     test.write_text(test_text, encoding="utf-8")
     task_id = "review-coverage-gap-" + hashlib.sha256(
@@ -136,7 +138,8 @@ def _reviewed_reentry_inputs(tmp_path: Path):
     source_path = "scripts/line_development_worker_v2.py"
     test_path = "tests/test_line_development_worker_v2.py"
     source_text = "def has_python_compile_failure(value):\n    return value\n"
-    test_text = "def test_existing_worker_behavior():\n    assert True\n"
+    module = source_path.removesuffix(".py").replace("/", ".")
+    test_text = f"from {module} import has_python_compile_failure\n\ndef test_existing_worker_behavior():\n    assert True\n"
     source = tmp_path / source_path
     test = tmp_path / test_path
     source.parent.mkdir(parents=True, exist_ok=True)
@@ -295,8 +298,49 @@ def test_dynamic_loader_attribute_call_matches_analyzer_call_semantics(tmp_path)
 
     result = build_policy_admission(report, queue, catalog, state, tmp_path)
 
-    assert result["report"]["status"] == "POLICY_ADMITTED"
-    assert result["report"]["admitted_task_id"] == task_id
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["candidate_rejections"] == [{
+        "id": task_id,
+        "reason": "candidate_source_function_not_imported",
+    }]
+    assert result["queue"]["tasks"] == []
+    assert catalog["tasks"] == []
+
+
+def test_candidate_without_exact_source_import_is_rejected(tmp_path):
+    report, queue, catalog, state, task_id, test_path = _inputs(tmp_path)
+    source_path = TARGETS[0][0]
+    test_text = "def test_existing():\n    assert True\n"
+    (tmp_path / test_path).write_text(test_text, encoding="utf-8")
+    _refresh_candidate_fingerprint(report, source_path, test_path, tmp_path)
+
+    result = build_policy_admission(report, queue, catalog, state, tmp_path)
+
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["candidate_rejections"] == [{
+        "id": task_id,
+        "reason": "candidate_source_function_not_imported",
+    }]
+    assert result["queue"]["tasks"] == []
+    assert catalog["tasks"] == []
+
+
+def test_candidate_import_from_unrelated_module_is_rejected(tmp_path):
+    report, queue, catalog, state, task_id, test_path = _inputs(tmp_path)
+    source_path = TARGETS[0][0]
+    test_text = "from unrelated_module import target\n\ndef test_existing():\n    assert True\n"
+    (tmp_path / test_path).write_text(test_text, encoding="utf-8")
+    _refresh_candidate_fingerprint(report, source_path, test_path, tmp_path)
+
+    result = build_policy_admission(report, queue, catalog, state, tmp_path)
+
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["candidate_rejections"] == [{
+        "id": task_id,
+        "reason": "candidate_source_function_not_imported",
+    }]
+    assert result["queue"]["tasks"] == []
+    assert catalog["tasks"] == []
 
 
 def test_direct_imported_target_call_remains_excluded(tmp_path):
@@ -321,7 +365,7 @@ def test_direct_imported_target_call_remains_excluded(tmp_path):
 def test_invalid_candidate_ids_are_redacted_from_rejection_diagnostics(tmp_path):
     import pytest
 
-    for invalid_id in ("arbitrary-user-input", "bad\\nid", "review-coverage-gap-" + "a" * 200):
+    for invalid_id in ("arbitrary-user-input", "bad\nid", "review-coverage-gap-" + "a" * 200):
         case_root = tmp_path / str(len(invalid_id))
         report, queue, catalog, state, _, _ = _inputs(case_root)
         report["candidates"][0]["id"] = invalid_id
@@ -335,3 +379,95 @@ def test_invalid_candidate_ids_are_redacted_from_rejection_diagnostics(tmp_path)
         }]
         serialized = str(result["report"]["candidate_rejections"])
         assert invalid_id not in serialized
+
+
+
+def test_package_imported_source_module_alias_is_recognized():
+    source_path = "scripts/macos_kanban_obsidian_readiness.py"
+    tree = ast.parse(
+        "from scripts import macos_kanban_obsidian_readiness as readiness\n"
+        "def test_load_env_file():\n"
+        "    readiness.load_env_file('unused')\n"
+    )
+
+    assert _imports_source_function(tree, source_path, "load_env_file")
+
+
+def test_package_imported_unrelated_module_is_not_recognized():
+    source_path = "scripts/macos_kanban_obsidian_readiness.py"
+    tree = ast.parse(
+        "from scripts import unrelated_module as readiness\n"
+        "def test_load_env_file():\n"
+        "    readiness.load_env_file('unused')\n"
+    )
+
+    assert not _imports_source_function(tree, source_path, "load_env_file")
+
+
+
+def test_guarded_cli_main_is_admitted_when_paired_test_runs_exact_script(tmp_path):
+    report, queue, catalog, state, task_id, test_path = _inputs(tmp_path)
+    source_path = TARGETS[0][0]
+    source_text = (
+        'def main():\n'
+        '    return 0\n'
+        'if __name__ == "__main__":\n'
+        '    main()\n'
+    )
+    test_text = (
+        'import subprocess\n'
+        'def test_cli_entrypoint():\n'
+        '    subprocess.run(["python", "agent_events.py"], cwd="core", check=False)\n'
+    )
+    (tmp_path / source_path).write_text(source_text, encoding="utf-8")
+    (tmp_path / test_path).write_text(test_text, encoding="utf-8")
+    report["candidates"][0].update({
+        "id": "review-coverage-gap-" + hashlib.sha256(
+            f"{source_path}:main".encode("utf-8")
+        ).hexdigest()[:10],
+        "source_function": "main",
+        "evidence": f"{source_path}:1",
+        "fingerprint": hashlib.sha256(
+            f"{source_path}\0main\0{1}\0"
+            f"{hashlib.sha256(source_text.encode()).hexdigest()}\0"
+            f"{hashlib.sha256(test_text.encode()).hexdigest()}".encode()
+        ).hexdigest(),
+    })
+
+    result = build_policy_admission(report, queue, catalog, state, tmp_path)
+
+    assert result["report"]["status"] == "POLICY_ADMITTED"
+    assert result["report"]["admitted_source_function"] == "main"
+    assert result["queue"]["tasks"][0]["allowed_paths"] == [test_path]
+
+
+def test_cli_basename_without_guarded_main_is_not_admitted(tmp_path):
+    report, queue, catalog, state, _, test_path = _inputs(tmp_path)
+    source_path = TARGETS[0][0]
+    source_text = "def main():\n    return 0\n"
+    test_text = (
+        'import subprocess\n'
+        'def test_cli_entrypoint():\n'
+        '    subprocess.run(["python", "agent_events.py"], cwd="core", check=False)\n'
+    )
+    (tmp_path / source_path).write_text(source_text, encoding="utf-8")
+    (tmp_path / test_path).write_text(test_text, encoding="utf-8")
+    report["candidates"][0].update({
+        "id": "review-coverage-gap-" + hashlib.sha256(
+            f"{source_path}:main".encode("utf-8")
+        ).hexdigest()[:10],
+        "source_function": "main",
+        "evidence": f"{source_path}:1",
+        "fingerprint": hashlib.sha256(
+            f"{source_path}\0main\0{1}\0"
+            f"{hashlib.sha256(source_text.encode()).hexdigest()}\0"
+            f"{hashlib.sha256(test_text.encode()).hexdigest()}".encode()
+        ).hexdigest(),
+    })
+
+    result = build_policy_admission(report, queue, catalog, state, tmp_path)
+
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["candidate_rejections"][0]["reason"] == "candidate_source_function_not_imported"
+    assert result["queue"]["tasks"] == []
+    assert catalog["tasks"] == []
