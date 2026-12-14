@@ -1,14 +1,17 @@
 import json
 import pytest
-from scripts.independent_merge_ai import MergeAIError, decide, validate_evidence
+from scripts.independent_merge_ai import MergeAIError, decide, validate_evidence, validate_rea_receipt
 
 SHA="a"*40
-NAMES=("Pytest","AI Code Review","Python syntax scan","REA Independent Verification")
+NAMES=("Pytest","AI Code Review","Python syntax scan")
 RUNS=[{"name":n,"head_sha":SHA,"status":"completed","conclusion":"success","created_at":"2026-12-14T10:00:00Z"} for n in NAMES]
 FILES=["core/example.py"]
-DIFF="diff --git a/core/example.py b/core/example.py\n+safe change\n"
+DIFF="diff --git a/core/example.py b/core/example.py\\n+safe change\\n"
+REA={"schema_version":2,"verified_sha":SHA,"base_sha":"b"*40,"test_outcome":"SUCCESS","identity_outcome":"SUCCESS","risk":"LOW","rea_diff_sha256":"c"*64,"execution_authorized":False,"patch_authorized":False,"hold_clear_authorized":False,"merge_deploy_authorized":False}
 
-def test_exact_sha_and_all_checks_required(): validate_evidence(RUNS,FILES,DIFF,SHA)
+def test_exact_sha_and_all_checks_required():
+    validate_evidence(RUNS,FILES,DIFF,SHA)
+    validate_rea_receipt(REA,SHA)
 
 @pytest.mark.parametrize("runs,files,diff,sha",[
  (RUNS[:-1],FILES,DIFF,SHA),
@@ -22,8 +25,15 @@ def test_exact_sha_and_all_checks_required(): validate_evidence(RUNS,FILES,DIFF,
 def test_bad_evidence_fails_closed(runs,files,diff,sha):
     with pytest.raises(MergeAIError): validate_evidence(runs,files,diff,sha)
 
+@pytest.mark.parametrize("field,value",[
+ ("verified_sha","d"*40),("test_outcome","FAILURE"),("identity_outcome","FAILURE"),
+ ("risk","HIGH"),("merge_deploy_authorized",True),("rea_diff_sha256","bad"),
+])
+def test_bad_rea_receipt_fails_closed(field,value):
+    with pytest.raises(MergeAIError): validate_rea_receipt({**REA,field:value},SHA)
+
 def test_model_endpoint_must_be_loopback():
-    with pytest.raises(MergeAIError,match="non_loopback"): decide(RUNS,FILES,DIFF,SHA,"https://example.com")
+    with pytest.raises(MergeAIError,match="non_loopback"): decide(RUNS,FILES,DIFF,SHA,REA,"https://example.com")
 
 def test_model_decision_is_read_only_and_separate(monkeypatch):
     class Response:
@@ -34,5 +44,5 @@ def test_model_decision_is_read_only_and_separate(monkeypatch):
         assert "gemma3:4b" in req.data.decode()
         return Response()
     monkeypatch.setattr("urllib.request.urlopen",fake)
-    result=decide(RUNS,FILES,DIFF,SHA)
+    result=decide(RUNS,FILES,DIFF,SHA,REA)
     assert result["model"]=="gemma3:4b" and result["merge_executed"] is False
