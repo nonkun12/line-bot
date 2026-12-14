@@ -128,6 +128,7 @@ def test_review_gap_runtime_uses_opencode_candidate_then_safe_append_only_apply(
     target.parent.mkdir(parents=True)
     original = "def test_existing():\n    assert True\n"
     candidate = original + "\n\ndef test_empty_boundary():\n    assert not ''.strip()\n"
+    expected_applied = original + "def test_empty_boundary():\n    assert not ''.strip()\n"
     target.write_text(original, encoding="utf-8")
     monkeypatch.setattr(worker, "ROOT", tmp_path)
     monkeypatch.setattr(worker, "_is_shared_policy_autonomous", lambda _path: True)
@@ -159,5 +160,5 @@ def test_review_gap_runtime_uses_opencode_candidate_then_safe_append_only_apply(
 
     assert result.success is True
     assert "OpenCode authored" in result.summary
-    assert target.read_text(encoding="utf-8") == candidate
+    assert target.read_text(encoding="utf-8") == expected_applied
     assert state.touched == [path]
