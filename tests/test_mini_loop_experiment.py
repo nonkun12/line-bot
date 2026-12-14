@@ -22,20 +22,20 @@ def test_rejects_invalid_or_unsafe_generated_source(generated):
         validate_append(ORIGINAL, generated)
 
 def test_rejects_assertion_that_does_not_call_target_behavior():
-    target_source = "def calculate_progress(queue):\\n    return len(queue)\\n"
+    target_source = "def calculate_progress(queue):\n    return len(queue)\n"
     with pytest.raises(MiniLoopError, match="target_behavior_assertion_required"):
         validate_append(
             ORIGINAL,
-            "def test_trivial():\\n    assert len('') == 0",
+            "def test_trivial():\n    assert len('') == 0",
             target_source,
         )
 
 
 def test_requires_target_call_inside_assertion():
-    target_source = "def calculate_progress(queue):\\n    return len(queue)\\n"
+    target_source = "def calculate_progress(queue):\n    return len(queue)\n"
     candidate = (
-        "def test_empty_queue_progress():\\n"
-        "    result = calculate_progress([])\\n"
+        "def test_empty_queue_progress():\n"
+        "    result = calculate_progress([])\n"
         "    assert result == 0"
     )
     result = validate_append(ORIGINAL, candidate, target_source)
