@@ -396,14 +396,16 @@ def _run_mac_local_independent_review(base_sha: str, target_sha: str) -> str:
             "/tmp/mac-local-independent-review.txt",
         )
     ).expanduser()
-    temp_root = Path(tempfile.gettempdir()).resolve()
+    temp_roots = {
+        Path("/tmp").resolve(),
+        Path(tempfile.gettempdir()).resolve(),
+    }
     report_path = requested_report_path.resolve(strict=False)
-    try:
-        report_path.relative_to(temp_root)
-    except ValueError as exc:
-        raise RuntimeError("mac_local_review_report_path_outside_tmp") from exc
-    if report_path == temp_root:
-        raise RuntimeError("mac_local_review_report_path_invalid")
+    if not any(
+        report_path != root and report_path.is_relative_to(root)
+        for root in temp_roots
+    ):
+        raise RuntimeError("mac_local_review_report_path_outside_tmp")
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(review[:12000] + "\n", encoding="utf-8")
     review_lines = review.strip().splitlines()
