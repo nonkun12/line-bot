@@ -2798,21 +2798,35 @@ class DevelopmentExecutor:
         target = worker.ROOT / path
         try:
             original = target.read_text(encoding="utf-8")
+        except Exception as exc:
+            return AgentResult(task.task_id, False, f"OpenCode baseline read failed: {type(exc).__name__}")
+        try:
             candidate = self.state.client.edit_file_candidate(
                 path=path,
                 instruction=instruction,
                 failure_context=failure_context,
             )
         except Exception as exc:
-            return AgentResult(task.task_id, False, f"OpenCode test edit failed: {type(exc).__name__}")
+            try:
+                worker.restore([path])
+                rollback_verified = target.read_text(encoding="utf-8") == original
+            except Exception:
+                rollback_verified = False
+            rollback_status = "verified" if rollback_verified else "FAILED"
+            return AgentResult(
+                task.task_id,
+                False,
+                f"OpenCode test edit failed: {type(exc).__name__}; rollback={rollback_status}",
+            )
         # Discard the agent's working-tree edit. Only the deterministic append-only
         # extraction below is allowed to reach the shared worktree.
-        worker.restore([path])
         try:
-            if target.read_text(encoding="utf-8") != original:
-                return AgentResult(task.task_id, False, "OpenCode candidate rollback did not restore baseline")
-        except (OSError, UnicodeDecodeError):
-            return AgentResult(task.task_id, False, "OpenCode candidate rollback could not be verified")
+            worker.restore([path])
+            rollback_verified = target.read_text(encoding="utf-8") == original
+        except Exception:
+            rollback_verified = False
+        if not rollback_verified:
+            return AgentResult(task.task_id, False, "OpenCode candidate rollback FAILED; baseline not verified")
         candidate_plan = {
             "no_change": False,
             "changes": [{"file": path, "old": original, "new": candidate}],
