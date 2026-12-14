@@ -3,6 +3,10 @@ run-name: Qwen 3.5 9B benchmark (manual, local Ollama only)
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/opencode-qwen35-benchmark.yml'
+      - 'core/opencode.json'
 
 permissions:
   contents: read
