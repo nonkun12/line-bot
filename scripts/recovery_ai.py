@@ -325,8 +325,7 @@ class RecoveryStore:
             "merge_deploy_authorized": False,
         }
         data = self._read()
-        record = data["tasks"].get(task_id)
-        if record is None:
+        if task_id not in data["tasks"]:
             # Verification itself is not task completion. Create a dedicated
             # review HOLD without incrementing failure counters or fabricating
             # a task failure category.
@@ -342,6 +341,13 @@ class RecoveryStore:
                 "updated_at": utc_now(),
             }
             data["tasks"][task_id] = record
+        else:
+            record = data["tasks"][task_id]
+            # Never reinterpret an existing null/incomplete record as a new task.
+            if not isinstance(record, dict):
+                raise RecoveryStateError("task recovery record invalid")
+            if "held" not in record or type(record.get("held")) is not bool:
+                raise RecoveryStateError("recovery hold state ambiguous")
         if not isinstance(record, dict):
             raise RecoveryStateError("task recovery record invalid")
         if record.get("held") is not True:
