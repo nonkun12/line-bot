@@ -13,7 +13,7 @@ class MergeAIError(ValueError): pass
 def validate_evidence(runs:list[dict[str,Any]], files:list[str], diff:str, sha:str)->None:
     if not isinstance(sha,str) or not SHA_RE.fullmatch(sha): raise MergeAIError("expected_sha_invalid")
     if not isinstance(runs,list) or not isinstance(files,list) or not files or len(files)>100: raise MergeAIError("evidence_shape_invalid")
-    if not isinstance(diff,str) or not diff.strip() or len(diff)>18000: raise MergeAIError("diff_invalid")
+    if not isinstance(diff,str) or not diff.strip() or len(diff)>40000: raise MergeAIError("diff_invalid")
     for p in files:
         if not isinstance(p,str) or not p or p.startswith("/") or "\\" in p or ".." in p.split("/"): raise MergeAIError("path_invalid")
         if p==".env" or p.startswith("secrets/") or p.endswith((".pem",".key")): raise MergeAIError("sensitive_or_control_plane_path")

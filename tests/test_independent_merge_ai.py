@@ -53,3 +53,12 @@ def test_model_decision_is_read_only_and_separate(monkeypatch):
     monkeypatch.setattr("urllib.request.urlopen",fake)
     result=decide(RUNS,FILES,DIFF,SHA,REA)
     assert result["model"]=="gemma3:4b" and result["merge_executed"] is False
+
+@pytest.mark.parametrize("size", [18001, 26155, 40000])
+def test_diff_within_expanded_limit_is_accepted(size):
+    validate_evidence(RUNS, FILES, "x" * size, SHA)
+
+
+def test_diff_over_expanded_limit_is_rejected():
+    with pytest.raises(MergeAIError, match="diff_invalid"):
+        validate_evidence(RUNS, FILES, "x" * 40001, SHA)
