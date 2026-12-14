@@ -58,7 +58,7 @@ jobs:
           mkdir -p "$OLLAMA_MODELS"
           nohup ollama serve >/tmp/ollama-qwen35.log 2>&1 &
           ready=false
-          for attempt in $(seq 1 45); do if curl -fsS "$OLLAMA_HOST/api/tags" >/dev/null; then ready=true; break; fi; sleep 2; done
+          for attempt in $(seq 1 45); do if curl -fsS "http://$OLLAMA_HOST/api/tags" >/dev/null; then ready=true; break; fi; sleep 2; done
           if [ "$ready" != true ]; then cat /tmp/ollama-qwen35.log; exit 1; fi
       - name: Pull and benchmark Qwen 3.5 9B
         shell: bash
@@ -74,7 +74,7 @@ jobs:
           printf '%s\n' "$response"
           grep -q QWEN35_LOCAL_OK <<< "$response"
           started=$(date +%s)
-          curl --fail --silent --show-error --max-time 600 "$OLLAMA_HOST/api/chat" -H 'Content-Type: application/json' -d '{"model":"qwen3.5:9b","stream":false,"messages":[{"role":"user","content":"Reply with exactly QWEN35_API_OK and no other text."}],"options":{"temperature":0,"num_predict":48}}' > /tmp/qwen-api-response.json
+          curl --fail --silent --show-error --max-time 600 "http://$OLLAMA_HOST/api/chat" -H 'Content-Type: application/json' -d '{"model":"qwen3.5:9b","stream":false,"messages":[{"role":"user","content":"Reply with exactly QWEN35_API_OK and no other text."}],"options":{"temperature":0,"num_predict":48}}' > /tmp/qwen-api-response.json
           api_seconds=$(( $(date +%s) - started ))
           python -c 'import json; p=json.load(open("/tmp/qwen-api-response.json")); assert "QWEN35_API_OK" in p.get("message",{}).get("content","")'
           echo '## Ollama inference' >> "$GITHUB_STEP_SUMMARY"
