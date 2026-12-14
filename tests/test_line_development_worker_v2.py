@@ -2054,6 +2054,7 @@ def test_distributed_loop_ollama_uses_only_allowlisted_local_lfm3(monkeypatch):
     assert client.protocol == "ollama"
     assert client.base_url == "http://127.0.0.1:11434"
 
+    import pytest
     from core.local_model_client import LocalModelError
     monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "qwen2.5vl:7b")
     with pytest.raises(LocalModelError, match="configuration_not_allowed"):
