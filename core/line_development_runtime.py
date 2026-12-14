@@ -309,6 +309,26 @@ def _optional_iphone_auxiliary_context(instruction: str, mac_client: object) -> 
     return "\n\n".join(completed)[:1200]
 
 
+def _load_verified_iphone_advisory_context(task_id: str) -> str | None:
+    """Load only the workflow-verified, exact-task advisory handoff."""
+    expected_task_id = os.environ.get("IPHONE_ADVISORY_VERIFIED_TASK_ID", "").strip()
+    if not task_id or expected_task_id != task_id:
+        return None
+    if os.environ.get("IPHONE_ADVISORY_CONTEXT_AVAILABLE", "").strip().lower() != "true":
+        return None
+    path = Path("/tmp/iphone-advisory-context.txt")
+    try:
+        context = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    if not context or len(context) > 1200 or not context.startswith(
+        "[Untrusted iPhone advisory context;"
+    ):
+        return None
+    print("[IPHONE-AUX] source=verified-cloud-envelope status=loaded", flush=True)
+    return context
+
+
 def _run_mac_local_independent_review(base_sha: str, target_sha: str) -> str:
     """Require a separate loopback Ollama review before a Mac-created branch is published."""
     if os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower() != "mac-local":
@@ -3257,7 +3277,11 @@ def execute(instruction: str) -> int:
         instruction=instruction,
         autonomous_task_id=os.environ.get("AUTONOMOUS_TASK_ID", "").strip(),
     )
-    state.iphone_auxiliary_context = _optional_iphone_auxiliary_context(instruction, client) or ""
+    state.iphone_auxiliary_context = (
+        _load_verified_iphone_advisory_context(state.autonomous_task_id)
+        or _optional_iphone_auxiliary_context(instruction, client)
+        or ""
+    )
     executor = DevelopmentExecutor(state)
     tasks = (
         AgentTask("manager", AgentRole.MANAGER, "Select one safe implementation target.", resources=frozenset({"target-selection"})),
