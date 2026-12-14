@@ -134,7 +134,7 @@ def main() -> int:
         queue = json.loads(args.queue.read_text(encoding="utf-8"))
         client = create_opencode_local_model_client_from_env()
         result = decide_task_admission(queue, client)
-        args.output.write_text(json.dumps(result, sort_keys=True) + "\\n", encoding="utf-8")
+        args.output.write_text(json.dumps(result, sort_keys=True) + "\n", encoding="utf-8")
     except (
         OSError,
         UnicodeError,
