@@ -55,6 +55,10 @@ def test_editor_uses_exact_file_permission_and_never_grants_shell(monkeypatch, t
         permissions = config["agents"]["loop-editor"]["permissions"]
         assert {"action": "edit", "resource": "tests/test_sample.py", "effect": "allow"} in permissions
         assert {"action": "*", "resource": "*", "effect": "deny"} in permissions
+        assert {"action": "read", "resource": "*.env", "effect": "deny"} in permissions
+        assert {"action": "read", "resource": "*.env.*", "effect": "deny"} in permissions
+        assert {"action": "read", "resource": "secrets/**", "effect": "deny"} in permissions
+        assert {"action": "external_directory", "resource": "*", "effect": "deny"} in permissions
         assert not any(item.get("action") == "shell" and item.get("effect") == "allow" for item in permissions)
         assert "--agent" in command and "loop-editor" in command
         target.write_text(candidate, encoding="utf-8")
