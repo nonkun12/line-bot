@@ -126,7 +126,7 @@ jobs:
           run-id: ${{ inputs.source_run_id }}
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          path: recovery-evidence
+          path: ${{ runner.temp }}/recovery-evidence
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -189,14 +189,18 @@ jobs:
       - name: Run one catalog-approved recovery attempt
         id: recovery
         if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success'
+        env:
+          RECOVERY_EVIDENCE_DIR: ${{ runner.temp }}/recovery-evidence
         run: |
           set -euo pipefail
-          if [ ! -s recovery-evidence/minimal-autonomous-loop.jsonl ]; then
+          if [ ! -s "$RECOVERY_EVIDENCE_DIR/minimal-autonomous-loop.jsonl" ]; then
             python - <<'PY'
           import hashlib
           import json
+          import os
           from pathlib import Path
-          diagnostic_path = Path("recovery-evidence/work-finder-discovery-failed.json")
+          evidence_dir = Path(os.environ["RECOVERY_EVIDENCE_DIR"])
+          diagnostic_path = evidence_dir / "work-finder-discovery-failed.json"
           if diagnostic_path.is_file():
               raw = diagnostic_path.read_bytes()
               diagnostic = json.loads(raw.decode("utf-8"))
@@ -239,7 +243,7 @@ jobs:
                   "merge_deploy_authorized": False,
               }
               print("AUTO_RECOVERY=SKIPPED reason=source_loop_has_no_task_result_evidence")
-          Path("recovery-evidence/auto-recovery-result.json").write_text(
+          (evidence_dir / "auto-recovery-result.json").write_text(
               json.dumps(result, ensure_ascii=False, indent=2) + "\n",
               encoding="utf-8",
           )
@@ -247,26 +251,28 @@ jobs:
             echo "No task-result JSONL was produced; pre-task discovery failures are recorded without granting repair or execution authority."
             exit 0
           fi
-          if [ ! -s recovery-evidence/recovery-ai-state.json ]; then
+          if [ ! -s "$RECOVERY_EVIDENCE_DIR/recovery-ai-state.json" ]; then
             echo "Recovery AI state evidence is missing; refusing automatic repair."
             exit 1
           fi
           python scripts/run_distributed_loop_recovery.py \
-            --results recovery-evidence/minimal-autonomous-loop.jsonl \
-            --recovery-state recovery-evidence/recovery-ai-state.json \
+            --results "$RECOVERY_EVIDENCE_DIR/minimal-autonomous-loop.jsonl" \
+            --recovery-state "$RECOVERY_EVIDENCE_DIR/recovery-ai-state.json" \
             --catalog .github/autonomous-loop-task-catalog.json \
             --repo-root "$GITHUB_WORKSPACE" \
-            --output recovery-evidence/auto-recovery-result.json
+            --output "$RECOVERY_EVIDENCE_DIR/auto-recovery-result.json"
 
       - name: Publish recovery decision outputs
         id: decision
         if: always() && steps.recovery.outcome == 'success'
+        env:
+          RECOVERY_EVIDENCE_DIR: ${{ runner.temp }}/recovery-evidence
         run: |
           set -euo pipefail
           python - <<'PY'
           import json, os
           from pathlib import Path
-          result = json.loads(Path("recovery-evidence/auto-recovery-result.json").read_text(encoding="utf-8"))
+          result = json.loads((Path(os.environ["RECOVERY_EVIDENCE_DIR"]) / "auto-recovery-result.json").read_text(encoding="utf-8"))
           task_id = result.get("task_id", "")
           if not isinstance(task_id, str) or not task_id:
               task_id = ""
@@ -325,6 +331,7 @@ jobs:
         if: steps.decision.outputs.verified == 'true'
         env:
           TASK_ID: ${{ steps.decision.outputs.task_id }}
+          RECOVERY_EVIDENCE_DIR: ${{ runner.temp }}/recovery-evidence
         run: |
           set -euo pipefail
           state_branch="autonomous-loop-state"
@@ -335,7 +342,7 @@ jobs:
           import json, os
           from pathlib import Path
           task_id = os.environ["TASK_ID"]
-          artifact = json.loads(Path("recovery-evidence/recovery-ai-state.json").read_text(encoding="utf-8"))
+          artifact = json.loads((Path(os.environ["RECOVERY_EVIDENCE_DIR"]) / "recovery-ai-state.json").read_text(encoding="utf-8"))
           durable_path = Path("/tmp/auto-recovery-state/.autonomous-loop-state.json")
           durable = json.loads(durable_path.read_text(encoding="utf-8"))
           recovery = durable.get("recovery_ai")
@@ -436,6 +443,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: bounded-auto-recovery-${{ inputs.source_run_id }}
-          path: recovery-evidence/
+          path: ${{ runner.temp }}/recovery-evidence/
           if-no-files-found: ignore
           retention-days: 30
