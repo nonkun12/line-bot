@@ -200,8 +200,10 @@ def test_runtime_restores_partial_edit_when_opencode_raises(monkeypatch, tmp_pat
         autonomous_task_id="review-coverage-gap-0123456789",
     )
     state.chosen = path
-    result = runtime.DevelopmentExecutor(state).execute(
-        AgentTask("implementer", AgentRole.IMPLEMENTER, "Add the regression test.")
+    executor = runtime.DevelopmentExecutor(state)
+    result = executor._apply_opencode_append_only_test(
+        AgentTask("implementer", AgentRole.IMPLEMENTER, "Add the regression test."),
+        "Add one bounded regression test.",
     )
 
     assert result.success is False
