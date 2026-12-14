@@ -147,8 +147,8 @@ def test_review_gap_runtime_uses_opencode_candidate_then_safe_append_only_apply(
 
     state = runtime.DevelopmentState(
         client=FakeEditor(),
-        instruction="Add one pytest boundary test for an empty value.",
-        autonomous_task_id="review-coverage-gap-test-001",
+        instruction="新しい回帰テストを1件追加してください。変更は指定テストファイル1つだけです。",
+        autonomous_task_id="review-coverage-gap-0123456789",
     )
     state.chosen = path
     executor = runtime.DevelopmentExecutor(state)
