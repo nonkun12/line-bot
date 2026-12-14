@@ -38,6 +38,7 @@ class QueueTask:
     error: str | None
     created_at: str
     updated_at: str
+    claim_token: str | None
 
 
 class PendingQueue:
@@ -74,10 +75,14 @@ class PendingQueue:
                     sha TEXT,
                     error TEXT,
                     created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
+                    updated_at TEXT NOT NULL,
+                    claim_token TEXT
                 )
                 """
             )
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(queue_tasks)")}
+            if "claim_token" not in columns:
+                conn.execute("ALTER TABLE queue_tasks ADD COLUMN claim_token TEXT")
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_queue_ready "
                 "ON queue_tasks(status, approved, priority DESC, created_at)"
@@ -148,13 +153,14 @@ class PendingQueue:
                 conn.commit()
                 return None
             now = _now()
+            claim_token = uuid.uuid4().hex
             cur = conn.execute(
                 """
                 UPDATE queue_tasks
-                SET status = 'RUNNING', updated_at = ?
+                SET status = 'RUNNING', updated_at = ?, claim_token = ?
                 WHERE task_id = ? AND status = 'PENDING'
                 """,
-                (now, row["task_id"]),
+                (now, claim_token, row["task_id"]),
             )
             if cur.rowcount != 1:
                 conn.rollback()
@@ -173,17 +179,21 @@ class PendingQueue:
         result: str | None = None,
         sha: str | None = None,
         error: str | None = None,
+        claim_token: str,
     ) -> bool:
         if status not in TERMINAL_STATES:
             raise ValueError(f"invalid terminal status: {status}")
+        if not isinstance(claim_token, str) or not claim_token:
+            raise ValueError("claim_token is required to finish a task")
         with self._connect() as conn:
             cur = conn.execute(
                 """
                 UPDATE queue_tasks
-                SET status = ?, result = ?, sha = ?, error = ?, updated_at = ?
-                WHERE task_id = ? AND status = 'RUNNING'
+                SET status = ?, result = ?, sha = ?, error = ?, updated_at = ?,
+                    claim_token = NULL
+                WHERE task_id = ? AND status = 'RUNNING' AND claim_token = ?
                 """,
-                (status, result, sha, error, _now(), task_id),
+                (status, result, sha, error, _now(), task_id, claim_token),
             )
         return cur.rowcount == 1
 
@@ -194,7 +204,7 @@ class PendingQueue:
                 """
                 UPDATE queue_tasks
                 SET status = 'PENDING', retry_count = retry_count + 1,
-                    updated_at = ?
+                    updated_at = ?, claim_token = NULL
                 WHERE task_id = ? AND status = 'RUNNING'
                 """,
                 (_now(), task_id),
@@ -224,4 +234,5 @@ class PendingQueue:
             error=row["error"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
+            claim_token=row["claim_token"],
         )
