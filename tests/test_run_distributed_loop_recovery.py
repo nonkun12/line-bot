@@ -252,6 +252,12 @@ def test_workflow_is_main_only_and_keeps_all_control_gates():
     assert 'status not in {"SKIPPED", "REPAIR_VERIFIED", "BLOCKED"}' in workflow
     assert "Report final Recovery AI outcome" in workflow
     assert "FINAL_RECOVERY_STATUS=" in workflow
+    # Downloaded artifacts must live outside the checkout so the strict clean-worktree guard
+    # does not reject the recovery workflow because of its own evidence directory.
+    assert "path: ${{ runner.temp }}/recovery-evidence" in workflow
+    assert "RECOVERY_EVIDENCE_DIR: ${{ runner.temp }}/recovery-evidence" in workflow
+    assert 'Path(os.environ["RECOVERY_EVIDENCE_DIR"])' in workflow
+    assert "recovery-evidence/minimal-autonomous-loop.jsonl" not in workflow
 
 
 def test_failed_loop_dispatches_recovery_only_after_uploading_exact_evidence():
