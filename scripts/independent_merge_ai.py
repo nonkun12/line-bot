@@ -10,6 +10,13 @@ REQUIRED=("Pytest","AI Code Review","Python syntax scan")
 
 class MergeAIError(ValueError): pass
 
+def read_diff(path: Path) -> str:
+    """Decode the exact diff bytes without universal-newline normalization."""
+    try:
+        return path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        raise MergeAIError("diff_not_utf8") from None
+
 def validate_evidence(runs:list[dict[str,Any]], files:list[str], diff:str, sha:str)->None:
     if not isinstance(sha,str) or not SHA_RE.fullmatch(sha): raise MergeAIError("expected_sha_invalid")
     if not isinstance(runs,list) or not isinstance(files,list) or not files or len(files)>100: raise MergeAIError("evidence_shape_invalid")
@@ -67,7 +74,7 @@ def main():
         runs=rd.get("workflow_runs") if isinstance(rd,dict) else rd
         files=[x.get("filename") for x in fd if isinstance(x,dict)]
         receipt=json.loads(a.rea_receipt.read_text())
-        result=decide(runs,files,a.diff.read_text(),a.sha,receipt)
+        result=decide(runs,files,read_diff(a.diff),a.sha,receipt)
         a.output.write_text(json.dumps(result,sort_keys=True)+"\n")
     except Exception as e:
         reason=str(e) if isinstance(e,MergeAIError) else type(e).__name__
