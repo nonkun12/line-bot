@@ -99,6 +99,16 @@ def test_requires_two_distinct_independent_reviewers_not_author():
     assert evaluate(reviewer_decisions=author)["reason_code"] == "review_decision_not_independent_sha_bound"
 
 
+def test_reviewer_identity_comparison_is_case_insensitive():
+    author_case_variant = reviews()
+    author_case_variant[0]["reviewer"] = "Contributor"
+    assert evaluate(reviewer_decisions=author_case_variant)["reason_code"] == "review_decision_not_independent_sha_bound"
+
+    duplicate_case_variant = reviews()
+    duplicate_case_variant[1]["reviewer"] = "REVIEWER-A"
+    assert evaluate(reviewer_decisions=duplicate_case_variant)["reason_code"] == "review_decision_not_independent_sha_bound"
+
+
 def test_rejects_review_for_different_sha_or_non_approval():
     wrong = reviews()
     wrong[0]["head_sha"] = "c" * 40
