@@ -241,6 +241,10 @@ def _edit_file_candidate(client: OpenCodeLocalModelClient, *, path: str, instruc
         {"action": "read", "resource": "*", "effect": "allow"},
         {"action": "glob", "resource": "*", "effect": "allow"},
         {"action": "grep", "resource": "*", "effect": "allow"},
+        {"action": "read", "resource": "*.env", "effect": "deny"},
+        {"action": "read", "resource": "*.env.*", "effect": "deny"},
+        {"action": "read", "resource": "secrets/**", "effect": "deny"},
+        {"action": "external_directory", "resource": "*", "effect": "deny"},
         {"action": "edit", "resource": path, "effect": "allow"},
     ]
     config["agents"]["loop-editor"] = editor
