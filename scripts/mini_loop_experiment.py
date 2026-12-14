@@ -245,9 +245,16 @@ def validate_append(original: str, generated: str) -> str:
     if not generated or len(generated) > MAX_GENERATED_CHARS:
         raise MiniLoopError("generated_size_invalid")
     try:
-        before, addition = ast.parse(original), ast.parse(generated)
-    except SyntaxError:
-        raise MiniLoopError("python_syntax_invalid") from None
+        before = ast.parse(original)
+    except SyntaxError as exc:
+        raise MiniLoopError(f"baseline_python_syntax_invalid:line={exc.lineno}:offset={exc.offset}") from None
+    try:
+        addition = ast.parse(generated)
+    except SyntaxError as exc:
+        message = (exc.msg or "invalid syntax").replace(":", ";")[:100]
+        raise MiniLoopError(
+            f"python_syntax_invalid:line={exc.lineno}:offset={exc.offset}: {message}"
+        ) from None
     if len(addition.body) != 1 or not isinstance(addition.body[0], ast.FunctionDef):
         raise MiniLoopError("exactly_one_function_required")
     function = addition.body[0]
@@ -336,6 +343,7 @@ def run() -> int:
         evidence["generation_diagnostics"] = response_metadata
         generated = generate_test(task_for_generation, source, original, state["history"], response_metadata)
         evidence["generation"] = "passed"
+        evidence["generated_candidate_preview"] = generated[:MAX_GENERATED_CHARS]
         evidence["generated_chars"] = len(generated)
         evidence["generated_sha256"] = hashlib.sha256(generated.encode("utf-8")).hexdigest()
         try:
@@ -349,7 +357,8 @@ def run() -> int:
             retry_task = (
                 task + "\nPrevious draft rejected by validator: "
                 + str(first_validation_error)
-                + ". Regenerate ONLY ONE top-level pytest function named test_*. "
+                + ". Syntax/validation diagnostic: " + str(first_validation_error)
+                + ". Correct the reported line/offset. Regenerate ONLY ONE top-level pytest function named test_*. "
                   "Do not include helper functions, classes, imports, markdown, "
                   "or prose. Use only simple expressions and meaningful assertions."
             )
@@ -364,6 +373,7 @@ def run() -> int:
             }
             evidence["generated_chars"] = len(generated)
             evidence["generated_sha256"] = hashlib.sha256(generated.encode("utf-8")).hexdigest()
+            evidence["generated_candidate_preview"] = generated[:MAX_GENERATED_CHARS]
             candidate = validate_append(original, generated)
         evidence["validation"] = "passed"
         evidence["generated_test"] = generated
@@ -388,7 +398,10 @@ def run() -> int:
         else:
             raise MiniLoopError("execution_mode_unsupported")
     except Exception as exc:
-        evidence["failure_reason"] = str(exc)[:180] if isinstance(exc, MiniLoopError) else type(exc).__name__
+        evidence["failure_reason"] = str(exc)[:240] if isinstance(exc, MiniLoopError) else type(exc).__name__
+        if "generated" in locals() and isinstance(generated, str):
+            evidence["generated_candidate_preview"] = generated[:MAX_GENERATED_CHARS]
+            evidence["generated_candidate_sha256"] = hashlib.sha256(generated.encode("utf-8")).hexdigest()
     finally:
         evidence["elapsed_seconds"] = round(time.monotonic() - started, 2)
         state["cycle"] += 1
