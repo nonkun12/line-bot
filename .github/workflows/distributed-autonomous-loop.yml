@@ -336,7 +336,12 @@ jobs:
         continue-on-error: true
         run: |
           set -euo pipefail
-          npm install --global @opencode/cli@latest
+          opencode_prefix="$RUNNER_TEMP/opencode"
+          mkdir -p "$opencode_prefix"
+          npm install --global --prefix "$opencode_prefix" @opencode/cli@latest
+          echo "$opencode_prefix/bin" >> "$GITHUB_PATH"
+          export PATH="$opencode_prefix/bin:$PATH"
+          command -v opencode
           opencode --version
 
       - name: Verify OpenCode with runner-local LFM3
