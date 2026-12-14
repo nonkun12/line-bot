@@ -941,29 +941,29 @@ jobs:
           done < <(jq -c '.[]' /tmp/autonomous-loop-task-issue-drafts.json)
           echo "Created $count review-only task candidate issue(s); no execution approval was granted."
 
-      # workflow_dispatch approval is bound to the final one-item runtime queue.
-      # A generic APPROVE_EXECUTION value can never authorize another task or base.
-      - name: Verify exact task-bound execution approval
+      # OpenCode makes the task-level execution decision after deterministic
+      # one-task/test-only scope validation. Missing OpenCode proof fails closed.
+      - name: OpenCode decides bounded task admission
         id: execution_approval
-        if: success() && github.event_name == 'workflow_dispatch' && env.TRIGGER_MODE == 'normal'
+        if: success() && env.TRIGGER_MODE == 'normal' && steps.runtime_queue.outputs.has_tasks == 'true'
         env:
-          APPROVAL_DECISION: ${{ github.event.inputs.execution_approval || 'DENY' }}
-          APPROVAL_TASK_ID: ${{ github.event.inputs.approval_task_id || '' }}
-          APPROVAL_ALLOWED_PATHS_SHA256: ${{ github.event.inputs.approval_allowed_paths_sha256 || '' }}
-          APPROVAL_INSTRUCTION_SHA256: ${{ github.event.inputs.approval_instruction_sha256 || '' }}
-          APPROVAL_BASE_SHA: ${{ github.event.inputs.approval_base_sha || '' }}
           APPROVAL_QUEUE_PATH: ${{ env.AUTONOMOUS_LOOP_TASK_QUEUE || '/tmp/autonomous-loop-policy-runtime-queue.json' }}
-          WORKFLOW_BASE_SHA: ${{ github.sha }}
+          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
+          RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
+          RSI_LOCAL_MODEL_PROTOCOL: ollama
+          RSI_LOCAL_MODEL_TIMEOUT: "120"
+          GITHUB_WORKSPACE: ${{ github.workspace }}
+          OPENCODE_LOCAL_INFERENCE_VERIFIED: ${{ steps.opencode_smoke.outcome == 'success' && 'true' || 'false' }}
         run: |
           set -euo pipefail
-          python -m scripts.distributed_loop_execution_approval \
+          if [ "${OPENCODE_LOCAL_INFERENCE_VERIFIED}" != "true" ]; then
+            echo "::error::OpenCode local inference is not verified; task admission denied."
+            exit 1
+          fi
+          PYTHONPATH=. python -m scripts.opencode_task_admission \
             --queue "$APPROVAL_QUEUE_PATH" \
-            --decision "$APPROVAL_DECISION" \
-            --task-id "$APPROVAL_TASK_ID" \
-            --allowed-paths-sha256 "$APPROVAL_ALLOWED_PATHS_SHA256" \
-            --instruction-sha256 "$APPROVAL_INSTRUCTION_SHA256" \
-            --base-sha "$APPROVAL_BASE_SHA" \
-            --workflow-sha "$WORKFLOW_BASE_SHA"
+            --output /tmp/opencode-task-admission.json
+          cat /tmp/opencode-task-admission.json >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run one bounded autonomous task
         id: run_task
