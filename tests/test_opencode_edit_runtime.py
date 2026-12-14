@@ -128,7 +128,7 @@ def test_review_gap_runtime_uses_opencode_candidate_then_safe_append_only_apply(
     target.parent.mkdir(parents=True)
     original = "def test_existing():\n    assert True\n"
     candidate = original + "\n\ndef test_empty_boundary():\n    assert not ''.strip()\n"
-    expected_applied = original + "def test_empty_boundary():\n    assert not ''.strip()\n"
+    expected_applied = original + "\ndef test_empty_boundary():\n    assert not ''.strip()\n"
     target.write_text(original, encoding="utf-8")
     monkeypatch.setattr(worker, "ROOT", tmp_path)
     monkeypatch.setattr(worker, "_is_shared_policy_autonomous", lambda _path: True)
@@ -162,3 +162,50 @@ def test_review_gap_runtime_uses_opencode_candidate_then_safe_append_only_apply(
     assert "OpenCode authored" in result.summary
     assert target.read_text(encoding="utf-8") == expected_applied
     assert state.touched == [path]
+
+
+
+def test_runtime_restores_partial_edit_when_opencode_raises(monkeypatch, tmp_path):
+    import core.line_development_runtime as runtime
+    import scripts.line_development_worker_v2 as worker
+    from core.multi_agent import AgentRole, AgentTask
+
+    path = "tests/test_sample.py"
+    target = tmp_path / path
+    target.parent.mkdir(parents=True)
+    original = "def test_existing():\\n    assert True\\n"
+    target.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(worker, "ROOT", tmp_path)
+    monkeypatch.setattr(worker, "_is_shared_policy_autonomous", lambda _path: True)
+    restore_calls = []
+
+    def restore(paths):
+        restore_calls.append(list(paths))
+        target.write_text(original, encoding="utf-8")
+
+    monkeypatch.setattr(worker, "restore", restore)
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", '["tests/test_sample.py"]')
+
+    class FailingEditor:
+        protocol = "opencode-ollama"
+
+        def edit_file_candidate(self, *, path, instruction, failure_context=""):
+            target.write_text("partial unsafe edit\\n", encoding="utf-8")
+            raise RuntimeError("simulated OpenCode failure")
+
+    state = runtime.DevelopmentState(
+        client=FailingEditor(),
+        instruction="Add one bounded regression test.",
+        autonomous_task_id="review-coverage-gap-0123456789",
+    )
+    state.chosen = path
+    result = runtime.DevelopmentExecutor(state).execute(
+        AgentTask("implementer", AgentRole.IMPLEMENTER, "Add the regression test.")
+    )
+
+    assert result.success is False
+    assert "rollback=verified" in result.summary
+    assert restore_calls == [[path]]
+    assert target.read_text(encoding="utf-8") == original
+    assert state.touched in (None, [])
