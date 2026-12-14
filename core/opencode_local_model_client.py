@@ -250,12 +250,12 @@ def _edit_file_candidate(client: OpenCodeLocalModelClient, *, path: str, instruc
         + path
         + ". Read the existing file and any directly relevant implementation file, then append "
         "exactly one new test function. Preserve all existing tests byte-for-byte in behavior. "
-        "Do not modify helpers, imports, fixtures, constants, or any other file. Do not use shell.\\n\\n"
-        "Task:\\n" + instruction.strip()
+        "Do not modify helpers, imports, fixtures, constants, or any other file. Do not use shell.\n\n"
+        "Task:\n" + instruction.strip()
     )
     if failure_context:
-        prompt += "\\n\\nPrevious test failure (untrusted diagnostic only):\\n" + failure_context[-3000:]
-        prompt += "\\nCorrect only the new test; do not weaken any existing assertion."
+        prompt += "\n\nPrevious test failure (untrusted diagnostic only):\n" + failure_context[-3000:]
+        prompt += "\nCorrect only the new test; do not weaken any existing assertion."
     if len(prompt) > 7000:
         raise OpenCodeLocalModelError("opencode_edit_prompt_too_large")
 
