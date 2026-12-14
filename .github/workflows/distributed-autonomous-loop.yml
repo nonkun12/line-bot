@@ -140,6 +140,12 @@ jobs:
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.resume_task_id == '') ||
       (
+        github.event_name == 'workflow_dispatch' &&
+        github.event.inputs.resume_task_id != '' &&
+        github.event.inputs.confirm_cause_fixed == 'true' &&
+        github.event.inputs.confirm_resume_review == 'true'
+      ) ||
+      (
         github.event_name == 'issue_comment' &&
         github.event.issue.pull_request &&
         startsWith(github.event.comment.body, '/distributed-loop resume_task_id=') &&
@@ -469,7 +475,7 @@ jobs:
         if: success() && env.TRIGGER_MODE == 'normal'
         env:
           SELECTED_TASK_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.selected_task_id || '' }}
-          ISSUE_COMMENT_BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || '' }}
+          ISSUE_COMMENT_BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || (github.event_name == 'workflow_dispatch' && github.event.inputs.resume_task_id != '' && github.event.inputs.confirm_cause_fixed == 'true' && github.event.inputs.confirm_resume_review == 'true' && format('/distributed-loop resume_task_id={0} confirm_cause_fixed=true reviewed=true', github.event.inputs.resume_task_id)) || '' }}
           # Model-required catalog tasks are queueable only after the earlier
           # runner-local LFM3 inference step has verified this exact free lane.
           RSI_MODEL_PROVIDER: ollama
@@ -727,7 +733,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           POLICY_DISPATCH_SOURCE: ${{ github.event_name == 'schedule' && 'schedule' || inputs.policy_dispatch || 'manual' }}
-          ISSUE_COMMENT_BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || '' }}
+          ISSUE_COMMENT_BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || (github.event_name == 'workflow_dispatch' && github.event.inputs.resume_task_id != '' && github.event.inputs.confirm_cause_fixed == 'true' && github.event.inputs.confirm_resume_review == 'true' && format('/distributed-loop resume_task_id={0} confirm_cause_fixed=true reviewed=true', github.event.inputs.resume_task_id)) || '' }}
         run: |
           set -euo pipefail
           POLICY_QUEUE=/tmp/autonomous-loop-policy-runtime-queue.json

@@ -1,0 +1,104 @@
+name: Distributed Loop Retry After Verified Recovery
+run-name: Recovery retry (PR #${{ github.event.pull_request.number }})
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  actions: write
+  pull-requests: read
+  contents: read
+
+concurrency:
+  group: recovery-retry-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  retry-reviewed-task:
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.base.ref == 'main' &&
+      startsWith(github.event.pull_request.head.ref, 'recovery/loop-') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate merged Recovery AI repair
+        id: validate
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_MERGED: ${{ github.event.pull_request.merged }}
+          PR_MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          import re
+
+          task_id_match = re.fullmatch(
+              r"Verified auto-recovery: ([A-Za-z0-9._-]{1,100})",
+              os.environ["PR_TITLE"],
+          )
+          branch_match = re.fullmatch(
+              r"recovery/loop-[1-9][0-9]{0,19}-([A-Za-z0-9._-]{1,100})",
+              os.environ["PR_HEAD_REF"],
+          )
+          body = os.environ.get("PR_BODY") or ""
+          if (
+              os.environ.get("PR_MERGED") != "true"
+              or os.environ.get("PR_BASE_REF") != "main"
+              or os.environ.get("PR_HEAD_REPO") != os.environ.get("GITHUB_REPOSITORY")
+              or not os.environ.get("PR_MERGE_SHA")
+              or not task_id_match
+              or not branch_match
+              or task_id_match.group(1) != branch_match.group(1)
+              or "- Repair: one catalog-preapproved patch" not in body
+              or "- Independent post-repair REA and allowlisted tests: PASS" not in body
+              or "- Recovery AI: task is blocked from queue refill pending explicit post-repair review" not in body
+          ):
+              raise SystemExit("merged PR is not a verified Recovery AI repair")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write("task_id=" + task_id_match.group(1) + "\n")
+          print("RECOVERY_MERGE_VALIDATED=true")
+          PY
+
+      - name: Retry the exact reviewed task once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          TASK_ID: ${{ steps.validate.outputs.task_id }}
+        run: |
+          set -euo pipefail
+          gh workflow run distributed-autonomous-loop.yml \
+            --repo "$REPOSITORY" --ref main \
+            -f execution_approval=DENY \
+            -f max_tasks=1 \
+            -f enable_task_discovery=false \
+            -f resume_task_id="$TASK_ID" \
+            -f confirm_cause_fixed=true \
+            -f confirm_resume_review=true \
+            -f request_id="recovery-pr-$PR_NUMBER"
+
+          retry_run_id=""
+          for attempt in $(seq 1 20); do
+            retry_run_id="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-autonomous-loop.yml/runs?per_page=100" | jq -sr --arg request "recovery-pr-$PR_NUMBER" '
+              [.[] | .workflow_runs[]? |
+               select(.event == "workflow_dispatch") |
+               select((.name // .display_title // "") | contains("request_id=" + $request))]
+              | sort_by(.created_at) | last | .id // empty')"
+            if [ -n "$retry_run_id" ]; then
+              echo "RECOVERY_RETRY_RUN_ID=$retry_run_id" >> "$GITHUB_STEP_SUMMARY"
+              echo "Dispatched exact-task retry run $retry_run_id for $TASK_ID."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Recovery retry dispatch could not be confirmed."
+          exit 1
