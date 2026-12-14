@@ -77,4 +77,5 @@ def test_workflow_uses_opencode_admission_instead_of_manual_task_approval():
     runner = workflow.index("- name: Run one bounded autonomous task")
     segment = workflow[gate:runner]
     assert "opencode_task_admission" in segment
-    assert "APPROVAL_DECISION" not in segment\n    assert "APPROVAL_TASK_ID" not in segment
+    assert "APPROVAL_DECISION" not in segment
+    assert "APPROVAL_TASK_ID" not in segment
