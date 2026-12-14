@@ -200,6 +200,7 @@ class LocalModelClient:
         if model == "qwen2.5vl:7b" and (
             platform.system() != "Darwin"
             or os.environ.get("GITHUB_ACTIONS", "").strip().lower() == "true"
+            or os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower() != "mac-local"
         ):
             raise LocalModelError("qwen25vl_requires_mac_local_host")
         if (
