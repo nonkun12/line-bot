@@ -112,7 +112,7 @@ jobs:
               sections.append(f"[{label} signed advisory]\n{render_context(outputs)}")
               print(f"{label}_ADVISORY=VERIFIED")
           Path("artifacts/mini-loop/device-context.txt").write_text(
-              "\\n\\n".join(sections), encoding="utf-8"
+              "\n\n".join(sections), encoding="utf-8"
           )
           PY
 
