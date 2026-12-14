@@ -158,6 +158,7 @@ def classify_final_outcome(
     requested_tasks: int | None = None,
     queue_completed: int | None = None,
     queue_total: int | None = None,
+    execution_approval_blocked: bool = False,
 ) -> tuple[str, str]:
     """Fail closed when task evidence, requested work, or a post-run gate is missing."""
     successful = {"PASS", "NO_CHANGE"}
@@ -210,6 +211,11 @@ def classify_final_outcome(
         if failed_gates:
             return "BLOCKED", "held_queue_post_run_gate_failed:" + ",".join(failed_gates)
         return "BLOCKED", "all_pending_tasks_held"
+
+    # A failed task-bound approval gate runs before the task runner. It is a
+    # verified no-execution BLOCKED outcome, not missing task-result evidence.
+    if execution_approval_blocked and not task_statuses:
+        return "BLOCKED", "execution_approval_blocked"
 
     if not task_statuses:
         return "BLOCKED", "missing_task_evidence"
