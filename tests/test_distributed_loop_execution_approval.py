@@ -68,3 +68,19 @@ def test_allowed_path_hash_uses_sorted_canonical_json():
     assert canonical_allowed_paths_sha256(["tests/z.py", "tests/a.py"]) == (
         canonical_allowed_paths_sha256(["tests/a.py", "tests/z.py"])
     )
+
+
+def test_distributed_workflow_verifies_manual_approval_before_task_runner():
+    from pathlib import Path
+
+    workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    approval = workflow.index("- name: Verify exact task-bound execution approval")
+    runner = workflow.index("- name: Run one bounded autonomous task")
+    gate = workflow[approval:runner]
+    assert approval < runner
+    assert "github.event.inputs.execution_approval || 'DENY'" in gate
+    assert "approval_task_id" in gate
+    assert "approval_allowed_paths_sha256" in gate
+    assert "approval_instruction_sha256" in gate
+    assert "approval_base_sha" in gate
+    assert "scripts.distributed_loop_execution_approval" in gate
