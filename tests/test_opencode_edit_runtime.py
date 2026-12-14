@@ -151,6 +151,7 @@ def test_review_gap_runtime_uses_opencode_candidate_then_safe_append_only_apply(
         autonomous_task_id="review-coverage-gap-0123456789",
     )
     state.chosen = path
+    assert runtime._is_review_coverage_gap_task(state, state.autonomous_task_id)
     executor = runtime.DevelopmentExecutor(state)
     result = executor.execute(
         AgentTask("implementer", AgentRole.IMPLEMENTER, "Add the regression test.")
