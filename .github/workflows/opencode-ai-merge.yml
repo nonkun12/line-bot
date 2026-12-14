@@ -1,0 +1,184 @@
+name: OpenCode AI Merge Decision
+
+on:
+  workflow_run:
+    workflows:
+      - REA Independent Verification
+    types: [completed]
+
+permissions:
+  actions: read
+  checks: read
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: opencode-ai-merge-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  opencode-merge:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.pull_requests[0] != null &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED || 'false' }}
+      RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
+      RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
+      RSI_LOCAL_MODEL_PROTOCOL: ollama
+      RSI_LOCAL_MODEL_TIMEOUT: "120"
+      GITHUB_WORKSPACE: ${{ github.workspace }}
+    steps:
+      - name: Checkout trusted default-branch policy
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Validate free-only guard and exact pull request head
+        id: pr
+        env:
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          EXPECTED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$FREE_ONLY_BILLING_GUARD_CONFIRMED" != "true" ]; then
+            echo "::error::Free-only billing guard is not confirmed; AI merge is disabled."
+            exit 1
+          fi
+          pr_json="$(gh pr view "$PR_NUMBER" --json number,isDraft,baseRefName,headRefOid,headRepository,author)"
+          echo "$pr_json" > /tmp/opencode-pr.json
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          pr = json.loads(Path("/tmp/opencode-pr.json").read_text(encoding="utf-8"))
+          expected = os.environ["EXPECTED_HEAD_SHA"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          head_repo = (pr.get("headRepository") or {}).get("nameWithOwner")
+          if pr.get("isDraft") is not False:
+              raise SystemExit("AI_MERGE=BLOCKED reason=draft_or_invalid_pr")
+          if pr.get("baseRefName") != "main":
+              raise SystemExit("AI_MERGE=BLOCKED reason=base_not_main")
+          if pr.get("headRefOid") != expected:
+              raise SystemExit("AI_MERGE=BLOCKED reason=workflow_head_mismatch")
+          if head_repo != repo:
+              raise SystemExit("AI_MERGE=BLOCKED reason=fork_head_not_allowed")
+          print("AI_MERGE_PR=VALID")
+          PY
+          echo "number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$EXPECTED_HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for required independent checks
+        env:
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          ready=false
+          for attempt in $(seq 1 30); do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$HEAD_SHA&per_page=100" > /tmp/opencode-workflow-runs.json
+            set +e
+            python - <<'PY'
+          import json
+          from pathlib import Path
+          required = {"Pytest", "AI Code Review", "Python syntax scan", "REA Independent Verification"}
+          doc = json.loads(Path("/tmp/opencode-workflow-runs.json").read_text(encoding="utf-8"))
+          runs = [r for r in doc.get("workflow_runs", []) if r.get("head_sha") == __import__("os").environ["HEAD_SHA"]]
+          latest = {}
+          for run in runs:
+              name = run.get("name")
+              if name in required and (name not in latest or run.get("created_at", "") > latest[name].get("created_at", "")):
+                  latest[name] = run
+          missing = sorted(required - set(latest))
+          if missing:
+              print("CHECKS_PENDING missing=" + ",".join(missing))
+              raise SystemExit(2)
+          failed = sorted(name for name, run in latest.items() if run.get("status") == "completed" and run.get("conclusion") != "success")
+          if failed:
+              print("CHECKS_FAILED=" + ",".join(failed))
+              raise SystemExit(1)
+          pending = sorted(name for name, run in latest.items() if run.get("status") != "completed")
+          if pending:
+              print("CHECKS_PENDING running=" + ",".join(pending))
+              raise SystemExit(2)
+          print("CHECKS_ALL_REQUIRED_SUCCESS")
+          PY
+            rc=$?
+            set -e
+            if [ "$rc" -eq 0 ]; then ready=true; break; fi
+            if [ "$rc" -eq 1 ]; then exit 1; fi
+            sleep 20
+          done
+          if [ "$ready" != "true" ]; then
+            echo "::error::Required CI/REA checks did not all complete successfully."
+            exit 1
+          fi
+
+      - name: Collect exact PR files and diff
+        env:
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" | jq 'add' > /tmp/opencode-pr-files.json
+          gh pr diff "$PR_NUMBER" > /tmp/opencode-pr.diff
+          test -s /tmp/opencode-pr-files.json
+          test -s /tmp/opencode-pr.diff
+
+      - name: Install runner-local Ollama and OpenCode
+        run: |
+          set -euo pipefail
+          curl -fsSL https://ollama.com/install.sh | sh
+          if command -v systemctl >/dev/null 2>&1; then
+            sudo systemctl stop ollama 2>/dev/null || true
+            sudo systemctl disable ollama 2>/dev/null || true
+          fi
+          mkdir -p "$HOME/.ollama/models"
+          export OLLAMA_HOST=127.0.0.1:11434
+          export OLLAMA_MODELS="$HOME/.ollama/models"
+          nohup ollama serve >/tmp/ollama-serve.log 2>&1 &
+          ready=false
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then ready=true; break; fi
+            sleep 2
+          done
+          if [ "$ready" != "true" ]; then cat /tmp/ollama-serve.log; exit 1; fi
+          ollama pull lfm3:1.7b-qad-q4_0
+          ollama show lfm3:1.7b-qad-q4_0 >/dev/null
+          opencode_prefix="$RUNNER_TEMP/opencode"
+          mkdir -p "$opencode_prefix"
+          npm install --global --prefix "$opencode_prefix" @opencode/cli@latest
+          echo "$opencode_prefix/bin" >> "$GITHUB_PATH"
+          export PATH="$opencode_prefix/bin:$PATH"
+          opencode --version
+          echo "OPENCODE_LOCAL_INFERENCE_VERIFIED=true" >> "$GITHUB_ENV"
+
+      - name: OpenCode makes final merge decision
+        env:
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. python -m scripts.opencode_merge_decision \
+            --workflow-runs /tmp/opencode-workflow-runs.json \
+            --files /tmp/opencode-pr-files.json \
+            --diff /tmp/opencode-pr.diff \
+            --output /tmp/opencode-merge-decision.json
+          cat /tmp/opencode-merge-decision.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Merge only after OpenCode approval
+        env:
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          EXPECTED_HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          test "$(jq -r '.decision' /tmp/opencode-merge-decision.json)" = "APPROVE_MERGE"
+          current_head="$(gh pr view "$PR_NUMBER" --json headRefOid --jq .headRefOid)"
+          if [ "$current_head" != "$EXPECTED_HEAD_SHA" ]; then
+            echo "::error::PR head changed after OpenCode review; refusing merge."
+            exit 1
+          fi
+          gh pr merge "$PR_NUMBER" --squash --delete-branch
+          echo "OPENCODE_AI_MERGE=MERGED pr=$PR_NUMBER head=$EXPECTED_HEAD_SHA" >> "$GITHUB_STEP_SUMMARY"
