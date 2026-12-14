@@ -1,19 +1,108 @@
 #!/usr/bin/env python3
 """Manual one-task Mini LOOP: generate and statically validate one test; never execute it."""
 from __future__ import annotations
-import ast, hashlib, json, os, time, urllib.request
+import ast, hashlib, json, os, shutil, subprocess, tempfile, time, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MODEL = "lfm3:1.7b-qad-q4_0"
+DEFAULT_MODEL = "lfm3:1.7b-qad-q4_0"
+
+def selected_model() -> str:
+    """Return the configured local Ollama model, preserving the free default."""
+    configured = os.environ.get("MINI_LOOP_MODEL", "").strip()
+    return configured or DEFAULT_MODEL
 TARGET = "tests/test_free_deterministic_loop.py"
 SOURCE = "scripts/free_deterministic_loop.py"
 MAX_GENERATED_CHARS = 1200
-MAX_SECONDS = 180
+MAX_SECONDS = 240
 STATE_SCHEMA = "mini-loop-persistent-state-v1"
 MAX_STATE_BYTES = 16_384
 MAX_HISTORY = 10
+
+SANDBOX_IMAGE = "mini-loop-pytest-sandbox:py313-v1"
+SANDBOX_DOCKERFILE = """FROM python:3.13-slim
+RUN python -m pip install --no-cache-dir --disable-pip-version-check pytest==8.3.5
+WORKDIR /workspace
+USER 65534:65534
+"""
+SANDBOX_BUILD_TIMEOUT_SECONDS = 180
+SANDBOX_RUN_TIMEOUT_SECONDS = 90
+
+
+def run_in_docker_sandbox(source_code: str, candidate_test: str) -> dict:
+    """Execute the candidate in a disposable, networkless, resource-limited container."""
+    docker = shutil.which("docker")
+    if not docker:
+        return {"status": "BLOCKED", "failure_reason": "docker_unavailable",
+                "returncode": None, "output_tail": ""}
+    with tempfile.TemporaryDirectory(prefix="mini-loop-sandbox-") as temporary:
+        root = Path(temporary)
+        root.chmod(0o755)
+        build_context = root / "build"
+        workspace = root / "workspace"
+        build_context.mkdir()
+        build_context.chmod(0o755)
+        (build_context / "Dockerfile").write_text(SANDBOX_DOCKERFILE, encoding="utf-8")
+        (workspace / "scripts").mkdir(parents=True)
+        (workspace / "tests").mkdir(parents=True)
+        workspace.chmod(0o755)
+        (workspace / SOURCE).write_text(source_code, encoding="utf-8")
+        (workspace / TARGET).write_text(candidate_test, encoding="utf-8")
+        build_command = [docker, "build", "--tag", SANDBOX_IMAGE, str(build_context)]
+        try:
+            build = subprocess.run(
+                build_command, text=True, capture_output=True,
+                timeout=SANDBOX_BUILD_TIMEOUT_SECONDS, check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return {"status": "BLOCKED", "failure_reason": "sandbox_image_build_timeout",
+                    "returncode": None, "output_tail": ""}
+        if build.returncode != 0:
+            return {"status": "BLOCKED", "failure_reason": "sandbox_image_build_failed",
+                    "returncode": build.returncode,
+                    "output_tail": (build.stdout + "\n" + build.stderr)[-2000:]}
+        mount = f"type=bind,source={workspace},target=/workspace,readonly"
+        command = [
+            docker, "run", "--rm",
+            "--network", "none",
+            "--read-only",
+            "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges:true",
+            "--pids-limit", "64",
+            "--memory", "256m",
+            "--memory-swap", "256m",
+            "--cpus", "1",
+            "--user", "65534:65534",
+            "--mount", mount,
+            "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777",
+            "--env", "HOME=/tmp",
+            "--env", "TMPDIR=/tmp",
+            "--env", "PYTHONDONTWRITEBYTECODE=1",
+            "--env", "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1",
+            "--workdir", "/workspace",
+            SANDBOX_IMAGE,
+            "python", "-m", "pytest", "-q", "--tb=short",
+            "-p", "no:cacheprovider", TARGET,
+        ]
+        try:
+            result = subprocess.run(
+                command, text=True, capture_output=True,
+                timeout=SANDBOX_RUN_TIMEOUT_SECONDS, check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            output = (exc.stdout or "") + "\n" + (exc.stderr or "")
+            return {"status": "FAIL", "failure_reason": "sandbox_execution_timeout",
+                    "returncode": None, "output_tail": output[-3000:]}
+        passed = result.returncode == 0
+        return {
+            "status": "PASS" if passed else "FAIL",
+            "failure_reason": None if passed else "sandbox_pytest_failed",
+            "returncode": result.returncode,
+            "output_tail": (result.stdout + "\n" + result.stderr)[-3000:],
+        }
+
+
 
 def load_state(path: Path) -> dict:
     empty = {"schema": STATE_SCHEMA, "cycle": 0, "history": []}
@@ -53,32 +142,108 @@ def save_state(path: Path, state: dict) -> None:
 class MiniLoopError(RuntimeError):
     pass
 
-def generate_test(task: str, source: str, existing_tests: str, prior_history: list | None = None) -> str:
-    history = json.dumps((prior_history or [])[-MAX_HISTORY:], ensure_ascii=False)[:3000]
-    prompt = """Write exactly ONE new pytest test function for this task.
-Return Python source only. No markdown fences, imports, decorators, helper functions,
-classes, or module-level statements. Function name must start with test_.
-Use only names already present in the existing test file.
-This output will be inspected and statically validated only; it will NOT be executed.
-Keep it deterministic and under 1200 characters.
-TASK:
-""" + task + "\nPREVIOUS CYCLE RESULTS (avoid repeating completed candidates):\n" + history + "\nIMPLEMENTATION (read-only):\n" + source[:9000] + "\nEXISTING TEST FILE:\n" + existing_tests[:9000]
-    payload = json.dumps({"model": MODEL, "prompt": prompt, "stream": False,
-                          "options": {"temperature": 0, "num_predict": 500}}).encode()
-    request = urllib.request.Request(os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/") + "/api/generate",
-        data=payload, headers={"Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(request, timeout=MAX_SECONDS) as response:
-        result = json.loads(response.read().decode("utf-8"))
-    generated = result.get("response", "")
-    if not isinstance(generated, str):
-        raise MiniLoopError("model_response_invalid")
-    return generated.strip()
+def generate_test(task: str, source: str, existing_tests: str, prior_history: list | None = None,
+                  response_metadata: dict | None = None) -> str:
+    history = json.dumps((prior_history or [])[-MAX_HISTORY:], ensure_ascii=False)[:1200]
+    base = (
+        "Write exactly ONE pytest test function. Return Python source only; no fences/imports/helpers. "
+        "Use one new unique test name starting with test_; never reuse an existing name. "
+        "Include one meaningful assertion (never assert True). Stay under 500 characters. "
+        "Use only a plain test function and simple expressions/assertions. Do not use with, try, "
+        "for, while, lambda, nested functions, async, classes, imports, global, or nonlocal. "
+        "Static inspection only; this code will NOT execute.\nTASK: " + task
+    )
+    # Keep the prompt compact and constrain the response shape. LFM3 can
+    # consume its entire token budget without emitting message.content when
+    # asked for free-form Python; JSON-schema output bounds the response.
+    prompts = [
+        base + "\nHISTORY: " + history + "\nIMPLEMENTATION: " + source[:1800] +
+        "\nEXISTING TESTS: " + existing_tests[:1800],
+        base + "\nReturn the smallest meaningful boundary test as JSON only."
+    ]
+    output_schema = {
+        "type": "object",
+        "properties": {"test_source": {"type": "string"}},
+        "required": ["test_source"],
+        "additionalProperties": False,
+    }
+    metadata = response_metadata if response_metadata is not None else {}
+    attempts = []
+    host = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
+    for attempt, prompt in enumerate(prompts, start=1):
+        # The compact retry gets a larger output budget: observed LFM3 runs
+        # exhausted 512 tokens without emitting message.content.
+        num_predict = 512 if attempt == 1 else 1024
+        payload = json.dumps({"model": selected_model(), "messages": [{"role": "user", "content": prompt}],
+                              "stream": False, "think": False, "format": output_schema,
+                              "options": {"temperature": 0, "num_predict": num_predict}}).encode()
+        request = urllib.request.Request(host + "/api/chat", data=payload,
+            headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(request, timeout=MAX_SECONDS) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        if not isinstance(result, dict) or not isinstance(result.get("message"), dict):
+            raise MiniLoopError("model_response_invalid")
+        message = result["message"]
+        done_reason = result.get("done_reason")
+        generated = message.get("content", "")
+        # Ollama may omit thinking or return it as null; neither invalidates content.
+        thinking = message.get("thinking") or ""
+        if not isinstance(generated, str) or not isinstance(thinking, str):
+            raise MiniLoopError("model_response_invalid")
+        if generated.strip() and done_reason != "length" and generated.lstrip().startswith("{"):
+            try:
+                structured = json.loads(generated)
+                generated = structured["test_source"]
+                if not isinstance(generated, str):
+                    raise TypeError
+            except (json.JSONDecodeError, KeyError, TypeError):
+                raise MiniLoopError("model_response_format_invalid") from None
+        attempts.append({
+            "attempt": attempt,
+            "endpoint": "api_chat",
+            "response_present": isinstance(message.get("content"), str),
+            "response_chars": len(generated),
+            "thinking_chars": len(thinking),
+            "done_reason": done_reason,
+            "done": result.get("done"),
+            "eval_count": result.get("eval_count"),
+            "prompt_eval_count": result.get("prompt_eval_count"),
+            "total_duration": result.get("total_duration"),
+            "load_duration": result.get("load_duration"),
+            "response_keys": sorted(str(key) for key in result.keys())[:30],
+            "message_keys": sorted(str(key) for key in message.keys())[:20],
+        })
+        # Ollama can return partial content with done_reason=length. Never
+        # pass a truncated response to static validation; use the bounded retry.
+        if done_reason == "length":
+            continue
+        if generated.strip():
+            metadata.update({"attempts": attempts, "attempt_count": attempt,
+                             "final_response_chars": len(generated.strip()),
+                             "failure_reason": None})
+            return generated.strip()
+    truncated = any(item["done_reason"] == "length" for item in attempts)
+    failure = "model_response_truncated" if truncated else "model_response_empty"
+    metadata.update({"attempts": attempts, "attempt_count": len(attempts),
+                     "final_response_chars": 0, "failure_reason": failure})
+    raise MiniLoopError(failure)
 
 def validate_append(original: str, generated: str) -> str:
     if not generated or len(generated) > MAX_GENERATED_CHARS:
         raise MiniLoopError("generated_size_invalid")
-    if chr(96) * 3 in generated or generated.strip() != generated:
+    if generated.strip() != generated:
         raise MiniLoopError("markdown_or_whitespace_rejected")
+    fence = chr(96) * 3
+    if generated.startswith(fence):
+        lines = generated.splitlines()
+        if (len(lines) < 3 or lines[0] not in (fence, fence + "python")
+                or lines[-1] != fence or fence in "\n".join(lines[1:-1])):
+            raise MiniLoopError("markdown_or_whitespace_rejected")
+        generated = "\n".join(lines[1:-1]).strip()
+    elif fence in generated:
+        raise MiniLoopError("markdown_or_whitespace_rejected")
+    if not generated or len(generated) > MAX_GENERATED_CHARS:
+        raise MiniLoopError("generated_size_invalid")
     try:
         before, addition = ast.parse(original), ast.parse(generated)
     except SyntaxError:
@@ -86,14 +251,21 @@ def validate_append(original: str, generated: str) -> str:
     if len(addition.body) != 1 or not isinstance(addition.body[0], ast.FunctionDef):
         raise MiniLoopError("exactly_one_function_required")
     function = addition.body[0]
+    assertions = [node for node in ast.walk(function) if isinstance(node, ast.Assert)]
+    if not assertions:
+        raise MiniLoopError("test_assertion_required")
+    if any(isinstance(node.test, ast.Constant) and node.test.value is True
+           for node in assertions):
+        raise MiniLoopError("vacuous_assertion_rejected")
     if not function.name.startswith("test_") or function.decorator_list:
         raise MiniLoopError("test_function_shape_invalid")
     if function.args.args or function.args.posonlyargs or function.args.kwonlyargs:
         raise MiniLoopError("test_arguments_not_allowed")
     forbidden = (ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal, ast.ClassDef,
                  ast.AsyncFunctionDef, ast.Lambda, ast.With, ast.AsyncWith)
-    if any(isinstance(node, forbidden) for node in ast.walk(function)):
-        raise MiniLoopError("unsafe_ast_node")
+    unsafe_node = next((node for node in ast.walk(function) if isinstance(node, forbidden)), None)
+    if unsafe_node is not None:
+        raise MiniLoopError(f"unsafe_ast_node:{type(unsafe_node).__name__}")
     forbidden_calls = {"eval", "exec", "compile", "__import__", "open", "input"}
     for node in ast.walk(function):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in forbidden_calls:
@@ -113,9 +285,9 @@ def validate_append(original: str, generated: str) -> str:
 def run() -> int:
     started = time.monotonic()
     evidence = {"schema": "mini-loop-evidence-v2", "timestamp": datetime.now(timezone.utc).isoformat(),
-        "model": MODEL, "task": os.environ.get("MINI_LOOP_TASK", "").strip(), "target": TARGET,
+        "model": selected_model(), "task": os.environ.get("MINI_LOOP_TASK", "").strip(), "target": TARGET,
         "status": "BLOCKED", "generation": "not_started", "validation": "not_started",
-        "execution": "DISABLED_STATIC_ONLY", "repository_modified": False, "failure_reason": None}
+        "execution": "DISABLED_STATIC_ONLY", "repository_modified": False, "failure_reason": None, "pytest": None}
     code = 1
     state_path = Path(os.environ.get("MINI_LOOP_STATE", ".mini-loop-state/state.json"))
     state = load_state(state_path)
@@ -127,15 +299,61 @@ def run() -> int:
             raise MiniLoopError("task_missing_or_too_long")
         source = (ROOT / SOURCE).read_text(encoding="utf-8")
         original = (ROOT / TARGET).read_text(encoding="utf-8")
-        generated = generate_test(task, source, original, state["history"])
+        response_metadata = {}
+        evidence["generation_diagnostics"] = response_metadata
+        generated = generate_test(task, source, original, state["history"], response_metadata)
         evidence["generation"] = "passed"
-        candidate = validate_append(original, generated)
+        evidence["generated_chars"] = len(generated)
+        evidence["generated_sha256"] = hashlib.sha256(generated.encode("utf-8")).hexdigest()
+        try:
+            candidate = validate_append(original, generated)
+        except MiniLoopError as first_validation_error:
+            # A model may return helper functions or an otherwise recoverable
+            # shape error even when its response is syntactically valid. Give it
+            # exactly one constrained repair attempt; the same static validator
+            # remains authoritative and a second rejection stays BLOCKED.
+            retry_metadata = {}
+            retry_task = (
+                task + "\nPrevious draft rejected by validator: "
+                + str(first_validation_error)
+                + ". Regenerate ONLY ONE top-level pytest function named test_*. "
+                  "Do not include helper functions, classes, imports, markdown, "
+                  "or prose. Use only simple expressions and meaningful assertions."
+            )
+            generated = generate_test(
+                retry_task, source, original, state["history"], retry_metadata
+            )
+            evidence["generation_diagnostics"]["validation_retry"] = {
+                "trigger": str(first_validation_error),
+                "attempts": retry_metadata.get("attempts", []),
+                "attempt_count": retry_metadata.get("attempt_count"),
+                "response_chars": retry_metadata.get("final_response_chars"),
+            }
+            evidence["generated_chars"] = len(generated)
+            evidence["generated_sha256"] = hashlib.sha256(generated.encode("utf-8")).hexdigest()
+            candidate = validate_append(original, generated)
         evidence["validation"] = "passed"
         evidence["generated_test"] = generated
         evidence["candidate_sha256"] = hashlib.sha256(candidate.encode("utf-8")).hexdigest()
-        evidence["status"] = "VALIDATED_NOT_EXECUTED"
-        evidence["failure_reason"] = "generated_code_execution_disabled_pending_real_sandbox"
-        code = 0
+        execution_mode = os.environ.get("MINI_LOOP_EXECUTION_MODE", "disabled").strip().lower()
+        if execution_mode == "docker":
+            sandbox_result = run_in_docker_sandbox(source, candidate)
+            evidence["pytest"] = sandbox_result
+            evidence["execution"] = "DOCKER_SANDBOX"
+            if sandbox_result["status"] == "PASS":
+                evidence["status"] = "EXECUTED_PASS"
+                evidence["failure_reason"] = None
+                code = 0
+            else:
+                evidence["status"] = "BLOCKED" if sandbox_result["status"] == "BLOCKED" else "EXECUTED_FAIL"
+                evidence["failure_reason"] = sandbox_result["failure_reason"]
+                code = 1
+        elif execution_mode in ("", "disabled"):
+            evidence["status"] = "VALIDATED_NOT_EXECUTED"
+            evidence["failure_reason"] = "generated_code_execution_disabled"
+            code = 0
+        else:
+            raise MiniLoopError("execution_mode_unsupported")
     except Exception as exc:
         evidence["failure_reason"] = str(exc)[:180] if isinstance(exc, MiniLoopError) else type(exc).__name__
     finally:
