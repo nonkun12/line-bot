@@ -11,8 +11,9 @@ from scripts.opencode_merge_decision import (
 
 
 REQUIRED = ("Pytest", "AI Code Review", "Python syntax scan", "REA Independent Verification")
+HEAD_SHA = "a" * 40
 RUNS = [
-    {"name": name, "status": "completed", "conclusion": "success", "created_at": "2026-12-14T10:00:00Z"}
+    {"name": name, "head_sha": HEAD_SHA, "status": "completed", "conclusion": "success", "created_at": "2026-12-14T10:00:00Z"}
     for name in REQUIRED
 ]
 FILES = ["core/example.py"]
@@ -31,7 +32,7 @@ class FakeClient:
 
 
 def test_merge_requires_all_four_successful_workflows():
-    validate_merge_evidence(RUNS, FILES, DIFF)
+    validate_merge_evidence(RUNS, FILES, DIFF, HEAD_SHA)
 
 
 @pytest.mark.parametrize(
@@ -46,13 +47,14 @@ def test_merge_requires_all_four_successful_workflows():
 )
 def test_merge_hard_prerequisites_fail_closed(runs, files, diff, reason):
     with pytest.raises(MergeDecisionError, match=reason):
-        validate_merge_evidence(runs, files, diff)
+        validate_merge_evidence(runs, files, diff, HEAD_SHA)
 
 
 def test_opencode_approves_only_after_all_required_checks_pass():
     result = decide_merge(
         RUNS, FILES, DIFF,
         FakeClient('{"decision":"APPROVE_MERGE","reason_code":"checks_and_diff_verified"}'),
+        HEAD_SHA,
     )
     assert result == {
         "status": "APPROVED",
@@ -63,10 +65,10 @@ def test_opencode_approves_only_after_all_required_checks_pass():
 
 def test_opencode_rejection_blocks_merge():
     with pytest.raises(MergeDecisionError, match="opencode_rejected:regression"):
-        decide_merge(RUNS, FILES, DIFF, FakeClient('{"decision":"REJECT_MERGE","reason_code":"regression"}'))
+        decide_merge(RUNS, FILES, DIFF, FakeClient('{"decision":"REJECT_MERGE","reason_code":"regression"}'), HEAD_SHA)
 
 
 @pytest.mark.parametrize("content", ["APPROVE_MERGE", "{}", '{"decision":"APPROVE_MERGE","reason_code":"bad value"}'])
 def test_invalid_model_output_blocks_merge(content):
     with pytest.raises(MergeDecisionError):
-        decide_merge(RUNS, FILES, DIFF, FakeClient(content))
+        decide_merge(RUNS, FILES, DIFF, FakeClient(content), HEAD_SHA)
