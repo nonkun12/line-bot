@@ -140,6 +140,7 @@ def _local_failure_diagnostic(
         "content_too_large",
         "overwrite_blocked",
         "operation_rejected",
+        "filesystem_error",
         "invalid_command",
     }
     safe_reason = (
@@ -149,7 +150,7 @@ def _local_failure_diagnostic(
     )
     if _is_write_job(job) and safe_reason in {
         "vault_not_configured",
-        "operation_rejected",
+        "filesystem_error",
     }:
         return "vault_write_failed", safe_reason
     return "local_job_rejected", safe_reason
@@ -312,7 +313,9 @@ def run_bridge(
                 except Exception as exc:
                     execution_exception = True
                     diagnostic_category = (
-                        "vault_write_failed" if _is_write_job(job) else "local_job_failed"
+                        "vault_write_failed"
+                        if _is_write_job(job) and isinstance(exc, OSError)
+                        else "local_job_failed"
                     )
                     diagnostic_detail = type(exc).__name__
                     _emit_diagnostic(diagnostic_category, exception=diagnostic_detail)
