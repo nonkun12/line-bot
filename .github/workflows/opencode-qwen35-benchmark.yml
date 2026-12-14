@@ -53,10 +53,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL https://ollama.com/install.sh | sh
-          if command -v systemctl >/dev/null 2>&1; then sudo systemctl stop ollama 2>/dev/null || true; sudo systemctl disable ollama 2>/dev/null || true; fi
+          timeout 180 bash -o pipefail -c 'curl -fsSL --max-time 90 https://ollama.com/install.sh | sh'
+          echo "OLLAMA_INSTALLER=completed"
+          if command -v systemctl >/dev/null 2>&1; then timeout 15 sudo systemctl stop ollama 2>/dev/null || true; timeout 15 sudo systemctl disable ollama 2>/dev/null || true; fi
+          echo "OLLAMA_SYSTEM_SERVICE=stopped_or_absent"
           mkdir -p "$OLLAMA_MODELS"
           nohup ollama serve >/tmp/ollama-qwen35.log 2>&1 &
+          echo "OLLAMA_DAEMON=started"
           ready=false
           for attempt in $(seq 1 45); do if curl -fsS "http://$OLLAMA_HOST/api/tags" >/dev/null; then ready=true; break; fi; sleep 2; done
           if [ "$ready" != true ]; then cat /tmp/ollama-qwen35.log; exit 1; fi
