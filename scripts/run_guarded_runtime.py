@@ -196,6 +196,15 @@ def _verify_catalog_execution_approval(start_sha: str, instruction: str) -> dict
             issue = event_payload.get("issue") if isinstance(event_payload, dict) else None
             comment = event_payload.get("comment") if isinstance(event_payload, dict) else None
             comment_user = comment.get("user") if isinstance(comment, dict) else None
+            comment_body = comment.get("body") if isinstance(comment, dict) else None
+            approval_match = (
+                re.fullmatch(
+                    r"/distributed-loop execute_task_id=([a-z0-9][a-z0-9._-]{2,99}) confirm_execution=true reviewed=true",
+                    comment_body,
+                )
+                if isinstance(comment_body, str)
+                else None
+            )
             actor_valid = (
                 actor == "nonkun12"
                 and isinstance(repository, dict)
@@ -205,8 +214,9 @@ def _verify_catalog_execution_approval(start_sha: str, instruction: str) -> dict
                 and isinstance(comment, dict)
                 and isinstance(comment_user, dict)
                 and comment_user.get("login") == actor
-                and comment.get("body") == "/distributed-loop max_tasks=1"
                 and comment.get("author_association") == "OWNER"
+                and approval_match is not None
+                and approval_match.group(1) == task_id
             )
         except (OSError, UnicodeError, TypeError, ValueError):
             actor_valid = False
