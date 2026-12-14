@@ -228,7 +228,7 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
                      "final_response_chars": 0, "failure_reason": failure})
     raise MiniLoopError(failure)
 
-def validate_append(original: str, generated: str) -> str:
+def validate_append(original: str, generated: str, source: str | None = None) -> str:
     if not generated or len(generated) > MAX_GENERATED_CHARS:
         raise MiniLoopError("generated_size_invalid")
     if generated.strip() != generated:
@@ -261,6 +261,29 @@ def validate_append(original: str, generated: str) -> str:
     assertions = [node for node in ast.walk(function) if isinstance(node, ast.Assert)]
     if not assertions:
         raise MiniLoopError("test_assertion_required")
+    if source is not None:
+        try:
+            source_tree = ast.parse(source)
+        except SyntaxError:
+            raise MiniLoopError("target_source_syntax_invalid") from None
+        target_functions = {
+            node.name for node in source_tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and not node.name.startswith("_")
+        }
+        if not target_functions:
+            raise MiniLoopError("target_source_functions_missing")
+        asserted_target_call = any(
+            isinstance(node, ast.Call)
+            and (
+                (isinstance(node.func, ast.Name) and node.func.id in target_functions)
+                or (isinstance(node.func, ast.Attribute) and node.func.attr in target_functions)
+            )
+            for assertion in assertions
+            for node in ast.walk(assertion.test)
+        )
+        if not asserted_target_call:
+            raise MiniLoopError("target_behavior_assertion_required")
     if any(isinstance(node.test, ast.Constant) and node.test.value is True
            for node in assertions):
         raise MiniLoopError("vacuous_assertion_rejected")
@@ -347,7 +370,7 @@ def run() -> int:
         evidence["generated_chars"] = len(generated)
         evidence["generated_sha256"] = hashlib.sha256(generated.encode("utf-8")).hexdigest()
         try:
-            candidate = validate_append(original, generated)
+            candidate = validate_append(original, generated, source)
         except MiniLoopError as first_validation_error:
             # A model may return helper functions or an otherwise recoverable
             # shape error even when its response is syntactically valid. Give it
