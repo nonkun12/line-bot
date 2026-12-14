@@ -72,7 +72,7 @@ jobs:
           printf '%s\n' "$response"
           grep -q QWEN35_LOCAL_OK <<< "$response"
           started=$(date +%s)
-          curl --fail --silent --show-error --max-time 600 "http://$OLLAMA_HOST/api/chat" -H 'Content-Type: application/json' -d '{"model":"qwen3.5:9b","stream":false,"messages":[{"role":"user","content":"Reply with exactly QWEN35_API_OK and no other text."}],"options":{"temperature":0,"num_predict":48}}' > /tmp/qwen-api-response.json
+          curl --fail --silent --show-error --max-time 600 "http://$OLLAMA_HOST/api/chat" -H 'Content-Type: application/json' -d '{"model":"qwen3.5:9b","stream":false,"think":false,"messages":[{"role":"user","content":"Reply with exactly QWEN35_API_OK and no other text."}],"options":{"temperature":0,"num_predict":48}}' > /tmp/qwen-api-response.json
           api_seconds=$(( $(date +%s) - started ))
           python - <<'PY'
           import json
