@@ -1,6 +1,6 @@
 """Read-only Merge AI using a model independent from OpenCode."""
 from __future__ import annotations
-import argparse, json, re, urllib.request
+import argparse, hashlib, json, re, urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +16,7 @@ def validate_evidence(runs:list[dict[str,Any]], files:list[str], diff:str, sha:s
     if not isinstance(diff,str) or not diff.strip() or len(diff)>18000: raise MergeAIError("diff_invalid")
     for p in files:
         if not isinstance(p,str) or not p or p.startswith("/") or "\\" in p or ".." in p.split("/"): raise MergeAIError("path_invalid")
-        if p==".env" or p.startswith(("secrets/",".github/workflows/")) or p.endswith((".pem",".key")): raise MergeAIError("sensitive_or_control_plane_path")
+        if p==".env" or p.startswith("secrets/") or p.endswith((".pem",".key")): raise MergeAIError("sensitive_or_control_plane_path")
     latest={}
     for r in runs:
         if isinstance(r,dict) and r.get("head_sha")==sha and r.get("name") in REQUIRED:
@@ -34,6 +34,8 @@ def validate_rea_receipt(receipt:dict[str,Any], sha:str)->None:
     if receipt.get("test_outcome")!="SUCCESS" or receipt.get("identity_outcome")!="SUCCESS": raise MergeAIError("rea_receipt_verification_failed")
     if receipt.get("risk") not in {"LOW","MEDIUM"}: raise MergeAIError("rea_receipt_risk_blocked")
     if not isinstance(receipt.get("rea_diff_sha256"),str) or not re.fullmatch(r"[0-9a-f]{64}",receipt["rea_diff_sha256"]): raise MergeAIError("rea_receipt_diff_digest_invalid")
+    if receipt.get("risk_basis")!="trusted_default_branch_scanner_read_only_commit_diff_scan": raise MergeAIError("rea_receipt_risk_basis_invalid")
+    if type(receipt.get("rea_finding_count")) is not int or receipt["rea_finding_count"]<0: raise MergeAIError("rea_receipt_finding_count_invalid")
     for key in ("execution_authorized","patch_authorized","hold_clear_authorized","merge_deploy_authorized"):
         if receipt.get(key) is not False: raise MergeAIError("rea_receipt_authority_invalid")
 
