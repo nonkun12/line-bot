@@ -1,4 +1,4 @@
-from core.merge_approval_ai import evaluate_merge_approval_candidate
+from core.merge_approval_ai import evaluate_merge_approval_candidate, normalize_github_reviews
 
 SHA = "a" * 40
 
@@ -24,8 +24,8 @@ def checks(**overrides):
 
 def reviews(**overrides):
     return [
-        {"reviewer": "reviewer-a", "decision": "APPROVE", "head_sha": SHA, "independent": True},
-        {"reviewer": "reviewer-b", "decision": "APPROVE", "head_sha": SHA, "independent": True},
+        {"reviewer": "reviewer-a", "reviewer_id": 101, "decision": "APPROVE", "head_sha": SHA, "independent": True},
+        {"reviewer": "reviewer-b", "reviewer_id": 102, "decision": "APPROVE", "head_sha": SHA, "independent": True},
     ]
 
 
@@ -93,6 +93,7 @@ def test_requires_two_distinct_independent_reviewers_not_author():
     assert evaluate(reviewer_decisions=reviews()[:1])["reason_code"] == "independent_reviews_insufficient"
     duplicate = reviews()
     duplicate[1]["reviewer"] = "reviewer-a"
+    duplicate[1]["reviewer_id"] = 101
     assert evaluate(reviewer_decisions=duplicate)["reason_code"] == "review_decision_not_independent_sha_bound"
     author = reviews()
     author[0]["reviewer"] = "contributor"
@@ -106,6 +107,7 @@ def test_reviewer_identity_comparison_is_case_insensitive():
 
     duplicate_case_variant = reviews()
     duplicate_case_variant[1]["reviewer"] = "REVIEWER-A"
+    duplicate_case_variant[1]["reviewer_id"] = 101
     assert evaluate(reviewer_decisions=duplicate_case_variant)["reason_code"] == "review_decision_not_independent_sha_bound"
 
 
@@ -122,3 +124,42 @@ def test_rea_must_be_independent_and_bound_to_exact_head_without_authority():
     assert evaluate(rea_evidence=None)["reason_code"] == "rea_evidence_missing"
     assert evaluate(rea_evidence=rea(verified_sha="d" * 40))["reason_code"] == "rea_evidence_not_pass_for_exact_head"
     assert evaluate(rea_evidence=rea(merge_deploy_authorized=True))["reason_code"] == "rea_evidence_not_pass_for_exact_head"
+
+
+
+def test_normalizes_actual_github_review_payloads_and_rejects_stale_or_pending():
+    metadata = pr()
+    raw = [
+        {
+            "user": {"login": "Reviewer-A", "id": 101},
+            "state": "APPROVED", "commit_id": SHA,
+            "submitted_at": "2026-12-14T07:00:00Z",
+        },
+        {
+            "user": {"login": "reviewer-b", "id": 102},
+            "state": "APPROVED", "commit_id": SHA,
+            "submitted_at": "2026-12-14T07:01:00Z",
+        },
+        {
+            "user": {"login": "reviewer-c", "id": 103},
+            "state": "APPROVED", "commit_id": "b" * 40,
+            "submitted_at": "2026-12-14T07:02:00Z",
+        },
+        {
+            "user": {"login": "reviewer-d", "id": 104},
+            "state": "APPROVED", "commit_id": SHA,
+            "submitted_at": None,
+        },
+    ]
+    normalized = normalize_github_reviews(metadata, raw)
+    assert len(normalized) == 4
+    assert normalized[0]["decision"] == "APPROVE"
+    assert normalized[0]["reviewer_id"] == 101
+    assert normalized[2]["head_sha"] != SHA
+    assert normalized[3]["independent"] is False
+
+
+def test_github_review_normalizer_rejects_invalid_input():
+    assert normalize_github_reviews(None, []) == []
+    assert normalize_github_reviews(pr(head_sha="invalid"), []) == []
+    assert normalize_github_reviews(pr(), None) == []
