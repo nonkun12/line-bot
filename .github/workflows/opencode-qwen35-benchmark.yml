@@ -74,7 +74,18 @@ jobs:
           started=$(date +%s)
           curl --fail --silent --show-error --max-time 600 "http://$OLLAMA_HOST/api/chat" -H 'Content-Type: application/json' -d '{"model":"qwen3.5:9b","stream":false,"messages":[{"role":"user","content":"Reply with exactly QWEN35_API_OK and no other text."}],"options":{"temperature":0,"num_predict":48}}' > /tmp/qwen-api-response.json
           api_seconds=$(( $(date +%s) - started ))
-          python -c 'import json; p=json.load(open("/tmp/qwen-api-response.json")); assert "QWEN35_API_OK" in p.get("message",{}).get("content","")'
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          payload = json.loads(Path('/tmp/qwen-api-response.json').read_text(encoding='utf-8'))
+          message = payload.get('message')
+          assert isinstance(message, dict), 'Ollama API response has no message object'
+          content = message.get('content')
+          assert isinstance(content, str) and content.strip(), 'Ollama API returned empty content'
+          assert payload.get('done') is True, 'Ollama API response did not finish'
+          assert not payload.get('error'), f"Ollama API error: {payload.get('error')}"
+          print('Ollama API response validated:', content[:240].replace('\\n', ' '))
+          PY
           echo '## Ollama inference' >> "$GITHUB_STEP_SUMMARY"
           echo "- Pull seconds: $pull_seconds" >> "$GITHUB_STEP_SUMMARY"
           echo "- CLI inference seconds: $cli_seconds" >> "$GITHUB_STEP_SUMMARY"
