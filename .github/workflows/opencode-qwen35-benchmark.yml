@@ -114,7 +114,7 @@ jobs:
                   'prompt_eval_duration_ns': payload.get('prompt_eval_duration'),
                   'eval_count': payload.get('eval_count'),
                   'eval_duration_ns': payload.get('eval_duration'),
-              }) + '\n')
+              }) + chr(10))
           PY
             api_seconds=$(( $(date +%s) - started ))
             echo "- $model: pull=${pull_seconds}s, CLI=${cli_seconds}s, API wall=${api_seconds}s" | tee -a "$GITHUB_STEP_SUMMARY"
