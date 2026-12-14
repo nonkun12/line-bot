@@ -238,6 +238,14 @@ def test_generate_test_rejects_truncated_response_after_retry(monkeypatch):
     assert diagnostics["failure_reason"] == "model_response_truncated"
 
 
+def test_rejects_undefined_tmp_path_name_before_execution():
+    with pytest.raises(MiniLoopError, match="undefined_name:tmp_path"):
+        validate_append(
+            ORIGINAL,
+            "def test_undefined_fixture():\n    result = tmp_path / \"result.json\"\n    assert result.name == \"result.json\"",
+        )
+
+
 def test_rejects_with_statement_with_specific_ast_diagnostic():
     with pytest.raises(MiniLoopError, match="unsafe_ast_node:With"):
         validate_append(
