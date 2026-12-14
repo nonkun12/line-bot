@@ -1,5 +1,5 @@
 name: OpenCode Qwen 3.5 9B Hosted Runner Benchmark
-run-name: Qwen 3.5 9B benchmark (manual, local Ollama only)
+run-name: Qwen 3.5 9B and LFM3 same-runner comparison (manual, local Ollama only)
 
 on:
   workflow_dispatch:
@@ -18,11 +18,12 @@ concurrency:
 jobs:
   benchmark:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
       OLLAMA_HOST: 127.0.0.1:11434
       OLLAMA_MODELS: ${{ github.workspace }}/.ollama-models
-      MODEL: qwen3.5:9b
+      QWEN_MODEL: qwen3.5:9b
+      LFM_MODEL: lfm3:1.7b-qad-q4_0
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -39,11 +40,11 @@ jobs:
           free -h | tee -a "$GITHUB_STEP_SUMMARY"
           df -h "$GITHUB_WORKSPACE" | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
-      - name: Cache Qwen 3.5 9B weights
+      - name: Cache Qwen and LFM3 weights
         uses: actions/cache@v4
         with:
           path: ${{ env.OLLAMA_MODELS }}
-          key: ollama-qwen35-9b-q4km-${{ runner.os }}-v1
+          key: ollama-qwen35-9b-lfm3-17b-${{ runner.os }}-v1
       - name: Install and start runner-local Ollama
         shell: bash
         run: |
@@ -58,38 +59,82 @@ jobs:
           ready=false
           for attempt in $(seq 1 45); do if curl -fsS "http://$OLLAMA_HOST/api/tags" >/dev/null; then ready=true; break; fi; sleep 2; done
           if [ "$ready" != true ]; then cat /tmp/ollama-qwen35.log; exit 1; fi
-      - name: Pull and benchmark Qwen 3.5 9B
+      - name: Pull both models and run identical CLI and API probes
         shell: bash
         run: |
           set -euo pipefail
-          started=$(date +%s)
-          timeout 900 ollama pull "$MODEL"
-          pull_seconds=$(( $(date +%s) - started ))
-          ollama show "$MODEL" | tee /tmp/qwen-model-info.txt
-          started=$(date +%s)
-          response=$(timeout 600 ollama run "$MODEL" 'Reply with exactly QWEN35_LOCAL_OK and no other text.')
-          cli_seconds=$(( $(date +%s) - started ))
-          printf '%s\n' "$response"
-          grep -q QWEN35_LOCAL_OK <<< "$response"
-          started=$(date +%s)
-          curl --fail --silent --show-error --max-time 600 "http://$OLLAMA_HOST/api/chat" -H 'Content-Type: application/json' -d '{"model":"qwen3.5:9b","stream":false,"think":false,"messages":[{"role":"user","content":"Reply with exactly QWEN35_API_OK and no other text."}],"options":{"temperature":0,"num_predict":48}}' > /tmp/qwen-api-response.json
-          api_seconds=$(( $(date +%s) - started ))
-          python - <<'PY'
+          for model in "$QWEN_MODEL" "$LFM_MODEL"; do
+            safe_name=$(printf '%s' "$model" | tr ':/' '--')
+            started=$(date +%s)
+            timeout 900 ollama pull "$model"
+            pull_seconds=$(( $(date +%s) - started ))
+            ollama show "$model" > "/tmp/$safe_name-model-info.txt"
+            started=$(date +%s)
+            response=$(timeout 600 ollama run "$model" 'Reply with exactly BENCHMARK_OK and no other text.')
+            cli_seconds=$(( $(date +%s) - started ))
+            printf '%s CLI response: %s\n' "$model" "$response"
+            grep -q BENCHMARK_OK <<< "$response"
+            started=$(date +%s)
+            MODEL_UNDER_TEST="$model" python - <<'PY'
+          import json, os, time, urllib.request
+          model = os.environ['MODEL_UNDER_TEST']
+          body = json.dumps({
+              'model': model, 'stream': False, 'think': False,
+              'messages': [{'role': 'user', 'content': 'Reply with exactly BENCHMARK_OK and no other text.'}],
+              'options': {'temperature': 0, 'num_predict': 48},
+          }).encode()
+          request = urllib.request.Request(
+              os.environ['OLLAMA_HOST_URL'] + '/api/chat',
+              data=body, headers={'Content-Type': 'application/json'},
+          )
+          with urllib.request.urlopen(request, timeout=600) as response:
+              payload = json.load(response)
+          message = payload.get('message')
+          assert isinstance(message, dict), f'{model}: missing message'
+          content = message.get('content')
+          assert isinstance(content, str) and content.strip(), f'{model}: empty content'
+          assert payload.get('done') is True, f'{model}: incomplete response'
+          assert not payload.get('error'), f'{model}: {payload.get("error")}'
+          print(json.dumps({
+              'model': model, 'content': content[:160],
+              'total_duration_ns': payload.get('total_duration'),
+              'load_duration_ns': payload.get('load_duration'),
+              'prompt_eval_count': payload.get('prompt_eval_count'),
+              'prompt_eval_duration_ns': payload.get('prompt_eval_duration'),
+              'eval_count': payload.get('eval_count'),
+              'eval_duration_ns': payload.get('eval_duration'),
+          }, sort_keys=True))
+          with open('/tmp/model-api-metrics.jsonl', 'a', encoding='utf-8') as handle:
+              handle.write(json.dumps({
+                  'model': model, 'content': content,
+                  'total_duration_ns': payload.get('total_duration'),
+                  'load_duration_ns': payload.get('load_duration'),
+                  'prompt_eval_count': payload.get('prompt_eval_count'),
+                  'prompt_eval_duration_ns': payload.get('prompt_eval_duration'),
+                  'eval_count': payload.get('eval_count'),
+                  'eval_duration_ns': payload.get('eval_duration'),
+              }) + '\\n')
+          PY
+            api_seconds=$(( $(date +%s) - started ))
+            echo "- $model: pull=${pull_seconds}s, CLI=${cli_seconds}s, API wall=${api_seconds}s" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          {
+            echo '## Same-runner model comparison'
+            echo '| Model | Pull (s) | CLI wall (s) | API wall (s) |'
+            echo '|---|---:|---:|---:|'
+            grep -E '^- (qwen3.5:9b|lfm3:1.7b-qad-q4_0):' "$GITHUB_STEP_SUMMARY" | sed -E 's/^- ([^:]+:[^,]+): pull=([0-9]+)s, CLI=([0-9]+)s, API wall=([0-9]+)s$/| \1 | \2 | \3 | \4 |/'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo '### Ollama API token and duration metrics' >> "$GITHUB_STEP_SUMMARY"
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import json
           from pathlib import Path
-          payload = json.loads(Path('/tmp/qwen-api-response.json').read_text(encoding='utf-8'))
-          message = payload.get('message')
-          assert isinstance(message, dict), 'Ollama API response has no message object'
-          content = message.get('content')
-          assert isinstance(content, str) and content.strip(), 'Ollama API returned empty content'
-          assert payload.get('done') is True, 'Ollama API response did not finish'
-          assert not payload.get('error'), f"Ollama API error: {payload.get('error')}"
-          print('Ollama API response validated:', content[:240].replace('\\n', ' '))
+          for line in Path('/tmp/model-api-metrics.jsonl').read_text().splitlines():
+              item = json.loads(line)
+              eval_count = item.get('eval_count') or 0
+              eval_ns = item.get('eval_duration_ns') or 0
+              tok_s = eval_count / (eval_ns / 1e9) if eval_ns else 0
+              print(f"- {item['model']}: eval_count={eval_count}, eval_tokens_per_second={tok_s:.2f}, total_duration_ns={item.get('total_duration_ns')}, load_duration_ns={item.get('load_duration_ns')}")
           PY
-          echo '## Ollama inference' >> "$GITHUB_STEP_SUMMARY"
-          echo "- Pull seconds: $pull_seconds" >> "$GITHUB_STEP_SUMMARY"
-          echo "- CLI inference seconds: $cli_seconds" >> "$GITHUB_STEP_SUMMARY"
-          echo "- API inference seconds: $api_seconds" >> "$GITHUB_STEP_SUMMARY"
       - name: Install OpenCode CLI
         shell: bash
         run: |
@@ -132,4 +177,4 @@ jobs:
           free -h | tee -a "$GITHUB_STEP_SUMMARY"
           df -h "$GITHUB_WORKSPACE" | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
-          echo 'Production model unchanged: this is an isolated benchmark only.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Production model unchanged: isolated benchmark only; no production model switch.' >> "$GITHUB_STEP_SUMMARY"
