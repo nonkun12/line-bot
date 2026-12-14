@@ -939,6 +939,7 @@ jobs:
       # workflow_dispatch approval is bound to the final one-item runtime queue.
       # A generic APPROVE_EXECUTION value can never authorize another task or base.
       - name: Verify exact task-bound execution approval
+        id: execution_approval
         if: success() && github.event_name == 'workflow_dispatch' && env.TRIGGER_MODE == 'normal'
         env:
           APPROVAL_DECISION: ${{ github.event.inputs.execution_approval || 'DENY' }}
@@ -1193,6 +1194,19 @@ jobs:
             exit 0
           fi
           exit "$loop_rc"
+
+      - name: Record pre-execution task-bound approval block
+        if: ${{ always() && steps.execution_approval.outcome == 'failure' && steps.run_task.conclusion == 'skipped' }}
+        run: |
+          set -euo pipefail
+          touch /tmp/autonomous-loop-approval-blocked
+          {
+            echo "### Execution approval"
+            echo
+            echo "- Status: **BLOCKED before task execution**"
+            echo "- Task runner: skipped; no task result is fabricated."
+            echo "- Execution / patch / HOLD clear / merge / deploy: **not authorized**"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Diagnose held tasks with REA (read-only)
         if: ${{ always() && env.TRIGGER_MODE == 'normal' }}
@@ -2512,6 +2526,7 @@ jobs:
                       requested_tasks=int(os.getenv("REQUESTED_TASKS", "4")),
                       queue_completed=int(os.getenv("QUEUE_COMPLETED", "0")),
                       queue_total=int(os.getenv("QUEUE_TOTAL", "0")),
+                      execution_approval_blocked=Path("/tmp/autonomous-loop-approval-blocked").exists(),
                   )
           except Exception as exc:
               # Do not leak exception messages or environment data into the report.
@@ -2704,6 +2719,10 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
+          if [ -f /tmp/autonomous-loop-approval-blocked ]; then
+            echo "RECOVERY_DISPATCH=SKIPPED reason=execution_approval_blocked_no_task_ran" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if [ ! -s /tmp/recovery-ai-state.json ]; then
             echo "RECOVERY_DISPATCH=SKIPPED reason=recovery_state_evidence_missing" >> "$GITHUB_STEP_SUMMARY"
             exit 0
