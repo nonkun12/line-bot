@@ -8,6 +8,7 @@ from __future__ import annotations
 import atexit
 import json
 import os
+import platform
 from ipaddress import ip_address
 from types import SimpleNamespace
 from urllib import error, request
@@ -196,6 +197,11 @@ class LocalModelClient:
             raise LocalModelError("local_model_endpoint_port_invalid") from None
         if port == 0:
             raise LocalModelError("local_model_endpoint_port_invalid")
+        if model == "qwen2.5vl:7b" and (
+            platform.system() != "Darwin"
+            or os.environ.get("GITHUB_ACTIONS", "").strip().lower() == "true"
+        ):
+            raise LocalModelError("qwen25vl_requires_mac_local_host")
         if (
             parsed.scheme != "http"
             or not _is_loopback(parsed.hostname or "")
@@ -218,15 +224,13 @@ class LocalModelClient:
         self.opener = request.build_opener(request.ProxyHandler({}), _redirect_blocker())
         self.chat = _Chat(self)
         self._unload_result: bool | None = None
-        # Only the explicitly allowlisted Mac Qwen3:14B worker is unloaded.
-        # The worker process runs one guarded task; unload at process exit so
-        # repeated inference calls within that task do not reload the model.
-        if self.protocol == "ollama" and self.model == "qwen3:14b":
+        # Release supported Qwen task models after the guarded worker exits.
+        if self.protocol == "ollama" and self.model in {"qwen3:14b", "qwen2.5vl:7b"}:
             atexit.register(self.unload)
 
     def unload(self) -> bool:
         """Ask the local Ollama daemon to release this model; never mask task results."""
-        if self.protocol != "ollama" or self.model != "qwen3:14b":
+        if self.protocol != "ollama" or self.model not in {"qwen3:14b", "qwen2.5vl:7b"}:
             return False
         if self._unload_result is not None:
             return self._unload_result
@@ -256,6 +260,23 @@ def create_local_model_client_from_env():
     base_url = os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "").strip()
     model = os.environ.get("RSI_LOCAL_MODEL_NAME", "").strip()
     protocol = os.environ.get("RSI_LOCAL_MODEL_PROTOCOL", "").strip().lower()
+    source = os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower()
+    provider = os.environ.get("RSI_MODEL_PROVIDER", "").strip().lower()
+    if source == "mac-local":
+        reviewer_models = {"qwen2.5vl:7b", "lfm3:1.7b-qad-q4_0"}
+        if (
+            base_url != "http://127.0.0.1:11434"
+            or protocol != "ollama"
+            or model not in reviewer_models
+        ):
+            raise LocalModelError("mac_local_reviewer_configuration_not_allowed")
+        if provider in {"ollama", "opencode-ollama"}:
+            task_model = os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "").strip()
+            if (task_model, model) not in {
+                ("qwen2.5vl:7b", "lfm3:1.7b-qad-q4_0"),
+                ("lfm3:1.7b-qad-q4_0", "qwen2.5vl:7b"),
+            }:
+                raise LocalModelError("mac_local_reviewer_pair_not_allowed")
     if not base_url or not model or not protocol:
         raise LocalModelError("local_model_configuration_missing")
     try:
