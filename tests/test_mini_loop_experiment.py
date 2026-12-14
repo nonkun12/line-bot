@@ -281,7 +281,7 @@ def test_run_retries_once_after_unsafe_ast_rejection(tmp_path, monkeypatch):
 
     (tmp_path / "scripts").mkdir()
     (tmp_path / "tests").mkdir()
-    (tmp_path / "scripts" / "free_deterministic_loop.py").write_text("VALUE = 1\n")
+    (tmp_path / "scripts" / "free_deterministic_loop.py").write_text("def calculate_progress(queue):\n    return len(queue)\n")
     (tmp_path / "tests" / "test_free_deterministic_loop.py").write_text(ORIGINAL)
     monkeypatch.setattr(mini, "ROOT", tmp_path)
     evidence_path = tmp_path / "evidence.json"
@@ -291,8 +291,8 @@ def test_run_retries_once_after_unsafe_ast_rejection(tmp_path, monkeypatch):
     monkeypatch.setenv("MINI_LOOP_STATE", str(state_path))
 
     responses = iter([
-        "def test_first_draft():\n    with pytest.raises(ValueError):\n        int('x')\n    assert 1 + 1 == 2",
-        "def test_retry_draft():\n    assert 1 + 1 == 2",
+        "def test_first_draft():\n    with pytest.raises(ValueError):\n        int('x')\n    assert calculate_progress([]) == 0",
+        "def test_retry_draft():\n    assert calculate_progress([]) == 0",
     ])
     calls = []
     def fake_generate(task, source, existing, history, metadata):
@@ -317,7 +317,7 @@ def test_run_retries_once_after_multiple_top_level_functions(tmp_path, monkeypat
 
     (tmp_path / "scripts").mkdir()
     (tmp_path / "tests").mkdir()
-    (tmp_path / "scripts" / "free_deterministic_loop.py").write_text("VALUE = 1\n")
+    (tmp_path / "scripts" / "free_deterministic_loop.py").write_text("def calculate_progress(queue):\n    return len(queue)\n")
     (tmp_path / "tests" / "test_free_deterministic_loop.py").write_text(ORIGINAL)
     monkeypatch.setattr(mini, "ROOT", tmp_path)
     evidence_path = tmp_path / "evidence.json"
@@ -327,8 +327,8 @@ def test_run_retries_once_after_multiple_top_level_functions(tmp_path, monkeypat
     monkeypatch.setenv("MINI_LOOP_STATE", str(state_path))
 
     responses = iter([
-        "def test_first_draft():\n    assert 1 + 1 == 2\n\ndef helper():\n    return 2",
-        "def test_retry_draft():\n    assert 1 + 1 == 2",
+        "def test_first_draft():\n    assert calculate_progress([]) == 0\n\ndef helper():\n    return 2",
+        "def test_retry_draft():\n    assert calculate_progress([]) == 0",
     ])
     calls = []
     def fake_generate(task, source, existing, history, metadata):
