@@ -478,9 +478,9 @@ def test_sibling_symbol_import_from_exact_source_module_is_sufficient_for_pairin
     source_path = TARGETS[0][0]
     module = source_path.removesuffix(".py").replace("/", ".")
     test_text = (
-        f"from {module} import unrelated_helper\\n"
-        "def test_existing_helper():\\n"
-        "    assert unrelated_helper is not None\\n"
+        f"from {module} import unrelated_helper\n"
+        "def test_existing_helper():\n"
+        "    assert unrelated_helper is not None\n"
     )
     (tmp_path / test_path).write_text(test_text, encoding="utf-8")
     _refresh_candidate_fingerprint(report, source_path, test_path, tmp_path)
@@ -496,16 +496,16 @@ def test_exact_importlib_loader_without_candidate_call_is_admitted(tmp_path):
     report, queue, catalog, state, task_id, test_path = _inputs(tmp_path)
     source_path = TARGETS[0][0]
     test_text = (
-        "import importlib.util\\n"
-        "from pathlib import Path\\n"
-        "def _load_builder():\\n"
-        f"    path = Path(__file__).resolve().parents[1] / {source_path!r}\\n"
-        "    spec = importlib.util.spec_from_file_location('paired_source', path)\\n"
-        "    module = importlib.util.module_from_spec(spec)\\n"
-        "    spec.loader.exec_module(module)\\n"
-        "    return module\\n"
-        "def test_loader_setup():\\n"
-        "    assert _load_builder() is not None\\n"
+        "import importlib.util\n"
+        "from pathlib import Path\n"
+        "def _load_builder():\n"
+        f"    path = Path(__file__).resolve().parents[1] / {source_path!r}\n"
+        "    spec = importlib.util.spec_from_file_location('paired_source', path)\n"
+        "    module = importlib.util.module_from_spec(spec)\n"
+        "    spec.loader.exec_module(module)\n"
+        "    return module\n"
+        "def test_loader_setup():\n"
+        "    assert _load_builder() is not None\n"
     )
     (tmp_path / test_path).write_text(test_text, encoding="utf-8")
     _refresh_candidate_fingerprint(report, source_path, test_path, tmp_path)
@@ -520,17 +520,17 @@ def test_exact_importlib_loader_call_to_candidate_is_excluded(tmp_path):
     report, queue, catalog, state, task_id, test_path = _inputs(tmp_path)
     source_path = TARGETS[0][0]
     test_text = (
-        "import importlib.util\\n"
-        "from pathlib import Path\\n"
-        "def _load_builder():\\n"
-        f"    path = Path(__file__).resolve().parents[1] / {source_path!r}\\n"
-        "    spec = importlib.util.spec_from_file_location('paired_source', path)\\n"
-        "    module = importlib.util.module_from_spec(spec)\\n"
-        "    spec.loader.exec_module(module)\\n"
-        "    return module\\n"
-        "def test_existing_candidate_call():\\n"
-        "    builder = _load_builder()\\n"
-        "    builder.target(1)\\n"
+        "import importlib.util\n"
+        "from pathlib import Path\n"
+        "def _load_builder():\n"
+        f"    path = Path(__file__).resolve().parents[1] / {source_path!r}\n"
+        "    spec = importlib.util.spec_from_file_location('paired_source', path)\n"
+        "    module = importlib.util.module_from_spec(spec)\n"
+        "    spec.loader.exec_module(module)\n"
+        "    return module\n"
+        "def test_existing_candidate_call():\n"
+        "    builder = _load_builder()\n"
+        "    builder.target(1)\n"
     )
     (tmp_path / test_path).write_text(test_text, encoding="utf-8")
     _refresh_candidate_fingerprint(report, source_path, test_path, tmp_path)
