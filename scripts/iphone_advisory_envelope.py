@@ -37,7 +37,7 @@ def _canonical(value: dict[str, Any]) -> bytes:
 def _clean_output(value: Any, field: str) -> str:
     if not isinstance(value, str):
         raise EnvelopeError(f"{field}_must_be_string")
-    value = "".join(ch for ch in value if ch in "\\n\\t" or ord(ch) >= 32).strip()
+    value = "".join(ch for ch in value if ch in "\n\t" or ord(ch) >= 32).strip()
     if not value or len(value) > MAX_FIELD_CHARS:
         raise EnvelopeError(f"{field}_length_invalid")
     return value
