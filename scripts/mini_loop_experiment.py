@@ -397,7 +397,7 @@ def run() -> int:
             evidence["generated_chars"] = len(generated)
             evidence["generated_sha256"] = hashlib.sha256(generated.encode("utf-8")).hexdigest()
             evidence["generated_candidate_preview"] = generated[:MAX_GENERATED_CHARS]
-            candidate = validate_append(original, generated)
+            candidate = validate_append(original, generated, source)
         evidence["validation"] = "passed"
         evidence["generated_test"] = generated
         evidence["candidate_sha256"] = hashlib.sha256(candidate.encode("utf-8")).hexdigest()
