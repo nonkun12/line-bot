@@ -535,3 +535,40 @@ def test_record_failure_rejects_incomplete_existing_record_without_repair(tmp_pa
     after = json.loads(path.read_text(encoding="utf-8"))
     assert after["tasks"]["task-a"] == before["tasks"]["task-a"]
 
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        None,
+        [],
+        {},
+        {"held": "false"},
+        {"held": 0},
+    ],
+)
+def test_independent_verification_rejects_corrupt_existing_record_without_mutation(tmp_path, record):
+    path = tmp_path / "state.json"
+    store = RecoveryStore(path)
+    store._write({
+        "schema_version": 1,
+        "tasks": {"task-rea": record},
+        "checkpoint": None,
+    })
+    before = path.read_text(encoding="utf-8")
+    evidence = {
+        "status": "VERIFIED_PENDING_REVIEW",
+        "candidate_sha": "a" * 40,
+        "candidate_branch": "rea-candidate/123",
+        "verification_run_id": 123,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+
+    with pytest.raises(RecoveryStateError):
+        store.record_independent_verification_pending_review("task-rea", evidence=evidence)
+
+    assert path.read_text(encoding="utf-8") == before
