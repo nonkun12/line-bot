@@ -32,7 +32,9 @@ _RULES: tuple[tuple[AgentRole, tuple[str, ...]], ...] = (
 
 def route_instruction(instruction: str) -> RouteDecision:
     """Select one domain role without invoking an external model."""
-    if not instruction or not instruction.strip():
+    if not isinstance(instruction, str):
+        raise TypeError("instruction must be a string")
+    if not instruction.strip():
         raise ValueError("instruction is required")
 
     normalized = re.sub(r"\s+", " ", instruction.strip()).lower()
