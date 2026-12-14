@@ -261,6 +261,24 @@ def validate_append(original: str, generated: str) -> str:
         raise MiniLoopError("test_function_shape_invalid")
     if function.args.args or function.args.posonlyargs or function.args.kwonlyargs:
         raise MiniLoopError("test_arguments_not_allowed")
+    # Reject unresolved globals before executing a generated candidate.
+    import_names = set(dir(__builtins__))
+    for statement in before.body:
+        if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            import_names.add(statement.name)
+        elif isinstance(statement, (ast.Import, ast.ImportFrom)):
+            for alias in statement.names:
+                import_names.add(alias.asname or alias.name.split(".")[0])
+        elif isinstance(statement, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+            targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
+            for target in targets:
+                import_names.update(n.id for n in ast.walk(target) if isinstance(n, ast.Name))
+    local_names = {n.id for n in ast.walk(function) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+    unresolved = next((n.id for n in ast.walk(function)
+                       if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)
+                       and n.id not in import_names and n.id not in local_names), None)
+    if unresolved is not None:
+        raise MiniLoopError(f"undefined_name:{unresolved}")
     forbidden = (ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal, ast.ClassDef,
                  ast.AsyncFunctionDef, ast.Lambda, ast.With, ast.AsyncWith)
     unsafe_node = next((node for node in ast.walk(function) if isinstance(node, forbidden)), None)
