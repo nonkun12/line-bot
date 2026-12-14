@@ -950,13 +950,13 @@ jobs:
           WORKFLOW_BASE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          python -m scripts.distributed_loop_execution_approval \\
-            --queue "$APPROVAL_QUEUE_PATH" \\
-            --decision "$APPROVAL_DECISION" \\
-            --task-id "$APPROVAL_TASK_ID" \\
-            --allowed-paths-sha256 "$APPROVAL_ALLOWED_PATHS_SHA256" \\
-            --instruction-sha256 "$APPROVAL_INSTRUCTION_SHA256" \\
-            --base-sha "$APPROVAL_BASE_SHA" \\
+          python -m scripts.distributed_loop_execution_approval \
+            --queue "$APPROVAL_QUEUE_PATH" \
+            --decision "$APPROVAL_DECISION" \
+            --task-id "$APPROVAL_TASK_ID" \
+            --allowed-paths-sha256 "$APPROVAL_ALLOWED_PATHS_SHA256" \
+            --instruction-sha256 "$APPROVAL_INSTRUCTION_SHA256" \
+            --base-sha "$APPROVAL_BASE_SHA" \
             --workflow-sha "$WORKFLOW_BASE_SHA"
 
       - name: Run one bounded autonomous task
