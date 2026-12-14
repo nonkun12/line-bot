@@ -62,3 +62,19 @@ def test_diff_within_expanded_limit_is_accepted(size):
 def test_diff_over_expanded_limit_is_rejected():
     with pytest.raises(MergeAIError, match="diff_invalid"):
         validate_evidence(RUNS, FILES, "x" * 40001, SHA)
+
+
+def test_read_diff_preserves_exact_crlf_bytes(tmp_path):
+    from scripts.independent_merge_ai import read_diff
+    raw = b"diff --git a/core/example.py b/core/example.py\\r\\n+line one\\r\\n+line two\\r\\n"
+    path = tmp_path / "diff.patch"
+    path.write_bytes(raw)
+    assert read_diff(path).encode("utf-8") == raw
+
+
+def test_read_diff_rejects_non_utf8_bytes(tmp_path):
+    from scripts.independent_merge_ai import read_diff
+    path = tmp_path / "diff.patch"
+    path.write_bytes(b"\\xff\\xfe")
+    with pytest.raises(MergeAIError, match="diff_not_utf8"):
+        read_diff(path)
