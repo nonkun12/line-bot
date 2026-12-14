@@ -78,7 +78,7 @@ jobs:
           set -euo pipefail
           gh workflow run distributed-autonomous-loop.yml \
             --repo "$REPOSITORY" --ref main \
-                        -f max_tasks=1 \
+            -f max_tasks=1 \
             -f enable_task_discovery=false \
             -f resume_task_id="$TASK_ID" \
             -f confirm_cause_fixed=true \
