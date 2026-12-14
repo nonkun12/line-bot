@@ -60,7 +60,7 @@ jobs:
               or task_id_match.group(1) != branch_match.group(1)
               or "- Repair: one catalog-preapproved patch" not in body
               or "- Independent post-repair REA and allowlisted tests: PASS" not in body
-              or "- Recovery AI: the task is blocked from queue refill pending explicit post-repair review" not in body
+              or "- Recovery AI: task is blocked from queue refill pending explicit post-repair review" not in body
           ):
               raise SystemExit("merged PR is not a verified Recovery AI repair")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
