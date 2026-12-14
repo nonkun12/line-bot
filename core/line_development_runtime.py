@@ -427,7 +427,7 @@ def _run_mac_local_independent_review(base_sha: str, target_sha: str) -> str:
     requested_report_path = Path(
         os.environ.get(
             "MAC_LOCAL_REVIEW_REPORT_PATH",
-            "/tmp/mac-local-independent-review.txt",
+            f"/tmp/mac-local-independent-review-{target_sha[:12]}.txt",
         )
     ).expanduser()
     _write_mac_local_review_report(review, requested_report_path)
