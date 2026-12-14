@@ -49,6 +49,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # The hosted image may include a Microsoft package feed that returns
+          # 403 for the runner's Ubuntu codename. These tests need only Ubuntu
+          # archive packages; disable the optional vendor feed, not the tests.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f \
+            \( -iname '*microsoft*' -o -iname '*packages-microsoft*' \) \
+            -exec mv {} {}.disabled \;
           sudo apt-get update -qq
           sudo apt-get install -y bubblewrap util-linux
           command -v bwrap

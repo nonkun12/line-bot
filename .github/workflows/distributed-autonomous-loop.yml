@@ -6,30 +6,6 @@ on:
     types: [created]
   workflow_dispatch:
     inputs:
-      execution_approval:
-        description: 'Explicitly approve one task-bound execution'
-        required: false
-        default: 'DENY'
-        type: choice
-        options:
-          - 'DENY'
-          - 'APPROVE_EXECUTION'
-      approval_task_id:
-        description: 'Exact task ID from the selected queue item'
-        required: false
-        type: string
-      approval_allowed_paths_sha256:
-        description: 'SHA-256 of the canonical sorted allowed_paths list'
-        required: false
-        type: string
-      approval_instruction_sha256:
-        description: 'SHA-256 of the exact selected task instruction'
-        required: false
-        type: string
-      approval_base_sha:
-        description: 'Exact base commit SHA shown by the blocked preflight'
-        required: false
-        type: string
       policy_dispatch:
         description: 'Internal scheduler source for bounded test-only policy admission'
         required: false
@@ -188,7 +164,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      MAX_TASKS: ${{ github.event_name == 'schedule' && '1' || github.event_name == 'workflow_dispatch' && github.event.inputs.execution_approval == 'APPROVE_EXECUTION' && '1' || github.event_name == 'workflow_dispatch' && github.event.inputs.max_tasks || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=1' && '1' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=2' && '2' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=3' && '3' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=4' && '4' || github.event_name == 'pull_request_target' && '4' || '1' }}
+      MAX_TASKS: ${{ github.event_name == 'schedule' && '1' || github.event_name == 'workflow_dispatch' && github.event.inputs.max_tasks || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=1' && '1' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=2' && '2' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=3' && '3' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=4' && '4' || github.event_name == 'pull_request_target' && '4' || '1' }}
       TRIGGER_MODE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.mode || 'normal' }}
       # Discovery is enabled only for workflow_dispatch opt-in or the exact trusted issue-comment run commands.
       TASK_DISCOVERY_ENABLED: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.enable_task_discovery == 'true') || (github.event_name == 'issue_comment' && github.event.issue.pull_request && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR') && (github.event.comment.body == '/distributed-loop' || github.event.comment.body == '/distributed-loop max_tasks=1' || github.event.comment.body == '/distributed-loop max_tasks=2' || github.event.comment.body == '/distributed-loop max_tasks=3' || github.event.comment.body == '/distributed-loop max_tasks=4')) }}
@@ -941,29 +917,30 @@ jobs:
           done < <(jq -c '.[]' /tmp/autonomous-loop-task-issue-drafts.json)
           echo "Created $count review-only task candidate issue(s); no execution approval was granted."
 
-      # workflow_dispatch approval is bound to the final one-item runtime queue.
-      # A generic APPROVE_EXECUTION value can never authorize another task or base.
-      - name: Verify exact task-bound execution approval
+      # OpenCode makes the task-level execution decision after deterministic
+      # one-task/test-only scope validation. Missing OpenCode proof fails closed.
+      - name: OpenCode decides bounded task admission
         id: execution_approval
-        if: success() && github.event_name == 'workflow_dispatch' && env.TRIGGER_MODE == 'normal'
+        if: success() && env.TRIGGER_MODE == 'normal'
         env:
-          APPROVAL_DECISION: ${{ github.event.inputs.execution_approval || 'DENY' }}
-          APPROVAL_TASK_ID: ${{ github.event.inputs.approval_task_id || '' }}
-          APPROVAL_ALLOWED_PATHS_SHA256: ${{ github.event.inputs.approval_allowed_paths_sha256 || '' }}
-          APPROVAL_INSTRUCTION_SHA256: ${{ github.event.inputs.approval_instruction_sha256 || '' }}
-          APPROVAL_BASE_SHA: ${{ github.event.inputs.approval_base_sha || '' }}
           APPROVAL_QUEUE_PATH: ${{ env.AUTONOMOUS_LOOP_TASK_QUEUE || '/tmp/autonomous-loop-policy-runtime-queue.json' }}
-          WORKFLOW_BASE_SHA: ${{ github.sha }}
+          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
+          RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
+          RSI_LOCAL_MODEL_PROTOCOL: ollama
+          RSI_LOCAL_MODEL_TIMEOUT: "120"
+          GITHUB_WORKSPACE: ${{ github.workspace }}
+          OPENCODE_LOCAL_INFERENCE_VERIFIED: ${{ steps.opencode_smoke.outcome == 'success' && 'true' || 'false' }}
         run: |
           set -euo pipefail
-          python -m scripts.distributed_loop_execution_approval \
+          task_count="$(python -c 'import json,os; from pathlib import Path; p=Path(os.environ["APPROVAL_QUEUE_PATH"]); q=json.loads(p.read_text(encoding="utf-8")); print(len(q.get("tasks", [])) if isinstance(q, dict) and isinstance(q.get("tasks"), list) else -1)')"
+          if [ "$task_count" -gt 0 ] && [ "${OPENCODE_LOCAL_INFERENCE_VERIFIED}" != "true" ]; then
+            echo "::error::OpenCode local inference is not verified; task admission denied."
+            exit 1
+          fi
+          PYTHONPATH=. python -m scripts.opencode_task_admission \
             --queue "$APPROVAL_QUEUE_PATH" \
-            --decision "$APPROVAL_DECISION" \
-            --task-id "$APPROVAL_TASK_ID" \
-            --allowed-paths-sha256 "$APPROVAL_ALLOWED_PATHS_SHA256" \
-            --instruction-sha256 "$APPROVAL_INSTRUCTION_SHA256" \
-            --base-sha "$APPROVAL_BASE_SHA" \
-            --workflow-sha "$WORKFLOW_BASE_SHA"
+            --output /tmp/opencode-task-admission.json
+          cat /tmp/opencode-task-admission.json >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run one bounded autonomous task
         id: run_task
@@ -1200,7 +1177,7 @@ jobs:
           fi
           exit "$loop_rc"
 
-      - name: Record pre-execution task-bound approval block
+      - name: Record pre-execution OpenCode admission block
         if: ${{ always() && steps.execution_approval.outcome == 'failure' && steps.run_task.conclusion == 'skipped' }}
         run: |
           set -euo pipefail
@@ -2092,7 +2069,7 @@ jobs:
             echo "::error::Failed-task Recovery AI evidence is missing; durable HOLD was not updated."
             exit 1
           fi
-          # A pre-execution BLOCKED result (for example execution_approval=DENY)
+          # A pre-execution BLOCKED result from OpenCode admission
           # is not a failed task and must never be converted into a Recovery AI HOLD.
           # The persistence helper intentionally accepts exactly one verified FAIL.
           persistence_kind="$(python - <<'PY'
