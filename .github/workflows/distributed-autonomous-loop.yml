@@ -528,7 +528,6 @@ jobs:
           IPHONE_ADVISORY_PAYLOAD_B64: ${{ github.event.inputs.iphone_advisory_payload_b64 || '' }}
           IPHONE_ADVISORY_SIGNATURE_B64: ${{ github.event.inputs.iphone_advisory_signature_b64 || '' }}
           IPHONE_ADVISORY_PUBLIC_KEY_PEM: ${{ secrets.IPHONE_ADVISORY_ED25519_PUBLIC_KEY_PEM }}
-          IPHONE_ADVISORY_BASE_SHA: ${{ env.AUTONOMOUS_START_SHA }}
         run: |
           set -euo pipefail
           payload="${IPHONE_ADVISORY_PAYLOAD_B64:-}"
@@ -559,7 +558,7 @@ jobs:
           }
           if PYTHONPATH=. python -m scripts.iphone_advisory_envelope verify \
             --task-id "$task_id" \
-            --base-sha "$IPHONE_ADVISORY_BASE_SHA" \
+            --base-sha "${AUTONOMOUS_START_SHA:-$GITHUB_SHA}" \
             --output /tmp/iphone-advisory-context.txt; then
             {
               echo "IPHONE_ADVISORY_VERIFIED_TASK_ID=$task_id"
