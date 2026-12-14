@@ -936,6 +936,29 @@ jobs:
           done < <(jq -c '.[]' /tmp/autonomous-loop-task-issue-drafts.json)
           echo "Created $count review-only task candidate issue(s); no execution approval was granted."
 
+      # workflow_dispatch approval is bound to the final one-item runtime queue.
+      # A generic APPROVE_EXECUTION value can never authorize another task or base.
+      - name: Verify exact task-bound execution approval
+        if: success() && github.event_name == 'workflow_dispatch' && env.TRIGGER_MODE == 'normal'
+        env:
+          APPROVAL_DECISION: ${{ github.event.inputs.execution_approval || 'DENY' }}
+          APPROVAL_TASK_ID: ${{ github.event.inputs.approval_task_id || '' }}
+          APPROVAL_ALLOWED_PATHS_SHA256: ${{ github.event.inputs.approval_allowed_paths_sha256 || '' }}
+          APPROVAL_INSTRUCTION_SHA256: ${{ github.event.inputs.approval_instruction_sha256 || '' }}
+          APPROVAL_BASE_SHA: ${{ github.event.inputs.approval_base_sha || '' }}
+          APPROVAL_QUEUE_PATH: ${{ env.AUTONOMOUS_LOOP_TASK_QUEUE || '/tmp/autonomous-loop-policy-runtime-queue.json' }}
+          WORKFLOW_BASE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python -m scripts.distributed_loop_execution_approval \
+            --queue "$APPROVAL_QUEUE_PATH" \
+            --decision "$APPROVAL_DECISION" \
+            --task-id "$APPROVAL_TASK_ID" \
+            --allowed-paths-sha256 "$APPROVAL_ALLOWED_PATHS_SHA256" \
+            --instruction-sha256 "$APPROVAL_INSTRUCTION_SHA256" \
+            --base-sha "$APPROVAL_BASE_SHA" \
+            --workflow-sha "$WORKFLOW_BASE_SHA"
+
       - name: Run one bounded autonomous task
         id: run_task
         env:
