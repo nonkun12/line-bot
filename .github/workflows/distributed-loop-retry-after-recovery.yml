@@ -60,11 +60,11 @@ jobs:
               or task_id_match.group(1) != branch_match.group(1)
               or "- Repair: one catalog-preapproved patch" not in body
               or "- Independent post-repair REA and allowlisted tests: PASS" not in body
-              or "- Recovery AI: task is blocked from queue refill pending explicit post-repair review" not in body
+              or "- Recovery AI: the task is blocked from queue refill pending explicit post-repair review" not in body
           ):
               raise SystemExit("merged PR is not a verified Recovery AI repair")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write("task_id=" + task_id_match.group(1) + "\\n")
+              out.write("task_id=" + task_id_match.group(1) + "\n")
           print("RECOVERY_MERGE_VALIDATED=true")
           PY
 
@@ -76,14 +76,14 @@ jobs:
           TASK_ID: ${{ steps.validate.outputs.task_id }}
         run: |
           set -euo pipefail
-          gh workflow run distributed-autonomous-loop.yml \\
-            --repo "$REPOSITORY" --ref main \\
-            -f execution_approval=DENY \\
-            -f max_tasks=1 \\
-            -f enable_task_discovery=false \\
-            -f resume_task_id="$TASK_ID" \\
-            -f confirm_cause_fixed=true \\
-            -f confirm_resume_review=true \\
+          gh workflow run distributed-autonomous-loop.yml \
+            --repo "$REPOSITORY" --ref main \
+            -f execution_approval=DENY \
+            -f max_tasks=1 \
+            -f enable_task_discovery=false \
+            -f resume_task_id="$TASK_ID" \
+            -f confirm_cause_fixed=true \
+            -f confirm_resume_review=true \
             -f request_id="recovery-pr-$PR_NUMBER"
 
           retry_run_id=""
