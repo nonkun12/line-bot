@@ -112,3 +112,47 @@ def test_editor_rejects_any_second_changed_path(monkeypatch, tmp_path):
             path="tests/test_sample.py",
             instruction="Add one test.",
         )
+
+
+def test_review_gap_runtime_uses_opencode_candidate_then_safe_append_only_apply(monkeypatch, tmp_path):
+    import core.line_development_runtime as runtime
+    import scripts.line_development_worker_v2 as worker
+    from core.multi_agent import AgentRole, AgentTask
+
+    path = "tests/test_sample.py"
+    target = tmp_path / path
+    target.parent.mkdir(parents=True)
+    original = "def test_existing():\n    assert True\n"
+    candidate = original + "\n\ndef test_empty_boundary():\n    assert not ''.strip()\n"
+    target.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(worker, "ROOT", tmp_path)
+    monkeypatch.setattr(worker, "_is_shared_policy_autonomous", lambda _path: True)
+    monkeypatch.setattr(worker, "restore", lambda _paths: target.write_text(original, encoding="utf-8"))
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", '["tests/test_sample.py"]')
+
+    class FakeEditor:
+        protocol = "opencode-ollama"
+
+        def edit_file_candidate(self, *, path, instruction, failure_context=""):
+            assert path == "tests/test_sample.py"
+            assert instruction
+            assert failure_context == ""
+            target.write_text(candidate, encoding="utf-8")
+            return candidate
+
+    state = runtime.DevelopmentState(
+        client=FakeEditor(),
+        instruction="Add one pytest boundary test for an empty value.",
+        autonomous_task_id="review-coverage-gap-test-001",
+    )
+    state.chosen = path
+    executor = runtime.DevelopmentExecutor(state)
+    result = executor.execute(
+        AgentTask("implementer", AgentRole.IMPLEMENTER, "Add the regression test.")
+    )
+
+    assert result.success is True
+    assert "OpenCode authored" in result.summary
+    assert target.read_text(encoding="utf-8") == candidate
+    assert state.touched == [path]
