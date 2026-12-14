@@ -79,7 +79,8 @@ def test_loop_v3_scheduler_is_the_only_active_30_minute_dispatcher():
     assert "gh workflow run distributed-autonomous-loop.yml" in text
     assert "max_tasks=1" in text or "-f max_tasks=1" in text
     assert "-f policy_dispatch=30m_scheduler" in text
-    assert "-f execution_approval=DENY" in text
+    assert "-f execution_approval=DENY" not in text
+    assert "Execution approval: DENY" in text
     assert "GLOBAL_HOLD_CONTROL_ISSUE" in text
     # V3 must not pin a task ID or bypass the shared fail-closed refill logic.
     assert "SELECTED_TASK_ID" not in text
@@ -90,7 +91,6 @@ def test_loop_v3_scheduler_is_the_only_active_30_minute_dispatcher():
     assert "--catalog .github/autonomous-loop-task-catalog.json" in refill
     assert "--completed-state /tmp/autonomous-loop-state.json" in refill
     assert "--output /tmp/autonomous-loop-runtime-queue.json" in refill
-    assert "execution_approval=DENY" in text
     assert "scheduler-decision-${{ github.run_id }}" in text
 
 

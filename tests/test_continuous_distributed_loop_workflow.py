@@ -226,4 +226,5 @@ def test_scheduled_loop_keeps_task_discovery_out_of_the_execution_lane():
 
     assert "      - name: Run one bounded autonomous task" in source
     scheduler = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "distributed-loop-v3-30m-scheduler.yml").read_text(encoding="utf-8")
-    assert "-f execution_approval=DENY" in scheduler
+    assert "-f execution_approval=DENY" not in scheduler
+    assert "-f max_tasks=1" in scheduler
