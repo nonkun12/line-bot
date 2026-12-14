@@ -64,6 +64,8 @@ def decide_task_admission(queue: dict[str, Any], client: Any) -> dict[str, Any]:
     if not isinstance(queue, dict) or not isinstance(queue.get("tasks"), list):
         raise AdmissionError("runtime_queue_invalid")
     tasks = queue["tasks"]
+    if not tasks:
+        return {"status": "NO_TASK"}
     if len(tasks) != 1:
         raise AdmissionError("exactly_one_runtime_task_required")
     task_id, paths, instruction = _validate_task(tasks[0])
@@ -132,8 +134,13 @@ def main() -> int:
     args = parser.parse_args()
     try:
         queue = json.loads(args.queue.read_text(encoding="utf-8"))
-        client = create_opencode_local_model_client_from_env()
-        result = decide_task_admission(queue, client)
+        if not isinstance(queue, dict) or not isinstance(queue.get("tasks"), list):
+            raise AdmissionError("runtime_queue_invalid")
+        if not queue["tasks"]:
+            result = {"status": "NO_TASK"}
+        else:
+            client = create_opencode_local_model_client_from_env()
+            result = decide_task_admission(queue, client)
         args.output.write_text(json.dumps(result, sort_keys=True) + "\n", encoding="utf-8")
     except (
         OSError,
@@ -145,7 +152,10 @@ def main() -> int:
         reason = str(exc) if isinstance(exc, AdmissionError) else type(exc).__name__
         print(f"OPENCODE_TASK_ADMISSION=BLOCKED reason={reason}")
         return 1
-    print("OPENCODE_TASK_ADMISSION=APPROVED " + json.dumps(result, sort_keys=True))
+    if result["status"] == "NO_TASK":
+        print("OPENCODE_TASK_ADMISSION=NO_TASK")
+    else:
+        print("OPENCODE_TASK_ADMISSION=APPROVED " + json.dumps(result, sort_keys=True))
     return 0
 
 
