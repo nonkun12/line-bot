@@ -2561,11 +2561,10 @@ jobs:
             gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file /tmp/distributed-final-report.txt || true
           fi
 
-          # A BLOCKED report must fail the source workflow too. Otherwise workflow_run
-          # consumers may see conclusion=success and trust the Sheets artifact despite
-          # invalid queue-progress evidence.
-          if [ "$result" = "BLOCKED" ] && [ "$result_reason" = "discovery_failed" ]; then
-            echo "::error::Distributed Loop blocked: Work Finder discovery failed; inspect the retained diagnostic artifact."
+          # Any BLOCKED final outcome must fail the source workflow. A successful
+          # Actions conclusion must never contradict the authoritative Loop report.
+          if [ "$result" = "BLOCKED" ]; then
+            echo "::error::Distributed Loop blocked: ${result_reason}. No task execution is reported as successful."
             exit 1
           fi
           if [ "${QUEUE_PROGRESS_INVALID:-false}" = "true" ]; then
