@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Manual one-task Mini LOOP: generate and statically validate one test; never execute it."""
 from __future__ import annotations
-import ast, hashlib, json, os, shutil, subprocess, tempfile, time, urllib.request
+import ast, builtins, hashlib, json, os, shutil, subprocess, tempfile, time, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -261,8 +261,13 @@ def validate_append(original: str, generated: str) -> str:
         raise MiniLoopError("test_function_shape_invalid")
     if function.args.args or function.args.posonlyargs or function.args.kwonlyargs:
         raise MiniLoopError("test_arguments_not_allowed")
+    forbidden = (ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal, ast.ClassDef,
+                 ast.AsyncFunctionDef, ast.Lambda, ast.With, ast.AsyncWith)
+    unsafe_node = next((node for node in ast.walk(function) if isinstance(node, forbidden)), None)
+    if unsafe_node is not None:
+        raise MiniLoopError(f"unsafe_ast_node:{type(unsafe_node).__name__}")
     # Reject unresolved globals before executing a generated candidate.
-    import_names = set(dir(__builtins__))
+    import_names = set(dir(builtins))
     for statement in before.body:
         if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             import_names.add(statement.name)
@@ -279,11 +284,6 @@ def validate_append(original: str, generated: str) -> str:
                        and n.id not in import_names and n.id not in local_names), None)
     if unresolved is not None:
         raise MiniLoopError(f"undefined_name:{unresolved}")
-    forbidden = (ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal, ast.ClassDef,
-                 ast.AsyncFunctionDef, ast.Lambda, ast.With, ast.AsyncWith)
-    unsafe_node = next((node for node in ast.walk(function) if isinstance(node, forbidden)), None)
-    if unsafe_node is not None:
-        raise MiniLoopError(f"unsafe_ast_node:{type(unsafe_node).__name__}")
     forbidden_calls = {"eval", "exec", "compile", "__import__", "open", "input"}
     for node in ast.walk(function):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in forbidden_calls:
