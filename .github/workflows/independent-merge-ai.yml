@@ -85,7 +85,6 @@ jobs:
           if any(x.get("status")!="completed" or x.get("conclusion")!="success" for x in latest.values()): raise SystemExit("MERGE_AI_BLOCKED=checks_not_success")
           PY
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" | jq 'add' > /tmp/files.json
-          gh pr diff "$PR_NUMBER" > /tmp/diff.patch
 
       - name: Retrieve successful REA receipt for the exact target SHA
         run: |
@@ -109,6 +108,14 @@ jobs:
             verified="$(python -c 'import json,sys; print(json.load(open(sys.argv[1])).get("verified_sha",""))' "$receipt")"
             if [ "$verified" = "$EXPECTED_SHA" ]; then
               cp "$receipt" /tmp/rea-receipt.json
+              # Recreate the exact immutable diff used by REA (git diff --binary base target).
+              base_sha="$(python -c 'import json; print(json.load(open("/tmp/rea-receipt.json"))["base_sha"])')"
+              [[ "$base_sha" =~ ^[0-9a-f]{40}$ ]]
+              git fetch --no-tags origin "$EXPECTED_SHA"
+              test "$(git rev-parse FETCH_HEAD)" = "$EXPECTED_SHA"
+              git fetch --no-tags origin "$base_sha"
+              test "$(git rev-parse FETCH_HEAD)" = "$base_sha"
+              git diff --binary "$base_sha" "$EXPECTED_SHA" -- > /tmp/diff.patch
               found=true
               break
             fi
