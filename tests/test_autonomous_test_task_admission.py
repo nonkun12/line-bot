@@ -598,3 +598,16 @@ def test_unrelated_attribute_call_is_not_mistaken_for_dynamic_candidate_call(tmp
     assert result["report"]["status"] == "POLICY_ADMITTED"
     assert result["report"]["admitted_task_id"] == task_id
     assert result["queue"]["tasks"][0]["allowed_paths"] == [test_path]
+
+def test_generated_policy_task_passes_opencode_sensitive_operation_guard(tmp_path):
+    from scripts.opencode_task_admission import _validate_task as validate_opencode_task
+
+    report, queue, catalog, state, task_id, test_path = _inputs(tmp_path)
+    result = build_policy_admission(report, queue, catalog, state, tmp_path)
+
+    assert result["report"]["status"] == "POLICY_ADMITTED"
+    validated_id, allowed_paths, instruction = validate_opencode_task(result["queue"]["tasks"][0])
+    assert validated_id == task_id
+    assert allowed_paths == [test_path]
+    assert "CI設定" in instruction
+    assert "workflow" not in instruction.casefold()
