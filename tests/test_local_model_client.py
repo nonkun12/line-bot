@@ -492,3 +492,32 @@ def test_mac_local_reviewer_requires_the_opposite_approved_model(monkeypatch):
     monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
     with pytest.raises(LocalModelError, match="mac_local_reviewer_pair_not_allowed"):
         create_local_model_client_from_env()
+
+
+def test_qwen25vl_unload_releases_the_exact_ollama_model(monkeypatch):
+    import core.local_model_client as local_client
+
+    monkeypatch.setattr(local_client.platform, "system", lambda: "Darwin")
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setattr(local_client.atexit, "register", lambda _callback: None)
+    client = LocalModelClient("http://127.0.0.1:11434", "qwen2.5vl:7b", "ollama")
+    captured = {}
+
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def read(self, _limit):
+            return b"{}"
+
+    class Opener:
+        def open(self, req, timeout):
+            captured["payload"] = json.loads(req.data)
+            captured["timeout"] = timeout
+            return Response()
+
+    client.opener = Opener()
+    assert client.unload() is True
+    assert captured["payload"] == {"model": "qwen2.5vl:7b", "keep_alive": 0}
+    assert captured["timeout"] == 5.0
