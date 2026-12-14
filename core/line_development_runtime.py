@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -395,7 +396,7 @@ def _run_mac_local_independent_review(base_sha: str, target_sha: str) -> str:
             "/tmp/mac-local-independent-review.txt",
         )
     ).expanduser()
-    temp_root = Path("/tmp").resolve()
+    temp_root = Path(tempfile.gettempdir()).resolve()
     report_path = requested_report_path.resolve(strict=False)
     try:
         report_path.relative_to(temp_root)
