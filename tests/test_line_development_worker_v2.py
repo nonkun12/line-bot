@@ -2011,6 +2011,10 @@ def test_mac_local_ollama_keeps_lfm3_available_as_backup(monkeypatch):
 
 
 def test_mac_local_ollama_selects_qwen25vl_as_development_model(monkeypatch):
+    import core.local_model_client as local_model_client
+
+    monkeypatch.setattr(local_model_client.platform, "system", lambda: "Darwin")
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     monkeypatch.setenv("RSI_MODEL_PROVIDER", "ollama")
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
     monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
