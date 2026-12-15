@@ -22,7 +22,7 @@ permissions:
 
 # Never accumulate a backlog of scheduled dispatchers.
 concurrency:
-  group: distributed-loop-v3-30m-scheduler
+  group: distributed-loop-dispatch-control
   cancel-in-progress: false
 
 jobs:
