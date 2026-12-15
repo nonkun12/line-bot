@@ -51,7 +51,7 @@ def test_request_still_fails_closed_after_transient_retries(monkeypatch):
     with pytest.raises(RuntimeError, match="github_request_URLError"):
         emergency_stop._request("GET", "nonkun12/line-bot", "token", "")
 
-    assert len(calls) == 5
+    assert len(calls) == 3
 
 
 def test_get_status_confirms_repository_before_checking_shared_ref(monkeypatch):
@@ -185,4 +185,4 @@ def test_request_fails_closed_after_transient_http_503_exhaustion(monkeypatch):
     with pytest.raises(RuntimeError, match="github_http_503"):
         emergency_stop._request("GET", "nonkun12/line-bot", "token", "")
 
-    assert len(calls) == 5
+    assert len(calls) == 3
