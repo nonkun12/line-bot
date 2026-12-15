@@ -64,7 +64,7 @@ def handle_opencode_line_command(
     user_id: str,
     token: str,
     repository: str,
-    allowed_user_ids: str,
+    owner_user_id: str,
 ):
     """Return None for ordinary chat; otherwise authorize and dispatch a GitHub comment."""
     command = parse_opencode_line_command(message)
@@ -76,8 +76,8 @@ def handle_opencode_line_command(
                    "状態: /opencode status"
         return None
 
-    allowed = {item.strip() for item in str(allowed_user_ids or "").split(",") if item.strip()}
-    if not allowed or str(user_id) not in allowed:
+    configured_owner = str(owner_user_id or "").strip()
+    if not configured_owner or str(user_id) != configured_owner:
         return "OpenCode操作は登録済み管理者LINEアカウントのみ利用できます。"
     if not token or not repository or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         return "OpenCode連携設定が不足しています。操作は実行していません。"
