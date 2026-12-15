@@ -324,7 +324,7 @@ jobs:
           set -euo pipefail
           opencode_prefix="$RUNNER_TEMP/opencode"
           mkdir -p "$opencode_prefix"
-          npm install --global --prefix "$opencode_prefix" @opencode/cli@latest
+          npm install --global --prefix "$opencode_prefix" @opencode/cli@2.5.1
           echo "$opencode_prefix/bin" >> "$GITHUB_PATH"
           export PATH="$opencode_prefix/bin:$PATH"
           command -v opencode

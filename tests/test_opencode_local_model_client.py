@@ -249,3 +249,14 @@ def test_opencode_client_rejects_unapproved_agent(tmp_path):
             messages=[{"role": "user", "content": "test"}],
             agent="arbitrary-agent",
         )
+
+
+def test_repository_opencode_config_denies_grep_and_sensitive_reads():
+    from pathlib import Path
+
+    config = json.loads((Path(__file__).resolve().parents[1] / "core" / "opencode.json").read_text(encoding="utf-8"))
+    permissions = config["permissions"]
+    assert {"action": "grep", "resource": "*", "effect": "deny"} in permissions
+    assert {"action": "read", "resource": "*.env", "effect": "deny"} in permissions
+    assert {"action": "read", "resource": "*.env.*", "effect": "deny"} in permissions
+    assert {"action": "read", "resource": "secrets/**", "effect": "deny"} in permissions

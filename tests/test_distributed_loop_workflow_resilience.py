@@ -205,3 +205,9 @@ def test_opencode_admission_failure_reason_is_archived_without_widening_executio
     assert "id: run_task" in runner
     assert "if: always()" not in runner
     assert "if: failure()" not in runner
+
+
+def test_distributed_loop_uses_pinned_opencode_cli_version():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert "@opencode/cli@2.5.1" in text
+    assert "@opencode/cli@latest" not in text
