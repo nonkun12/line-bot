@@ -2437,6 +2437,8 @@ jobs:
             progress_preflight_diagnostic="QUEUE_PROGRESS_BLOCKED: state_unreadable"
           elif ! PYTHONPATH=. python scripts/distributed_loop_queue_progress.py --help >/dev/null 2>/tmp/queue-progress-preflight-error.txt; then
             progress_preflight_diagnostic="QUEUE_PROGRESS_BLOCKED: cli_entrypoint_failed"
+            preflight_error="$(grep -E '^(Traceback|  File |[A-Za-z_][A-Za-z0-9_.]*Error:|usage:|distributed_loop_queue_progress:)' /tmp/queue-progress-preflight-error.txt | tail -n 3 | cut -c1-240 | tr '\n' ';' || true)"
+            echo "::warning::Queue progress CLI preflight detail: ${preflight_error:-no_sanitized_detail}"
           fi
           if [ -n "$progress_preflight_diagnostic" ]; then
             printf '%s\n' "$progress_preflight_diagnostic" > "$progress_output_file"
@@ -2454,6 +2456,8 @@ jobs:
               progress_diagnostic="QUEUE_PROGRESS_BLOCKED: cli_exit_${progress_exit}_no_diagnostic"
             fi
             echo "::error::Queue progress evidence invalid (${progress_diagnostic}); final outcome will be BLOCKED."
+            progress_detail="$(grep -E '^(QUEUE_PROGRESS_BLOCKED: [A-Za-z][A-Za-z0-9_]*|Traceback \(most recent call last\):|[A-Za-z_][A-Za-z0-9_.]*Error:)' "$progress_output_file" "$progress_error_file" 2>/dev/null | tail -n 4 | cut -c1-240 | tr '\n' ';' || true)"
+            echo "::warning::Queue progress sanitized failure detail: ${progress_detail:-no_sanitized_detail}"
             echo "Queue progress CLI failed (${progress_diagnostic}); final outcome will be BLOCKED."
             queue_total=0
             queue_completed=0
@@ -2559,7 +2563,23 @@ jobs:
                   )
           except Exception as exc:
               # Do not leak exception messages or environment data into the report.
-              print(f"Final outcome classifier failed: {type(exc).__name__}", file=sys.stderr)
+              # Include only traceback locations and bounded scalar inputs so the
+              # next failure can be diagnosed without exposing prompts or secrets.
+              import traceback
+              frames = traceback.extract_tb(exc.__traceback__)
+              locations = ",".join(
+                  f"{Path(frame.filename).name}:{frame.lineno}:{frame.name}"
+                  for frame in frames[-4:]
+              )
+              print(
+                  "FINAL_OUTCOME_CLASSIFIER_BLOCKED: "
+                  f"{type(exc).__name__} locations={locations or 'unavailable'} "
+                  f"statuses_count={len(statuses)} "
+                  f"requested_tasks={os.getenv('REQUESTED_TASKS', '')[:8]} "
+                  f"queue_completed={os.getenv('QUEUE_COMPLETED', '')[:8]} "
+                  f"queue_total={os.getenv('QUEUE_TOTAL', '')[:8]}",
+                  file=sys.stderr,
+              )
               raise
           print(json.dumps({"outcome": outcome, "reason": reason}))
           PY
