@@ -945,7 +945,7 @@ jobs:
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
           RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
           RSI_LOCAL_MODEL_PROTOCOL: ollama
-          RSI_LOCAL_MODEL_TIMEOUT: "240"
+          RSI_LOCAL_MODEL_TIMEOUT: "600"
           GITHUB_WORKSPACE: ${{ github.workspace }}
           OPENCODE_LOCAL_INFERENCE_VERIFIED: ${{ steps.opencode_smoke.outcome == 'success' && 'true' || 'false' }}
         run: |
