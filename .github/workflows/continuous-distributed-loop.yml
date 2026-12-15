@@ -15,6 +15,7 @@ permissions:
 concurrency:
   group: distributed-loop-dispatch-control
   cancel-in-progress: false
+  queue: max
 
 jobs:
   continue-after-verified-pass:
