@@ -83,17 +83,20 @@ def test_owner_fix_command_runs_editing_agent_without_github_credentials():
     assert "ollama pull lfm3:1.7b-qad-q4_0" in autofix
 
 
-def test_autofix_path_gate_and_tests_precede_draft_pr_publication():
+def test_autofix_requires_exact_owner_declared_file_scope():
     source = WORKFLOW.read_text(encoding="utf-8")
     autofix = source.split("  autofix:", 1)[1]
-    assert '".github/"' in autofix
-    assert '"core/human_approval.py"' in autofix
-    assert '"core/opencode.json"' in autofix
-    assert "OPENCODE_BLOCKED=changed_path:" in autofix
+    assert "explicit_files_required" in autofix
+    assert "--files=" in autofix
+    assert "REQUESTED_FILES" in autofix
+    assert '"action": "edit", "resource": path, "effect": "allow"' in autofix
+    assert "changed_path_outside_owner_scope" in autofix
+    assert "git add --pathspec-from-file=/tmp/opencode-requested-paths.txt" in autofix
     assert "python -m pytest -q" in autofix
     assert "gh pr create --draft --base main" in autofix
     assert "git push --set-upstream origin" in autofix
-
+    assert '"resource": "core/**"' not in autofix
+    assert '"resource": "scripts/**"' not in autofix
 
 def test_autofix_never_merges_or_deploys():
     source = WORKFLOW.read_text(encoding="utf-8")
@@ -110,14 +113,15 @@ def test_fix_command_does_not_also_run_smoke_job():
     assert "!startsWith(github.event.comment.body, '/oc fix ')" in smoke
 
 
-def test_autofix_denies_safety_and_execution_control_paths():
+def test_autofix_denies_protected_paths_and_isolates_model_environment():
     source = WORKFLOW.read_text(encoding="utf-8")
     autofix = source.split("  autofix:", 1)[1]
     for token in (
-        "core/*safety*", "core/*dispatch*", "core/*execution*",
-        "core/*policy*", "core/*gate*", "scripts/*safety*",
-        "scripts/*dispatch*", "scripts/*execution*", "scripts/*policy*",
+        '"approval", "auth", "billing", "dispatch", "execution"',
+        '"safety", "policy", "gate", "gateway", "deploy"',
+        '"workflow", "opencode", "secret"',
     ):
         assert token in autofix
-    assert '"approval", "auth", "billing", "dispatch", "execution"' in autofix
-    assert '"safety", "policy", "gate", "gateway", "deploy", "workflow"' in autofix
+    assert "env -i HOME=\\"$HOME\\" PATH=\\"$PATH\\"" in autofix
+    assert "env -u GH_TOKEN -u GITHUB_TOKEN" not in autofix
+    assert "changed_path_outside_owner_scope" in autofix
