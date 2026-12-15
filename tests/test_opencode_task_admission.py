@@ -62,6 +62,19 @@ def test_multiple_tasks_are_rejected():
         decide_task_admission({"tasks": [TASK, TASK]}, FakeClient('{"decision":"APPROVE","reason_code":"ok"}'))
 
 
+
+def test_valid_decision_ignores_non_authoritative_extra_model_fields():
+    result = decide_task_admission(
+        {"tasks": [TASK]},
+        FakeClient(
+            '{"decision":"APPROVE","reason_code":"narrow_test",'
+            '"explanation":"single additive test only"}'
+        ),
+    )
+    assert result["status"] == "APPROVED"
+    assert result["task_id"] == TASK["id"]
+
+
 def test_opencode_rejection_blocks_execution():
     with pytest.raises(AdmissionError, match="opencode_rejected:uncertain"):
         decide_task_admission({"tasks": [TASK]}, FakeClient('{"decision":"REJECT","reason_code":"uncertain"}'))
