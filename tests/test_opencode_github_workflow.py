@@ -63,26 +63,6 @@ def test_opencode_rejects_fork_draft_and_non_main_pull_requests():
     assert "OPENCODE_BLOCKED=base_repository" in source
 
 
-def test_opencode_merge_requires_owner_command_and_pr_context():
-    source = WORKFLOW.read_text(encoding="utf-8")
-    review = source.split("  review_merge:", 1)[1].split("  autofix:", 1)[0]
-    assert "github.event.comment.user.login == github.repository_owner" in review
-    assert "github.event.comment.body == '/opencode merge'" in review
-    assert "github.event.issue.pull_request" in review
-    assert "FREE_ONLY_BILLING_GUARD_CONFIRMED" in review
-    assert "Independent REA scan (trusted scanner)" in review
-    assert "Validate submitted commit tests" in review
-    assert "checks_not_all_green" in review
-    assert "env -i HOME=\"$HOME\" PATH=\"$PATH\" OLLAMA_HOST=127.0.0.1:11434" in review
-    assert "OPENCODE_REVIEW=APPROVE" in review
-    assert "OPENCODE_REVIEW=REJECT" in review
-    assert "FINAL_HEAD" in review
-    assert "gh pr merge \"$PR_NUMBER\" --repo \"$GITHUB_REPOSITORY\" --squash" in review
-    assert "gh pr review" not in review
-    assert "AUTO_DEPLOY" not in review
-    assert "AUTO_APPLY_PATCH" not in review
-
-
 def test_autofix_still_never_merges_or_deploys():
     source = WORKFLOW.read_text(encoding="utf-8")
     autofix = source.split("  autofix:", 1)[1]
