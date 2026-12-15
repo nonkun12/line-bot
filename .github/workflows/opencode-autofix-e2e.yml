@@ -109,6 +109,9 @@ jobs:
           if any(rule.get("action") == "shell" and rule.get("effect") == "allow"
                  for rule in permissions):
               raise SystemExit("OPENCODE_E2E_BLOCKED=shell_permission_present")
+          if any(rule.get("action") == "grep" and rule.get("effect") == "allow"
+                 for rule in permissions):
+              raise SystemExit("OPENCODE_E2E_BLOCKED=broad_grep_permission_present")
           required_denials = {
               ("read", "*.env"),
               ("read", "*.env.*"),
