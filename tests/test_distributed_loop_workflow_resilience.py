@@ -198,7 +198,11 @@ def test_opencode_admission_failure_reason_is_archived_without_widening_executio
     artifact = text[text.index("- name: Archive bounded policy and execution evidence"):]
     assert "/tmp/opencode-task-admission.log" in artifact
     assert "/tmp/opencode-task-admission.json" in artifact
-    # The task runner remains gated on successful admission.
+    # GitHub Actions applies the implicit success() condition to ordinary
+    # sequential steps. The runner must not override it with always()/failure().
     runner = text[end:text.index("- name: Record pre-execution OpenCode admission block", end)]
-    assert "steps.execution_approval.outcome == 'success'" in runner or "if: success()" in runner
+    assert "- name: Run one bounded autonomous task" in runner
+    assert "id: run_task" in runner
+    assert "if: always()" not in runner
+    assert "if: failure()" not in runner
 
