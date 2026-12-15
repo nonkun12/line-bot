@@ -109,20 +109,26 @@ jobs:
           ollama show lfm3:1.7b-qad-q4_0 >/dev/null
           echo "OLLAMA_MODEL_READY=lfm3:1.7b-qad-q4_0"
 
-      - name: Configure OpenCode for local Ollama and read-only review
+      - name: Configure tool-free OpenCode smoke agent
         run: |
           cat > opencode.json <<'JSON'
           {
             "$schema": "https://opencode.ai/config.json",
             "model": "ollama/lfm3:1.7b-qad-q4_0",
+            "agents": {
+              "smoke-test": {
+                "description": "One-turn local model smoke test; no tools",
+                "mode": "primary",
+                "model": "ollama/lfm3:1.7b-qad-q4_0",
+                "system": "You are a one-turn inference smoke test. Do not use tools. Return exactly the requested marker and nothing else.",
+                "tools": {},
+                "permissions": [
+                  { "action": "*", "resource": "*", "effect": "deny" }
+                ]
+              }
+            },
             "permissions": [
-              { "action": "*", "resource": "*", "effect": "deny" },
-              { "action": "read", "resource": "*", "effect": "allow" },
-              { "action": "glob", "resource": "*", "effect": "allow" },
-              { "action": "grep", "resource": "*", "effect": "deny" },
-              { "action": "external_directory", "resource": "*", "effect": "deny" },
-              { "action": "read", "resource": "*.env", "effect": "deny" },
-              { "action": "read", "resource": "*.env.*", "effect": "deny" }
+              { "action": "*", "resource": "*", "effect": "deny" }
             ]
           }
           JSON
