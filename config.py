@@ -150,7 +150,7 @@ def handle_message_event(event):
             user_id=str(user_id or ""),
             token=GITHUB_TOKEN,
             repository=AI_REPORT_GITHUB_REPO or "nonkun12/line-bot",
-            allowed_user_ids=os.environ.get("DEV_ALLOWED_USER_IDS", ""),
+            owner_user_id=os.environ.get("OPENCODE_LINE_OWNER_USER_ID", ""),
         )
         if opencode_reply is not None:
             try:
