@@ -141,6 +141,25 @@ def handle_message_event(event):
             if len(_processed_message_ids) > _MAX_TRACKED_IDS:
                 _processed_message_ids.popitem(last=False)
 
+        # Owner-authenticated LINE commands are routed directly to the OpenCode GitHub gate.
+        # The bridge validates the LINE user allowlist and verifies the GitHub token identity
+        # before creating a command comment; ordinary chat is left untouched.
+        from core.opencode_line_bridge import handle_opencode_line_command
+        opencode_reply = handle_opencode_line_command(
+            text,
+            user_id=str(user_id or ""),
+            token=GITHUB_TOKEN,
+            repository=AI_REPORT_GITHUB_REPO or "nonkun12/line-bot",
+            allowed_user_ids=os.environ.get("DEV_ALLOWED_USER_IDS", ""),
+        )
+        if opencode_reply is not None:
+            try:
+                _line_push(str(user_id), opencode_reply)
+            except Exception:
+                app_logger = logging.getLogger(__name__)
+                app_logger.exception("LINE OpenCode command reply failed")
+            return
+
         # Explicit Cloudflare intake is isolated from development and Distributed Loop dispatch.
         intake_result = _register_orca_task(text, message_id)
         if intake_result is not None:
