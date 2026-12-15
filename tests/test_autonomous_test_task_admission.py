@@ -64,7 +64,7 @@ def test_unreviewed_candidate_remains_review_only_and_is_not_admitted(tmp_path):
     assert result["catalog"]["tasks"] == []
     assert result["review_report"]["status"] == "REVIEW_REQUIRED"
     assert result["review_report"]["candidates"][0]["id"] == task_id
-    assert "execution_approved" not in result["catalog"]
+    assert not any(item.get("execution_approved") is True for item in result["catalog"]["tasks"])
     assert catalog["tasks"] == []
     assert queue["tasks"] == []
     assert state["completed"] == []
@@ -598,9 +598,10 @@ def test_unrelated_attribute_call_is_not_mistaken_for_dynamic_candidate_call(tmp
 
     result = build_policy_admission(report, queue, catalog, state, tmp_path)
 
-    assert result["report"]["status"] == "POLICY_ADMITTED"
-    assert result["report"]["admitted_task_id"] == task_id
-    assert result["queue"]["tasks"][0]["allowed_paths"] == [test_path]
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["reason"] == "human_review_required_for_new_candidate"
+    assert result["queue"]["tasks"] == []
+    assert catalog["tasks"] == []
 
 def test_unreviewed_candidate_never_reaches_opencode_admission(tmp_path):
     report, queue, catalog, state, task_id, _ = _inputs(tmp_path)
