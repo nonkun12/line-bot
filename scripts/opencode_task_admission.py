@@ -149,7 +149,16 @@ def main() -> int:
         AdmissionError,
         OpenCodeLocalModelError,
     ) as exc:
-        reason = str(exc) if isinstance(exc, AdmissionError) else type(exc).__name__
+        if isinstance(exc, AdmissionError):
+            reason = str(exc)
+        elif isinstance(exc, OpenCodeLocalModelError):
+            # These exception messages are fixed internal reason codes, never
+            # raw CLI output. Preserve the code so timeout vs process failures
+            # are diagnosable without exposing prompts, stderr, or credentials.
+            candidate = str(exc)
+            reason = candidate if re.fullmatch(r"opencode_[a-z0-9_]+", candidate) else type(exc).__name__
+        else:
+            reason = type(exc).__name__
         print(f"OPENCODE_TASK_ADMISSION=BLOCKED reason={reason}")
         return 1
     if result["status"] == "NO_TASK":
