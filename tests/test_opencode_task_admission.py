@@ -120,8 +120,12 @@ def test_policy_admitted_japanese_task_uses_validated_english_safety_summary():
     assert "Append exactly one new pytest test function" in prompt
     assert "must_not_do" in prompt
     assert "original_instruction_sha256" in prompt
+    assert "validated_task_instruction" in prompt
     assert "tests/test_self_improvement_state.py" in prompt
-    assert "read_jsonl" not in prompt
+    # The model must receive the exact behavior under test, not only a generic
+    # safety envelope; otherwise it cannot distinguish one coverage gap from another.
+    assert "read_jsonl" in prompt
+    assert "境界条件" in prompt
     assert "人手レビュー後" not in prompt
 
 

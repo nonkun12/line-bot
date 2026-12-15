@@ -104,6 +104,11 @@ def decide_task_admission(queue: dict[str, Any], client: Any) -> dict[str, Any]:
                 "Merge, deploy, or modify any file other than the one allowed test file.",
             ],
             "review_rule": "Approve only this exact narrow append-only test task. Reject if the task cannot be proven to match every constraint.",
+            # Preserve the validated task semantics. The English safety envelope
+            # above describes scope, but by itself omits the behavior the new
+            # regression test must cover; dropping this instruction caused
+            # LFM3 to reject the task as content_unspecified.
+            "validated_task_instruction": instruction,
             "original_instruction_sha256": hashlib.sha256(instruction.encode("utf-8")).hexdigest(),
         }
     prompt = (
