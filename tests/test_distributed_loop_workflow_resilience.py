@@ -135,3 +135,32 @@ def test_rea_verifies_successful_main_push_after_merge_without_pr_lookup():
     assert 'elif [ "$EVENT_NAME" = "workflow_run" ] && [ "$UPSTREAM_EVENT" = "push" ]; then' in text
     assert 'base_sha="$(git rev-parse "$actual^")"' in text
     assert "Post-merge REA requires a trusted main-branch push SHA." in text
+
+
+def test_owner_issue_comment_can_start_bounded_discovery_without_widening_pr_commands():
+    source = WORKFLOW.read_text(encoding="utf-8")
+    job_if = source.split("  minimal-loop:", 1)[1].split("    # Pin a known LTS image", 1)[0]
+    issue_gate = job_if.split("github.event_name == 'issue_comment' &&", 2)[-1]
+    assert "!github.event.issue.pull_request" in issue_gate
+    assert "github.event.comment.author_association == 'OWNER'" in issue_gate
+    for command in (
+        "/distributed-loop",
+        "/distributed-loop max_tasks=1",
+        "/distributed-loop max_tasks=2",
+        "/distributed-loop max_tasks=3",
+        "/distributed-loop max_tasks=4",
+    ):
+        assert f"github.event.comment.body == '{command}'" in issue_gate
+    # Issue comments only gain the bounded discovery commands; task selection,
+    # resume, and exact execution commands remain PR-comment-only.
+    issue_branch = issue_gate.split("!github.event.issue.pull_request", 1)[1].split(") ||", 1)[0]
+    assert "task_id=" not in issue_branch
+    assert "execute_task_id=" not in issue_branch
+    assert "resume_task_id=" not in issue_branch
+    assert "github.event.issue.pull_request &&" in job_if
+    assert "TASK_DISCOVERY_ENABLED:" in source
+    assert "WORK_FINDER_ENABLED:" in source
+    assert "(!github.event.issue.pull_request && github.event.comment.author_association == 'OWNER')" in source
+    assert "AUTONOMOUS_LOOP_EXECUTION_ENABLED: ${{ vars.AUTONOMOUS_LOOP_EXECUTION_ENABLED || 'false' }}" in source
+    assert "AUTO_APPLY_PATCH: 'false'" in source
+    assert "AUTO_DEPLOY: 'false'" in source
