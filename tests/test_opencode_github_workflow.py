@@ -19,7 +19,10 @@ def test_opencode_uses_only_local_lfm3_and_no_paid_provider_secrets():
     source = WORKFLOW.read_text(encoding="utf-8")
     assert "ollama/lfm3:1.7b-qad-q4_0" in source
     assert "ollama pull lfm3:1.7b-qad-q4_0" in source
-    assert "http://127.0.0.1:11434/v1" in source
+    assert '"model": "ollama/lfm3:1.7b-qad-q4_0"' in source
+    assert "@opencode/cli@2.5.1" in source
+    assert "opencode run --standalone" in source
+    assert "anomalyco/opencode/github@latest" not in source
     assert "ANTHROPIC_API_KEY" not in source
     assert "OPENAI_API_KEY" not in source
     assert "GEMINI_API_KEY" not in source
@@ -34,7 +37,9 @@ def test_opencode_requires_free_only_guard_and_standard_runner():
     assert "pull-requests: read" in source
     assert "issues: write" in source
     assert "contents: write" not in source
-    assert "Do not edit or apply repository files" in source
+    assert '"action": "*", "resource": "*", "effect": "deny"' in source
+    assert '"action": "read", "resource": "*", "effect": "allow"' in source
+    assert "Do not edit files" in source
 
 
 def test_opencode_rejects_fork_draft_and_non_main_pull_requests():
