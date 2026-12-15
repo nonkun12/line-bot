@@ -49,7 +49,7 @@ def _request(method: str, repository: str, token: str, path: str, payload: dict 
                 return 404, {}
             if exc.code == 422:
                 return 422, {}
-            if exc.code in retryable_http and attempt < 2:
+            if exc.code in retryable_http and attempt < 4:
                 time.sleep(0.5 * (2 ** attempt))
                 continue
             raise RuntimeError(f"github_http_{exc.code}") from exc
