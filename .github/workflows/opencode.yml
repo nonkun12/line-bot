@@ -245,7 +245,7 @@ jobs:
           with open("/tmp/opencode-review-head.txt", "w", encoding="utf-8") as f:
               f.write(pr["head"]["sha"])
           PY
-          gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --patch > /tmp/opencode-review.diff
+          gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" > /tmp/opencode-review.diff
           test -s /tmp/opencode-review.diff
 
       - name: Install and start loopback-only Ollama
