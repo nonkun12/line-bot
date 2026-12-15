@@ -54,9 +54,9 @@ def _row(
 
 def test_chain_job_ai_continues_only_after_single_task_rea_and_durable_pass(tmp_path):
     evidence = _evidence(tmp_path, [_row()])
-    result = decide(evidence, "Distributed Loop (continuation_depth=2)", "success")
+    result = decide(evidence, "Distributed Loop (continuation_depth=1)", "success")
     assert result["decision"] == "CONTINUE"
-    assert result["next_depth"] == 3
+    assert result["next_depth"] == 2
     assert result["verified_task_ids"] == ["task-one"]
     assert result["permissions"]["execute_task"] is False
     assert result["permissions"]["clear_hold"] is False
@@ -88,15 +88,15 @@ def test_chain_job_ai_requires_durable_completion(tmp_path):
     assert result["reason"] == "durable_completion_not_confirmed"
 
 
-def test_chain_job_ai_stops_at_three_cycle_limit(tmp_path):
+def test_chain_job_ai_stops_after_three_total_cycles(tmp_path):
     evidence = _evidence(tmp_path, [_row()])
-    result = decide(evidence, "Distributed Loop (continuation_depth=3)", "success")
+    result = decide(evidence, "Distributed Loop (continuation_depth=2)", "success")
     assert result["reason"] == "bounded_depth_limit"
 
 
-def test_chain_job_ai_rejects_depth_limit_above_three(tmp_path):
+def test_chain_job_ai_rejects_cycle_limit_above_three(tmp_path):
     evidence = _evidence(tmp_path, [_row()])
-    result = decide(evidence, "Distributed Loop (continuation_depth=0)", "success", max_depth=4)
+    result = decide(evidence, "Distributed Loop (continuation_depth=0)", "success", max_cycles=4)
     assert result["reason"] == "invalid_depth_limit"
 
 
