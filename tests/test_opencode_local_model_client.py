@@ -155,24 +155,24 @@ def test_opencode_client_sanitizes_process_failure(tmp_path, monkeypatch):
 
 
 
-def test_opencode_client_accepts_bounded_240_second_timeout(tmp_path):
+def test_opencode_client_accepts_bounded_600_second_timeout(tmp_path):
     client = OpenCodeLocalModelClient(
         "http://127.0.0.1:11434",
         "lfm3:1.7b-qad-q4_0",
         "ollama",
-        timeout=240,
+        timeout=600,
         repo_root=tmp_path,
     )
-    assert client.timeout == 240
+    assert client.timeout == 600
 
 
-def test_opencode_client_rejects_timeout_above_bounded_limit(tmp_path):
+def test_opencode_client_rejects_timeout_above_600_second_limit(tmp_path):
     with pytest.raises(OpenCodeLocalModelError, match="timeout_invalid"):
         OpenCodeLocalModelClient(
             "http://127.0.0.1:11434",
             "lfm3:1.7b-qad-q4_0",
             "ollama",
-            timeout=241,
+            timeout=601,
             repo_root=tmp_path,
         )
 
