@@ -51,7 +51,7 @@ def test_unrelated_chat_is_not_intercepted():
         user_id="U1",
         token="token",
         repository="nonkun12/line-bot",
-        allowed_user_ids="U1",
+        owner_user_id="U1",
     ) is None
 
 
@@ -61,7 +61,7 @@ def test_unauthorized_line_user_cannot_dispatch():
         user_id="U1",
         token="token",
         repository="nonkun12/line-bot",
-        allowed_user_ids="U2",
+        owner_user_id="U2",
     )
     assert "権限" in reply
 
@@ -72,7 +72,7 @@ def test_status_is_read_only_and_needs_owner_allowlist():
         user_id="U1",
         token="token",
         repository="nonkun12/line-bot",
-        allowed_user_ids="U1",
+        owner_user_id="U1",
     )
     assert "認証は有効" in reply
 
@@ -106,7 +106,7 @@ def test_dispatch_verifies_github_token_owner_and_posts_exact_comment(monkeypatc
         user_id="U1",
         token="secret",
         repository="nonkun12/line-bot",
-        allowed_user_ids="U1",
+        owner_user_id="U1",
     )
     assert calls == [
         ("get", "https://api.github.com/user"),
@@ -133,6 +133,6 @@ def test_wrong_github_token_identity_fails_closed(monkeypatch):
         user_id="U1",
         token="secret",
         repository="nonkun12/line-bot",
-        allowed_user_ids="U1",
+        owner_user_id="U1",
     )
     assert "一致しません" in reply
