@@ -40,10 +40,13 @@ class _Completions:
         max_completion_tokens: int = 1024,
         max_tokens: int | None = None,
         response_format: dict | None = None,
+        agent: str = "loop-developer",
         **_ignored,
     ):
         if model != self._client.model:
             raise OpenCodeLocalModelError("opencode_local_model_name_mismatch")
+        if agent not in {"loop-developer", "loop-admission"}:
+            raise OpenCodeLocalModelError("opencode_agent_not_allowed")
         if not isinstance(messages, list) or not messages:
             raise OpenCodeLocalModelError("opencode_messages_invalid")
         if not isinstance(temperature, (int, float)) or isinstance(temperature, bool):
@@ -80,7 +83,7 @@ class _Completions:
             config = json.loads(config_content)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             raise OpenCodeLocalModelError("opencode_guarded_config_invalid") from None
-        if not isinstance(config, dict) or "loop-developer" not in config.get("agents", {}):
+        if not isinstance(config, dict) or agent not in config.get("agents", {}):
             raise OpenCodeLocalModelError("opencode_guarded_agent_missing")
 
         env = os.environ.copy()
@@ -94,7 +97,7 @@ class _Completions:
             "run",
             "--standalone",
             "--agent",
-            "loop-developer",
+            agent,
             "--model",
             f"ollama/{self._client.model}",
             prompt,
