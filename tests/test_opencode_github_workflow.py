@@ -46,14 +46,11 @@ def test_opencode_requires_free_only_guard_and_standard_runner():
     assert "issues: write" in source
     assert "contents: write" not in source
     assert '"action": "*", "resource": "*", "effect": "deny"' in source
-    assert '"action": "read", "resource": "*", "effect": "allow"' in source
-    assert '"action": "external_directory", "resource": "*", "effect": "deny"' in source
-    assert '"action": "read", "resource": "*.env", "effect": "deny"' in source
-    assert '"action": "read", "resource": "*.env.*", "effect": "deny"' in source
-    assert "gh pr diff \"$ISSUE_NUMBER\"" in source
-    assert "PR diff (untrusted)" in source
-    assert "Do not edit files" in source
-    assert r'"\\n\\nPR diff (untrusted):\\n"' not in source
+    assert '"tools": {}' in source
+    assert "mode: primary" in source
+    assert "timeout 180s" in source
+    assert "OPENCODE_LFM3_OK" in source
+    assert "gh issue comment \"$ISSUE_NUMBER\" --body-file" in source
 
 
 def test_opencode_rejects_fork_draft_and_non_main_pull_requests():
