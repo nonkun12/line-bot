@@ -39,7 +39,7 @@ def _request(method: str, repository: str, token: str, path: str, payload: dict 
     # Retry only transient transport/server failures. Authentication errors,
     # missing refs, and every other ambiguous response remain fail-closed.
     retryable_http = {408, 429, 500, 502, 503, 504}
-    for attempt in range(5):
+    for attempt in range(3):
         try:
             with urllib.request.urlopen(request, timeout=8) as response:
                 raw = response.read()
@@ -49,12 +49,12 @@ def _request(method: str, repository: str, token: str, path: str, payload: dict 
                 return 404, {}
             if exc.code == 422:
                 return 422, {}
-            if exc.code in retryable_http and attempt < 4:
-                time.sleep(0.5 * (2 ** attempt))
+            if exc.code in retryable_http and attempt < 2:
+                time.sleep(2 * (4 ** attempt))
                 continue
             raise RuntimeError(f"github_http_{exc.code}") from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            if attempt < 4:
+            if attempt < 2:
                 time.sleep(0.5 * (2 ** attempt))
                 continue
             raise RuntimeError(f"github_request_{type(exc).__name__}") from exc
