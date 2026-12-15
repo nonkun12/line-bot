@@ -17,7 +17,7 @@ _TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _HASH = re.compile(r"^[0-9a-f]{64}$")
 _MAX_RESULTS = 1
-DEFAULT_MAX_DEPTH = 3
+MAX_CHAIN_CYCLES = 3
 
 
 def _stop(reason: str, depth: int | None = None) -> dict[str, Any]:
@@ -45,10 +45,10 @@ def decide(
     *,
     evidence_download_outcome: str = "success",
     kill_switch: str | bool = False,
-    max_cycles: int = DEFAULT_MAX_DEPTH,
+    max_cycles: int = MAX_CHAIN_CYCLES,
 ) -> dict[str, Any]:
     """Return a fail-closed continuation decision from immutable run evidence."""
-    if type(max_cycles) is not int or not 1 <= max_cycles <= DEFAULT_MAX_DEPTH:
+    if type(max_cycles) is not int or not 1 <= max_cycles <= MAX_CHAIN_CYCLES:
         return _stop("invalid_depth_limit")
     if kill_switch is True or (
         isinstance(kill_switch, str) and kill_switch.strip().lower() == "true"
@@ -166,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--conclusion", required=True)
     parser.add_argument("--evidence-download-outcome", default="success")
     parser.add_argument("--kill-switch", default="false")
-    parser.add_argument("--max-cycles", type=int, default=DEFAULT_MAX_DEPTH)
+    parser.add_argument("--max-cycles", type=int, default=MAX_CHAIN_CYCLES)
     parser.add_argument("--github-output", type=Path, required=True)
     args = parser.parse_args(argv)
     report = decide(
