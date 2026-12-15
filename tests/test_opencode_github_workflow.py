@@ -45,7 +45,7 @@ def test_opencode_requires_free_only_guard_and_standard_runner():
     assert "gh pr diff \"$ISSUE_NUMBER\"" in source
     assert "PR diff (untrusted)" in source
     assert "Do not edit files" in source
-    assert r'"\n\nPR diff (untrusted):\n"' not in source
+    assert r'"\\n\\nPR diff (untrusted):\\n"' not in source
 
 
 def test_opencode_rejects_fork_draft_and_non_main_pull_requests():
