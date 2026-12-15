@@ -185,3 +185,23 @@ def test_distributed_loop_posts_final_report_to_issue_or_pull_request_by_event_t
     assert 'gh issue comment "$PR_NUMBER"' in final
     assert 'gh pr comment "$PR_NUMBER"' in final
     assert 'IS_PULL_REQUEST_COMMENT' in final
+
+def test_opencode_admission_failure_reason_is_archived_without_widening_execution():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    start = text.index("- name: OpenCode decides bounded task admission")
+    end = text.index("- name: Run one bounded autonomous task", start)
+    step = text[start:end]
+    assert "tee /tmp/opencode-task-admission.log" in step
+    assert "admission_rc=${PIPESTATUS[0]}" in step
+    assert 'exit "$admission_rc"' in step
+    assert "OpenCode admission failed closed" in step
+    artifact = text[text.index("- name: Archive bounded policy and execution evidence"):]
+    assert "/tmp/opencode-task-admission.log" in artifact
+    assert "/tmp/opencode-task-admission.json" in artifact
+    # GitHub Actions applies the implicit success() condition to ordinary
+    # sequential steps. The runner must not override it with always()/failure().
+    runner = text[end:text.index("- name: Record pre-execution OpenCode admission block", end)]
+    assert "- name: Run one bounded autonomous task" in runner
+    assert "id: run_task" in runner
+    assert "if: always()" not in runner
+    assert "if: failure()" not in runner
