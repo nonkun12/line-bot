@@ -8,7 +8,7 @@ import uuid
 import httpx
 
 logger = logging.getLogger(__name__)
-_COMMAND = re.compile(r"^/opencode\\s+(fix|merge|status)(?:\\s+(.*))?$", re.IGNORECASE | re.DOTALL)
+_COMMAND = re.compile(r"^/opencode\s+(fix|merge|status)(?:\s+(.*))?$", re.IGNORECASE | re.DOTALL)
 _ISSUE_NUMBER = re.compile(r"^#?([1-9][0-9]{0,7})$")
 _FILE_LIST = re.compile(r"^--files=([A-Za-z0-9_./,-]+)$")
 _MAX_BODY = 2000
@@ -70,9 +70,9 @@ def handle_opencode_line_command(
     command = parse_opencode_line_command(message)
     if command is None:
         if str(message or "").strip().lower().startswith("/opencode"):
-            return "OpenCodeコマンド形式が不正です。\\n" \
-                   "修正: /opencode fix #ISSUE --files=tests/example.py 修正内容\\n" \
-                   "審査・マージ判定: /opencode merge #PR\\n" \
+            return "OpenCodeコマンド形式が不正です。\n" \
+                   "修正: /opencode fix #ISSUE --files=tests/example.py 修正内容\n" \
+                   "審査・マージ判定: /opencode merge #PR\n" \
                    "状態: /opencode status"
         return None
 
@@ -130,4 +130,4 @@ def handle_opencode_line_command(
     if author != repository.split("/", 1)[0]:
         return "コメントは登録されましたが、所有者本人として認証されませんでした。Actionsは起動しません。"
     action_text = "修正" if command["action"] == "fix" else "OpenCode審査・マージ判定"
-    return f"{action_text}コマンドをGitHubに登録しました。\\n対象: #{number}\\n受付ID: {request_id}\\n実行状況はGitHub Actionsで追跡します。"
+    return f"{action_text}コマンドをGitHubに登録しました。\n対象: #{number}\n受付ID: {request_id}\n実行状況はGitHub Actionsで追跡します。"
