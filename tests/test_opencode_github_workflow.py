@@ -30,6 +30,11 @@ def test_opencode_requires_free_only_guard_and_standard_runner():
     assert "FREE_ONLY_BILLING_GUARD_CONFIRMED" in source
     assert "evaluate_actions_billing_guard" in source
     assert "runs-on: ubuntu-24.04" in source
+    assert "contents: read" in source
+    assert "pull-requests: read" in source
+    assert "issues: write" in source
+    assert "contents: write" not in source
+    assert "Do not edit or apply repository files" in source
 
 
 def test_opencode_rejects_fork_draft_and_non_main_pull_requests():
