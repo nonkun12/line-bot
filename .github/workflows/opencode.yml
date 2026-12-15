@@ -313,13 +313,6 @@ jobs:
               {"action": "edit", "resource": path, "effect": "allow"}
               for path in paths
           )
-          permissions.extend([
-              {"action": "shell", "resource": "pytest *", "effect": "allow"},
-              {"action": "shell", "resource": "python -m pytest *", "effect": "allow"},
-              {"action": "shell", "resource": "python -m compileall *", "effect": "allow"},
-              {"action": "shell", "resource": "python -m py_compile *", "effect": "allow"},
-              {"action": "shell", "resource": "git diff --check", "effect": "allow"},
-          ])
           config = {
               "$schema": "https://opencode.ai/config.json",
               "model": "ollama/lfm3:1.7b-qad-q4_0",
