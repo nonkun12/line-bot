@@ -951,7 +951,23 @@ jobs:
         run: |
           set -euo pipefail
           task_count="$(python -c 'import json,os; from pathlib import Path; p=Path(os.environ["APPROVAL_QUEUE_PATH"]); q=json.loads(p.read_text(encoding="utf-8")); print(len(q.get("tasks", [])) if isinstance(q, dict) and isinstance(q.get("tasks"), list) else -1)')"
-          if [ "$task_count" -gt 0 ] && [ "${OPENCODE_LOCAL_INFERENCE_VERIFIED}" != "true" ]; then
+          if [ "$task_count" -lt 0 ]; then
+            echo "::error::Runtime task queue schema is invalid; refusing admission."
+            exit 1
+          fi
+          if [ "$task_count" -eq 0 ]; then
+            printf '%s\\n' '{"schema_version":1,"status":"NO_TASK","reason":"approved_queue_empty","execution_approved":false}' > /tmp/opencode-task-admission.json
+            {
+              echo "### Execution approval"
+              echo
+              echo "- Status: **NO_TASK**"
+              echo "- Reason: approved runtime queue is empty."
+              echo "- OpenCode was not invoked; no task was approved or executed."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "OPENCODE_TASK_ADMISSION=NO_TASK reason=approved_queue_empty"
+            exit 0
+          fi
+          if [ "${OPENCODE_LOCAL_INFERENCE_VERIFIED}" != "true" ]; then
             echo "::error::OpenCode local inference is not verified; task admission denied."
             exit 1
           fi
