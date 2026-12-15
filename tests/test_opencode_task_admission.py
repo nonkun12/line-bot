@@ -26,7 +26,7 @@ class FakeClient:
 
     def create(self, **kwargs):
         self.kwargs = kwargs
-        type(self).last_agent = kwargs.get("agent")
+        type(self).last_kwargs = kwargs
         return SimpleNamespace(
             choices=[SimpleNamespace(message=SimpleNamespace(content=self.content))]
         )
@@ -38,7 +38,9 @@ def test_opencode_approval_is_bound_to_exact_test_task():
     )
     assert result["status"] == "APPROVED"
     assert result["task_id"] == TASK["id"]
-    assert FakeClient.last_agent == "loop-admission"
+    assert result["decision_source"] == "ollama_local_lfm3"
+    assert FakeClient.last_kwargs["response_format"] == {"type": "json_object"}
+    assert FakeClient.last_kwargs["include_reasoning"] is False
     assert result["allowed_paths"] == ["tests/test_example.py"]
     assert len(result["instruction_sha256"]) == 64
 
@@ -87,14 +89,16 @@ def test_invalid_model_output_fails_closed(content):
         decide_task_admission({"tasks": [TASK]}, FakeClient(content))
 
 
-def test_workflow_uses_opencode_admission_instead_of_manual_task_approval():
+def test_workflow_uses_verified_local_lfm3_admission_instead_of_manual_task_approval():
     from pathlib import Path
 
     workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
-    gate = workflow.index("- name: OpenCode decides bounded task admission")
+    gate = workflow.index("- name: Local LFM3 decides bounded task admission")
     runner = workflow.index("- name: Run one bounded autonomous task")
     segment = workflow[gate:runner]
     assert "opencode_task_admission" in segment
+    assert "LOCAL_MODEL_PROVIDER" in workflow
+    assert "LOCAL_MODEL_INFERENCE_VERIFIED" in workflow
     assert "APPROVAL_DECISION" not in segment
     assert "APPROVAL_TASK_ID" not in segment
 
