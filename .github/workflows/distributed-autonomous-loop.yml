@@ -2587,8 +2587,12 @@ jobs:
             fi
           } | tee /tmp/distributed-final-report.txt >> "$GITHUB_STEP_SUMMARY"
 
-          if { [ "${GITHUB_EVENT_NAME}" = "issue_comment" ] || [ "${GITHUB_EVENT_NAME}" = "pull_request_target" ]; } && [ -n "${PR_NUMBER:-}" ] && command -v gh >/dev/null 2>&1; then
-            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file /tmp/distributed-final-report.txt || true
+          if [ -n "${PR_NUMBER:-}" ] && command -v gh >/dev/null 2>&1; then
+            if [ "${GITHUB_EVENT_NAME}" = "issue_comment" ] && [ "${IS_PULL_REQUEST_COMMENT:-false}" != "true" ]; then
+              gh issue comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file /tmp/distributed-final-report.txt || true
+            elif [ "${GITHUB_EVENT_NAME}" = "issue_comment" ] || [ "${GITHUB_EVENT_NAME}" = "pull_request_target" ]; then
+              gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file /tmp/distributed-final-report.txt || true
+            fi
           fi
 
           # Any BLOCKED final outcome must fail the source workflow. A successful
