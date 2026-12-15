@@ -98,6 +98,7 @@ def decide_task_admission(queue: dict[str, Any], client: Any) -> dict[str, Any]:
         ],
         temperature=0.0,
         max_completion_tokens=96,
+        agent="loop-admission",
     )
     raw = response.choices[0].message.content or ""
     try:

@@ -16,7 +16,7 @@ def _configured_root(tmp_path):
     core_dir.mkdir()
     config = {
         "default_agent": "loop-developer",
-        "agents": {"loop-developer": {"mode": "primary"}},
+        "agents": {"loop-developer": {"mode": "primary"}, "loop-admission": {"mode": "primary"}},
     }
     (core_dir / "opencode.json").write_text(json.dumps(config), encoding="utf-8")
     return tmp_path
@@ -187,4 +187,45 @@ def test_opencode_client_reports_timeout_as_sanitized_reason_code(tmp_path, monk
         client.chat.completions.create(
             model=client.model,
             messages=[{"role": "user", "content": "test"}],
+        )
+
+def test_opencode_client_can_use_tool_free_admission_agent(tmp_path, monkeypatch):
+    import core.opencode_local_model_client as module
+
+    root = _configured_root(tmp_path)
+    config_path = root / "core" / "opencode.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config["agents"]["loop-admission"] = {"mode": "primary"}
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+    monkeypatch.setattr(module.shutil, "which", lambda name: "/usr/bin/opencode")
+    captured = {}
+
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        return subprocess.CompletedProcess(command, 0, stdout='{"decision":"REJECT","reason_code":"uncertain"}', stderr="")
+
+    monkeypatch.setattr(module.subprocess, "run", fake_run)
+    client = OpenCodeLocalModelClient(
+        "http://127.0.0.1:11434", "lfm3:1.7b-qad-q4_0", "ollama",
+        timeout=240, repo_root=root,
+    )
+    client.chat.completions.create(
+        model=client.model,
+        messages=[{"role": "user", "content": "Classify this task."}],
+        agent="loop-admission",
+    )
+    assert captured["command"][1:5] == ["run", "--standalone", "--agent", "loop-admission"]
+
+
+def test_opencode_client_rejects_unapproved_agent(tmp_path):
+    root = _configured_root(tmp_path)
+    client = OpenCodeLocalModelClient(
+        "http://127.0.0.1:11434", "lfm3:1.7b-qad-q4_0", "ollama",
+        repo_root=root,
+    )
+    with pytest.raises(OpenCodeLocalModelError, match="agent_not_allowed"):
+        client.chat.completions.create(
+            model=client.model,
+            messages=[{"role": "user", "content": "test"}],
+            agent="arbitrary-agent",
         )
