@@ -14,7 +14,6 @@ permissions:
 concurrency:
   group: distributed-loop-dispatch-control
   cancel-in-progress: false
-  queue: max
 
 jobs:
   dispatch-one-bounded-cycle:
