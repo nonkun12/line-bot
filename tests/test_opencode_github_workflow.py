@@ -27,9 +27,9 @@ def test_opencode_uses_only_local_lfm3_and_no_paid_provider_secrets():
     assert 'env -u GH_TOKEN -u GITHUB_TOKEN opencode run --standalone --agent smoke-test' in source
     assert '"tools": {}' in source
     assert '"action": "*", "resource": "*", "effect": "deny"' in source
-    assert 'timeout 180s' in source
-    assert 'OPENCODE_LFM3_OK' in source
-    assert 'Do not use tools' in source
+    assert "timeout 180s" in source
+    assert "OPENCODE_LFM3_OK" in source
+    assert "Do not use tools" in source
     assert "anomalyco/opencode/github@latest" not in source
     assert "ANTHROPIC_API_KEY" not in source
     assert "OPENAI_API_KEY" not in source
@@ -44,13 +44,15 @@ def test_opencode_requires_free_only_guard_and_standard_runner():
     assert "contents: read" in source
     assert "pull-requests: read" in source
     assert "issues: write" in source
-    assert "contents: write" not in source
+    autofix = source.split("  autofix:", 1)[1]
+    assert "contents: write" in autofix
+    assert "pull-requests: write" in autofix
     assert '"action": "*", "resource": "*", "effect": "deny"' in source
     assert '"tools": {}' in source
     assert '"mode": "primary"' in source
     assert "timeout 180s" in source
     assert "OPENCODE_LFM3_OK" in source
-    assert "gh issue comment \"$ISSUE_NUMBER\" --body-file" in source
+    assert "gh issue comment \\\"$ISSUE_NUMBER\\\" --body-file" in source
 
 
 def test_opencode_rejects_fork_draft_and_non_main_pull_requests():
@@ -66,3 +68,36 @@ def test_opencode_workflow_does_not_enable_deploy_or_auto_merge():
     assert "AUTO_APPLY_PATCH" not in source
     assert "enable_auto_merge" not in source
     assert "merge_pull_request" not in source
+
+
+def test_owner_fix_command_runs_editing_agent_without_github_credentials():
+    source = WORKFLOW.read_text(encoding="utf-8")
+    autofix = source.split("  autofix:", 1)[1]
+    assert "startsWith(github.event.comment.body, '/opencode fix ')" in autofix
+    assert "startsWith(github.event.comment.body, '/oc fix ')" in autofix
+    assert '"github-fix"' in autofix
+    assert '"action": "edit"' in autofix
+    assert 'env -u GH_TOKEN -u GITHUB_TOKEN opencode run --standalone --agent github-fix' in autofix
+    assert "OLLAMA_HOST=127.0.0.1:11434" in autofix
+    assert "ollama pull lfm3:1.7b-qad-q4_0" in autofix
+
+
+def test_autofix_path_gate_and_tests_precede_draft_pr_publication():
+    source = WORKFLOW.read_text(encoding="utf-8")
+    autofix = source.split("  autofix:", 1)[1]
+    assert '".github/"' in autofix
+    assert '"core/human_approval.py"' in autofix
+    assert '"core/opencode.json"' in autofix
+    assert "OPENCODE_BLOCKED=changed_path:" in autofix
+    assert "python -m pytest -q" in autofix
+    assert "gh pr create --draft --base main" in autofix
+    assert "git push --set-upstream origin" in autofix
+
+
+def test_autofix_never_merges_or_deploys():
+    source = WORKFLOW.read_text(encoding="utf-8")
+    autofix = source.split("  autofix:", 1)[1]
+    assert "gh pr merge" not in autofix
+    assert "gh workflow run" not in autofix
+    assert "AUTO_DEPLOY" not in autofix
+    assert "AUTO_APPLY_PATCH" not in autofix
