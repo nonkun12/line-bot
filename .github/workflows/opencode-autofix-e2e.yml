@@ -1,6 +1,11 @@
 name: OpenCode autofix isolated E2E
 
 on:
+  push:
+    branches: [feat/opencode-owner-auto-fix-20261216]
+    paths:
+      - ".github/workflows/opencode.yml"
+      - ".github/workflows/opencode-autofix-e2e.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
