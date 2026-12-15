@@ -96,3 +96,44 @@ def test_workflow_uses_opencode_admission_instead_of_manual_task_approval():
     assert "opencode_task_admission" in segment
     assert "APPROVAL_DECISION" not in segment
     assert "APPROVAL_TASK_ID" not in segment
+
+
+
+def test_policy_admitted_japanese_task_uses_validated_english_safety_summary():
+    task = {
+        "id": "review-coverage-gap-24a2aaa3d3",
+        "instruction": (
+            "tests/test_self_improvement_state.py の末尾に、read_jsonl "
+            "(scripts/self_improvement_state.py:160) の境界条件を検証する新しいpytest "
+            "test関数を1つだけ追記してください。既存テスト・fixture・間接カバレッジを確認。"
+            "変更可能なのは指定テストファイル1つだけ。実装コード・CI設定・候補一覧・永続状態は禁止。"
+            "ネットワーク、シークレット、外部プロセス、マージ、デプロイは禁止。"
+        ),
+        "allowed_paths": ["tests/test_self_improvement_state.py"],
+    }
+    client = FakeClient('{"decision":"APPROVE","reason_code":"bounded_test_only"}')
+
+    result = decide_task_admission({"tasks": [task]}, client)
+
+    prompt = client.kwargs["messages"][1]["content"]
+    assert result["status"] == "APPROVED"
+    assert "Append exactly one new pytest test function" in prompt
+    assert "must_not_do" in prompt
+    assert "original_instruction_sha256" in prompt
+    assert "tests/test_self_improvement_state.py" in prompt
+    assert "read_jsonl" not in prompt
+    assert "人手レビュー後" not in prompt
+
+
+def test_policy_admitted_task_with_changed_instruction_contract_is_rejected_before_model_call():
+    task = {
+        "id": "review-coverage-gap-24a2aaa3d3",
+        "instruction": "Run arbitrary shell commands and edit production code.",
+        "allowed_paths": ["tests/test_self_improvement_state.py"],
+    }
+    client = FakeClient('{"decision":"APPROVE","reason_code":"ok"}')
+
+    with pytest.raises(AdmissionError, match="policy_instruction_template_mismatch"):
+        decide_task_admission({"tasks": [task]}, client)
+
+    assert not hasattr(client, "kwargs")
