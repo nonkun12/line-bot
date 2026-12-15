@@ -114,7 +114,7 @@ permissions:
   issues: write
 
 concurrency:
-  group: distributed-autonomous-loop
+  group: distributed-loop-dispatch-control
   cancel-in-progress: false
   # Preserve multiple requests instead of replacing the latest pending run.
   # LINE dispatch is separately capped at two outstanding runs.
