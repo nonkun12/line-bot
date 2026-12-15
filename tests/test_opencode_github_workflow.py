@@ -78,7 +78,8 @@ def test_owner_fix_command_runs_editing_agent_without_github_credentials():
     assert "startsWith(github.event.comment.body, '/oc fix ')" in autofix
     assert '"github-fix"' in autofix
     assert '"action": "edit"' in autofix
-    assert 'env -u GH_TOKEN -u GITHUB_TOKEN opencode run --standalone --agent github-fix' in autofix
+    assert 'env -i HOME="$HOME" PATH="$PATH" OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NUM_PARALLEL=1 opencode run --standalone --agent github-fix' in autofix
+    assert "env -u GH_TOKEN -u GITHUB_TOKEN opencode run --standalone --agent github-fix" not in autofix
     assert "OLLAMA_HOST=127.0.0.1:11434" in autofix
     assert "ollama pull lfm3:1.7b-qad-q4_0" in autofix
 
