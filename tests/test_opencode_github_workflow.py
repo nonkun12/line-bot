@@ -47,7 +47,7 @@ def test_opencode_requires_free_only_guard_and_standard_runner():
     assert "contents: write" not in source
     assert '"action": "*", "resource": "*", "effect": "deny"' in source
     assert '"tools": {}' in source
-    assert "mode: primary" in source
+    assert '"mode": "primary"' in source
     assert "timeout 180s" in source
     assert "OPENCODE_LFM3_OK" in source
     assert "gh issue comment \"$ISSUE_NUMBER\" --body-file" in source
