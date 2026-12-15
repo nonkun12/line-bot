@@ -297,3 +297,15 @@ def test_review_issue_counts_separate_stale_from_active_backlog():
     ]
 
     assert _review_issue_counts(issues, now=now) == (2, 1)
+
+
+def test_distributed_workflow_preserves_issue_updated_at_for_stale_review_expiry():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    workflow = (root / ".github" / "workflows" / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    projection = next(
+        line for line in workflow.splitlines()
+        if "autonomous-loop-all-issues-filtered.json" in line and "jq 'map(" in line
+    )
+    assert "{number,title,body,state,labels,updated_at}" in projection
