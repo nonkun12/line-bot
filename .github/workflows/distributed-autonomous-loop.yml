@@ -945,7 +945,9 @@ jobs:
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
           RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
           RSI_LOCAL_MODEL_PROTOCOL: ollama
-          RSI_LOCAL_MODEL_TIMEOUT: "600"
+          # Match the OpenCode provider's 240-second request timeout; avoid
+          # holding the single-task loop for ten minutes after the provider stalls.
+          RSI_LOCAL_MODEL_TIMEOUT: "240"
           GITHUB_WORKSPACE: ${{ github.workspace }}
           OPENCODE_LOCAL_INFERENCE_VERIFIED: ${{ steps.opencode_smoke.outcome == 'success' && 'true' || 'false' }}
         run: |
