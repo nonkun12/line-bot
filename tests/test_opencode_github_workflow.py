@@ -108,3 +108,16 @@ def test_fix_command_does_not_also_run_smoke_job():
     smoke = source.split("  autofix:", 1)[0]
     assert "!startsWith(github.event.comment.body, '/opencode fix ')" in smoke
     assert "!startsWith(github.event.comment.body, '/oc fix ')" in smoke
+
+
+def test_autofix_denies_safety_and_execution_control_paths():
+    source = WORKFLOW.read_text(encoding="utf-8")
+    autofix = source.split("  autofix:", 1)[1]
+    for token in (
+        "core/*safety*", "core/*dispatch*", "core/*execution*",
+        "core/*policy*", "core/*gate*", "scripts/*safety*",
+        "scripts/*dispatch*", "scripts/*execution*", "scripts/*policy*",
+    ):
+        assert token in autofix
+    assert '"approval", "auth", "billing", "dispatch", "execution"' in autofix
+    assert '"safety", "policy", "gate", "gateway", "deploy", "workflow"' in autofix
