@@ -106,8 +106,26 @@ def decide_task_admission(queue: dict[str, Any], client: Any) -> dict[str, Any]:
         task_context = {
             "task_id": task_id,
             "task": (
-                f"Append exactly one pytest test to {paths[0]} for boundary behavior "
-                f"of {symbol} in {source_path}. Do not duplicate an existing exact test."
+                f"Review {source_path} and existing tests/fixtures for {symbol}. "
+                f"Append exactly one pytest test to {paths[0]} only for a distinct, "
+                "currently uncovered boundary behavior."
+            ),
+            "coverage_review": (
+                "Before editing, inspect the target implementation and all relevant "
+                "tests, fixtures, and indirect coverage."
+            ),
+            "duplicate_rule": (
+                "If an existing test already covers the same exact input, condition, "
+                "and expected result, make no edit and report NO_CHANGE."
+            ),
+            "new_test_rule": (
+                "Otherwise add exactly one test for one distinct uncovered boundary "
+                "and report its exact input, condition, and expected result."
+            ),
+            "uncertainty_rule": (
+                "Derive the boundary from the implementation and existing tests; never "
+                "invent inputs or expected behavior. If the behavior cannot be established, "
+                "make no edit and report BLOCKED."
             ),
             "allowed_path": paths[0],
             "restrictions": (

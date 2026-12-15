@@ -118,7 +118,14 @@ def test_policy_admitted_japanese_task_uses_validated_english_safety_summary():
     prompt = client.kwargs["messages"][1]["content"]
     assert result["status"] == "APPROVED"
     assert "Append exactly one pytest test" in prompt
-    assert "restrictions" in prompt
+    assert "coverage_review" in prompt
+    assert "duplicate_rule" in prompt
+    assert "same exact input, condition, and expected result" in prompt
+    assert "NO_CHANGE" in prompt
+    assert "new_test_rule" in prompt
+    assert "distinct uncovered boundary" in prompt
+    assert "uncertainty_rule" in prompt
+    assert "report BLOCKED" in prompt
     assert "original_instruction_sha256" in prompt
     assert "validated_task_instruction" not in prompt
     assert "tests/test_self_improvement_state.py" in prompt
