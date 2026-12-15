@@ -1,8 +1,7 @@
 name: Continuous Distributed Loop
 
-# Chain Job AI continues only after verified PASS, Control Tower authorization,
-# and durable completion evidence. Empty queues, NO_CHANGE, HOLD/FAIL, missing
-# evidence, kill switch, and the depth limit all stop the chain.
+# One bounded continuation owner. Each hop is one task and requires exact
+# PASS + REA + Control Tower + durable completion evidence.
 on:
   workflow_run:
     workflows: ["Distributed Autonomous Development Loop"]
@@ -12,8 +11,9 @@ permissions:
   actions: write
   contents: read
 
+# Shared with all Loop starters and the Loop itself to serialize dispatch decisions.
 concurrency:
-  group: continuous-distributed-loop
+  group: distributed-loop-dispatch-control
   cancel-in-progress: false
 
 jobs:
@@ -22,12 +22,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Checkout Chain Job AI decision code
+      - name: Checkout trusted Chain Job AI policy
         uses: actions/checkout@v4
         with:
           ref: main
+          persist-credentials: false
 
-      - name: Download source-run evidence
+      - name: Download exact source-run evidence
         id: evidence
         continue-on-error: true
         env:
@@ -42,7 +43,7 @@ jobs:
           test -s evidence/minimal-autonomous-loop.jsonl
           test -s evidence/autonomous-loop-state.json
 
-      - name: Chain Job AI verifies evidence and decides continuation
+      - name: Chain Job AI verifies one-task REA and Control Tower evidence
         id: gate
         if: always()
         env:
@@ -58,14 +59,103 @@ jobs:
             --conclusion "$RUN_CONCLUSION" \
             --evidence-download-outcome "$EVIDENCE_DOWNLOAD_OUTCOME" \
             --kill-switch "$KILL_SWITCH" \
-            --max-depth 12 \
+            --max-depth 3 \
             --github-output "$GITHUB_OUTPUT"
 
-      - name: Record decision without dispatching another Loop
+      - name: Dispatch next bounded cycle exactly once
+        id: dispatch
+        if: steps.gate.outputs.continue == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          NEXT_DEPTH: ${{ steps.gate.outputs.next_depth }}
+          CHAINED_LOOP_ENABLED: ${{ vars.CHAINED_LOOP_ENABLED }}
+          CONTROL_TOWER_KILL_SWITCH: ${{ vars.CONTROL_TOWER_KILL_SWITCH }}
+          FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED }}
+        run: |
+          set -euo pipefail
+          if [[ "$CHAINED_LOOP_ENABLED" != "true" ]]; then
+            echo "CHAIN_DISPATCH=DISABLED_BY_DEFAULT" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [[ "$CONTROL_TOWER_KILL_SWITCH" == "true" ]]; then
+            echo "CHAIN_DISPATCH=STOPPED_BY_KILL_SWITCH" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [[ "$FREE_ONLY_BILLING_GUARD_CONFIRMED" != "true" ]]; then
+            echo "::warning::Free-only billing confirmation missing; refusing chained dispatch."
+            echo "CHAIN_DISPATCH=STOPPED_BILLING_GUARD" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          case "$NEXT_DEPTH" in
+            1|2|3) ;;
+            *) echo "::error::Invalid next continuation depth"; exit 1 ;;
+          esac
+
+          request_id="chain-$SOURCE_RUN_ID-$NEXT_DEPTH"
+          runs_url="repos/$REPOSITORY/actions/workflows/distributed-autonomous-loop.yml/runs?per_page=100"
+
+          # A stable source-run/depth request ID makes retries idempotent. Any
+          # prior matching run, regardless of conclusion, permanently consumes
+          # this hop; we never retry a possibly accepted dispatch.
+          existing_id="$(gh api --paginate "$runs_url" | jq -sr --arg request_id "$request_id" '
+            [.[] | .workflow_runs[]? |
+             select((.display_title // .name // "") | contains("request_id=" + $request_id))]
+            | sort_by(.created_at) | last | .id // empty')"
+          if [[ -n "$existing_id" ]]; then
+            echo "CHAIN_DISPATCH=ALREADY_CLAIMED run_id=$existing_id request_id=$request_id" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          active_id="$(gh api --paginate "$runs_url" | jq -sr '
+            [.[] | .workflow_runs[]? |
+             select(.status == "queued" or .status == "in_progress")]
+            | sort_by(.created_at) | first | .id // empty')"
+          if [[ -n "$active_id" ]]; then
+            echo "CHAIN_DISPATCH=STOPPED_ACTIVE_LOOP run_id=$active_id" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          gh workflow run distributed-autonomous-loop.yml \
+            --repo "$REPOSITORY" --ref main \
+            -f max_tasks=1 \
+            -f enable_task_discovery=true \
+            -f policy_dispatch=manual \
+            -f continuation_depth="$NEXT_DEPTH" \
+            -f request_id="$request_id"
+
+          child_run_id=""
+          for attempt in $(seq 1 15); do
+            child_run_id="$(gh api --paginate "$runs_url" | jq -sr --arg request_id "$request_id" '
+              [.[] | .workflow_runs[]? |
+               select((.display_title // .name // "") | contains("request_id=" + $request_id))]
+              | sort_by(.created_at) | last | .id // empty')"
+            if [[ -n "$child_run_id" ]]; then break; fi
+            sleep 2
+          done
+          if [[ -z "$child_run_id" ]]; then
+            echo "::error::Dispatch was accepted but child Run ID could not be confirmed. Do not retry this source hop."
+            exit 1
+          fi
+          {
+            echo "CHAIN_DISPATCH=CONFIRMED"
+            echo "- Source Run: $SOURCE_RUN_ID"
+            echo "- Child Run: $child_run_id"
+            echo "- Continuation depth: $NEXT_DEPTH / 3"
+            echo "- Task limit: 1"
+            echo "- Merge/deploy: disabled"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Record safe stop or dispatch decision
         if: always()
         env:
           CONTINUE_DECISION: ${{ steps.gate.outputs.continue }}
           CONTINUE_REASON: ${{ steps.gate.outputs.reason }}
+          DISPATCH_OUTCOME: ${{ steps.dispatch.outcome }}
         run: |
-          echo "Chain Job AI decision: ${CONTINUE_DECISION:-false} (${CONTINUE_REASON:-unavailable})."
-          echo "No child Loop is dispatched here; the 30-minute scheduler is the sole owner of Loop starts."
+          {
+            echo "Chain Job AI decision: ${CONTINUE_DECISION:-false} (${CONTINUE_REASON:-unavailable})."
+            echo "Dispatch step: ${DISPATCH_OUTCOME:-not_run}."
+            echo "A new cycle is eligible only after one-task PASS, REA PASS, Control Tower approval, and durable completion."
+          } >> "$GITHUB_STEP_SUMMARY"
