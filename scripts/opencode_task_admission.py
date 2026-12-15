@@ -95,7 +95,6 @@ def decide_task_admission(queue: dict[str, Any], client: Any) -> dict[str, Any]:
             "既存テスト・fixture・間接カバレッジを確認",
             "同一の入力・条件・期待結果",
             "NO_CHANGE",
-            "重複しない別の境界条件",
             "parametrize・classは変更、削除、改名、移動禁止",
         )
         if len(paths) != 1 or not all(fragment in instruction for fragment in required_fragments):
@@ -111,7 +110,14 @@ def decide_task_admission(queue: dict[str, Any], client: Any) -> dict[str, Any]:
             raise AdmissionError("policy_instruction_template_mismatch")
         symbol, source_path = target.groups()
         concrete = re.search(r"具体的には、(.+?)。", instruction)
-        boundary_contract = concrete.group(1) if concrete else "NOT_SPECIFIED_IN_INSTRUCTION"
+        task_specific = re.search(r"追記してください。(.+?)作業前に", instruction)
+        boundary_contract = (
+            concrete.group(1)
+            if concrete
+            else task_specific.group(1).strip()
+            if task_specific
+            else "NOT_SPECIFIED_IN_INSTRUCTION"
+        )
         task_context = {
             "task_id": task_id,
             "task": (
