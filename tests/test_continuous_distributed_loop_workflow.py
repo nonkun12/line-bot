@@ -117,7 +117,7 @@ def test_chain_job_ai_is_the_workflow_continuation_decision_owner():
     source = WORKFLOW.read_text(encoding="utf-8")
     assert "uses: actions/checkout@v4" in source
     assert "python scripts/chain_job_ai.py" in source
-    assert "--max-depth 12" in source
+    assert "--max-cycles 3" in source
     assert '--github-output "$GITHUB_OUTPUT"' in source
     assert "EVIDENCE_DOWNLOAD_OUTCOME:" in source
     assert "KILL_SWITCH:" in source
@@ -133,7 +133,10 @@ def test_frozen_v2_scheduler_cannot_start_repeated_loops():
     distributed = (root / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
 
     assert "python scripts/chain_job_ai.py" in continuous
-    assert "gh workflow run distributed-autonomous-loop.yml" not in continuous
+    assert continuous.count("gh workflow run distributed-autonomous-loop.yml") == 1
+    assert "CHAINED_LOOP_ENABLED" in continuous
+    assert "1|2)" in continuous
+    assert "STOPPED_GLOBAL_HOLD" in continuous
     assert "workflow_call:" in scheduler
     assert "schedule:" not in scheduler.split("permissions:", 1)[0]
     assert "workflow_dispatch:" not in scheduler.split("permissions:", 1)[0]
