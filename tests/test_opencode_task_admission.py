@@ -1,3 +1,4 @@
+import hashlib
 import json
 from types import SimpleNamespace
 
@@ -99,33 +100,147 @@ def test_workflow_uses_opencode_admission_instead_of_manual_task_approval():
 
 
 
-def test_policy_admitted_japanese_task_uses_validated_english_safety_summary():
-    task = {
-        "id": "review-coverage-gap-24a2aaa3d3",
-        "instruction": (
-            "tests/test_self_improvement_state.py の末尾に、read_jsonl "
-            "(scripts/self_improvement_state.py:160) の境界条件を検証する新しいpytest "
-            "test関数を1つだけ追記してください。既存テスト・fixture・間接カバレッジを確認。"
-            "変更可能なのは指定テストファイル1つだけ。実装コード・CI設定・候補一覧・永続状態は禁止。"
-            "ネットワーク、シークレット、外部プロセス、マージ、デプロイは禁止。"
-        ),
-        "allowed_paths": ["tests/test_self_improvement_state.py"],
-    }
+POLICY_TASK = {
+    "id": "review-coverage-gap-24a2aaa3d3",
+    "instruction": (
+        "tests/test_self_improvement_state.py の末尾に、read_jsonl "
+        "(scripts/self_improvement_state.py:160) の境界条件を検証する新しいpytest "
+        "test関数を1つだけ追記してください。"
+        "作業前に既存テスト・fixture・間接カバレッジを確認してください。"
+        "既存テストが同一の入力・条件・期待結果を検証し、該当するテスト名を具体的に示せる場合に限り"
+        "NO_CHANGEを報告してください。"
+        "不確実な場合はNO_CHANGEにせず、重複しない別の境界条件を選んで新しいテストを作成してください。"
+        "既存の関数・assert・fixture・parametrize・classは変更、削除、改名、移動禁止。"
+        "変更可能なのは指定テストファイル1つだけ。"
+        "実装コード・CI設定・候補一覧・永続状態は禁止。"
+        "ネットワーク、シークレット、外部プロセス、マージ、デプロイは禁止。"
+        "テストは決定的かつローカルで完結させ、ファイル操作が必要ならpytestのtmp_path内に限定してください。"
+    ),
+    "allowed_paths": ["tests/test_self_improvement_state.py"],
+}
+
+
+def test_compact_prompt_preserves_full_decision_contract():
     client = FakeClient('{"decision":"APPROVE","reason_code":"bounded_test_only"}')
 
-    result = decide_task_admission({"tasks": [task]}, client)
+    result = decide_task_admission({"tasks": [POLICY_TASK]}, client)
 
     prompt = client.kwargs["messages"][1]["content"]
     assert result["status"] == "APPROVED"
-    assert "Append exactly one pytest test" in prompt
-    assert "restrictions" in prompt
-    assert "original_instruction_sha256" in prompt
-    assert "validated_task_instruction" not in prompt
     assert "tests/test_self_improvement_state.py" in prompt
     assert "read_jsonl" in prompt
     assert "scripts/self_improvement_state.py" in prompt
-    assert "人手レビュー後" not in prompt
-    assert len(prompt) < 1800
+    # 既存テストの入力・条件・期待結果を調査すること
+    assert "indirect coverage" in prompt
+    assert "input, condition and expected result" in prompt
+    # 同一なら NO_CHANGE とし、何も追加しないこと
+    assert "NO_CHANGE" in prompt
+    assert "requires NO_CHANGE when an existing test already verifies" in prompt
+    # 未カバーの異なる境界条件が確認できた場合だけ1件追加すること
+    assert "different, uncovered boundary condition stated in boundary_contract" in prompt
+    assert "NOT_SPECIFIED_IN_INSTRUCTION" in prompt
+    # 具体的な入力・条件・期待結果が不明なら REJECT すること
+    assert "boundary_contract_incomplete" in prompt
+    # 既存テスト・fixture・helper・parametrize・class の保持と禁止操作
+    assert "fixtures, parametrization, classes, imports and helpers" in prompt
+    assert "do not change, delete, rename or move them" in prompt
+    assert "any other file edits" in prompt
+    assert "operating-system operations" in prompt
+    assert "tmp_path" in prompt
+    # ハッシュは完全性の証跡であり、意味保持の代替ではない
+    assert "original_instruction_sha256" in prompt
+    assert "decision_contract" in prompt
+    assert "validated_task_instruction" not in prompt
+    assert len(prompt) < 3000
+
+
+def test_no_change_contract_is_represented_for_duplicate_coverage():
+    client = FakeClient('{"decision":"APPROVE","reason_code":"no_change_if_duplicate"}')
+
+    result = decide_task_admission({"tasks": [POLICY_TASK]}, client)
+
+    assert result["status"] == "APPROVED"
+    assert result["reason_code"] == "no_change_if_duplicate"
+    prompt = client.kwargs["messages"][1]["content"]
+    assert "same input, condition and expected result" in prompt
+    assert "requires NO_CHANGE when an existing test already verifies" in prompt
+
+
+def test_uncovered_boundary_limits_addition_to_that_condition():
+    client = FakeClient('{"decision":"APPROVE","reason_code":"uncovered_boundary"}')
+
+    result = decide_task_admission({"tasks": [POLICY_TASK]}, client)
+
+    prompt = client.kwargs["messages"][1]["content"]
+    assert "different, uncovered boundary condition stated in boundary_contract" in prompt
+    assert "permits adding exactly one pytest test" in prompt
+    # 許可パスと execution approval 境界は拡張しない
+    assert result["allowed_paths"] == ["tests/test_self_improvement_state.py"]
+    expected = hashlib.sha256(
+        json.dumps(["tests/test_self_improvement_state.py"], separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+    assert result["allowed_paths_sha256"] == expected
+
+
+def test_incomplete_boundary_contract_rejects_closed():
+    client = FakeClient(
+        '{"decision":"REJECT","reason_code":"boundary_contract_incomplete"}'
+    )
+
+    with pytest.raises(AdmissionError, match="opencode_rejected:boundary_contract_incomplete"):
+        decide_task_admission({"tasks": [POLICY_TASK]}, client)
+
+    prompt = client.kwargs["messages"][1]["content"]
+    assert "If boundary_contract is NOT_SPECIFIED_IN_INSTRUCTION" in prompt
+    assert "REJECT with reason_code boundary_contract_incomplete" in prompt
+
+
+def test_concrete_boundary_contract_is_passed_to_model():
+    task = dict(POLICY_TASK)
+    task["instruction"] = POLICY_TASK["instruction"].replace(
+        "の境界条件を検証する",
+        "の境界条件を検証する。具体的には、空文字列の行を渡した場合に空行をスキップし有効行のみ返すこと。",
+    )
+    client = FakeClient('{"decision":"APPROVE","reason_code":"bounded_test_only"}')
+
+    decide_task_admission({"tasks": [task]}, client)
+
+    prompt = client.kwargs["messages"][1]["content"]
+    assert '"boundary_contract": "空文字列の行を渡した場合に空行をスキップし有効行のみ返すこと"' in prompt
+    assert '"boundary_contract": "NOT_SPECIFIED_IN_INSTRUCTION"' not in prompt
+
+
+def test_missing_boundary_contract_is_marked_for_fail_closed():
+    client = FakeClient('{"decision":"APPROVE","reason_code":"bounded_test_only"}')
+
+    decide_task_admission({"tasks": [POLICY_TASK]}, client)
+
+    prompt = client.kwargs["messages"][1]["content"]
+    assert '"boundary_contract": "NOT_SPECIFIED_IN_INSTRUCTION"' in prompt
+
+
+def test_hash_is_integrity_evidence_not_a_semantics_substitute():
+    client = FakeClient('{"decision":"APPROVE","reason_code":"bounded_test_only"}')
+
+    result = decide_task_admission({"tasks": [POLICY_TASK]}, client)
+
+    assert result["instruction_sha256"] == hashlib.sha256(POLICY_TASK["instruction"].encode("utf-8")).hexdigest()
+    prompt = client.kwargs["messages"][1]["content"]
+    assert "decision_contract" in prompt
+    assert "restrictions" in prompt
+    assert "original_instruction_sha256" in prompt
+
+
+def test_compact_summary_does_not_expand_scope_or_prohibitions():
+    client = FakeClient('{"decision":"APPROVE","reason_code":"bounded_test_only"}')
+
+    result = decide_task_admission({"tasks": [POLICY_TASK]}, client)
+
+    assert result["allowed_paths"] == POLICY_TASK["allowed_paths"]
+    assert len(result["allowed_paths"]) == 1
+    prompt = client.kwargs["messages"][1]["content"]
+    assert "No implementation, workflow, policy, catalog, durable-state or any other file edits" in prompt
+    assert "No network, secrets, external processes, operating-system operations, merge or deploy" in prompt
 
 
 def test_policy_admitted_task_with_changed_instruction_contract_is_rejected_before_model_call():
