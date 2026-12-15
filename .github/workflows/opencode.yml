@@ -272,7 +272,7 @@ jobs:
           from pathlib import Path, PurePosixPath
 
           body = os.environ["REQUEST_BODY"]
-          match = re.search(r"(?:^|\\s)--files=([^\\s]+)", body)
+          match = re.search(r"(?:^|\s)--files=([^\s]+)", body)
           if not match:
               raise SystemExit("OPENCODE_BLOCKED=explicit_files_required")
           paths = match.group(1).split(",")
@@ -286,7 +286,7 @@ jobs:
               allowed_root = (path == "app.py" or path.startswith("core/")
                               or path.startswith("scripts/") or path.startswith("tests/"))
               if (not allowed_root or p.is_absolute() or ".." in p.parts
-                      or "\\\\" in path or p.suffix != ".py"
+                      or "\\" in path or p.suffix != ".py"
                       or any(token in path.lower() for token in blocked)
                       or path.startswith((".github/", ".env", "secrets/"))):
                   raise SystemExit("OPENCODE_BLOCKED=unsafe_requested_path:" + path)
@@ -295,16 +295,13 @@ jobs:
               if Path(path).is_symlink() or not Path(path).is_file():
                   raise SystemExit("OPENCODE_BLOCKED=non_regular_file:" + path)
           Path("/tmp/opencode-requested-paths.txt").write_text(
-              "".join(path + "\\n" for path in paths), encoding="utf-8")
+              "".join(path + "\n" for path in paths), encoding="utf-8")
           task = body[match.end():].strip()
-          task = re.sub(r"^/opencode\\s+fix\\s*", "", task)
-          task = re.sub(r"^/oc\\s+fix\\s*", "", task)
-          task = re.sub(r"--files=[^\\s]+", "", task).strip()
           if not task:
               raise SystemExit("OPENCODE_BLOCKED=empty_repair_task")
           Path("/tmp/opencode-task.txt").write_text(task, encoding="utf-8")
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-              env.write("REQUESTED_FILES=" + ",".join(paths) + "\\n")
+              env.write("REQUESTED_FILES=" + ",".join(paths) + "\n")
 
           permissions = [
               {"action": "*", "resource": "*", "effect": "deny"},
@@ -355,8 +352,7 @@ jobs:
                   }
               }
           }
-          Path("opencode.json").write_text(json.dumps(config, indent=2) + "\\n", encoding="utf-8")
-          Path("opencode.json").write_text(Path("opencode.json").read_text(encoding="utf-8"), encoding="utf-8")
+          Path("opencode.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
           PY
           python -m json.tool opencode.json >/dev/null
           {
