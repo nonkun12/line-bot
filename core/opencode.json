@@ -52,7 +52,7 @@
     {
       "action": "grep",
       "resource": "*",
-      "effect": "allow"
+      "effect": "deny"
     },
     {
       "action": "read",
