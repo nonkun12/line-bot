@@ -137,6 +137,7 @@ def test_environment_kill_switch_blocks(monkeypatch, tmp_path):
 
 def test_request_retries_transient_http_503(monkeypatch):
     calls = []
+    delays = []
 
     class Response:
         status = 200
@@ -159,7 +160,7 @@ def test_request_retries_transient_http_503(monkeypatch):
         return Response()
 
     monkeypatch.setattr(emergency_stop.urllib.request, "urlopen", fake_urlopen)
-    monkeypatch.setattr(emergency_stop.time, "sleep", lambda _: None)
+    monkeypatch.setattr(emergency_stop.time, "sleep", delays.append)
 
     status, payload = emergency_stop._request(
         "GET", "nonkun12/line-bot", "token", ""
@@ -168,10 +169,12 @@ def test_request_retries_transient_http_503(monkeypatch):
     assert status == 200
     assert payload == {"full_name": "nonkun12/line-bot"}
     assert len(calls) == 3
+    assert delays == [2, 8]
 
 
 def test_request_fails_closed_after_transient_http_503_exhaustion(monkeypatch):
     calls = []
+    delays = []
 
     def fake_urlopen(request, timeout):
         calls.append(1)
@@ -180,9 +183,10 @@ def test_request_fails_closed_after_transient_http_503_exhaustion(monkeypatch):
         )
 
     monkeypatch.setattr(emergency_stop.urllib.request, "urlopen", fake_urlopen)
-    monkeypatch.setattr(emergency_stop.time, "sleep", lambda _: None)
+    monkeypatch.setattr(emergency_stop.time, "sleep", delays.append)
 
     with pytest.raises(RuntimeError, match="github_http_503"):
         emergency_stop._request("GET", "nonkun12/line-bot", "token", "")
 
     assert len(calls) == 3
+    assert delays == [2, 8]
