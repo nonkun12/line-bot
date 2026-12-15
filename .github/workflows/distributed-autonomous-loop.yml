@@ -950,8 +950,6 @@ jobs:
           # holding the single-task loop for ten minutes after the provider stalls.
           RSI_LOCAL_MODEL_TIMEOUT: "240"
           GITHUB_WORKSPACE: ${{ github.workspace }}
-          LOCAL_MODEL_INFERENCE_VERIFIED: ${{ env.LOCAL_MODEL_INFERENCE_VERIFIED }}
-          LOCAL_MODEL_PROVIDER: ${{ env.LOCAL_MODEL_PROVIDER }}
         run: |
           set -euo pipefail
           task_count="$(python -c 'import json,os; from pathlib import Path; p=Path(os.environ["APPROVAL_QUEUE_PATH"]); q=json.loads(p.read_text(encoding="utf-8")); print(len(q.get("tasks", [])) if isinstance(q, dict) and isinstance(q.get("tasks"), list) else -1)')"
