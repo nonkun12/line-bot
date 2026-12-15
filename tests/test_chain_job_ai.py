@@ -6,6 +6,9 @@ from pathlib import Path
 from scripts.chain_job_ai import decide
 
 
+SHA = "a" * 40
+
+
 def _evidence(tmp_path: Path, rows, completed=None):
     root = tmp_path / "evidence"
     root.mkdir()
@@ -19,11 +22,29 @@ def _evidence(tmp_path: Path, rows, completed=None):
     return root
 
 
-def _row(task_id="task-one", *, status="PASS", exit_code=0, recorded=True, allowed=True):
+def _row(
+    task_id="task-one", *, status="PASS", exit_code=0, recorded=True,
+    allowed=True, rea_status="PASS", rea_tests="PASS", stop_state="INACTIVE",
+    hold_state="CLEAR",
+):
     return {
         "task_id": task_id,
         "status": status,
         "exit_code": exit_code,
+        "produced_sha": SHA,
+        "rea_artifact": {
+            "task_id": task_id,
+            "head_sha": SHA,
+            "status": rea_status,
+            "tests": rea_tests,
+            "diff_scan": "PASS",
+            "stop_state": stop_state,
+            "hold_state": hold_state,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "merge_deploy_authorized": False,
+        },
         "control_tower": {
             "recorded": recorded,
             "orchestration": {"allow_continue": allowed},
@@ -31,7 +52,7 @@ def _row(task_id="task-one", *, status="PASS", exit_code=0, recorded=True, allow
     }
 
 
-def test_chain_job_ai_continues_only_after_full_verified_evidence(tmp_path):
+def test_chain_job_ai_continues_only_after_single_task_rea_and_durable_pass(tmp_path):
     evidence = _evidence(tmp_path, [_row()])
     result = decide(evidence, "Distributed Loop (continuation_depth=2)", "success")
     assert result["decision"] == "CONTINUE"
@@ -39,6 +60,8 @@ def test_chain_job_ai_continues_only_after_full_verified_evidence(tmp_path):
     assert result["verified_task_ids"] == ["task-one"]
     assert result["permissions"]["execute_task"] is False
     assert result["permissions"]["clear_hold"] is False
+    assert result["permissions"]["merge"] is False
+    assert result["permissions"]["deploy"] is False
 
 
 def test_chain_job_ai_stops_on_no_change_to_prevent_no_progress_chain(tmp_path):
@@ -65,10 +88,44 @@ def test_chain_job_ai_requires_durable_completion(tmp_path):
     assert result["reason"] == "durable_completion_not_confirmed"
 
 
-def test_chain_job_ai_stops_at_depth_limit(tmp_path):
+def test_chain_job_ai_stops_at_three_cycle_limit(tmp_path):
     evidence = _evidence(tmp_path, [_row()])
-    result = decide(evidence, "Distributed Loop (continuation_depth=12)", "success")
+    result = decide(evidence, "Distributed Loop (continuation_depth=3)", "success")
     assert result["reason"] == "bounded_depth_limit"
+
+
+def test_chain_job_ai_rejects_depth_limit_above_three(tmp_path):
+    evidence = _evidence(tmp_path, [_row()])
+    result = decide(evidence, "Distributed Loop (continuation_depth=0)", "success", max_depth=4)
+    assert result["reason"] == "invalid_depth_limit"
+
+
+def test_chain_job_ai_requires_explicit_rea_pass(tmp_path):
+    evidence = _evidence(tmp_path, [_row(rea_status="VERIFIED_PENDING_REVIEW")])
+    result = decide(evidence, "Distributed Loop (continuation_depth=0)", "success")
+    assert result["reason"] == "rea_artifact_not_verified_pass"
+
+
+def test_chain_job_ai_rejects_rea_identity_mismatch(tmp_path):
+    row = _row()
+    row["rea_artifact"]["head_sha"] = "b" * 40
+    evidence = _evidence(tmp_path, [row])
+    result = decide(evidence, "Distributed Loop (continuation_depth=0)", "success")
+    assert result["reason"] == "rea_artifact_identity_mismatch"
+
+
+def test_chain_job_ai_requires_independent_tests_and_diff_scan(tmp_path):
+    row = _row()
+    row["rea_artifact"]["tests"] = "NOT_RUN"
+    evidence = _evidence(tmp_path, [row])
+    result = decide(evidence, "Distributed Loop (continuation_depth=0)", "success")
+    assert result["reason"] == "rea_independent_tests_or_diff_not_pass"
+
+
+def test_chain_job_ai_stops_when_stop_or_hold_not_clear(tmp_path):
+    evidence = _evidence(tmp_path, [_row(hold_state="HOLD")])
+    result = decide(evidence, "Distributed Loop (continuation_depth=0)", "success")
+    assert result["reason"] == "rea_stop_or_hold_not_clear"
 
 
 def test_chain_job_ai_honors_kill_switch_and_missing_evidence(tmp_path):
@@ -85,12 +142,10 @@ def test_chain_job_ai_rejects_ambiguous_artifacts(tmp_path):
     assert result["reason"] == "missing_or_ambiguous_evidence"
 
 
-def test_chain_job_ai_rejects_five_fully_verified_results_over_maximum(tmp_path):
-    rows = [_row(f"task-{index}") for index in range(5)]
+def test_chain_job_ai_rejects_more_than_one_task_per_cycle(tmp_path):
+    rows = [_row("task-one"), _row("task-two")]
     evidence = _evidence(tmp_path, rows)
-
-    result = decide(evidence, "continuation_depth=0", "success")
-
+    result = decide(evidence, "Distributed Loop (continuation_depth=0)", "success")
     assert result["decision"] == "STOP"
     assert result["continue"] is False
-    assert result["reason"] == "unexpected_task_result_count"
+    assert result["reason"] == "exactly_one_task_required"
