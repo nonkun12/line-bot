@@ -2376,7 +2376,7 @@ jobs:
           SHEETS_OUTCOME: ${{ steps.sheets.outcome }}
           JOB_STATUS: ${{ job.status }}
           PR_NUMBER: ${{ github.event_name == 'issue_comment' && github.event.issue.number || github.event_name == 'pull_request_target' && github.event.pull_request.number || '' }}
-      IS_PULL_REQUEST_COMMENT: ${{ github.event_name == 'issue_comment' && github.event.issue.pull_request && 'true' || 'false' }}
+          IS_PULL_REQUEST_COMMENT: ${{ github.event_name == 'issue_comment' && github.event.issue.pull_request && 'true' || 'false' }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set +e
