@@ -2376,6 +2376,7 @@ jobs:
           SHEETS_OUTCOME: ${{ steps.sheets.outcome }}
           JOB_STATUS: ${{ job.status }}
           PR_NUMBER: ${{ github.event_name == 'issue_comment' && github.event.issue.number || github.event_name == 'pull_request_target' && github.event.pull_request.number || '' }}
+          IS_PULL_REQUEST_COMMENT: ${{ github.event_name == 'issue_comment' && github.event.issue.pull_request && 'true' || 'false' }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set +e
@@ -2587,8 +2588,12 @@ jobs:
             fi
           } | tee /tmp/distributed-final-report.txt >> "$GITHUB_STEP_SUMMARY"
 
-          if { [ "${GITHUB_EVENT_NAME}" = "issue_comment" ] || [ "${GITHUB_EVENT_NAME}" = "pull_request_target" ]; } && [ -n "${PR_NUMBER:-}" ] && command -v gh >/dev/null 2>&1; then
-            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file /tmp/distributed-final-report.txt || true
+          if [ -n "${PR_NUMBER:-}" ] && command -v gh >/dev/null 2>&1; then
+            if [ "${GITHUB_EVENT_NAME}" = "issue_comment" ] && [ "${IS_PULL_REQUEST_COMMENT:-false}" != "true" ]; then
+              gh issue comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file /tmp/distributed-final-report.txt || true
+            elif [ "${GITHUB_EVENT_NAME}" = "issue_comment" ] || [ "${GITHUB_EVENT_NAME}" = "pull_request_target" ]; then
+              gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file /tmp/distributed-final-report.txt || true
+            fi
           fi
 
           # Any BLOCKED final outcome must fail the source workflow. A successful
