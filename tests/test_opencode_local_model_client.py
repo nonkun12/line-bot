@@ -16,6 +16,15 @@ def _configured_root(tmp_path):
     core_dir.mkdir()
     config = {
         "default_agent": "loop-developer",
+        "providers": {
+            "ollama": {
+                "models": {
+                    "lfm3:1.7b-qad-q4_0": {
+                        "limit": {"context": 32768, "output": 2500}
+                    }
+                }
+            }
+        },
         "agents": {"loop-developer": {"mode": "primary"}, "loop-admission": {"mode": "primary"}},
     }
     (core_dir / "opencode.json").write_text(json.dumps(config), encoding="utf-8")
@@ -67,6 +76,8 @@ def test_opencode_client_invokes_only_the_configured_local_agent(monkeypatch, tm
     assert captured["kwargs"]["timeout"] == 90
     assert captured["kwargs"]["env"]["OPENCODE_DISABLE_FREE_MODELS"] == "1"
     assert '"loop-developer"' in captured["kwargs"]["env"]["OPENCODE_CONFIG_CONTENT"]
+    config = json.loads(captured["kwargs"]["env"]["OPENCODE_CONFIG_CONTENT"])
+    assert config["providers"]["ollama"]["models"]["lfm3:1.7b-qad-q4_0"]["limit"]["output"] == 2500
 
 
 @pytest.mark.parametrize(
@@ -202,6 +213,7 @@ def test_opencode_client_can_use_tool_free_admission_agent(tmp_path, monkeypatch
 
     def fake_run(command, **kwargs):
         captured["command"] = command
+        captured["kwargs"] = kwargs
         return subprocess.CompletedProcess(command, 0, stdout='{"decision":"REJECT","reason_code":"uncertain"}', stderr="")
 
     monkeypatch.setattr(module.subprocess, "run", fake_run)
@@ -213,8 +225,16 @@ def test_opencode_client_can_use_tool_free_admission_agent(tmp_path, monkeypatch
         model=client.model,
         messages=[{"role": "user", "content": "Classify this task."}],
         agent="loop-admission",
+        max_completion_tokens=96,
     )
     assert captured["command"][1:5] == ["run", "--standalone", "--agent", "loop-admission"]
+    assert captured["command"][5:7] == ["--model", "ollama/lfm3-admission-bounded"]
+    config = json.loads(captured["kwargs"]["env"]["OPENCODE_CONFIG_CONTENT"])
+    bounded = config["providers"]["ollama"]["models"]["lfm3-admission-bounded"]
+    assert bounded["modelID"] == "lfm3:1.7b-qad-q4_0"
+    assert bounded["limit"]["output"] == 96
+    assert config["agents"]["loop-admission"]["model"] == "ollama/lfm3-admission-bounded"
+    assert config["providers"]["ollama"]["models"]["lfm3:1.7b-qad-q4_0"]["limit"]["output"] == 2500
 
 
 def test_opencode_client_rejects_unapproved_agent(tmp_path):

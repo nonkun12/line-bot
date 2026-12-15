@@ -86,10 +86,32 @@ class _Completions:
         if not isinstance(config, dict) or agent not in config.get("agents", {}):
             raise OpenCodeLocalModelError("opencode_guarded_agent_missing")
 
+        model_ref = f"ollama/{self._client.model}"
+        if agent == "loop-admission":
+            # OpenCode's per-model output limit is the supported request cap.
+            # Give admission its own model alias so the developer agent keeps
+            # the repository's normal model limits unchanged.
+            if token_limit > 128:
+                raise OpenCodeLocalModelError("opencode_admission_token_limit_invalid")
+            providers = config.get("providers")
+            ollama = providers.get("ollama") if isinstance(providers, dict) else None
+            models = ollama.get("models") if isinstance(ollama, dict) else None
+            base_model = models.get(self._client.model) if isinstance(models, dict) else None
+            if not isinstance(base_model, dict):
+                raise OpenCodeLocalModelError("opencode_guarded_model_config_missing")
+            admission_model_id = "lfm3-admission-bounded"
+            admission_model = json.loads(json.dumps(base_model))
+            admission_model["modelID"] = self._client.model
+            admission_model["limit"] = dict(admission_model.get("limit") or {})
+            admission_model["limit"]["output"] = token_limit
+            models[admission_model_id] = admission_model
+            config["agents"][agent]["model"] = f"ollama/{admission_model_id}"
+            model_ref = f"ollama/{admission_model_id}"
+
         env = os.environ.copy()
         # Supply the reviewed config as an inline OpenCode v2 runtime override.
         # Prevent OpenCode's free cloud catalog from being used as a fallback.
-        env["OPENCODE_CONFIG_CONTENT"] = config_content
+        env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config, ensure_ascii=False)
         env["OPENCODE_DISABLE_FREE_MODELS"] = "1"
         env["NO_COLOR"] = "1"
         command = [
@@ -99,7 +121,7 @@ class _Completions:
             "--agent",
             agent,
             "--model",
-            f"ollama/{self._client.model}",
+            model_ref,
             prompt,
         ]
         try:
