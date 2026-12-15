@@ -18,6 +18,17 @@ def test_issue_discovery_retries_and_validates_paginated_api_responses():
     assert r"\${" not in step
 
 
+def test_work_finder_failure_artifact_preserves_sanitized_reason_for_repair():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    start = text.index("if python -m scripts.work_finder_ai")
+    end = text.index("- name: Policy-admit one verified test-only task", start)
+    step = text[start:end]
+    assert "error_message = re.sub" in step
+    assert '"error_message": error_message' in step
+    assert "/tmp/work-finder-stderr.txt" in step
+    assert "stderr_sha256" in step
+
+
 def test_candidate_pool_distinguishes_skipped_task_from_missing_task_evidence():
     text = WORKFLOW.read_text(encoding="utf-8")
     start = text.index("- name: Build review-only self-improvement candidate pool")
