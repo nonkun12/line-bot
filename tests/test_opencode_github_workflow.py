@@ -8,8 +8,11 @@ def test_opencode_github_trigger_is_owner_only_and_comment_explicit():
     source = WORKFLOW.read_text(encoding="utf-8")
     assert "issue_comment:" in source
     assert "github.event.comment.user.login == github.repository_owner" in source
-    assert "startsWith(github.event.comment.body, '/opencode')" in source
-    assert "startsWith(github.event.comment.body, '/oc')" in source
+    # Accept only the exact command or command followed by an argument separator.
+    assert "github.event.comment.body == '/opencode'" in source
+    assert "startsWith(github.event.comment.body, '/opencode ')" in source
+    assert "github.event.comment.body == '/oc'" in source
+    assert "startsWith(github.event.comment.body, '/oc ')" in source
 
 
 def test_opencode_uses_only_local_lfm3_and_no_paid_provider_secrets():
