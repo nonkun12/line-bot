@@ -12,9 +12,9 @@ import re
 from pathlib import Path
 from typing import Any
 
-from core.opencode_local_model_client import (
-    OpenCodeLocalModelError,
-    create_opencode_local_model_client_from_env,
+from core.local_model_client import (
+    LocalModelError,
+    create_local_model_client_from_env,
 )
 
 _TASK_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{2,99}$")
@@ -174,7 +174,8 @@ def decide_task_admission(queue: dict[str, Any], client: Any) -> dict[str, Any]:
         ],
         temperature=0.0,
         max_completion_tokens=96,
-        agent="loop-admission",
+        response_format={"type": "json_object"},
+        include_reasoning=False,
     )
     raw = response.choices[0].message.content or ""
     try:
@@ -193,7 +194,7 @@ def decide_task_admission(queue: dict[str, Any], client: Any) -> dict[str, Any]:
         raise AdmissionError("opencode_rejected:" + decision["reason_code"])
     return {
         "status": "APPROVED",
-        "decision_source": "opencode_local_lfm3",
+        "decision_source": "ollama_local_lfm3",
         "task_id": task_id,
         "allowed_paths": paths,
         "allowed_paths_sha256": hashlib.sha256(
@@ -216,7 +217,7 @@ def main() -> int:
         if not queue["tasks"]:
             result = {"status": "NO_TASK"}
         else:
-            client = create_opencode_local_model_client_from_env()
+            client = create_local_model_client_from_env()
             result = decide_task_admission(queue, client)
         args.output.write_text(json.dumps(result, sort_keys=True) + "\n", encoding="utf-8")
     except (
@@ -224,16 +225,16 @@ def main() -> int:
         UnicodeError,
         json.JSONDecodeError,
         AdmissionError,
-        OpenCodeLocalModelError,
+        LocalModelError,
     ) as exc:
         if isinstance(exc, AdmissionError):
             reason = str(exc)
-        elif isinstance(exc, OpenCodeLocalModelError):
+        elif isinstance(exc, LocalModelError):
             # These exception messages are fixed internal reason codes, never
             # raw CLI output. Preserve the code so timeout vs process failures
             # are diagnosable without exposing prompts, stderr, or credentials.
             candidate = str(exc)
-            reason = candidate if re.fullmatch(r"opencode_[a-z0-9_]+", candidate) else type(exc).__name__
+            reason = candidate if re.fullmatch(r"local_model_[a-z0-9_]+", candidate) else type(exc).__name__
         else:
             reason = type(exc).__name__
         print(f"OPENCODE_TASK_ADMISSION=BLOCKED reason={reason}")
