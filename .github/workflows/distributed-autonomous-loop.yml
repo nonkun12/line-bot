@@ -676,8 +676,15 @@ jobs:
           from pathlib import Path
           code = int(sys.argv[1])
           stderr = Path("/tmp/work-finder-stderr.txt").read_bytes() if Path("/tmp/work-finder-stderr.txt").is_file() else b""
-          match = re.search(rb"WORK_FINDER_BLOCKED:\s*([A-Za-z_][A-Za-z0-9_]*)", stderr)
+          match = re.search(rb"WORK_FINDER_BLOCKED:\s*([A-Za-z_][A-Za-z0-9_]*):\s*([^\r\n]*)", stderr)
           error_type = match.group(1).decode("ascii") if match else "unknown"
+          # Work Finder emits fixed exception messages and repository-relative
+          # filenames only. Keep a short sanitized reason for the next repair
+          # without retaining arbitrary stderr in the diagnostic JSON.
+          error_message = ""
+          if match:
+              raw_message = match.group(2).decode("utf-8", errors="replace")
+              error_message = re.sub(r"[^A-Za-z0-9_./ -]", "", raw_message)[:180]
           print(json.dumps({
               "schema_version": 1,
               "status": "BLOCKED",
@@ -685,6 +692,7 @@ jobs:
               "exit_code": code,
               "failure_class": "deterministic_input_or_analysis_error" if code == 2 else "unknown",
               "error_type": error_type,
+              "error_message": error_message,
               "stderr_sha256": hashlib.sha256(stderr).hexdigest(),
               "retryable": False,
               "repair_authorized": False,
@@ -2705,6 +2713,7 @@ jobs:
             /tmp/distributed-sheets-log-result.json
             /tmp/distributed-final-report.txt
             /tmp/work-finder-discovery-failed.json
+            /tmp/work-finder-stderr.txt
           if-no-files-found: ignore
 
       - name: Dispatch bounded Recovery AI for failed Loop
