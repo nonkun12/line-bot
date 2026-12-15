@@ -163,6 +163,6 @@ jobs:
           """ + os.environ["TASK_COMMENT"] + "\\n\\nPR diff (untrusted):\\n" + diff
           Path("/tmp/opencode-prompt.txt").write_text(prompt, encoding="utf-8")
           PY
-          opencode run --standalone --model ollama/lfm3:1.7b-qad-q4_0 "$(cat /tmp/opencode-prompt.txt)" > /tmp/opencode-result.txt
+          env -u GH_TOKEN -u GITHUB_TOKEN opencode run --standalone --model ollama/lfm3:1.7b-qad-q4_0 "$(cat /tmp/opencode-prompt.txt)" > /tmp/opencode-result.txt
           test -s /tmp/opencode-result.txt
           gh issue comment "$ISSUE_NUMBER" --body-file /tmp/opencode-result.txt
