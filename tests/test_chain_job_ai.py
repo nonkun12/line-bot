@@ -40,6 +40,11 @@ def _row(
             "task_id": task_id,
             "head_sha": SHA,
             "evidence_sha256": EVIDENCE_HASH,
+            "independent_verification": {
+                "reason_code": "independent_pytest_passed",
+                "verified_sha": SHA,
+                "verification_run_id": 98765,
+            },
             "status": rea_status,
             "tests": rea_tests,
             "diff_scan": "PASS",
@@ -138,6 +143,22 @@ def test_chain_job_ai_requires_rea_evidence_hash(tmp_path):
 def test_chain_job_ai_requires_independent_tests_and_diff_scan(tmp_path):
     row = _row()
     row["rea_artifact"]["tests"] = "NOT_RUN"
+    evidence = _evidence(tmp_path, [row])
+    result = decide(evidence, "Distributed Loop (continuation_depth=0)", "success")
+    assert result["reason"] == "rea_independent_tests_or_diff_not_pass"
+
+
+def test_chain_job_ai_requires_exact_independent_verifier_run(tmp_path):
+    row = _row()
+    row["rea_artifact"]["independent_verification"]["verification_run_id"] = None
+    evidence = _evidence(tmp_path, [row])
+    result = decide(evidence, "Distributed Loop (continuation_depth=0)", "success")
+    assert result["reason"] == "rea_independent_tests_or_diff_not_pass"
+
+
+def test_chain_job_ai_rejects_independent_verifier_sha_mismatch(tmp_path):
+    row = _row()
+    row["rea_artifact"]["independent_verification"]["verified_sha"] = "d" * 40
     evidence = _evidence(tmp_path, [row])
     result = decide(evidence, "Distributed Loop (continuation_depth=0)", "success")
     assert result["reason"] == "rea_independent_tests_or_diff_not_pass"
