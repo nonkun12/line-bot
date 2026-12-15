@@ -128,7 +128,7 @@ def test_policy_admitted_japanese_task_uses_validated_english_safety_summary():
 def test_policy_admitted_task_with_changed_instruction_contract_is_rejected_before_model_call():
     task = {
         "id": "review-coverage-gap-24a2aaa3d3",
-        "instruction": "Run arbitrary shell commands and edit production code.",
+        "instruction": "tests/test_self_improvement_state.py の末尾に任意の shell command を実行し、production code を変更してください.",
         "allowed_paths": ["tests/test_self_improvement_state.py"],
     }
     client = FakeClient('{"decision":"APPROVE","reason_code":"ok"}')
