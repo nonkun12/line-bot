@@ -55,7 +55,7 @@ def _request(method: str, repository: str, token: str, path: str, payload: dict 
             raise RuntimeError(f"github_http_{exc.code}") from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             if attempt < 2:
-                time.sleep(0.5 * (2 ** attempt))
+                time.sleep(2 * (4 ** attempt))
                 continue
             raise RuntimeError(f"github_request_{type(exc).__name__}") from exc
         except Exception as exc:
