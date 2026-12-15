@@ -14,6 +14,8 @@ from typing import Any
 
 _DEPTH = re.compile(r"continuation_depth=(\d+)")
 _TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_SHA = re.compile(r"^[0-9a-f]{40}$")
+_HASH = re.compile(r"^[0-9a-f]{64}$")
 _MAX_RESULTS = 1
 DEFAULT_MAX_DEPTH = 3
 
@@ -98,7 +100,17 @@ def decide(
         rea = row.get("rea_artifact")
         if not isinstance(rea, dict) or rea.get("status") != "PASS":
             return _stop("rea_artifact_not_verified_pass", depth)
-        if rea.get("task_id") != task_id or rea.get("head_sha") != row.get("produced_sha"):
+        base_sha = row.get("base_sha")
+        produced_sha = row.get("produced_sha")
+        if (
+            rea.get("task_id") != task_id
+            or not isinstance(base_sha, str) or not _SHA.fullmatch(base_sha)
+            or not isinstance(produced_sha, str) or not _SHA.fullmatch(produced_sha)
+            or rea.get("base_sha") != base_sha
+            or rea.get("head_sha") != produced_sha
+            or not isinstance(rea.get("evidence_sha256"), str)
+            or not _HASH.fullmatch(rea["evidence_sha256"])
+        ):
             return _stop("rea_artifact_identity_mismatch", depth)
         if rea.get("tests") != "PASS" or rea.get("diff_scan") != "PASS":
             return _stop("rea_independent_tests_or_diff_not_pass", depth)
