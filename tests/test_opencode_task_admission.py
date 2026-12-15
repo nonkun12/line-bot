@@ -117,16 +117,15 @@ def test_policy_admitted_japanese_task_uses_validated_english_safety_summary():
 
     prompt = client.kwargs["messages"][1]["content"]
     assert result["status"] == "APPROVED"
-    assert "Append exactly one new pytest test function" in prompt
-    assert "must_not_do" in prompt
+    assert "Append exactly one pytest test" in prompt
+    assert "restrictions" in prompt
     assert "original_instruction_sha256" in prompt
-    assert "validated_task_instruction" in prompt
+    assert "validated_task_instruction" not in prompt
     assert "tests/test_self_improvement_state.py" in prompt
-    # The model must receive the exact behavior under test, not only a generic
-    # safety envelope; otherwise it cannot distinguish one coverage gap from another.
     assert "read_jsonl" in prompt
-    assert "境界条件" in prompt
+    assert "scripts/self_improvement_state.py" in prompt
     assert "人手レビュー後" not in prompt
+    assert len(prompt) < 1800
 
 
 def test_policy_admitted_task_with_changed_instruction_contract_is_rejected_before_model_call():
