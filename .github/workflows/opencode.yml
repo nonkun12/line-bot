@@ -310,6 +310,19 @@ jobs:
                   { "action": "edit", "resource": "core/*billing*", "effect": "deny" },
                   { "action": "edit", "resource": "scripts/*approval*", "effect": "deny" },
                   { "action": "edit", "resource": "scripts/*billing*", "effect": "deny" },
+                  { "action": "edit", "resource": "core/*safety*", "effect": "deny" },
+                  { "action": "edit", "resource": "core/*dispatch*", "effect": "deny" },
+                  { "action": "edit", "resource": "core/*execution*", "effect": "deny" },
+                  { "action": "edit", "resource": "core/*policy*", "effect": "deny" },
+                  { "action": "edit", "resource": "core/*gate*", "effect": "deny" },
+                  { "action": "edit", "resource": "core/*gateway*", "effect": "deny" },
+                  { "action": "edit", "resource": "scripts/*safety*", "effect": "deny" },
+                  { "action": "edit", "resource": "scripts/*dispatch*", "effect": "deny" },
+                  { "action": "edit", "resource": "scripts/*execution*", "effect": "deny" },
+                  { "action": "edit", "resource": "scripts/*policy*", "effect": "deny" },
+                  { "action": "edit", "resource": "scripts/*gate*", "effect": "deny" },
+                  { "action": "edit", "resource": "scripts/*repair_authorization*", "effect": "deny" },
+                  { "action": "edit", "resource": "scripts/*orca*", "effect": "deny" },
                   { "action": "edit", "resource": ".env*", "effect": "deny" },
                   { "action": "edit", "resource": "secrets/**", "effect": "deny" }
                 ]
@@ -342,19 +355,23 @@ jobs:
           python - <<'PY'
           from pathlib import PurePosixPath
           paths = [line.strip() for line in open("/tmp/changed-paths.txt", encoding="utf-8") if line.strip()]
-          protected = (
-              ".github/", ".env", "secrets/", "core/human_approval.py",
-              "core/opencode.json", "core/github_actions_billing_guard.py",
-              "scripts/github_actions_billing_guard.py",
+          blocked_tokens = (
+              "approval", "auth", "billing", "dispatch", "execution",
+              "safety", "policy", "gate", "gateway", "deploy", "workflow",
+              "opencode", "secret",
           )
           allowed = (
               path == "app.py" or path.startswith("core/")
               or path.startswith("scripts/") or path.startswith("tests/")
           )
           for path in paths:
-              if not allowed or path.startswith(protected):
+              normalized = path.lower()
+              parts = PurePosixPath(path).parts
+              if not allowed or path.startswith((".github/", ".env", "secrets/")):
                   raise SystemExit("OPENCODE_BLOCKED=changed_path:" + path)
-              if PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts:
+              if any(token in normalized for token in blocked_tokens):
+                  raise SystemExit("OPENCODE_BLOCKED=protected_semantics:" + path)
+              if PurePosixPath(path).is_absolute() or ".." in parts:
                   raise SystemExit("OPENCODE_BLOCKED=unsafe_path:" + path)
           print("CHANGED_PATHS=" + ",".join(paths))
           PY
