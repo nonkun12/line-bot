@@ -12,7 +12,7 @@ permissions:
   issues: read
 
 concurrency:
-  group: experimental-continuous-distributed-loop
+  group: distributed-loop-dispatch-control
   cancel-in-progress: false
 
 jobs:
