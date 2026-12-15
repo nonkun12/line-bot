@@ -255,3 +255,9 @@ def test_policy_admitted_task_with_changed_instruction_contract_is_rejected_befo
         decide_task_admission({"tasks": [task]}, client)
 
     assert not hasattr(client, "kwargs")
+
+
+def test_admission_requests_512_output_tokens():
+    client = FakeClient('{"decision":"APPROVE","reason_code":"narrow_test"}')
+    decide_task_admission({"tasks": [TASK]}, client)
+    assert client.kwargs["max_completion_tokens"] == 512
