@@ -28,6 +28,7 @@ concurrency:
 
 jobs:
   dispatch-one-bounded-cycle:
+    if: vars.CHAINED_LOOP_ENABLED != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
