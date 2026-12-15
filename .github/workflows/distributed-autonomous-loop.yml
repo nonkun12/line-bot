@@ -956,7 +956,7 @@ jobs:
             exit 1
           fi
           if [ "$task_count" -eq 0 ]; then
-            printf '%s\\n' '{"schema_version":1,"status":"NO_TASK","reason":"approved_queue_empty","execution_approved":false}' > /tmp/opencode-task-admission.json
+            printf '%s\n' '{"schema_version":1,"status":"NO_TASK","reason":"approved_queue_empty","execution_approved":false}' > /tmp/opencode-task-admission.json
             {
               echo "### Execution approval"
               echo
