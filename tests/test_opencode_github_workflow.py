@@ -125,4 +125,6 @@ def test_autofix_denies_protected_paths_and_isolates_model_environment():
         assert token in autofix
     assert 'env -i HOME="$HOME" PATH="$PATH"' in autofix
     assert "env -u GH_TOKEN -u GITHUB_TOKEN" not in autofix
+    assert '"action": "shell"' not in autofix
+    assert "python -m pytest -q" in autofix
     assert "changed_path_outside_owner_scope" in autofix
