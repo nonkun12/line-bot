@@ -311,7 +311,6 @@ jobs:
               {"action": "read", "resource": "secrets/**", "effect": "deny"},
               {"action": "external_directory", "resource": "*", "effect": "deny"},
               {"action": "glob", "resource": "*", "effect": "allow"},
-              {"action": "grep", "resource": "*", "effect": "allow"},
           ]
           permissions.extend(
               {"action": "edit", "resource": path, "effect": "allow"}
