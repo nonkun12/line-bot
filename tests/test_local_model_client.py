@@ -453,3 +453,39 @@ def test_qwen14b_unload_failure_is_best_effort_and_secret_safe():
     client.opener = Opener()
     assert client.unload() is False
     assert client.unload() is False
+
+
+@pytest.mark.parametrize("timeout", [1, 60, 120, 240, 240.0])
+def test_local_model_timeout_accepts_values_through_240_seconds(timeout):
+    client = LocalModelClient(
+        "http://127.0.0.1:11434",
+        "lfm3:local",
+        "ollama",
+        timeout=timeout,
+    )
+
+    assert client.timeout == float(timeout)
+
+
+@pytest.mark.parametrize("timeout", [0, -1, 240.1, 241, True, False, "240", float("inf"), float("nan")])
+def test_local_model_timeout_rejects_values_outside_finite_1_to_240_seconds(timeout):
+    with pytest.raises(LocalModelError, match="local_model_timeout_invalid"):
+        LocalModelClient(
+            "http://127.0.0.1:11434",
+            "lfm3:local",
+            "ollama",
+            timeout=timeout,
+        )
+
+
+def test_local_model_client_reads_240_second_timeout_from_environment(monkeypatch):
+    from core.local_model_client import create_local_model_client_from_env
+
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_TIMEOUT", "240")
+
+    client = create_local_model_client_from_env()
+
+    assert client.timeout == 240.0
