@@ -618,7 +618,7 @@ jobs:
             return 1
           }
           fetch_paginated_json "repos/${GITHUB_REPOSITORY}/issues?state=all&per_page=100" /tmp/autonomous-loop-all-issues.json issues
-          jq 'map(select(has("pull_request") | not) | {number,title,body,state,labels})' /tmp/autonomous-loop-all-issues.json > /tmp/autonomous-loop-all-issues-filtered.json
+          jq 'map(select(has("pull_request") | not) | {number,title,body,state,labels,updated_at})' /tmp/autonomous-loop-all-issues.json > /tmp/autonomous-loop-all-issues-filtered.json
           mv /tmp/autonomous-loop-all-issues-filtered.json /tmp/autonomous-loop-all-issues.json
           jq '[.[] | select(.state == "open")]' /tmp/autonomous-loop-all-issues.json > /tmp/autonomous-loop-open-issues.json
           fetch_paginated_json "repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=100" /tmp/autonomous-loop-open-pulls-raw.json pulls
