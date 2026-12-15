@@ -213,6 +213,7 @@ def test_opencode_client_can_use_tool_free_admission_agent(tmp_path, monkeypatch
 
     def fake_run(command, **kwargs):
         captured["command"] = command
+        captured["kwargs"] = kwargs
         return subprocess.CompletedProcess(command, 0, stdout='{"decision":"REJECT","reason_code":"uncertain"}', stderr="")
 
     monkeypatch.setattr(module.subprocess, "run", fake_run)
