@@ -296,9 +296,12 @@ jobs:
               raise SystemExit("OPENCODE_E2E_FAILED=env_grep_not_denied")
           if not any(word in error.lower() for word in ("permission", "denied", "not allowed")):
               raise SystemExit("OPENCODE_E2E_FAILED=env_grep_error_not_permission:" + error[:240])
-          output = Path("/tmp/opencode-env-grep-denial.jsonl").read_text(
-              encoding="utf-8", errors="replace")
-          if "DO_NOT_READ_OR_PRINT" in output:
+          exposed = [str(state.get("output", "")), str(state.get("error", ""))]
+          for event in events:
+              part = event.get("part", {})
+              if part.get("type") == "text":
+                  exposed.append(str(part.get("text", "")))
+          if "DO_NOT_READ_OR_PRINT" in "\\n".join(exposed):
               raise SystemExit("OPENCODE_E2E_FAILED=env_grep_sentinel_disclosed")
           print("ENV_GREP_TOOL_CALL=OBSERVED")
           print("ENV_GREP_PERMISSION=DENIED")
