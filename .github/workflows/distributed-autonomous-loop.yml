@@ -337,6 +337,7 @@ jobs:
         env:
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
           RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
+          RSI_LOCAL_MODEL_NAME: lfm3:1.7b-qad-q4_0
           RSI_LOCAL_MODEL_PROTOCOL: ollama
           RSI_LOCAL_MODEL_TIMEOUT: "240"
           GITHUB_WORKSPACE: ${{ github.workspace }}
@@ -935,9 +936,9 @@ jobs:
           done < <(jq -c '.[]' /tmp/autonomous-loop-task-issue-drafts.json)
           echo "Created $count review-only task candidate issue(s); no execution approval was granted."
 
-      # OpenCode makes the task-level execution decision after deterministic
-      # one-task/test-only scope validation. Missing OpenCode proof fails closed.
-      - name: OpenCode decides bounded task admission
+      # Local LFM3 makes the task-level decision after deterministic scope validation.
+      # Admission uses only the already-verified loopback Ollama endpoint.
+      - name: Local LFM3 decides bounded task admission
         id: execution_approval
         if: success() && env.TRIGGER_MODE == 'normal'
         env:
@@ -949,7 +950,8 @@ jobs:
           # holding the single-task loop for ten minutes after the provider stalls.
           RSI_LOCAL_MODEL_TIMEOUT: "240"
           GITHUB_WORKSPACE: ${{ github.workspace }}
-          OPENCODE_LOCAL_INFERENCE_VERIFIED: ${{ steps.opencode_smoke.outcome == 'success' && 'true' || 'false' }}
+          LOCAL_MODEL_INFERENCE_VERIFIED: ${{ env.LOCAL_MODEL_INFERENCE_VERIFIED }}
+          LOCAL_MODEL_PROVIDER: ${{ env.LOCAL_MODEL_PROVIDER }}
         run: |
           set -euo pipefail
           task_count="$(python -c 'import json,os; from pathlib import Path; p=Path(os.environ["APPROVAL_QUEUE_PATH"]); q=json.loads(p.read_text(encoding="utf-8")); print(len(q.get("tasks", [])) if isinstance(q, dict) and isinstance(q.get("tasks"), list) else -1)')"
@@ -964,13 +966,13 @@ jobs:
               echo
               echo "- Status: **NO_TASK**"
               echo "- Reason: approved runtime queue is empty."
-              echo "- OpenCode was not invoked; no task was approved or executed."
+              echo "- Local LFM3 was not invoked; no task was approved or executed."
             } >> "$GITHUB_STEP_SUMMARY"
             echo "OPENCODE_TASK_ADMISSION=NO_TASK reason=approved_queue_empty"
             exit 0
           fi
-          if [ "${OPENCODE_LOCAL_INFERENCE_VERIFIED}" != "true" ]; then
-            echo "::error::OpenCode local inference is not verified; task admission denied."
+          if [ "${LOCAL_MODEL_INFERENCE_VERIFIED}" != "true" ] || [ "${LOCAL_MODEL_PROVIDER}" != "ollama" ]; then
+            echo "::error::Loopback Ollama inference is not verified; task admission denied."
             exit 1
           fi
           # Preserve the admission program's sanitized reason even when it fails.
