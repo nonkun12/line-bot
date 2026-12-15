@@ -67,7 +67,7 @@ jobs:
             --max-cycles 3 \
             --github-output "$GITHUB_OUTPUT"
 
-      - name: Dispatch next bounded cycle exactly once
+      - name: Dispatch next bounded cycle with duplicate guard
         id: dispatch
         if: steps.gate.outputs.continue == 'true'
         env:
@@ -122,7 +122,7 @@ jobs:
           request_id="chain-$SOURCE_RUN_ID-$NEXT_DEPTH"
           runs_url="repos/$REPOSITORY/actions/workflows/distributed-autonomous-loop.yml/runs?per_page=100"
 
-          # A stable source-run/depth request ID makes retries idempotent. Any
+          # A stable source-run/depth request ID plus the shared concurrency lock guards routine duplicate dispatch. Any
           # prior matching run, regardless of conclusion, permanently consumes
           # this hop; we never retry a possibly accepted dispatch.
           existing_id="$(gh api --paginate "$runs_url" | jq -sr --arg request_id "$request_id" '
