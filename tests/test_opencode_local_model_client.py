@@ -225,14 +225,14 @@ def test_opencode_client_can_use_tool_free_admission_agent(tmp_path, monkeypatch
         model=client.model,
         messages=[{"role": "user", "content": "Classify this task."}],
         agent="loop-admission",
-        max_completion_tokens=96,
+        max_completion_tokens=512,
     )
     assert captured["command"][1:5] == ["run", "--standalone", "--agent", "loop-admission"]
     assert captured["command"][5:7] == ["--model", "ollama/lfm3-admission-bounded"]
     config = json.loads(captured["kwargs"]["env"]["OPENCODE_CONFIG_CONTENT"])
     bounded = config["providers"]["ollama"]["models"]["lfm3-admission-bounded"]
     assert bounded["modelID"] == "lfm3:1.7b-qad-q4_0"
-    assert bounded["limit"]["output"] == 96
+    assert bounded["limit"]["output"] == 512
     assert config["agents"]["loop-admission"]["model"] == "ollama/lfm3-admission-bounded"
     assert config["providers"]["ollama"]["models"]["lfm3:1.7b-qad-q4_0"]["limit"]["output"] == 2500
 
@@ -248,4 +248,21 @@ def test_opencode_client_rejects_unapproved_agent(tmp_path):
             model=client.model,
             messages=[{"role": "user", "content": "test"}],
             agent="arbitrary-agent",
+        )
+
+
+def test_opencode_client_rejects_admission_output_limit_above_512(tmp_path, monkeypatch):
+    import core.opencode_local_model_client as module
+
+    root = _configured_root(tmp_path)
+    monkeypatch.setattr(module.shutil, "which", lambda name: "/usr/bin/opencode")
+    client = OpenCodeLocalModelClient(
+        "http://127.0.0.1:11434", "lfm3:1.7b-qad-q4_0", "ollama", repo_root=root,
+    )
+    with pytest.raises(OpenCodeLocalModelError, match="admission_token_limit_invalid"):
+        client.chat.completions.create(
+            model=client.model,
+            messages=[{"role": "user", "content": "test"}],
+            agent="loop-admission",
+            max_completion_tokens=513,
         )

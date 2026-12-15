@@ -91,7 +91,7 @@ class _Completions:
             # OpenCode's per-model output limit is the supported request cap.
             # Give admission its own model alias so the developer agent keeps
             # the repository's normal model limits unchanged.
-            if token_limit > 128:
+            if token_limit > 512:
                 raise OpenCodeLocalModelError("opencode_admission_token_limit_invalid")
             providers = config.get("providers")
             ollama = providers.get("ollama") if isinstance(providers, dict) else None

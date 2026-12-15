@@ -167,7 +167,7 @@ def decide_task_admission(queue: dict[str, Any], client: Any) -> dict[str, Any]:
             {"role": "user", "content": prompt},
         ],
         temperature=0.0,
-        max_completion_tokens=96,
+        max_completion_tokens=512,
         agent="loop-admission",
     )
     raw = response.choices[0].message.content or ""
