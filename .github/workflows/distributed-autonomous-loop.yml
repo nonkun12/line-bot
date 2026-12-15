@@ -945,9 +945,9 @@ jobs:
           APPROVAL_QUEUE_PATH: ${{ env.AUTONOMOUS_LOOP_TASK_QUEUE || '/tmp/autonomous-loop-policy-runtime-queue.json' }}
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
           RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
+          RSI_LOCAL_MODEL_NAME: lfm3:1.7b-qad-q4_0
           RSI_LOCAL_MODEL_PROTOCOL: ollama
-          # Match the OpenCode provider's 240-second request timeout; avoid
-          # holding the single-task loop for ten minutes after the provider stalls.
+          # Bound the local Ollama request; a stalled inference fails closed.
           RSI_LOCAL_MODEL_TIMEOUT: "240"
           GITHUB_WORKSPACE: ${{ github.workspace }}
         run: |
@@ -983,7 +983,7 @@ jobs:
           admission_rc=${PIPESTATUS[0]}
           set -e
           if [ "$admission_rc" -ne 0 ]; then
-            echo "OpenCode admission failed closed; sanitized reason is archived." >> "$GITHUB_STEP_SUMMARY"
+            echo "Local LFM3 admission failed closed; sanitized reason is archived." >> "$GITHUB_STEP_SUMMARY"
             exit "$admission_rc"
           fi
           cat /tmp/opencode-task-admission.json >> "$GITHUB_STEP_SUMMARY"
