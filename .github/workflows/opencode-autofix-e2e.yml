@@ -38,6 +38,8 @@ jobs:
           fetch-depth: 1
 
       - name: Enforce public-repository free-runner guard
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test "$FREE_ONLY_BILLING_GUARD_CONFIRMED" = "true"
@@ -48,7 +50,10 @@ jobs:
 
           request = urllib.request.Request(
               "https://api.github.com/repos/" + os.environ["GITHUB_REPOSITORY"],
-              headers={"Accept": "application/vnd.github+json"},
+              headers={
+                  "Authorization": "Bearer " + os.environ["GITHUB_TOKEN"],
+                  "Accept": "application/vnd.github+json",
+              },
           )
           with urllib.request.urlopen(request, timeout=15) as response:
               repository = json.loads(response.read(1_000_000).decode("utf-8"))
