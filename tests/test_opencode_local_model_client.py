@@ -16,6 +16,15 @@ def _configured_root(tmp_path):
     core_dir.mkdir()
     config = {
         "default_agent": "loop-developer",
+        "providers": {
+            "ollama": {
+                "models": {
+                    "lfm3:1.7b-qad-q4_0": {
+                        "limit": {"context": 32768, "output": 2500}
+                    }
+                }
+            }
+        },
         "agents": {"loop-developer": {"mode": "primary"}, "loop-admission": {"mode": "primary"}},
     }
     (core_dir / "opencode.json").write_text(json.dumps(config), encoding="utf-8")
