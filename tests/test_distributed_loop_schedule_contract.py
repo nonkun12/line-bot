@@ -73,6 +73,9 @@ def test_loop_v3_scheduler_is_the_only_active_30_minute_dispatcher():
     assert '.event == "workflow_dispatch"' in text
     assert "policy_dispatch=30m_scheduler" in text
     assert 'test("request_id=[0-9]+")' in text
+    monitor = (ROOT / "scripts" / "distributed_loop_monitor.py").read_text(encoding="utf-8")
+    assert "scheduled_minutes = (17, 47)" in monitor
+    assert '"17,47 * * * * (UTC)"' in monitor
     assert "steps.cooldown.outputs.dispatch == 'true'" in text
     assert "workflow_dispatch:" in event_block
     assert "if: github.run_id == '0'" not in text
