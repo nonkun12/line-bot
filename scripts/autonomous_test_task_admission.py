@@ -487,6 +487,14 @@ def build_policy_admission(
         )
         return {"queue": base_queue, "catalog": base_catalog, "review_report": base_report, "report": result}
 
+    # Analyzer findings are explicitly review-only. Structural validation and
+    # fingerprints do not constitute human approval. Only the separately
+    # verified, exact HOLD re-entry path may reach runtime admission.
+    if candidate_task_id is None:
+        result["reason"] = "human_review_required_for_new_candidate"
+        result["review_required_candidate_id"] = validated["id"]
+        return {"queue": base_queue, "catalog": base_catalog, "review_report": base_report, "report": result}
+
     # Runtime-only approval: the tracked catalog and durable task state are untouched.
     ephemeral_entry = {**validated, "execution_approved": True}
     base_catalog["tasks"] = [*raw_catalog_tasks, ephemeral_entry]
