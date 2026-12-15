@@ -53,19 +53,18 @@ def _inputs(tmp_path: Path):
     return report, queue, catalog, state, task_id, test_path
 
 
-def test_admits_one_verified_test_only_candidate_to_run_local_inputs(tmp_path):
+def test_unreviewed_candidate_remains_review_only_and_is_not_admitted(tmp_path):
     report, queue, catalog, state, task_id, test_path = _inputs(tmp_path)
     result = build_policy_admission(report, queue, catalog, state, tmp_path)
 
-    assert result["report"]["status"] == "POLICY_ADMITTED"
-    assert result["report"]["admitted_task_id"] == task_id
-    assert result["report"]["admitted_source_path"] == TARGETS[0][0]
-    assert result["report"]["admitted_source_function"] == "target"
-    assert result["queue"]["max_tasks_per_run"] == 1
-    assert [item["id"] for item in result["queue"]["tasks"]] == [task_id]
-    assert result["catalog"]["tasks"][0]["execution_approved"] is True
-    assert result["catalog"]["tasks"][0]["allowed_paths"] == [test_path]
-    assert result["review_report"]["status"] == "NO_SAFE_CANDIDATE"
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["reason"] == "human_review_required_for_new_candidate"
+    assert result["report"]["review_required_candidate_id"] == task_id
+    assert result["queue"]["tasks"] == []
+    assert result["catalog"]["tasks"] == []
+    assert result["review_report"]["status"] == "REVIEW_REQUIRED"
+    assert result["review_report"]["candidates"][0]["id"] == task_id
+    assert not any(item.get("execution_approved") is True for item in result["catalog"]["tasks"])
     assert catalog["tasks"] == []
     assert queue["tasks"] == []
     assert state["completed"] == []
@@ -436,9 +435,10 @@ def test_guarded_cli_main_is_admitted_when_paired_test_runs_exact_script(tmp_pat
 
     result = build_policy_admission(report, queue, catalog, state, tmp_path)
 
-    assert result["report"]["status"] == "POLICY_ADMITTED"
-    assert result["report"]["admitted_source_function"] == "main"
-    assert result["queue"]["tasks"][0]["allowed_paths"] == [test_path]
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["reason"] == "human_review_required_for_new_candidate"
+    assert result["queue"]["tasks"] == []
+    assert catalog["tasks"] == []
 
 
 def test_cli_basename_without_guarded_main_is_not_admitted(tmp_path):
@@ -487,9 +487,10 @@ def test_sibling_symbol_import_from_exact_source_module_is_sufficient_for_pairin
 
     result = build_policy_admission(report, queue, catalog, state, tmp_path)
 
-    assert result["report"]["status"] == "POLICY_ADMITTED"
-    assert result["report"]["admitted_task_id"] == task_id
-    assert result["queue"]["tasks"][0]["allowed_paths"] == [test_path]
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["reason"] == "human_review_required_for_new_candidate"
+    assert result["queue"]["tasks"] == []
+    assert catalog["tasks"] == []
 
 
 def test_exact_importlib_loader_without_candidate_call_is_admitted(tmp_path):
@@ -512,8 +513,10 @@ def test_exact_importlib_loader_without_candidate_call_is_admitted(tmp_path):
 
     result = build_policy_admission(report, queue, catalog, state, tmp_path)
 
-    assert result["report"]["status"] == "POLICY_ADMITTED"
-    assert result["report"]["admitted_task_id"] == task_id
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["reason"] == "human_review_required_for_new_candidate"
+    assert result["queue"]["tasks"] == []
+    assert catalog["tasks"] == []
 
 
 def test_exact_importlib_loader_call_to_candidate_is_excluded(tmp_path):
@@ -595,19 +598,16 @@ def test_unrelated_attribute_call_is_not_mistaken_for_dynamic_candidate_call(tmp
 
     result = build_policy_admission(report, queue, catalog, state, tmp_path)
 
-    assert result["report"]["status"] == "POLICY_ADMITTED"
-    assert result["report"]["admitted_task_id"] == task_id
-    assert result["queue"]["tasks"][0]["allowed_paths"] == [test_path]
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["reason"] == "human_review_required_for_new_candidate"
+    assert result["queue"]["tasks"] == []
+    assert catalog["tasks"] == []
 
-def test_generated_policy_task_passes_opencode_sensitive_operation_guard(tmp_path):
-    from scripts.opencode_task_admission import _validate_task as validate_opencode_task
-
-    report, queue, catalog, state, task_id, test_path = _inputs(tmp_path)
+def test_unreviewed_candidate_never_reaches_opencode_admission(tmp_path):
+    report, queue, catalog, state, task_id, _ = _inputs(tmp_path)
     result = build_policy_admission(report, queue, catalog, state, tmp_path)
 
-    assert result["report"]["status"] == "POLICY_ADMITTED"
-    validated_id, allowed_paths, instruction = validate_opencode_task(result["queue"]["tasks"][0])
-    assert validated_id == task_id
-    assert allowed_paths == [test_path]
-    assert "CI設定" in instruction
-    assert "workflow" not in instruction.casefold()
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["reason"] == "human_review_required_for_new_candidate"
+    assert result["queue"]["tasks"] == []
+    assert catalog["tasks"] == []
