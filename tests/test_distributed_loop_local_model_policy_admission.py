@@ -36,7 +36,7 @@ def test_distributed_loop_task_client_receives_verified_lfm3_timeout():
     task = text.index('- name: Run one bounded autonomous task')
     next_step = text.find('\n      - name:', task + 1)
     block = text[task:] if next_step < 0 else text[task:next_step]
-    assert 'RSI_LOCAL_MODEL_TIMEOUT: "120"' in block
+    assert 'RSI_LOCAL_MODEL_TIMEOUT: "240"' in block
 
 
 def test_issue_comment_loop_trigger_enables_only_bounded_trusted_discovery():

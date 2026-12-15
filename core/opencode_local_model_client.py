@@ -166,7 +166,7 @@ class OpenCodeLocalModelClient:
             not isinstance(timeout, (int, float))
             or isinstance(timeout, bool)
             or not math.isfinite(float(timeout))
-            or not 1 <= float(timeout) <= 120
+            or not 1 <= float(timeout) <= 240
         ):
             raise OpenCodeLocalModelError("opencode_timeout_invalid")
         self.base_url = base_url

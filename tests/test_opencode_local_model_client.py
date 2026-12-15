@@ -141,3 +141,50 @@ def test_opencode_client_sanitizes_process_failure(tmp_path, monkeypatch):
             model=client.model,
             messages=[{"role": "user", "content": "test"}],
         )
+
+
+
+def test_opencode_client_accepts_bounded_240_second_timeout(tmp_path):
+    client = OpenCodeLocalModelClient(
+        "http://127.0.0.1:11434",
+        "lfm3:1.7b-qad-q4_0",
+        "ollama",
+        timeout=240,
+        repo_root=tmp_path,
+    )
+    assert client.timeout == 240
+
+
+def test_opencode_client_rejects_timeout_above_bounded_limit(tmp_path):
+    with pytest.raises(OpenCodeLocalModelError, match="timeout_invalid"):
+        OpenCodeLocalModelClient(
+            "http://127.0.0.1:11434",
+            "lfm3:1.7b-qad-q4_0",
+            "ollama",
+            timeout=241,
+            repo_root=tmp_path,
+        )
+
+
+def test_opencode_client_reports_timeout_as_sanitized_reason_code(tmp_path, monkeypatch):
+    import core.opencode_local_model_client as module
+
+    _configured_root(tmp_path)
+    monkeypatch.setattr(module.shutil, "which", lambda name: "/usr/bin/opencode")
+
+    def timeout(command, **kwargs):
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"], output="private prompt", stderr="private stderr")
+
+    monkeypatch.setattr(module.subprocess, "run", timeout)
+    client = OpenCodeLocalModelClient(
+        "http://127.0.0.1:11434",
+        "lfm3:1.7b-qad-q4_0",
+        "ollama",
+        timeout=240,
+        repo_root=tmp_path,
+    )
+    with pytest.raises(OpenCodeLocalModelError, match="opencode_request_timeout"):
+        client.chat.completions.create(
+            model=client.model,
+            messages=[{"role": "user", "content": "test"}],
+        )

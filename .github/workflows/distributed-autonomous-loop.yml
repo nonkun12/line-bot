@@ -288,7 +288,7 @@ jobs:
           fi
           ollama pull lfm3:1.7b-qad-q4_0
           ollama show lfm3:1.7b-qad-q4_0 >/dev/null
-          inference_output="$(timeout 120 ollama run lfm3:1.7b-qad-q4_0 "Reply exactly READY.")"
+          inference_output="$(timeout 240 ollama run lfm3:1.7b-qad-q4_0 "Reply exactly READY.")"
           printf '%s\n' "$inference_output"
           grep -q "READY" <<< "$inference_output"
           # Exercise the exact loopback /api/chat client used by the task worker.
@@ -297,7 +297,7 @@ jobs:
           RSI_LOCAL_MODEL_BASE_URL=http://127.0.0.1:11434 \
           RSI_LOCAL_MODEL_NAME=lfm3:1.7b-qad-q4_0 \
           RSI_LOCAL_MODEL_PROTOCOL=ollama \
-          RSI_LOCAL_MODEL_TIMEOUT=120 \
+          RSI_LOCAL_MODEL_TIMEOUT=240 \
             PYTHONPATH=. python -m scripts.local_model_smoke_test
           # Set the proof only after both CLI inference and the worker's API path pass.
           echo "LOCAL_MODEL_INFERENCE_VERIFIED=true" >> "$GITHUB_ENV"
@@ -328,7 +328,7 @@ jobs:
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
           RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
           RSI_LOCAL_MODEL_PROTOCOL: ollama
-          RSI_LOCAL_MODEL_TIMEOUT: "120"
+          RSI_LOCAL_MODEL_TIMEOUT: "240"
           GITHUB_WORKSPACE: ${{ github.workspace }}
         run: |
           set -euo pipefail
@@ -474,7 +474,7 @@ jobs:
           RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
           RSI_LOCAL_MODEL_PROTOCOL: ollama
-          RSI_LOCAL_MODEL_TIMEOUT: "120"
+          RSI_LOCAL_MODEL_TIMEOUT: "240"
         run: |
           set -euo pipefail
           if [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]resume_task_id=([A-Za-z0-9._-]{1,100})[[:space:]]confirm_cause_fixed=true[[:space:]]reviewed=true$ ]]; then
@@ -927,7 +927,7 @@ jobs:
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
           RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
           RSI_LOCAL_MODEL_PROTOCOL: ollama
-          RSI_LOCAL_MODEL_TIMEOUT: "120"
+          RSI_LOCAL_MODEL_TIMEOUT: "240"
           GITHUB_WORKSPACE: ${{ github.workspace }}
           OPENCODE_LOCAL_INFERENCE_VERIFIED: ${{ steps.opencode_smoke.outcome == 'success' && 'true' || 'false' }}
         run: |
@@ -959,7 +959,7 @@ jobs:
           # The local model client reads RSI_LOCAL_MODEL_NAME; keep it aligned with the task model.
           RSI_LOCAL_MODEL_NAME: lfm3:1.7b-qad-q4_0
           RSI_LOCAL_MODEL_PROTOCOL: ollama
-          RSI_LOCAL_MODEL_TIMEOUT: "120"
+          RSI_LOCAL_MODEL_TIMEOUT: "240"
           AUTONOMOUS_RUN_SOURCE: distributed-loop
           SELF_IMPROVEMENT_HISTORY_PATH: /tmp/line-bot-self-improvement.jsonl
           REA_PREFLIGHT_EVIDENCE_PATH: /tmp/rea-preflight-evaluations.jsonl
