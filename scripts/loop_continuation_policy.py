@@ -120,7 +120,8 @@ def evaluate_continuation(
     # particular VERIFIED_PENDING_REVIEW and HOLD can never authorize chaining.
     if evidence.get("final_outcome") != "PASS":
         return stop("source_loop_not_pass")
-    if evidence.get("task_status") not in {"PASS", "NO_CHANGE"}:
+    task_status = evidence.get("task_status")
+    if not isinstance(task_status, str) or task_status not in {"PASS", "NO_CHANGE"}:
         return stop("task_status_not_eligible")
     if type(evidence.get("task_count")) is not int or evidence["task_count"] != 1:
         return stop("exactly_one_task_required")
