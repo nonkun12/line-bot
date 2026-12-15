@@ -209,7 +209,7 @@ class LocalModelClient:
             raise LocalModelError("local_model_endpoint_not_allowed")
         if any(part == ".." for part in parsed.path.split("/")):
             raise LocalModelError("local_model_endpoint_path_invalid")
-        if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not 1 <= timeout <= 120:
+        if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not 1 <= timeout <= 240:
             raise LocalModelError("local_model_timeout_invalid")
         self.base_url = base_url.rstrip("/")
         self.model = model

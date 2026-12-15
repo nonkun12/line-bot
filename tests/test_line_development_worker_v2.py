@@ -2136,7 +2136,7 @@ def test_distributed_loop_ollama_rejects_invalid_configured_timeout(monkeypatch)
     monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
     monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
     monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
-    monkeypatch.setenv("RSI_LOCAL_MODEL_TIMEOUT", "121")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_TIMEOUT", "241")
 
     with pytest.raises(LocalModelError, match="timeout_invalid"):
         worker.create_model_client_from_env()
