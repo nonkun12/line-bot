@@ -112,7 +112,15 @@ def decide(
             or not _HASH.fullmatch(rea["evidence_sha256"])
         ):
             return _stop("rea_artifact_identity_mismatch", depth)
-        if rea.get("tests") != "PASS" or rea.get("diff_scan") != "PASS":
+        independent = rea.get("independent_verification")
+        if (
+            rea.get("tests") != "PASS" or rea.get("diff_scan") != "PASS"
+            or not isinstance(independent, dict)
+            or independent.get("reason_code") != "independent_pytest_passed"
+            or independent.get("verified_sha") != produced_sha
+            or type(independent.get("verification_run_id")) is not int
+            or independent["verification_run_id"] <= 0
+        ):
             return _stop("rea_independent_tests_or_diff_not_pass", depth)
         if rea.get("stop_state") != "INACTIVE" or rea.get("hold_state") != "CLEAR":
             return _stop("rea_stop_or_hold_not_clear", depth)
