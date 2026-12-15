@@ -125,7 +125,7 @@ def test_policy_admitted_japanese_task_uses_validated_english_safety_summary():
     # The model must receive the exact behavior under test, not only a generic
     # safety envelope; otherwise it cannot distinguish one coverage gap from another.
     assert "read_jsonl" in prompt
-    assert "不正JSON行" in prompt
+    assert "境界条件" in prompt
     assert "人手レビュー後" not in prompt
 
 
