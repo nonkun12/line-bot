@@ -108,7 +108,7 @@ def evaluate_schedule_slots(
     # GitHub may surface the scheduled run up to two minutes before the nominal
     # slot, so match that bounded early window while retaining the normal grace.
     slot_interval_minutes = 30
-    scheduled_minutes = (19, 49)
+    scheduled_minutes = (17, 47)
 
     def nearest_scheduled_slot(value):
         hour = value.replace(minute=0, second=0, microsecond=0)
@@ -653,7 +653,7 @@ def evaluate(
         "recovery_state_updated_at": recovery.get("state_updated_at") if isinstance(recovery, dict) else None,
         "recovery_state_age_seconds": recovery_age_seconds,
         "scheduled_at": None,
-        "schedule_expression": "19,49 * * * * (UTC)",
+        "schedule_expression": "17,47 * * * * (UTC)",
         "started_at": started_at,
         "completed_at": utc_now(),
         "status": status,
