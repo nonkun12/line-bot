@@ -122,7 +122,8 @@ def test_chain_job_ai_is_the_workflow_continuation_decision_owner():
     assert "EVIDENCE_DOWNLOAD_OUTCOME:" in source
     assert "KILL_SWITCH:" in source
     assert "Require successful task status plus durable completion evidence" not in source
-    assert "python - <<'PY'" not in source
+    assert "scripts.should_continue_distributed_loop" not in source
+    assert "evaluate_global_hold_issue" in source
 
 
 def test_frozen_v2_scheduler_cannot_start_repeated_loops():
