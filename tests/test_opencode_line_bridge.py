@@ -1,0 +1,138 @@
+import pytest
+
+from core.opencode_line_bridge import (
+    handle_opencode_line_command,
+    parse_opencode_line_command,
+)
+
+
+@pytest.mark.parametrize(
+    "message,expected",
+    [
+        ("/opencode status", {"action": "status"}),
+        ("/opencode merge #2216", {"action": "merge", "number": 2216}),
+        (
+            "/opencode fix #123 --files=tests/test_example.py,core/example.py テストを修正する",
+            {
+                "action": "fix",
+                "number": 123,
+                "files": ["tests/test_example.py", "core/example.py"],
+                "task": "テストを修正する",
+            },
+        ),
+    ],
+)
+def test_parse_supported_commands(message, expected):
+    assert parse_opencode_line_command(message) == expected
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "/opencode",
+        "/opencode merge",
+        "/opencode merge #0",
+        "/opencode merge #1 extra",
+        "/opencode fix #1 修正だけ",
+        "/opencode fix #1 --files=../app.py 修正",
+        "/opencode fix #1 --files=.github/workflows/x.py 修正",
+        "/opencode fix #1 --files=core/approval.py 修正",
+        "/opencode fix #1 --files=tests/a.py,tests/a.py 重複",
+        "/opencode status extra",
+    ],
+)
+def test_reject_malformed_or_unsafe_commands(message):
+    assert parse_opencode_line_command(message) is None
+
+
+def test_unrelated_chat_is_not_intercepted():
+    assert handle_opencode_line_command(
+        "こんにちは",
+        user_id="U1",
+        token="token",
+        repository="nonkun12/line-bot",
+        allowed_user_ids="U1",
+    ) is None
+
+
+def test_unauthorized_line_user_cannot_dispatch():
+    reply = handle_opencode_line_command(
+        "/opencode merge #2216",
+        user_id="U1",
+        token="token",
+        repository="nonkun12/line-bot",
+        allowed_user_ids="U2",
+    )
+    assert "権限" in reply
+
+
+def test_status_is_read_only_and_needs_owner_allowlist():
+    reply = handle_opencode_line_command(
+        "/opencode status",
+        user_id="U1",
+        token="token",
+        repository="nonkun12/line-bot",
+        allowed_user_ids="U1",
+    )
+    assert "認証は有効" in reply
+
+
+def test_dispatch_verifies_github_token_owner_and_posts_exact_comment(monkeypatch):
+    calls = []
+
+    class Response:
+        def __init__(self, status_code, payload):
+            self.status_code = status_code
+            self._payload = payload
+            self.text = ""
+
+        def json(self):
+            return self._payload
+
+    def fake_get(url, **kwargs):
+        calls.append(("get", url))
+        if url.endswith("/user"):
+            return Response(200, {"login": "nonkun12"})
+        return Response(200, {"state": "open"})
+
+    def fake_post(url, **kwargs):
+        calls.append(("post", url, kwargs["json"]["body"]))
+        return Response(201, {"user": {"login": "nonkun12"}})
+
+    monkeypatch.setattr("core.opencode_line_bridge.httpx.get", fake_get)
+    monkeypatch.setattr("core.opencode_line_bridge.httpx.post", fake_post)
+    reply = handle_opencode_line_command(
+        "/opencode fix #123 --files=tests/test_example.py テストを修正する",
+        user_id="U1",
+        token="secret",
+        repository="nonkun12/line-bot",
+        allowed_user_ids="U1",
+    )
+    assert calls == [
+        ("get", "https://api.github.com/user"),
+        ("get", "https://api.github.com/repos/nonkun12/line-bot/issues/123"),
+        (
+            "post",
+            "https://api.github.com/repos/nonkun12/line-bot/issues/123/comments",
+            "/opencode fix --files=tests/test_example.py テストを修正する",
+        ),
+    ]
+    assert "登録しました" in reply
+
+
+def test_wrong_github_token_identity_fails_closed(monkeypatch):
+    class Response:
+        status_code = 200
+
+        def json(self):
+            return {"login": "another-user"}
+
+    monkeypatch.setattr("core.opencode_line_bridge.httpx.get", lambda *a, **k: Response())
+    reply = handle_opencode_line_command(
+        "/opencode merge #2216",
+        user_id="U1",
+        token="secret",
+        repository="nonkun12/line-bot",
+        allowed_user_ids="U1",
+    )
+    assert "一致しません" in reply
