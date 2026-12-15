@@ -24,7 +24,12 @@ def test_opencode_uses_only_local_lfm3_and_no_paid_provider_secrets():
     assert 'npm install --global --prefix "$RUNNER_TEMP/opencode-npm"' in source
     assert 'echo "$RUNNER_TEMP/opencode-npm/bin" >> "$GITHUB_PATH"' in source
     assert "npm install --global @opencode/cli@2.5.1" not in source
-    assert "env -u GH_TOKEN -u GITHUB_TOKEN opencode run --standalone" in source
+    assert 'env -u GH_TOKEN -u GITHUB_TOKEN opencode run --standalone --agent smoke-test' in source
+    assert '"tools": {}' in source
+    assert '"action": "*", "resource": "*", "effect": "deny"' in source
+    assert 'timeout 180s' in source
+    assert 'OPENCODE_LFM3_OK' in source
+    assert 'Do not use tools' in source
     assert "anomalyco/opencode/github@latest" not in source
     assert "ANTHROPIC_API_KEY" not in source
     assert "OPENAI_API_KEY" not in source
@@ -41,14 +46,11 @@ def test_opencode_requires_free_only_guard_and_standard_runner():
     assert "issues: write" in source
     assert "contents: write" not in source
     assert '"action": "*", "resource": "*", "effect": "deny"' in source
-    assert '"action": "read", "resource": "*", "effect": "allow"' in source
-    assert '"action": "external_directory", "resource": "*", "effect": "deny"' in source
-    assert '"action": "read", "resource": "*.env", "effect": "deny"' in source
-    assert '"action": "read", "resource": "*.env.*", "effect": "deny"' in source
-    assert "gh pr diff \"$ISSUE_NUMBER\"" in source
-    assert "PR diff (untrusted)" in source
-    assert "Do not edit files" in source
-    assert r'"\\n\\nPR diff (untrusted):\\n"' not in source
+    assert '"tools": {}' in source
+    assert '"mode": "primary"' in source
+    assert "timeout 180s" in source
+    assert "OPENCODE_LFM3_OK" in source
+    assert "gh issue comment \"$ISSUE_NUMBER\" --body-file" in source
 
 
 def test_opencode_rejects_fork_draft_and_non_main_pull_requests():
