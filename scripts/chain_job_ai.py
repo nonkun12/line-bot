@@ -43,10 +43,10 @@ def decide(
     *,
     evidence_download_outcome: str = "success",
     kill_switch: str | bool = False,
-    max_depth: int = DEFAULT_MAX_DEPTH,
+    max_cycles: int = DEFAULT_MAX_DEPTH,
 ) -> dict[str, Any]:
     """Return a fail-closed continuation decision from immutable run evidence."""
-    if type(max_depth) is not int or not 1 <= max_depth <= DEFAULT_MAX_DEPTH:
+    if type(max_cycles) is not int or not 1 <= max_cycles <= DEFAULT_MAX_DEPTH:
         return _stop("invalid_depth_limit")
     if kill_switch is True or (
         isinstance(kill_switch, str) and kill_switch.strip().lower() == "true"
@@ -58,7 +58,7 @@ def decide(
     if match is None:
         return _stop("continuation_depth_missing")
     depth = int(match.group(1))
-    if depth >= max_depth:
+    if depth >= max_cycles - 1:
         return _stop("bounded_depth_limit", depth)
     if evidence_download_outcome != "success":
         return _stop("missing_or_unreadable_artifact", depth)
@@ -154,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--conclusion", required=True)
     parser.add_argument("--evidence-download-outcome", default="success")
     parser.add_argument("--kill-switch", default="false")
-    parser.add_argument("--max-depth", type=int, default=DEFAULT_MAX_DEPTH)
+    parser.add_argument("--max-cycles", type=int, default=DEFAULT_MAX_DEPTH)
     parser.add_argument("--github-output", type=Path, required=True)
     args = parser.parse_args(argv)
     report = decide(
@@ -163,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
         args.conclusion,
         evidence_download_outcome=args.evidence_download_outcome,
         kill_switch=args.kill_switch,
-        max_depth=args.max_depth,
+        max_cycles=args.max_cycles,
     )
     with args.github_output.open("a", encoding="utf-8") as output:
         output.write(f"continue={'true' if report['continue'] else 'false'}\n")
