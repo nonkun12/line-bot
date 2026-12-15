@@ -23,7 +23,9 @@ class FakeClient:
         self.content = content
         self.chat = SimpleNamespace(completions=self)
 
-    def create(self, **_kwargs):
+    def create(self, **kwargs):
+        self.kwargs = kwargs
+        type(self).last_agent = kwargs.get("agent")
         return SimpleNamespace(
             choices=[SimpleNamespace(message=SimpleNamespace(content=self.content))]
         )
@@ -35,8 +37,10 @@ def test_opencode_approval_is_bound_to_exact_test_task():
     )
     assert result["status"] == "APPROVED"
     assert result["task_id"] == TASK["id"]
+    assert FakeClient.last_agent == "loop-admission"
     assert result["allowed_paths"] == ["tests/test_example.py"]
     assert len(result["instruction_sha256"]) == 64
+
 
 
 @pytest.mark.parametrize(
