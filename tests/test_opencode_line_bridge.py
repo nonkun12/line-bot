@@ -63,7 +63,7 @@ def test_unauthorized_line_user_cannot_dispatch():
         repository="nonkun12/line-bot",
         owner_user_id="U2",
     )
-    assert "権限" in reply
+    assert "管理者" in reply
 
 
 def test_status_is_read_only_and_needs_owner_allowlist():
