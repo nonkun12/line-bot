@@ -6,7 +6,9 @@ from pathlib import Path
 from scripts.chain_job_ai import decide
 
 
+BASE_SHA = "b" * 40
 SHA = "a" * 40
+EVIDENCE_HASH = "c" * 64
 
 
 def _evidence(tmp_path: Path, rows, completed=None):
@@ -31,10 +33,13 @@ def _row(
         "task_id": task_id,
         "status": status,
         "exit_code": exit_code,
+        "base_sha": BASE_SHA,
         "produced_sha": SHA,
         "rea_artifact": {
+            "base_sha": BASE_SHA,
             "task_id": task_id,
             "head_sha": SHA,
+            "evidence_sha256": EVIDENCE_HASH,
             "status": rea_status,
             "tests": rea_tests,
             "diff_scan": "PASS",
@@ -109,6 +114,22 @@ def test_chain_job_ai_requires_explicit_rea_pass(tmp_path):
 def test_chain_job_ai_rejects_rea_identity_mismatch(tmp_path):
     row = _row()
     row["rea_artifact"]["head_sha"] = "b" * 40
+    evidence = _evidence(tmp_path, [row])
+    result = decide(evidence, "Distributed Loop (continuation_depth=0)", "success")
+    assert result["reason"] == "rea_artifact_identity_mismatch"
+
+
+def test_chain_job_ai_rejects_rea_base_sha_mismatch(tmp_path):
+    row = _row()
+    row["rea_artifact"]["base_sha"] = "d" * 40
+    evidence = _evidence(tmp_path, [row])
+    result = decide(evidence, "Distributed Loop (continuation_depth=0)", "success")
+    assert result["reason"] == "rea_artifact_identity_mismatch"
+
+
+def test_chain_job_ai_requires_rea_evidence_hash(tmp_path):
+    row = _row()
+    row["rea_artifact"]["evidence_sha256"] = "bad"
     evidence = _evidence(tmp_path, [row])
     result = decide(evidence, "Distributed Loop (continuation_depth=0)", "success")
     assert result["reason"] == "rea_artifact_identity_mismatch"
