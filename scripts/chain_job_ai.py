@@ -1,8 +1,8 @@
 """Independent, evidence-driven decision agent for bounded distributed-job chains.
 
-Chain Job AI owns the continuation decision. It does not execute tasks, create
-work, clear holds, or publish changes; it only authorizes the next bounded job
-when runtime, Control Tower, and durable completion evidence all agree.
+Chain Job AI authorizes only one next bounded task after exact runtime, REA,
+Control Tower, and durable completion evidence agree. It cannot clear holds,
+approve merges, or deploy.
 """
 from __future__ import annotations
 
@@ -14,7 +14,10 @@ from typing import Any
 
 _DEPTH = re.compile(r"continuation_depth=(\d+)")
 _TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
-_MAX_RESULTS = 4
+_SHA = re.compile(r"^[0-9a-f]{40}$")
+_HASH = re.compile(r"^[0-9a-f]{64}$")
+_MAX_RESULTS = 1
+MAX_CHAIN_CYCLES = 3
 
 
 def _stop(reason: str, depth: int | None = None) -> dict[str, Any]:
@@ -42,10 +45,10 @@ def decide(
     *,
     evidence_download_outcome: str = "success",
     kill_switch: str | bool = False,
-    max_depth: int = 12,
+    max_cycles: int = MAX_CHAIN_CYCLES,
 ) -> dict[str, Any]:
     """Return a fail-closed continuation decision from immutable run evidence."""
-    if type(max_depth) is not int or not 1 <= max_depth <= 12:
+    if type(max_cycles) is not int or not 1 <= max_cycles <= MAX_CHAIN_CYCLES:
         return _stop("invalid_depth_limit")
     if kill_switch is True or (
         isinstance(kill_switch, str) and kill_switch.strip().lower() == "true"
@@ -57,7 +60,7 @@ def decide(
     if match is None:
         return _stop("continuation_depth_missing")
     depth = int(match.group(1))
-    if depth >= max_depth:
+    if depth >= max_cycles - 1:
         return _stop("bounded_depth_limit", depth)
     if evidence_download_outcome != "success":
         return _stop("missing_or_unreadable_artifact", depth)
@@ -79,8 +82,11 @@ def decide(
     except (OSError, UnicodeError, json.JSONDecodeError):
         return _stop("invalid_evidence", depth)
 
-    if not 1 <= len(rows) <= _MAX_RESULTS:
-        return _stop("unexpected_task_result_count", depth)
+    # A chain hop is exactly one task. Never chain a batch whose per-task
+    # boundaries or approvals could be obscured by aggregate workflow success.
+    if len(rows) != _MAX_RESULTS:
+        return _stop("exactly_one_task_required", depth)
+
     task_ids: list[str] = []
     for row in rows:
         task_id = row.get("task_id")
@@ -90,6 +96,40 @@ def decide(
             return _stop("task_exit_code_not_zero", depth)
         if not isinstance(task_id, str) or not _TASK_ID.fullmatch(task_id):
             return _stop("missing_or_invalid_task_id", depth)
+
+        rea = row.get("rea_artifact")
+        if not isinstance(rea, dict) or rea.get("status") != "PASS":
+            return _stop("rea_artifact_not_verified_pass", depth)
+        base_sha = row.get("base_sha")
+        produced_sha = row.get("produced_sha")
+        if (
+            rea.get("task_id") != task_id
+            or not isinstance(base_sha, str) or not _SHA.fullmatch(base_sha)
+            or not isinstance(produced_sha, str) or not _SHA.fullmatch(produced_sha)
+            or rea.get("base_sha") != base_sha
+            or rea.get("head_sha") != produced_sha
+            or not isinstance(rea.get("evidence_sha256"), str)
+            or not _HASH.fullmatch(rea["evidence_sha256"])
+        ):
+            return _stop("rea_artifact_identity_mismatch", depth)
+        independent = rea.get("independent_verification")
+        if (
+            rea.get("tests") != "PASS" or rea.get("diff_scan") != "PASS"
+            or not isinstance(independent, dict)
+            or independent.get("reason_code") != "independent_pytest_passed"
+            or independent.get("verified_sha") != produced_sha
+            or type(independent.get("verification_run_id")) is not int
+            or independent["verification_run_id"] <= 0
+        ):
+            return _stop("rea_independent_tests_or_diff_not_pass", depth)
+        if rea.get("stop_state") != "INACTIVE" or rea.get("hold_state") != "CLEAR":
+            return _stop("rea_stop_or_hold_not_clear", depth)
+        if any(rea.get(key) is not False for key in (
+            "execution_authorized", "patch_authorized", "hold_clear_authorized",
+            "merge_deploy_authorized",
+        )):
+            return _stop("rea_authority_violation", depth)
+
         tower = row.get("control_tower")
         orchestration = tower.get("orchestration") if isinstance(tower, dict) else None
         if not isinstance(tower, dict) or tower.get("recorded") is not True:
@@ -100,8 +140,6 @@ def decide(
             return _stop("failure_reason_present", depth)
         task_ids.append(task_id)
 
-    if len(task_ids) != len(set(task_ids)):
-        return _stop("duplicate_task_ids", depth)
     completed = state.get("completed") if isinstance(state, dict) else None
     if not isinstance(completed, list) or not all(isinstance(item, str) for item in completed):
         return _stop("durable_completion_state_invalid", depth)
@@ -113,7 +151,7 @@ def decide(
         "schema_version": 1,
         "decision": "CONTINUE",
         "continue": True,
-        "reason": "verified_pass_and_durable_completion",
+        "reason": "verified_pass_rea_and_durable_completion",
         "depth": depth,
         "next_depth": depth + 1,
         "verified_task_ids": task_ids,
@@ -136,7 +174,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--conclusion", required=True)
     parser.add_argument("--evidence-download-outcome", default="success")
     parser.add_argument("--kill-switch", default="false")
-    parser.add_argument("--max-depth", type=int, default=12)
+    parser.add_argument("--max-cycles", type=int, default=MAX_CHAIN_CYCLES)
     parser.add_argument("--github-output", type=Path, required=True)
     args = parser.parse_args(argv)
     report = decide(
@@ -145,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
         args.conclusion,
         evidence_download_outcome=args.evidence_download_outcome,
         kill_switch=args.kill_switch,
-        max_depth=args.max_depth,
+        max_cycles=args.max_cycles,
     )
     with args.github_output.open("a", encoding="utf-8") as output:
         output.write(f"continue={'true' if report['continue'] else 'false'}\n")
