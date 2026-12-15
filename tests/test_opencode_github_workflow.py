@@ -102,3 +102,9 @@ def test_autofix_never_merges_or_deploys():
     assert "gh workflow run" not in autofix
     assert "AUTO_DEPLOY" not in autofix
     assert "AUTO_APPLY_PATCH" not in autofix
+
+def test_fix_command_does_not_also_run_smoke_job():
+    source = WORKFLOW.read_text(encoding="utf-8")
+    smoke = source.split("  autofix:", 1)[0]
+    assert "!startsWith(github.event.comment.body, '/opencode fix ')" in smoke
+    assert "!startsWith(github.event.comment.body, '/oc fix ')" in smoke
