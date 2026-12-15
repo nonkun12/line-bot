@@ -131,7 +131,9 @@ jobs:
       - name: Install pinned OpenCode CLI
         run: |
           set -euo pipefail
-          npm install --global @opencode/cli@2.5.1
+          npm install --global --prefix "$RUNNER_TEMP/opencode-npm" @opencode/cli@2.5.1
+          echo "$RUNNER_TEMP/opencode-npm/bin" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/opencode-npm/bin:$PATH"
           opencode --version | grep -F '2.5.1'
 
       - name: Run read-only OpenCode review and publish result
