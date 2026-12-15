@@ -164,3 +164,13 @@ def test_owner_issue_comment_can_start_bounded_discovery_without_widening_pr_com
     assert "AUTONOMOUS_LOOP_EXECUTION_ENABLED: ${{ vars.AUTONOMOUS_LOOP_EXECUTION_ENABLED || 'false' }}" in source
     assert "AUTO_APPLY_PATCH: 'false'" in source
     assert "AUTO_DEPLOY: 'false'" in source
+
+def test_distributed_loop_posts_final_report_to_issue_or_pull_request_by_event_type():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    final_start = text.index("- name: Build final distributed loop report")
+    final_end = text.index("- name: Wake Render before LINE final report", final_start)
+    final = text[final_start:final_end]
+    assert 'GITHUB_EVENT_NAME" = "issue_comment"' in final
+    assert 'gh issue comment "$PR_NUMBER"' in final
+    assert 'gh pr comment "$PR_NUMBER"' in final
+    assert 'IS_PULL_REQUEST_COMMENT' in final
