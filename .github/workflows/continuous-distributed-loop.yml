@@ -79,7 +79,7 @@ jobs:
             echo "CHAIN_DISPATCH=DISABLED_BY_DEFAULT" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          if [[ "$CONTROL_TOWER_KILL_SWITCH" == "true" ]]; then
+          if [[ "${CONTROL_TOWER_KILL_SWITCH,,}" == "true" || -f .autonomous-loop.stop ]]; then
             echo "CHAIN_DISPATCH=STOPPED_BY_KILL_SWITCH" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -88,6 +88,27 @@ jobs:
             echo "CHAIN_DISPATCH=STOPPED_BILLING_GUARD" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          # Re-read the authoritative global HOLD control immediately before dispatch.
+          if ! gh api "repos/$REPOSITORY/issues/1786" > /tmp/chain-global-hold.json; then
+            echo "::warning::Global HOLD control is unreadable; refusing chained dispatch."
+            echo "CHAIN_DISPATCH=STOPPED_GLOBAL_HOLD_UNKNOWN" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          global_hold_dispatch="$(python - <<'PY'
+          import json
+          from pathlib import Path
+          from scripts.global_hold_control import evaluate_global_hold_issue
+          payload = json.loads(Path("/tmp/chain-global-hold.json").read_text(encoding="utf-8"))
+          decision = evaluate_global_hold_issue(payload, issue_number=1786, owner="nonkun12")
+          print(decision.get("dispatch", "false"))
+          PY
+          )"
+          if [[ "$global_hold_dispatch" != "true" ]]; then
+            echo "::warning::Global HOLD is active or unverified; refusing chained dispatch."
+            echo "CHAIN_DISPATCH=STOPPED_GLOBAL_HOLD" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
           case "$NEXT_DEPTH" in
             1|2|3) ;;
             *) echo "::error::Invalid next continuation depth"; exit 1 ;;
