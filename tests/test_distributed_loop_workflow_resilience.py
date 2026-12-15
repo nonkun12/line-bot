@@ -205,4 +205,3 @@ def test_opencode_admission_failure_reason_is_archived_without_widening_executio
     assert "id: run_task" in runner
     assert "if: always()" not in runner
     assert "if: failure()" not in runner
-
