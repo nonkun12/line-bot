@@ -59,7 +59,7 @@ jobs:
             --conclusion "$RUN_CONCLUSION" \
             --evidence-download-outcome "$EVIDENCE_DOWNLOAD_OUTCOME" \
             --kill-switch "$KILL_SWITCH" \
-            --max-depth 3 \
+            --max-cycles 3 \
             --github-output "$GITHUB_OUTPUT"
 
       - name: Dispatch next bounded cycle exactly once
@@ -110,7 +110,7 @@ jobs:
           fi
 
           case "$NEXT_DEPTH" in
-            1|2|3) ;;
+            1|2) ;;
             *) echo "::error::Invalid next continuation depth"; exit 1 ;;
           esac
 
