@@ -1,4 +1,4 @@
-"""Owner-authenticated LINE bridge for the bounded OpenCode GitHub commands."""
+"""Owner-authenticated LINE bridge for bounded OpenCode repair commands."""
 from __future__ import annotations
 
 import logging
@@ -8,7 +8,7 @@ import uuid
 import httpx
 
 logger = logging.getLogger(__name__)
-_COMMAND = re.compile(r"^/opencode\s+(fix|merge|status)(?:\s+(.*))?$", re.IGNORECASE | re.DOTALL)
+_COMMAND = re.compile(r"^/opencode\\s+(fix|status)(?:\\s+(.*))?$", re.IGNORECASE | re.DOTALL)
 _ISSUE_NUMBER = re.compile(r"^#?([1-9][0-9]{0,7})$")
 _FILE_LIST = re.compile(r"^--files=([A-Za-z0-9_./,-]+)$")
 _MAX_BODY = 2000
@@ -25,10 +25,6 @@ def parse_opencode_line_command(message: str):
     if action == "status":
         return {"action": "status"} if not args else None
     parts = args.split(maxsplit=2)
-    if action == "merge":
-        if len(parts) != 1 or not _ISSUE_NUMBER.fullmatch(parts[0]):
-            return None
-        return {"action": "merge", "number": int(parts[0].lstrip("#"))}
     if len(parts) != 3 or not _ISSUE_NUMBER.fullmatch(parts[0]):
         return None
     files_match = _FILE_LIST.fullmatch(parts[1])
@@ -38,7 +34,7 @@ def parse_opencode_line_command(message: str):
     if not paths or len(paths) > 8 or len(set(paths)) != len(paths):
         return None
     for path in paths:
-        if (path.startswith("/") or ".." in path.split("/") or "\\" in path
+        if (path.startswith("/") or ".." in path.split("/") or "\\\\" in path
                 or not (path == "app.py" or path.startswith(("core/", "scripts/", "tests/")))
                 or not path.endswith(".py")
                 or any(token in path.lower() for token in (
@@ -70,9 +66,8 @@ def handle_opencode_line_command(
     command = parse_opencode_line_command(message)
     if command is None:
         if str(message or "").strip().lower().startswith("/opencode"):
-            return "OpenCodeコマンド形式が不正です。\n" \
-                   "修正: /opencode fix #ISSUE --files=tests/example.py 修正内容\n" \
-                   "審査・マージ判定: /opencode merge #PR\n" \
+            return "OpenCodeコマンド形式が不正です。\\n" \\
+                   "修正: /opencode fix #ISSUE --files=tests/example.py 修正内容\\n" \\
                    "状態: /opencode status"
         return None
 
@@ -100,16 +95,11 @@ def handle_opencode_line_command(
         if issue.status_code != 200:
             return f"GitHub Issue/PR #{number} を確認できません（HTTP {issue.status_code}）。"
         issue_data = issue.json()
-        if command["action"] == "fix" and issue_data.get("pull_request"):
+        if issue_data.get("pull_request"):
             return "修正指示の対象にはIssue番号を指定してください。PRへの直接修正は受け付けません。"
-        if command["action"] == "merge" and not issue_data.get("pull_request"):
-            return "マージ判定の対象にはPull Request番号を指定してください。"
         if issue_data.get("state") != "open":
             return f"#{number} はOpenではありません。操作は実行していません。"
-        if command["action"] == "fix":
-            body = f"/opencode fix --files={','.join(command['files'])} {command['task']}"
-        else:
-            body = "/opencode merge"
+        body = f"/opencode fix --files={','.join(command['files'])} {command['task']}"
         response = httpx.post(
             f"{base}/issues/{number}/comments",
             json={"body": body},
@@ -129,5 +119,4 @@ def handle_opencode_line_command(
     author = response.json().get("user", {}).get("login")
     if author != repository.split("/", 1)[0]:
         return "コメントは登録されましたが、所有者本人として認証されませんでした。Actionsは起動しません。"
-    action_text = "修正" if command["action"] == "fix" else "OpenCode審査・マージ判定"
-    return f"{action_text}コマンドをGitHubに登録しました。\n対象: #{number}\n受付ID: {request_id}\n実行状況はGitHub Actionsで追跡します。"
+    return f"修正コマンドをGitHubに登録しました。\\n対象: #{number}\\n受付ID: {request_id}\\n実行状況はGitHub Actionsで追跡します。"

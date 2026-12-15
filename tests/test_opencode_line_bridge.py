@@ -10,7 +10,6 @@ from core.opencode_line_bridge import (
     "message,expected",
     [
         ("/opencode status", {"action": "status"}),
-        ("/opencode merge #2216", {"action": "merge", "number": 2216}),
         (
             "/opencode fix #123 --files=tests/test_example.py,core/example.py テストを修正する",
             {
@@ -30,9 +29,10 @@ def test_parse_supported_commands(message, expected):
     "message",
     [
         "/opencode",
+        "/opencode merge #2216",
         "/opencode merge",
-        "/opencode merge #0",
-        "/opencode merge #1 extra",
+        "/opencode fix #0",
+        "/opencode fix #1 extra",
         "/opencode fix #1 修正だけ",
         "/opencode fix #1 --files=../app.py 修正",
         "/opencode fix #1 --files=.github/workflows/x.py 修正",
@@ -57,7 +57,7 @@ def test_unrelated_chat_is_not_intercepted():
 
 def test_unauthorized_line_user_cannot_dispatch():
     reply = handle_opencode_line_command(
-        "/opencode merge #2216",
+        "/opencode fix #2216 --files=tests/test_example.py テストを修正する",
         user_id="U1",
         token="token",
         repository="nonkun12/line-bot",
@@ -129,7 +129,7 @@ def test_wrong_github_token_identity_fails_closed(monkeypatch):
 
     monkeypatch.setattr("core.opencode_line_bridge.httpx.get", lambda *a, **k: Response())
     reply = handle_opencode_line_command(
-        "/opencode merge #2216",
+        "/opencode fix #1 --files=tests/test_example.py 修正する",
         user_id="U1",
         token="secret",
         repository="nonkun12/line-bot",
