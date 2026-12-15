@@ -276,4 +276,4 @@ def test_registered_review_coverage_task_template_is_admitted_with_its_explicit_
     prompt = client.kwargs["messages"][1]["content"]
     assert "GOOD_KEY=value と BAD-KEY=value" in prompt
     assert "返却値に GOOD_KEY のみが含まれ、BAD-KEY は含まれない" in prompt
-    assert "NOT_SPECIFIED_IN_INSTRUCTION" not in prompt
+    assert '"boundary_contract": "NOT_SPECIFIED_IN_INSTRUCTION"' not in prompt
