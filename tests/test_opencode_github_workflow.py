@@ -39,6 +39,10 @@ def test_opencode_requires_free_only_guard_and_standard_runner():
     assert "contents: write" not in source
     assert '"action": "*", "resource": "*", "effect": "deny"' in source
     assert '"action": "read", "resource": "*", "effect": "allow"' in source
+    assert '"action": "external_directory", "resource": "*", "effect": "deny"' in source
+    assert '"action": "read", "resource": "*.env", "effect": "deny"' in source
+    assert "gh pr diff \"$ISSUE_NUMBER\"" in source
+    assert "PR diff (untrusted)" in source
     assert "Do not edit files" in source
 
 
