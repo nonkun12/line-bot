@@ -7,7 +7,7 @@ WORKFLOW = ROOT / ".github" / "workflows" / "distributed-autonomous-loop.yml"
 
 def test_empty_runtime_queue_skips_opencode_and_is_not_an_approval():
     source = WORKFLOW.read_text(encoding="utf-8")
-    start = source.index("- name: OpenCode decides bounded task admission")
+    start = source.index("- name: Local LFM3 decides bounded task admission")
     end = source.index("- name: Run one bounded autonomous task", start)
     step = source[start:end]
 
@@ -17,12 +17,12 @@ def test_empty_runtime_queue_skips_opencode_and_is_not_an_approval():
     assert '"status":"NO_TASK"' in step
     assert '"execution_approved":false' in step
     assert "OPENCODE_TASK_ADMISSION=NO_TASK reason=approved_queue_empty" in step
-    assert "OpenCode was not invoked; no task was approved or executed." in step
+    assert "Local LFM3 was not invoked; no task was approved or executed." in step
 
 
 def test_invalid_runtime_queue_schema_remains_fail_closed():
     source = WORKFLOW.read_text(encoding="utf-8")
-    start = source.index("- name: OpenCode decides bounded task admission")
+    start = source.index("- name: Local LFM3 decides bounded task admission")
     end = source.index("- name: Run one bounded autonomous task", start)
     step = source[start:end]
 
