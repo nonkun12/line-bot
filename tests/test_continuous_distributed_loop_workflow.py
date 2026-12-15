@@ -183,7 +183,9 @@ def test_scheduled_loop_keeps_task_discovery_out_of_the_execution_lane():
     assert "TASK_DISCOVERY_ENABLED:" in source
     assert "github.event.inputs.enable_task_discovery == 'true'" in source
     assert "github.event_name == 'workflow_dispatch' && github.event.inputs.enable_task_discovery == 'true'" in source
-    assert "github.event_name == 'issue_comment' && github.event.issue.pull_request" in source
+    assert "github.event_name == 'issue_comment' &&" in source
+    assert "github.event.issue.pull_request &&" in source
+    assert "!github.event.issue.pull_request &&" in source
     for command in (
         "/distributed-loop",
         "/distributed-loop max_tasks=1",
