@@ -21,7 +21,7 @@ def test_opencode_uses_only_local_lfm3_and_no_paid_provider_secrets():
     assert "ollama pull lfm3:1.7b-qad-q4_0" in source
     assert '"model": "ollama/lfm3:1.7b-qad-q4_0"' in source
     assert "@opencode/cli@2.5.1" in source
-    assert "opencode run --standalone" in source
+    assert "env -u GH_TOKEN -u GITHUB_TOKEN opencode run --standalone" in source
     assert "anomalyco/opencode/github@latest" not in source
     assert "ANTHROPIC_API_KEY" not in source
     assert "OPENAI_API_KEY" not in source
