@@ -108,6 +108,15 @@ def test_runtime_guard_failure_stops(override, reason):
     assert result["dispatch_authorized"] is False
 
 
+
+def test_malformed_unhashable_task_status_fails_closed():
+    evidence = valid_evidence()
+    evidence["task_status"] = ["PASS"]
+    evidence["signature"] = sign_evidence(evidence, KEY)
+    result = evaluate(evidence)
+    assert result["decision"] == "STOP"
+    assert result["reason"] == "task_status_not_eligible"
+
 def test_signature_tampering_is_rejected():
     evidence = valid_evidence()
     evidence["task_status"] = "FAIL"
