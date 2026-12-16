@@ -122,9 +122,11 @@ def test_three_goal_runtime_workers_use_independent_worktrees_and_task_queues(
             "allowed_paths": allowed,
             "execution_approved": True,
         }]}), encoding="utf-8")
+        state_path = worker_dir / "state.json"
+        state_path.write_text(json.dumps({"completed": []}), encoding="utf-8")
         worker = adapter.GoalRuntimeWorker(
             catalog_path=catalog,
-            state_path=worker_dir / "state.json",
+            state_path=state_path,
             stop_file=worker_dir / "stop",
             goal_state_output=worker_dir / "goal-state.json",
             results_path=worker_dir / "results.jsonl",
