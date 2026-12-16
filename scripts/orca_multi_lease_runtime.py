@@ -29,7 +29,7 @@ def _digest(value: Any) -> str:
 
 
 def _transition(store, lease: dict, evidence_sha256: str, *, success: bool,
-                max_cas_attempts: int = 3) -> None:
+                now=None, max_cas_attempts: int = 3) -> None:
     """Commit one already-executed lease transition; never rerun worker code."""
     for attempt in range(max_cas_attempts):
         ref_sha, state = store.load()
@@ -39,14 +39,14 @@ def _transition(store, lease: dict, evidence_sha256: str, *, success: bool,
                     state, expected_revision=state["revision"],
                     lease_id=lease["lease_id"], owner=lease["owner"],
                     run_id=lease["run_id"], base_sha=lease["base_sha"],
-                    evidence_sha256=evidence_sha256,
+                    evidence_sha256=evidence_sha256, now=now,
                 )
             else:
                 updated = fail_lease(
                     state, expected_revision=state["revision"],
                     lease_id=lease["lease_id"], owner=lease["owner"],
                     run_id=lease["run_id"], base_sha=lease["base_sha"],
-                    evidence_sha256=evidence_sha256, retryable=False,
+                    evidence_sha256=evidence_sha256, retryable=False, now=now,
                 )
         except MultiLeaseError:
             # An ambiguous prior commit may already have recorded this exact receipt.
@@ -140,7 +140,7 @@ def run_parallel(
             try:
                 receipt, result = future.result()
                 digest = _digest(receipt)
-                _transition(store, lease, digest, success=True)
+                _transition(store, lease, digest, success=True, now=now)
                 output[task_id] = {
                     "status": "REVIEW_PENDING", "lease_id": lease["lease_id"],
                     "result_status": result["status"], "produced_sha": result["produced_sha"],
@@ -153,7 +153,7 @@ def run_parallel(
                     "failure_type": type(exc).__name__,
                 })
                 try:
-                    _transition(store, lease, failure, success=False)
+                    _transition(store, lease, failure, success=False, now=now)
                     output[task_id] = {
                         "status": "FAILED", "lease_id": lease["lease_id"],
                         "failure_type": type(exc).__name__,
