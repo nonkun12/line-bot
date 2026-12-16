@@ -19,17 +19,34 @@ def test_ollama_endpoint_is_loopback_only(monkeypatch) -> None:
         canary._ollama_url()
 
 
-def test_three_workers_measure_overlapping_streamed_generations_and_never_authorize(
-    monkeypatch,
-) -> None:
-    monkeypatch.setenv("OLLAMA_HOST", "127.0.0.1:11434")
+def test_redirects_are_rejected() -> None:
+    handler = canary._NoRedirect()
+    request = canary.urllib.request.Request("http://127.0.0.1:11434/api/chat")
+    assert handler.redirect_request(
+        request, None, 302, "Found", {}, "http://127.0.0.2:11434/steal"
+    ) is None
 
-    stream_barrier = threading.Barrier(len(canary.WORKERS))
+
+def test_serial_progress_does_not_count_as_three_way_interleaving() -> None:
+    # Each worker emits three chunks, but their generation windows are serialized.
+    events = [
+        (timestamp, worker)
+        for worker, start in (("worker-a", 0.0), ("worker-b", 1.0), ("worker-c", 2.0))
+        for timestamp in (start, start + 0.2, start + 0.4)
+    ]
+    assert canary._max_progress_workers_in_window(
+        events, canary.PROGRESS_WINDOW_SECONDS
+    ) < len(canary.WORKERS)
+
+
+def test_three_workers_make_interleaved_progress_and_never_authorize(monkeypatch) -> None:
+    monkeypatch.setenv("OLLAMA_HOST", "127.0.0.1:11434")
+    chunk_barrier = threading.Barrier(len(canary.WORKERS))
 
     class FakeResponse:
-        def __init__(self, lines: list[bytes]) -> None:
-            self.lines = iter(lines)
-            self.read_count = 0
+        def __init__(self, chunks: list[dict]) -> None:
+            self.lines = iter([(json.dumps(c) + "\n").encode() for c in chunks])
+            self.fp = type("FP", (), {"raw": type("Raw", (), {"_sock": type("Sock", (), {"settimeout": lambda *_: None})()})()})()
 
         def __enter__(self):
             return self
@@ -38,42 +55,40 @@ def test_three_workers_measure_overlapping_streamed_generations_and_never_author
             return False
 
         def readline(self, _limit: int) -> bytes:
-            self.read_count += 1
-            # All workers must reach the active-stream point together. This
-            # fails if the executor is accidentally reduced to one worker.
-            if self.read_count == 2:
-                stream_barrier.wait(timeout=3)
-            return next(self.lines, b"")
+            line = next(self.lines, b"")
+            if line:
+                chunk_barrier.wait(timeout=3)
+            return line
 
-    def fake_urlopen(request, timeout):
-        assert timeout == canary.REQUEST_TIMEOUT_SECONDS
-        payload = json.loads(request.data.decode("utf-8"))
-        assert payload["stream"] is True
-        prompt = payload["messages"][-1]["content"]
-        marker = prompt.rsplit(" ", 1)[-1]
-        chunks = [
-            {"message": {"content": marker}, "done": False},
-            {
-                "message": {"content": ""},
-                "done": True,
-                "total_duration": 100_000_000,
-                "eval_count": 4,
-            },
-        ]
-        return FakeResponse([
-            (json.dumps(chunk) + "\n").encode("utf-8") for chunk in chunks
-        ])
+    class FakeOpener:
+        def open(self, request, timeout):
+            assert timeout == canary.REQUEST_TIMEOUT_SECONDS
+            payload = json.loads(request.data.decode())
+            assert payload["think"] is False
+            assert payload["options"]["num_predict"] >= 64
+            marker = payload["messages"][-1]["content"].split("marker ", 1)[1].split()[0]
+            return FakeResponse([
+                {"message": {"content": marker}, "done": False},
+                {"message": {"content": " ORBIT"}, "done": False},
+                {"message": {"content": " ORBIT"}, "done": False},
+                {"message": {"content": " ORBIT"}, "done": False},
+                {"message": {"content": ""}, "done": True, "eval_count": 4},
+            ])
 
-    monkeypatch.setattr(canary.urllib.request, "urlopen", fake_urlopen)
+    def fake_build_opener(*handlers):
+        assert any(isinstance(h, canary.urllib.request.ProxyHandler) and h.proxies == {} for h in handlers)
+        assert any(isinstance(h, canary._NoRedirect) for h in handlers)
+        return FakeOpener()
+
+    monkeypatch.setattr(canary.urllib.request, "build_opener", fake_build_opener)
     result = canary.run_canary()
 
     assert result["status"] == "PASS"
-    assert result["worker_count"] == 3
-    assert result["passed_workers"] == 3
-    assert result["max_concurrent_streams"] == 3
+    assert result["evidence_level"] == "L2_interleaved_http_stream_progress"
+    assert result["max_workers_progressing_in_window"] == 3
+    assert result["internal_model_parallelism_proven"] is False
     assert {row["worker_id"] for row in result["workers"]} == set(canary.WORKERS)
     assert all(row["marker_verified"] for row in result["workers"])
-    assert all(row["ollama_metrics"]["eval_count"] == 4 for row in result["workers"])
     assert result["execution_authorized"] is False
     assert result["patch_authorized"] is False
     assert result["merge_deploy_authorized"] is False
