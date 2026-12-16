@@ -18,7 +18,7 @@ def _pass_rea_preflight_for_unrelated_bridge_tests(request, monkeypatch):
         monkeypatch.setattr(
             bridge,
             "_record_preflight_rea",
-            lambda path, expected_sha: {"gate": "PASS", "reason_code": None},
+            lambda path, expected_sha, **kwargs: {"gate": "PASS", "reason_code": None},
         )
 
 

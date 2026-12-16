@@ -159,7 +159,7 @@ def _append_blocked(path: Path, task_id: str, reason: str, *, rea: dict[str, Any
     with path.open("a", encoding="utf-8") as stream:
         stream.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
 
-def _record_preflight_rea(path: Path, expected_sha: str) -> dict[str, Any]:
+def _record_preflight_rea(path: Path, expected_sha: str, *, root: Path = ROOT) -> dict[str, Any]:
     """Persist bounded, read-only REA evidence before GoalAutopilot can return HOLD."""
     valid_sha = (
         isinstance(expected_sha, str)
@@ -170,7 +170,7 @@ def _record_preflight_rea(path: Path, expected_sha: str) -> dict[str, Any]:
     try:
         from scripts.rea_control_tower_adapter import prepare_rea_evidence
 
-        evidence = prepare_rea_evidence(ROOT, expected_sha=expected_sha)
+        evidence = prepare_rea_evidence(root, expected_sha=expected_sha)
         if not isinstance(evidence, dict):
             evidence = {"gate": "BLOCKED", "reason_code": "rea_report_invalid"}
     except Exception:
@@ -400,7 +400,10 @@ def _reconcile_claimed_tasks(store: GoalStateStore, task_ids: set[str], output: 
 
 
 def run(args: argparse.Namespace) -> int:
-    queue_path = Path(os.environ.get("AUTONOMOUS_LOOP_TASK_QUEUE", ".github/autonomous-loop-tasks.json"))
+    root = Path(getattr(args, "root", ROOT)).resolve()
+    if not root.is_dir():
+        raise ValueError("goal_runtime_root_unavailable")
+    queue_path = Path(getattr(args, "task_queue", None) or os.environ.get("AUTONOMOUS_LOOP_TASK_QUEUE", ".github/autonomous-loop-tasks.json"))
     state_path, results_path, stop_file = args.state.resolve(), args.results.resolve(), args.stop_file.resolve()
     goal_output = args.goal_state_output.resolve()
     goal_output.unlink(missing_ok=True)
@@ -413,7 +416,7 @@ def run(args: argparse.Namespace) -> int:
         "REA_PREFLIGHT_EVIDENCE_PATH",
         str(results_path.with_name("rea-preflight-evaluations.jsonl")),
     ))
-    rea_preflight = _record_preflight_rea(rea_path, os.environ.get("GITHUB_SHA", ""))
+    rea_preflight = _record_preflight_rea(rea_path, os.environ.get("GITHUB_SHA", ""), root=root)
     queue_data = read_json(queue_path)
     raw_queue_tasks = queue_data.get("tasks")
     if not isinstance(raw_queue_tasks, list):
@@ -543,7 +546,7 @@ def run(args: argparse.Namespace) -> int:
                 command = [sys.executable, "scripts/run_minimal_autonomous_loop.py",
                            "--max-tasks", "1", "--stop-file", str(stop_file),
                            "--state", str(state_path), "--results", str(results_path)]
-                child = subprocess.run(command, cwd=ROOT, env=env, check=False)
+                child = subprocess.run(command, cwd=root, env=env, check=False)
             lines = results_path.read_text(encoding="utf-8").splitlines() if results_path.exists() else []
             rows = []
             for line in lines[before:]:

@@ -13,7 +13,6 @@ import tempfile
 from argparse import Namespace
 from pathlib import Path
 from typing import Any, Callable
-from unittest.mock import patch
 
 from scripts.orca_budget_attestation import BudgetAttestationError, validate_attestation
 from scripts.orca_state_branch_guard import require_protected_branch
@@ -181,17 +180,15 @@ class GoalRuntimeWorker:
                 stop_file=self.stop_file,
                 goal_state_output=self.goal_state_output,
                 max_tasks=1,
+                root=self.root,
+                task_queue=queue_path,
             )
             if self.runner is None:
                 from scripts.goal_runtime_bridge import run as goal_runtime_run
                 runner = goal_runtime_run
             else:
                 runner = self.runner
-            with patch.dict(os.environ, {
-                "AUTONOMOUS_LOOP_TASK_QUEUE": str(queue_path),
-                "GITHUB_SHA": base_sha,
-            }):
-                exit_code = runner(args)
+            exit_code = runner(args)
         if type(exit_code) is not int or exit_code != 0:
             raise GoalRuntimeAdapterError("goal_runtime_exit_not_success")
         rows = _read_result_rows(self.results_path)
