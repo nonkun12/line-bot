@@ -278,3 +278,49 @@ def reserve_three_worker_candidate_publication_durably(
     if last_conflict:
         raise CandidatePublicationReservationError("reservation_cas_conflict_exhausted")
     raise CandidatePublicationReservationError("reservation_not_committed")
+
+
+def verify_and_reserve_three_worker_candidate_publication(
+    store: Any,
+    *,
+    candidate_plan: dict[str, Any],
+    approvals_by_task: dict[str, dict[str, Any]],
+    repository_full_name: str,
+    source_event: str,
+    public_keys: dict[str, str],
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Verify all Ed25519 approvals, then reserve all three IDs through CAS.
+
+    This is the only supported orchestration entrypoint in this module. It
+    deliberately stops after durable reservation; it does not create candidate
+    refs, dispatch REA, apply patches, merge, deploy, or clear safety holds.
+    """
+    from scripts.orca_candidate_publication_approval import (
+        verify_three_worker_candidate_publication_batch,
+    )
+
+    try:
+        _ref_sha, snapshot = store.load()
+    except Exception:
+        raise CandidatePublicationReservationError("reservation_state_unavailable") from None
+    consumed = snapshot.get("consumed_candidate_publication_approval_ids", [])
+    if not isinstance(consumed, list):
+        raise CandidatePublicationReservationError("reservation_state_invalid")
+    try:
+        preflight = verify_three_worker_candidate_publication_batch(
+            candidate_plan,
+            approvals_by_task,
+            repository_full_name=repository_full_name,
+            source_event=source_event,
+            public_keys=public_keys,
+            consumed_approval_ids=consumed,
+            now=now,
+        )
+    except Exception:
+        raise CandidatePublicationReservationError("three_worker_signature_preflight_rejected") from None
+    return reserve_three_worker_candidate_publication_durably(
+        store,
+        candidate_plan=candidate_plan,
+        preflight=preflight,
+    )
