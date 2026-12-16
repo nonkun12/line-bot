@@ -1130,6 +1130,7 @@ jobs:
             export ORCA_BUDGET_ATTESTATION_PATH=/tmp/orca-budget-attestation.json
             export ORCA_GLOBAL_HOLD_CLEAR=true
             if [ "${ENABLE_THREE_WORKER_TRIAL:-false}" = "true" ]; then
+              rm -f /tmp/orca-multi-lease-results.json /tmp/orca-three-worker-candidate-plan.json
               if [ "${MAX_TASKS}" != "3" ]; then
                 echo "::error::Three-worker trial requires max_tasks=3."
                 exit 80
