@@ -149,6 +149,7 @@ jobs:
   autofix:
     if: >-
       github.event.comment.user.login == github.repository_owner &&
+      vars.OPENCODE_AUTOFIX_ENABLED == 'true' &&
       (startsWith(github.event.comment.body, '/opencode fix ') ||
        startsWith(github.event.comment.body, '/oc fix '))
     runs-on: ubuntu-24.04
