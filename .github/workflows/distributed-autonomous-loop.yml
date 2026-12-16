@@ -24,6 +24,11 @@ on:
           - '2'
           - '3'
           - '4'
+      enable_three_worker_trial:
+        description: 'Opt in to exactly three isolated Orca workers; all signed approvals and safety gates remain required'
+        required: false
+        default: false
+        type: boolean
       enable_task_discovery:
         description: 'Run issue scanning and review-only task discovery (disable to skip)'
         required: false
@@ -175,6 +180,7 @@ jobs:
     timeout-minutes: 40
     env:
       MAX_TASKS: ${{ github.event_name == 'schedule' && '1' || github.event_name == 'workflow_dispatch' && github.event.inputs.max_tasks || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=1' && '1' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=2' && '2' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=3' && '3' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=4' && '4' || github.event_name == 'pull_request_target' && '4' || '1' }}
+      ENABLE_THREE_WORKER_TRIAL: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.enable_three_worker_trial == 'true' && 'true' || 'false' }}
       TRIGGER_MODE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.mode || 'normal' }}
       # Discovery is enabled only for workflow_dispatch opt-in or the exact trusted issue-comment run commands.
       TASK_DISCOVERY_ENABLED: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.enable_task_discovery == 'true') || (github.event_name == 'issue_comment' && ((github.event.issue.pull_request && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR')) || (!github.event.issue.pull_request && github.event.comment.author_association == 'OWNER')) && (github.event.comment.body == '/distributed-loop' || github.event.comment.body == '/distributed-loop max_tasks=1' || github.event.comment.body == '/distributed-loop max_tasks=2' || github.event.comment.body == '/distributed-loop max_tasks=3' || github.event.comment.body == '/distributed-loop max_tasks=4')) }}
@@ -993,6 +999,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ORCA_WORKER_ENABLED: ${{ vars.ORCA_WORKER_ENABLED || 'false' }}
+          ORCA_MULTI_LEASE_ENABLED: ${{ vars.ORCA_MULTI_LEASE_ENABLED || 'false' }}
+          LOCAL_MODEL_PROVIDER: ollama
+          LOCAL_MODEL_INFERENCE_VERIFIED: ${{ vars.LOCAL_MODEL_INFERENCE_VERIFIED || 'false' }}
+          ORCA_MULTI_LEASE_STATE_PATH: state/multi-lease-queue.json
+          ORCA_MULTI_LEASE_RESULTS_PATH: /tmp/orca-multi-lease-results.json
           ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
           ORCA_STATE_BRANCH: orca-state
           ORCA_STATE_PATH: state/queue.json
@@ -1118,6 +1129,34 @@ jobs:
             export ORCA_BUDGET_EVIDENCE_VERIFIED=true
             export ORCA_BUDGET_ATTESTATION_PATH=/tmp/orca-budget-attestation.json
             export ORCA_GLOBAL_HOLD_CLEAR=true
+            if [ "${ENABLE_THREE_WORKER_TRIAL:-false}" = "true" ]; then
+              if [ "${MAX_TASKS}" != "3" ]; then
+                echo "::error::Three-worker trial requires max_tasks=3."
+                exit 80
+              fi
+              PYTHONPATH=. python -m scripts.orca_multi_lease_goal_runtime_adapter
+              PYTHONPATH=. python - <<'PY'
+          import json
+          from pathlib import Path
+          from scripts.orca_three_worker_candidate_pipeline import build_candidate_plan_from_runtime
+
+          runtime = json.loads(Path("/tmp/orca-multi-lease-results.json").read_text(encoding="utf-8"))
+          catalog = json.loads(Path(".github/autonomous-loop-task-catalog.json").read_text(encoding="utf-8"))
+          plan = build_candidate_plan_from_runtime(
+              runtime_result=runtime,
+              catalog=catalog,
+              source_run_id=int(__import__("os").environ["GITHUB_RUN_ID"]),
+              base_sha=__import__("os").environ["GITHUB_SHA"],
+          )
+          Path("/tmp/orca-three-worker-candidate-plan.json").write_text(
+              json.dumps(plan, ensure_ascii=False, sort_keys=True, indent=2) + "\\n",
+              encoding="utf-8",
+          )
+          print("THREE_WORKER_CANDIDATE_PLAN=" + plan["status"])
+          PY
+              echo "Three isolated workers completed. Candidate plan is review-only pending signed publication approvals."
+              exit 0
+            fi
             PYTHONPATH=. python scripts/orca_goal_runtime_adapter.py \
               --catalog "${AUTONOMOUS_LOOP_TASK_CATALOG:-.github/autonomous-loop-task-catalog.json}" \
               --state /tmp/autonomous-loop-state.json \
@@ -1363,6 +1402,8 @@ jobs:
             /tmp/autonomous-loop-policy-admission.json
             /tmp/autonomous-test-postrun-guard.json
             /tmp/minimal-autonomous-loop.jsonl
+            /tmp/orca-multi-lease-results.json
+            /tmp/orca-three-worker-candidate-plan.json
             /tmp/autonomous-loop-refill-report.json
             /tmp/opencode-task-admission.log
             /tmp/opencode-task-admission.json
