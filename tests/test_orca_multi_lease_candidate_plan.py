@@ -38,7 +38,7 @@ def test_builds_exactly_three_task_scoped_candidate_refs_without_authority():
     result = build_three_worker_candidate_plan(
         worker_results=workers, catalog=catalog, source_run_id=12345, base_sha=BASE,
     )
-    assert result["status"] == "THREE_WORKER_CANDIDATES_READY_FOR_ISOLATED_PUBLICATION"
+    assert result["status"] == "THREE_WORKER_CANDIDATES_PENDING_SIGNED_PUBLICATION_AUTHORIZATION"
     assert [row["candidate_branch"] for row in result["candidates"]] == [
         "rea-candidate/12345/task-alpha",
         "rea-candidate/12345/task-bravo",
