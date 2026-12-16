@@ -43,8 +43,8 @@ class SQLiteMultiLeaseStoreTests(unittest.TestCase):
             lock = threading.Lock()
 
             def writer(owner):
+                barrier.wait(timeout=5)
                 def transition(state):
-                    barrier.wait(timeout=5)
                     return claim_batch(
                         state, expected_revision=0,
                         workers=[{"owner": owner, "run_id": f"run-{owner}"}],

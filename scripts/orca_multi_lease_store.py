@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Callable
 
@@ -19,7 +20,7 @@ class SQLiteMultiLeaseStore:
         validate_state(initial_state)
         if database_path != ":memory:":
             Path(database_path).parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as connection:
+        with closing(self._connect()) as connection:
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS multi_lease_state "
                 "(singleton INTEGER PRIMARY KEY CHECK(singleton = 1), "
