@@ -3,6 +3,36 @@ from core.multi_agent import AgentResult, AgentRole, AgentTask
 from scripts import line_development_worker_v2 as worker
 
 
+def test_no_publish_trial_requires_all_three_guards(monkeypatch, capsys):
+    monkeypatch.setenv("AUTONOMOUS_NO_PUBLISH_TRIAL", "true")
+    monkeypatch.setenv("AUTO_DEPLOY", "false")
+    monkeypatch.setenv("AUTO_APPLY_PATCH", "false")
+    monkeypatch.setenv("dispatch_allowed", "true")
+    assert runtime._run_no_publish_trial("a" * 40, ["tests/test_sample.py"]) == 1
+    assert "dispatch_allowed_guard_missing" in capsys.readouterr().out
+
+
+def test_no_publish_trial_verifies_head_and_never_stages_or_commits(monkeypatch, capsys):
+    from types import SimpleNamespace
+    monkeypatch.setenv("AUTONOMOUS_NO_PUBLISH_TRIAL", "true")
+    monkeypatch.setenv("AUTO_DEPLOY", "false")
+    monkeypatch.setenv("AUTO_APPLY_PATCH", "false")
+    monkeypatch.setenv("dispatch_allowed", "false")
+    calls = []
+    responses = [SimpleNamespace(returncode=0, stdout="a" * 40 + chr(10), stderr=""),
+        SimpleNamespace(returncode=0, stdout="", stderr=""),
+        SimpleNamespace(returncode=0, stdout=" M tests/test_sample.py" + chr(10), stderr=""),
+        SimpleNamespace(returncode=0, stdout="diff --git a/tests/test_sample.py b/tests/test_sample.py" + chr(10), stderr="")]
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        return responses.pop(0)
+    monkeypatch.setattr(runtime.worker, "run", fake_run)
+    assert runtime._run_no_publish_trial("a" * 40, ["tests/test_sample.py"]) == 0
+    assert [command[1] for command in calls] == ["rev-parse", "diff", "status", "diff"]
+    assert not any(command[1] in {"add", "commit", "push"} for command in calls)
+    assert "NO_PUBLISH_TRIAL=PASS" in capsys.readouterr().out
+
+
 def test_explicit_comment_plan_is_deterministic(tmp_path, monkeypatch):
     target = tmp_path / "line_development.py"
     target.write_text("_WORKFLOW_FILE = \".github/workflows/line-development.yml\"\n", encoding="utf-8")
