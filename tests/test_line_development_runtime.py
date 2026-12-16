@@ -19,18 +19,27 @@ def test_no_publish_trial_verifies_head_and_never_stages_or_commits(monkeypatch,
     monkeypatch.setenv("AUTO_APPLY_PATCH", "false")
     monkeypatch.setenv("dispatch_allowed", "false")
     calls = []
-    responses = [SimpleNamespace(returncode=0, stdout="a" * 40 + chr(10), stderr=""),
-        SimpleNamespace(returncode=0, stdout="", stderr=""),
-        SimpleNamespace(returncode=0, stdout=" M tests/test_sample.py" + chr(10), stderr=""),
-        SimpleNamespace(returncode=0, stdout="diff --git a/tests/test_sample.py b/tests/test_sample.py" + chr(10), stderr="")]
+    ok = lambda stdout="": SimpleNamespace(returncode=0, stdout=stdout, stderr="")
+    responses = [ok("a" * 40 + chr(10)), ok(), ok(" M tests/test_sample.py" + chr(10)), ok("tests/test_sample.py" + chr(10)), ok(), ok(), ok("diff --git a/tests/test_sample.py b/tests/test_sample.py" + chr(10))]
     def fake_run(command, **kwargs):
         calls.append(command)
         return responses.pop(0)
     monkeypatch.setattr(runtime.worker, "run", fake_run)
     assert runtime._run_no_publish_trial("a" * 40, ["tests/test_sample.py"]) == 0
-    assert [command[1] for command in calls] == ["rev-parse", "diff", "status", "diff"]
+    assert [command[1] for command in calls] == ["rev-parse", "diff", "status", "diff", "diff", "ls-files", "diff"]
     assert not any(command[1] in {"add", "commit", "push"} for command in calls)
     assert "NO_PUBLISH_TRIAL=PASS" in capsys.readouterr().out
+
+
+def test_no_publish_trial_blocks_untracked_or_out_of_scope_files(monkeypatch, capsys):
+    from types import SimpleNamespace
+    for key, value in {"AUTONOMOUS_NO_PUBLISH_TRIAL":"true","AUTO_DEPLOY":"false","AUTO_APPLY_PATCH":"false","dispatch_allowed":"false"}.items():
+        monkeypatch.setenv(key, value)
+    ok = lambda stdout="": SimpleNamespace(returncode=0, stdout=stdout, stderr="")
+    responses = [ok("a" * 40 + chr(10)), ok(), ok(" M tests/test_sample.py" + chr(10)), ok("tests/test_sample.py" + chr(10)), ok(), ok("tmp/unexpected.txt" + chr(10))]
+    monkeypatch.setattr(runtime.worker, "run", lambda *args, **kwargs: responses.pop(0))
+    assert runtime._run_no_publish_trial("a" * 40, ["tests/test_sample.py"]) == 1
+    assert "unexpected_changed_paths" in capsys.readouterr().out
 
 
 def test_explicit_comment_plan_is_deterministic(tmp_path, monkeypatch):

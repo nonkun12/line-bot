@@ -73,17 +73,37 @@ def _run_no_publish_trial(baseline_sha: str, touched: list[str]) -> int:
     if check.returncode != 0:
         print("NO_PUBLISH_TRIAL=BLOCKED reason=diff_check_failed", flush=True)
         return 1
+    from pathlib import Path
+    allowed = set()
+    for raw_path in touched:
+        candidate = Path(raw_path)
+        if candidate.is_absolute() or not candidate.parts or '..' in candidate.parts:
+            print("NO_PUBLISH_TRIAL=BLOCKED reason=invalid_allowed_path", flush=True)
+            return 1
+        allowed.add(candidate.as_posix())
     status = worker.run(["git", "status", "--porcelain=v1", "--untracked-files=all"])
     if status.returncode != 0:
         print("NO_PUBLISH_TRIAL=BLOCKED reason=status_unavailable", flush=True)
         return 1
-    diff = worker.run(["git", "diff", "--no-ext-diff", "--", *touched])
+    tracked = worker.run(["git", "diff", "--name-only"])
+    staged = worker.run(["git", "diff", "--cached", "--name-only"])
+    untracked = worker.run(["git", "ls-files", "--others", "--exclude-standard"])
+    if any(item.returncode != 0 for item in (tracked, staged, untracked)):
+        print("NO_PUBLISH_TRIAL=BLOCKED reason=changed_paths_unavailable", flush=True)
+        return 1
+    actual = {line for line in tracked.stdout.splitlines() if line}
+    staged_paths = {line for line in staged.stdout.splitlines() if line}
+    untracked_paths = {line for line in untracked.stdout.splitlines() if line}
+    if staged_paths or untracked_paths or not actual.issubset(allowed):
+        print("NO_PUBLISH_TRIAL=BLOCKED reason=unexpected_changed_paths", flush=True)
+        return 1
+    diff = worker.run(["git", "diff", "--no-ext-diff", "--", *sorted(allowed)])
     if diff.returncode != 0:
         print("NO_PUBLISH_TRIAL=BLOCKED reason=diff_unavailable", flush=True)
         return 1
     import hashlib
     digest = hashlib.sha256(diff.stdout.encode("utf-8")).hexdigest()
-    print(f"NO_PUBLISH_TRIAL=PASS base={baseline_sha[:12]} changed={len(touched)} dirty={bool(status.stdout.strip())} diff_sha256={digest}", flush=True)
+    print(f"NO_PUBLISH_TRIAL=PASS base={baseline_sha[:12]} changed={len(actual)} dirty={bool(status.stdout.strip())} diff_sha256={digest}", flush=True)
     return 0
 
 def _push_development_branch(branch: str) -> tuple[bool, str]:
