@@ -1,3 +1,4 @@
+import base64
 import subprocess
 from pathlib import Path
 
@@ -51,7 +52,11 @@ def test_isolated_worker_uses_and_removes_unique_git_worktree(tmp_path, monkeypa
     task = {"task_id": "one", "base_sha": base}
     worker = factory(task, {"lease_id": "1" * 64}, "instruction", ["tests/"])
     result = worker.run_claimed_task(task=task, instruction="instruction", allowed_paths=["tests/"])
-    assert result == {"task_id": "one"}
+    assert result["task_id"] == "one"
+    assert result["changed_paths"] == ["tests/worker-output.txt"]
+    patch = base64.b64decode(result["patch_base64"], validate=True)
+    assert b"isolated" in patch
+    assert len(result["patch_sha256"]) == 64
     assert len(seen) == 1 and not seen[0].exists()
     assert git(repo, "rev-parse", "HEAD") == base
     assert not (repo / "tests/worker-output.txt").exists()
