@@ -27,6 +27,7 @@ def test_three_workers_measure_overlapping_streamed_generations_and_never_author
     class FakeResponse:
         def __init__(self, lines: list[bytes]) -> None:
             self.lines = iter(lines)
+            self.read_count = 0
 
         def __enter__(self):
             return self
@@ -35,6 +36,11 @@ def test_three_workers_measure_overlapping_streamed_generations_and_never_author
             return False
 
         def readline(self, _limit: int) -> bytes:
+            self.read_count += 1
+            # Keep each mocked generation active after its first token so the
+            # overlap assertion tests generation intervals, not just request starts.
+            if self.read_count == 2:
+                time.sleep(0.1)
             return next(self.lines, b"")
 
     def fake_urlopen(request, timeout):
