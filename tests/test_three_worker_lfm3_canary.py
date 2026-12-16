@@ -28,15 +28,27 @@ def test_redirects_are_rejected() -> None:
 
 
 def test_serial_progress_does_not_count_as_three_way_interleaving() -> None:
-    # Each worker emits three chunks, but their generation windows are serialized.
+    # Long serialized requests exceed the shared progress window.
     events = [
         (timestamp, worker)
-        for worker, start in (("worker-a", 0.0), ("worker-b", 1.0), ("worker-c", 2.0))
+        for worker, start in (("worker-a", 0.0), ("worker-b", 2.0), ("worker-c", 4.0))
         for timestamp in (start, start + 0.2, start + 0.4)
     ]
-    assert canary._max_progress_workers_in_window(
+    assert canary._max_interleaved_progress_cycles(
         events, canary.PROGRESS_WINDOW_SECONDS
-    ) < len(canary.WORKERS)
+    ) < canary.MIN_CHUNKS_PER_WORKER_IN_WINDOW
+
+
+def test_short_but_fully_serial_generations_do_not_pass() -> None:
+    # All three generations fit in 1.5s, but each worker emits one contiguous run.
+    events = [
+        (timestamp, worker)
+        for worker, start in (("worker-a", 0.00), ("worker-b", 0.15), ("worker-c", 0.30))
+        for timestamp in (start, start + 0.03, start + 0.06, start + 0.09)
+    ]
+    assert canary._max_interleaved_progress_cycles(
+        events, canary.PROGRESS_WINDOW_SECONDS
+    ) == 1
 
 
 def test_three_workers_make_interleaved_progress_and_never_authorize(monkeypatch) -> None:
@@ -85,7 +97,7 @@ def test_three_workers_make_interleaved_progress_and_never_authorize(monkeypatch
 
     assert result["status"] == "PASS"
     assert result["evidence_level"] == "L2_interleaved_http_stream_progress"
-    assert result["max_workers_progressing_in_window"] == 3
+    assert result["max_interleaved_progress_cycles"] >= canary.MIN_CHUNKS_PER_WORKER_IN_WINDOW
     assert result["internal_model_parallelism_proven"] is False
     assert {row["worker_id"] for row in result["workers"]} == set(canary.WORKERS)
     assert all(row["marker_verified"] for row in result["workers"])
