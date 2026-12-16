@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,7 +11,7 @@ from scripts import orca_goal_runtime_adapter as adapter
 def test_goal_runtime_worker_passes_assigned_worktree_root_to_runner(
     tmp_path: Path, monkeypatch
 ) -> None:
-    base_sha = "a" * 40
+    base_sha = os.environ.get("GITHUB_SHA", "a" * 40)
     worktree = tmp_path / "worker-worktree"
     worktree.mkdir()
     catalog = tmp_path / "catalog.json"
