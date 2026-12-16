@@ -22,6 +22,8 @@ jobs:
       OLLAMA_HOST: 127.0.0.1:11434
       OLLAMA_NUM_PARALLEL: '3'
       OLLAMA_MAX_LOADED_MODELS: '1'
+      AUTO_APPLY_PATCH: 'false'
+      AUTO_DEPLOY: 'false'
     steps:
       - name: Checkout trusted main
         uses: actions/checkout@v4
