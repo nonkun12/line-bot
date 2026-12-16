@@ -78,7 +78,10 @@ def test_rejects_missing_or_foreign_assignment() -> None:
         )
 
 
-@pytest.mark.parametrize("path", ["/etc/passwd", "../secret", "src/../../secret", ""])
+@pytest.mark.parametrize(
+    "path",
+    ["/etc/passwd", "../secret", "src/../../secret", "", "src/./secret", "src//secret", r"src\\secret"],
+)
 def test_rejects_unsafe_path_scope(path: str) -> None:
     with pytest.raises(ValueError, match="unsafe allowed path|allowed paths"):
         validate_isolated_worktree_assignments(
