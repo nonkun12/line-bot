@@ -17,6 +17,7 @@ def _git(path, *args):
 
 
 def _worktree(tmp_path):
+    tmp_path.mkdir(parents=True, exist_ok=True)
     repo = tmp_path / "repo"
     repo.mkdir()
     _git_init = subprocess.run(["git", "init", str(repo)], check=True, capture_output=True)
@@ -137,10 +138,10 @@ def test_router_dispatches_each_task_to_its_own_worktree_once(tmp_path):
     from core.worktree_executor import WorktreeExecutorRouter
 
     _, worktree_a, base = _worktree(tmp_path / "a")
-    _, worktree_b, _ = _worktree(tmp_path / "b")
+    _, worktree_b, base_b = _worktree(tmp_path / "b")
     seen = []
     context_a = _context(worktree_a, base, task_id="a")
-    context_b = _context(worktree_b, base, task_id="b")
+    context_b = _context(worktree_b, base_b, task_id="b")
 
     def factory(context):
         seen.append(context.task_id)
