@@ -39,15 +39,15 @@ def _worktree(tmp_path):
     return worker, base
 
 
-def _fixture(tmp_path, *, expiry=NOW + timedelta(minutes=5)):
+def _fixture(tmp_path, *, expiry=NOW + timedelta(minutes=5), task_id="task-1"):
     from scripts.orca_multi_lease_queue import new_state, claim_batch
     from scripts.orca_multi_lease_store import SQLiteMultiLeaseStore
 
     worker, base = _worktree(tmp_path)
     task_data = {
-        "task_id": "task-1", "base_sha": base, "status": "queued",
+        "task_id": task_id, "base_sha": base, "status": "queued",
         "attempts": 0, "max_attempts": 2, "active_lease_id": None,
-        "approval": {"task_id": "task-1", "base_sha": base},
+        "approval": {"task_id": task_id, "base_sha": base},
     }
     state = new_state(tasks=[task_data])
     claimed, leases = claim_batch(
@@ -61,7 +61,7 @@ def _fixture(tmp_path, *, expiry=NOW + timedelta(minutes=5)):
         claimed["leases"][lease["lease_id"]]["expires_at"] = lease["expires_at"]
     store = SQLiteMultiLeaseStore(str(tmp_path / "queue.sqlite"), claimed)
     context = WorktreeExecutionContext(
-        run_id="run-1", task_id="task-1", base_sha=base,
+        run_id="run-1", task_id=task_id, base_sha=base,
         worktree_path=str(worker), allowed_paths=("core",),
     )
     class Writer:
@@ -157,7 +157,7 @@ def test_runtime_allows_three_parallel_tasks_only_through_lease_router(tmp_path)
     for index in range(3):
         root = tmp_path / f"worker-{index}"
         root.mkdir()
-        store, lease, context, _, worker = _fixture(root)
+        store, lease, context, _, worker = _fixture(root, task_id=f"task-{index}")
         class ConcurrentWriter:
             def __init__(self, worktree):
                 self.worktree = worktree
