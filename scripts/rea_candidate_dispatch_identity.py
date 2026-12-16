@@ -1,8 +1,9 @@
 """Validate a dispatched REA candidate against its originating Loop run.
 
-The candidate branch is named rea-candidate/<source_loop_run_id>. The source
-workflow must be the trusted distributed Loop on main, and the candidate
-commit's direct parent must equal that run's immutable base SHA.
+Candidate refs support the legacy rea-candidate/<source_run_id> form and
+per-worker rea-candidate/<source_run_id>/<task_id> form. The source workflow
+must be the trusted distributed Loop on main, and the candidate commit's
+direct parent must equal that run's immutable base SHA.
 """
 from __future__ import annotations
 
@@ -10,11 +11,13 @@ import argparse
 import json
 import re
 from pathlib import Path
-from typing import Any
 
 LOOP_WORKFLOW_PATH = ".github/workflows/distributed-autonomous-loop.yml"
 ALLOWED_SOURCE_EVENTS = frozenset({"workflow_dispatch", "issue_comment"})
 SHA_RE = re.compile(r"[0-9a-f]{40}")
+BRANCH_RE = re.compile(
+    r"rea-candidate/([1-9][0-9]{0,19})(?:/([a-z0-9][a-z0-9._-]{2,99}))?"
+)
 
 
 def resolve_candidate_dispatch_base(
@@ -26,7 +29,7 @@ def resolve_candidate_dispatch_base(
     parent_sha: str,
 ) -> str:
     """Return the trusted base SHA or reject an unbound candidate dispatch."""
-    match = re.fullmatch(r"rea-candidate/([1-9][0-9]{0,19})", branch)
+    match = re.fullmatch(BRANCH_RE, branch) if isinstance(branch, str) else None
     if match is None:
         raise ValueError("candidate_branch_invalid")
     if not isinstance(candidate_sha, str) or not SHA_RE.fullmatch(candidate_sha):
