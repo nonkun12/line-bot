@@ -105,8 +105,8 @@ def test_worktree_execution_context_is_immutable_and_normalizes_scope() -> None:
     ("worktree_path", "allowed_paths"),
     [
         ("relative/wt", ("core/a.py",)),
-        (r"/tmp/wt\\escape", ("core/a.py",)),
-        ("/tmp/wt\\x00bad", ("core/a.py",)),
+        (r"/tmp/wt\escape", ("core/a.py",)),
+        ("/tmp/wt\x00bad", ("core/a.py",)),
         ("/tmp/wt/../escape", ("core/a.py",)),
         ("/tmp/wt", ("../secret",)),
         ("/tmp/wt", ()),
