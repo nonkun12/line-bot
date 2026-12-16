@@ -1,7 +1,7 @@
 name: Distributed Loop v3 30-Minute Scheduler
 run-name: Distributed Loop v3 Scheduler (scheduler_run_id=${{ github.run_id }})
 
-# Loop v3 scheduler: sole 30-minute owner for bounded production Loop starts.
+# Loop v3 scheduler: sole 30-minute root owner; Chain Job AI only continues verified roots.
 on:
   # Scheduled and manually requested starts only; merging a config change
   # must never bootstrap an unrequested development run.
@@ -23,14 +23,12 @@ concurrency:
 
 jobs:
   dispatch-one-bounded-cycle:
-    if: vars.CHAINED_LOOP_ENABLED != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
       GH_TOKEN: ${{ github.token }}
       REPOSITORY: ${{ github.repository }}
       CONTROL_TOWER_KILL_SWITCH: ${{ vars.CONTROL_TOWER_KILL_SWITCH || 'false' }}
-      CHAINED_LOOP_ENABLED: ${{ vars.CHAINED_LOOP_ENABLED || 'false' }}
       GLOBAL_HOLD_CONTROL_ISSUE: '1786'
     steps:
       - name: Checkout trusted main for stop-file check
@@ -95,12 +93,6 @@ jobs:
         if: steps.circuit_breaker.outputs.dispatch == 'true'
         run: |
           set -euo pipefail
-          if [[ "${CHAINED_LOOP_ENABLED,,}" == "true" ]]; then
-            echo "dispatch=false" >> "$GITHUB_OUTPUT"
-            echo "decision=SKIPPED_CHAINED_LOOP_OWNER" >> "$GITHUB_OUTPUT"
-            echo "The opt-in bounded chain owns Loop starts; periodic scheduler is paused." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
           if [ "${CONTROL_TOWER_KILL_SWITCH,,}" = "true" ] || [ -f .autonomous-loop.stop ]; then
             echo "dispatch=false" >> "$GITHUB_OUTPUT"
             echo "decision=SKIPPED_KILL_SWITCH" >> "$GITHUB_OUTPUT"

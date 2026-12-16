@@ -25,3 +25,24 @@ def test_v3_scheduler_dispatch_uses_only_declared_loop_inputs():
         assert re.search(rf"^      {re.escape(name)}:", declared, re.MULTILINE), name
     assert "-f max_tasks=1" in dispatch
     assert "-f policy_dispatch=30m_scheduler" in dispatch
+
+
+def test_v3_remains_the_root_scheduler_when_bounded_chaining_is_opted_in():
+    scheduler = Path(".github/workflows/distributed-loop-v3-30m-scheduler.yml").read_text(encoding="utf-8")
+    continuation = Path(".github/workflows/continuous-distributed-loop.yml").read_text(encoding="utf-8")
+
+    # Chaining must never disable the only periodic root entry point.
+    assert "if: vars.CHAINED_LOOP_ENABLED != 'true'" not in scheduler
+    assert "SKIPPED_CHAINED_LOOP_OWNER" not in scheduler
+    assert "CHAINED_LOOP_ENABLED" not in scheduler
+
+    # The chain remains a post-success continuation, not a second scheduler.
+    assert "workflow_run:" in continuation
+    assert "github.event.workflow_run.conclusion == 'success'" in continuation
+    assert "github.event.workflow_run.event == 'workflow_dispatch'" in continuation
+    assert 'if [[ "$CHAINED_LOOP_ENABLED" != "true" ]]' in continuation
+    assert "cron:" not in continuation
+
+    # Both owners serialize dispatch decisions through the same lock.
+    assert "group: distributed-loop-dispatch-control" in scheduler
+    assert "group: distributed-loop-dispatch-control" in continuation
