@@ -27,7 +27,7 @@ class WorktreeAssignment:
 def _normalise_scope(path: str) -> str:
     if not isinstance(path, str) or not path or path.strip() != path:
         raise ValueError("allowed paths must be non-empty relative paths")
-    if "\\\\" in path or "\\x00" in path or path.startswith("/"):
+    if "\\" in path or "\x00" in path or path.startswith("/"):
         raise ValueError(f"unsafe allowed path: {path!r}")
     raw_parts = path.split("/")
     if any(part in ("", ".", "..") for part in raw_parts):
