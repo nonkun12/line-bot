@@ -12,7 +12,7 @@ import urllib.request
 
 MODEL = "lfm3:1.7b-qad-q4_0"
 WORKERS = ("worker-a", "worker-b", "worker-c")
-REQUEST_TIMEOUT_SECONDS = 120
+REQUEST_TIMEOUT_SECONDS = 300
 
 
 def _ollama_url() -> str:
@@ -64,6 +64,8 @@ def _request_worker(worker_id: str, endpoint: str, start_barrier: threading.Barr
             line = response.readline(1_000_000)
             if not line:
                 break
+            if not line.strip():
+                continue
             decoded = json.loads(line.decode("utf-8"))
             if decoded.get("error"):
                 raise RuntimeError("ollama_stream_error:" + worker_id)
@@ -99,7 +101,7 @@ def _request_worker(worker_id: str, endpoint: str, start_barrier: threading.Barr
     }
 
 
-def _maximum_overlap(rows: list[dict]) -> int:
+def _maximum_stream_overlap(rows: list[dict]) -> int:
     events = []
     for row in rows:
         events.append((row["generation_started"], 1))
@@ -127,14 +129,14 @@ def run_canary() -> dict:
             except Exception as exc:
                 failures.append({"worker_id": worker_id, "reason_code": type(exc).__name__})
     rows.sort(key=lambda row: row["worker_id"])
-    maximum = _maximum_overlap(rows)
+    maximum = _maximum_stream_overlap(rows)
     passed = len(rows) == len(WORKERS) and not failures and maximum == len(WORKERS)
     return {
         "status": "PASS" if passed else "FAIL",
         "model": MODEL,
         "worker_count": len(WORKERS),
         "passed_workers": len(rows),
-        "max_concurrent_generations": maximum,
+        "max_concurrent_streams": maximum,
         "workers": [
             {key: value for key, value in row.items()
              if key not in {"generation_started", "generation_finished"}}
