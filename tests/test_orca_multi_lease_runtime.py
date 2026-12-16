@@ -112,3 +112,51 @@ def test_invalid_worker_count_rejected_before_claim():
             worker_factory=lambda *_: None, max_workers=3,
         )
     assert store.state["revision"] == 0
+
+
+def test_provisional_rea_receipts_keep_lease_active_and_preserve_patch():
+    import base64
+    import hashlib
+
+    store = MemoryStore()
+    barrier = Barrier(3)
+    patch = b"diff --git a/tests/example.py b/tests/example.py\\n"
+    encoded = base64.b64encode(patch).decode("ascii")
+
+    class ProvisionalWorker:
+        def run_claimed_task(self, *, task, instruction, allowed_paths):
+            barrier.wait(timeout=5)
+            return {
+                "task_id": task["task_id"],
+                "base_sha": task["base_sha"],
+                "instruction_sha256": task["instruction_sha256"],
+                "allowed_paths": allowed_paths,
+                "result": {
+                    "task_id": task["task_id"],
+                    "base_sha": BASE,
+                    "status": "BLOCKED",
+                    "finalization_state": "PROVISIONAL",
+                    "failure_reason": "rea_artifact_hold",
+                    "produced_sha": BASE,
+                    "run_nonce": "b" * 32,
+                    "orca_lease": task["orca_lease"],
+                },
+                "patch_base64": encoded,
+                "patch_sha256": hashlib.sha256(patch).hexdigest(),
+                "changed_paths": ["tests/example.py"],
+            }
+
+    result = run_parallel(
+        store=store, workers=workers(),
+        catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+        expected_base_sha=BASE, approval_verifier=lambda approval, task: True,
+        worker_factory=lambda *args: ProvisionalWorker(), now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        receipt_validator=lambda *_: pytest.fail("provisional receipt must bypass final receipt validator"),
+    )
+    assert {row["status"] for row in result["workers"].values()} == {"PROVISIONAL_PENDING_REA"}
+    assert all(row["rea_verification_required"] is True for row in result["workers"].values())
+    assert all(row["patch_sha256"] == hashlib.sha256(patch).hexdigest() for row in result["workers"].values())
+    assert all(base64.b64decode(row["patch_base64"]) == patch for row in result["workers"].values())
+    assert all(task["status"] == "leased" for task in store.state["tasks"])
+    assert len(store.state["leases"]) == 3
+    assert store.state["results"] == []
