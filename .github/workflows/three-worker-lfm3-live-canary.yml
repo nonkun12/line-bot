@@ -14,7 +14,7 @@ jobs:
   live-inference:
     if: github.repository == 'nonkun12/line-bot' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
     env:
@@ -68,6 +68,7 @@ jobs:
             sudo systemctl stop ollama 2>/dev/null || true
             sudo systemctl disable ollama 2>/dev/null || true
           fi
+          ollama --version
           nohup env OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NUM_PARALLEL=3 OLLAMA_MAX_LOADED_MODELS=1 ollama serve >/tmp/three-worker-ollama.log 2>&1 &
           ready=false
           for attempt in $(seq 1 30); do
@@ -81,14 +82,26 @@ jobs:
             cat /tmp/three-worker-ollama.log
             exit 1
           fi
-          ollama pull lfm3:1.7b-qad-q4_0
+          pulled=false
+          for attempt in 1 2 3; do
+            if ollama pull lfm3:1.7b-qad-q4_0; then
+              pulled=true
+              break
+            fi
+            echo "ollama_pull_attempt_${attempt}_failed" >&2
+            sleep $((attempt * 10))
+          done
+          if [ "$pulled" != "true" ]; then
+            cat /tmp/three-worker-ollama.log
+            exit 1
+          fi
           ollama show lfm3:1.7b-qad-q4_0 >/dev/null
 
       - name: Run three concurrent isolated LFM3 inference requests
         run: |
           set -euo pipefail
           python scripts/three_worker_lfm3_canary.py | tee /tmp/three-worker-lfm3-result.json
-          cat /tmp/three-worker-lfm3-result.json >> "$GITHUB_STEP_SUMMARY"
+          python -m json.tool /tmp/three-worker-lfm3-result.json >> "$GITHUB_STEP_SUMMARY"
 
       - name: Assert canary grants no execution or publishing authority
         if: always()
