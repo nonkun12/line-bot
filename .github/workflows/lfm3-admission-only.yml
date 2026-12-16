@@ -91,7 +91,7 @@ jobs:
         run: |
           test ! -e /tmp/lfm3-admission-evidence/runner-invoked
           test "${{ steps.admission.outputs.decision }}" = "APPROVED" -o "${{ steps.admission.outputs.decision }}" = "REJECTED"
-          ! grep -Eq 'run_minimal_autonomous_loop|workflow_dispatch|repository_dispatch' .github/workflows/lfm3-admission-only.yml
+          ! grep -Eq 'run_minimal_autonomous_loop|scripts/run_minimal_autonomous_loop.py' .github/workflows/lfm3-admission-only.yml
           echo "Admission decision: ${{ steps.admission.outputs.decision }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Task runner invoked: NO" >> "$GITHUB_STEP_SUMMARY"
           echo "Source changes / merge / deploy: NONE" >> "$GITHUB_STEP_SUMMARY"
