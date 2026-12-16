@@ -143,7 +143,28 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
 def main() -> int:
     try:
         result = run_three_workers()
-        print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+        output_path = Path(os.environ.get(
+            "ORCA_MULTI_LEASE_RESULTS_PATH", "/tmp/orca-multi-lease-results.json"
+        ))
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(
+            json.dumps(result, ensure_ascii=False, sort_keys=True) + "\\n",
+            encoding="utf-8",
+        )
+        safe_workers = {}
+        for task_id, row in result.get("workers", {}).items():
+            safe_workers[task_id] = {
+                key: value for key, value in row.items() if key != "patch_base64"
+            }
+        print(json.dumps({
+            "status": result.get("status"),
+            "claimed": result.get("claimed"),
+            "workers": safe_workers,
+            "results_path": str(output_path),
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "merge_deploy_authorized": False,
+        }, ensure_ascii=False, sort_keys=True))
         return 0
     except Exception as exc:
         reason = str(exc) if isinstance(exc, MultiLeaseAdapterError) else "multi_lease_adapter_failed"
