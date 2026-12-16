@@ -21,7 +21,7 @@ def fixture():
     workers = {}
     for index, task_id in enumerate(ids, 1):
         path = f"tests/test_worker_{index}.py"
-        patch = f"diff --git a/{path} b/{path}\\n".encode() + str(index).encode()
+        patch = f"diff --git a/{path} b/{path}\n".encode() + str(index).encode()
         workers[task_id] = {
             "status": "PROVISIONAL_PENDING_REA",
             "lease_id": f"{index:064x}",
