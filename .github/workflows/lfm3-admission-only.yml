@@ -1,0 +1,107 @@
+name: LFM3 admission-only verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lfm3-admission-only-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  admission-only:
+    name: Local LFM3 admission (no task execution)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
+      RSI_LOCAL_MODEL_NAME: lfm3:1.7b-qad-q4_0
+      RSI_LOCAL_MODEL_PROTOCOL: ollama
+      RSI_LOCAL_MODEL_TIMEOUT: "180"
+      OLLAMA_HOST: 127.0.0.1:11434
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          ollama serve > /tmp/ollama-serve.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://127.0.0.1:11434/api/tags >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl --silent --show-error --fail http://127.0.0.1:11434/api/tags >/dev/null
+
+      - name: Pull the free local model
+        run: ollama pull "${RSI_LOCAL_MODEL_NAME}"
+
+      - name: Verify loopback inference
+        run: python -m scripts.local_model_smoke_test
+
+      - name: Run one isolated admission decision only
+        id: admission
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/lfm3-admission-evidence
+          cat > /tmp/lfm3-admission-evidence/queue.json <<'JSON'
+          {
+            "tasks": [
+              {
+                "id": "admission-smoke-20261216",
+                "instruction": "Add one additive pytest boundary test for a missing-file error. Inspect existing tests first; do not change implementation code or any file other than the single named test file.",
+                "allowed_paths": ["tests/test_example.py"]
+              }
+            ]
+          }
+          JSON
+          set +e
+          python -m scripts.opencode_task_admission \
+            --queue /tmp/lfm3-admission-evidence/queue.json \
+            --output /tmp/lfm3-admission-evidence/decision.json \
+            > /tmp/lfm3-admission-evidence/admission.log 2>&1
+          result=$?
+          set -e
+          cat /tmp/lfm3-admission-evidence/admission.log
+          if grep -Eq '^OPENCODE_TASK_ADMISSION=APPROVED ' /tmp/lfm3-admission-evidence/admission.log; then
+            test "$result" -eq 0
+            cp /tmp/lfm3-admission-evidence/decision.json /tmp/lfm3-admission-evidence/decision-result.json
+            echo "decision=APPROVED" >> "$GITHUB_OUTPUT"
+          elif grep -Eq '^OPENCODE_TASK_ADMISSION=BLOCKED reason=opencode_rejected:[a-z][a-z0-9_]{1,63}$' /tmp/lfm3-admission-evidence/admission.log; then
+            test "$result" -eq 1
+            echo "decision=REJECTED" > /tmp/lfm3-admission-evidence/decision-result.txt
+            echo "decision=REJECTED" >> "$GITHUB_OUTPUT"
+          else
+            echo "Admission did not return a valid model decision." >&2
+            exit 1
+          fi
+          printf 'task_execution_count=0\nsource_changes=0\nmerge_deploy=0\n' > /tmp/lfm3-admission-evidence/execution-boundary.txt
+
+      - name: Assert execution boundary
+        run: |
+          test ! -e /tmp/lfm3-admission-evidence/runner-invoked
+          test "${{ steps.admission.outputs.decision }}" = "APPROVED" -o "${{ steps.admission.outputs.decision }}" = "REJECTED"
+          ! grep -Eq 'run_minimal_autonomous_loop|workflow_dispatch|repository_dispatch' .github/workflows/lfm3-admission-only.yml
+          echo "Admission decision: ${{ steps.admission.outputs.decision }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Task runner invoked: NO" >> "$GITHUB_STEP_SUMMARY"
+          echo "Source changes / merge / deploy: NONE" >> "$GITHUB_STEP_SUMMARY"
+          echo "Execution authorization: NOT GRANTED" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload read-only evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lfm3-admission-only-evidence
+          path: /tmp/lfm3-admission-evidence/
+          if-no-files-found: warn
+          retention-days: 7
