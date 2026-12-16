@@ -133,3 +133,21 @@ def test_autofix_denies_protected_paths_and_isolates_model_environment():
     assert '"action": "read", "resource": "secrets/**", "effect": "deny"' in autofix
     assert "python -m pytest -q" in autofix
     assert "changed_path_outside_owner_scope" in autofix
+
+
+
+def test_github_tokens_are_step_scoped_not_exposed_to_install_or_model_steps():
+    source = WORKFLOW.read_text(encoding="utf-8")
+    for job_name in ("  opencode:", "  autofix:"):
+        job = source.split(job_name, 1)[1]
+        job_env = job.split("    steps:", 1)[0]
+        assert "GH_TOKEN:" not in job_env
+        assert "GITHUB_TOKEN:" not in job_env
+
+    autofix = source.split("  autofix:", 1)[1]
+    install_and_model_steps = autofix.split("      - name: Publish verified fix as a draft PR", 1)[0]
+    assert "GH_TOKEN:" not in install_and_model_steps
+    assert "GITHUB_TOKEN:" not in install_and_model_steps
+    assert "env -i HOME=\"$HOME\" PATH=\"$PATH\"" in install_and_model_steps
+    assert "      - name: Enforce free-only standard-runner billing guard\n        env:\n          GH_TOKEN: ${{ github.token }}" in autofix
+    assert "      - name: Publish verified fix as a draft PR\n        env:\n          GH_TOKEN: ${{ github.token }}\n          GITHUB_TOKEN: ${{ github.token }}" in source
