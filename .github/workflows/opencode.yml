@@ -194,6 +194,7 @@ jobs:
 
       - name: Enforce free-only standard-runner billing guard
         env:
+          GH_TOKEN: ${{ github.token }}
           RUNNER_LABEL: ubuntu-24.04
         run: |
           set -euo pipefail
