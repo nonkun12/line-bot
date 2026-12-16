@@ -1,0 +1,214 @@
+"""Confirm one pending Recovery AI resume review in durable loop state."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import tempfile
+from pathlib import Path
+
+from scripts.recovery_ai import RecoveryStateError, RecoveryStore
+
+
+def confirm_in_durable_state(
+    state_path: str | Path,
+    task_id: str,
+    recovery_state_path: str | Path | None = None,
+    catalog_path: str | Path | None = None,
+    *,
+    repair_sha: str,
+    failure_run_id: int,
+    pytest_run_id: int,
+    rea_run_id: int,
+) -> None:
+    if (not isinstance(repair_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", repair_sha)
+            or any(type(value) is not int or value < 1 for value in
+                   (failure_run_id, pytest_run_id, rea_run_id))
+            or len({failure_run_id, pytest_run_id, rea_run_id}) != 3):
+        raise RecoveryStateError("verified resume evidence identifiers invalid")
+    path = Path(state_path)
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise RecoveryStateError("durable loop state unreadable") from exc
+    if not isinstance(state, dict):
+        raise RecoveryStateError("durable loop state schema invalid")
+    recovery = state.get("recovery_ai")
+    if (
+        not isinstance(recovery, dict)
+        or recovery.get("schema_version") != 1
+        or not isinstance(recovery.get("tasks"), dict)
+        or "checkpoint" not in recovery
+    ):
+        raise RecoveryStateError("durable Recovery AI state invalid")
+
+    # A Goal Autopilot HELD task is reconciled only when its exact approved
+    # catalog definition and execution authorization still match. Recovery-only
+    # tasks without a matching Goal record retain the existing behavior.
+    goal = state.get("goal_autopilot")
+    goal_record = None
+    if isinstance(goal, dict) and isinstance(goal.get("tasks"), list):
+        goal_matches = [item for item in goal["tasks"]
+                        if isinstance(item, dict) and item.get("task_id") == task_id]
+        if goal_matches:
+            if (len(goal_matches) != 1 or goal.get("goal_id") != "distributed-loop-main-goal-v1"
+                    or catalog_path is None):
+                raise RecoveryStateError("Goal Autopilot resume identity is invalid")
+            goal_record = goal_matches[0]
+            try:
+                catalog = json.loads(Path(catalog_path).read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                raise RecoveryStateError("approved task catalog unreadable") from exc
+            catalog_tasks = catalog.get("tasks") if isinstance(catalog, dict) else None
+            catalog_matches = [item for item in catalog_tasks
+                               if isinstance(item, dict) and item.get("id") == task_id] if isinstance(catalog_tasks, list) else []
+            if (len(catalog_matches) != 1 or catalog_matches[0].get("execution_approved") is not True
+                    or goal_record.get("status") not in {"HELD", "PENDING"}
+                    or goal_record.get("execution_authorized") is not True
+                    or goal_record.get("instruction") != catalog_matches[0].get("instruction")
+                    or goal_record.get("allowed_paths") != catalog_matches[0].get("allowed_paths")):
+                raise RecoveryStateError("Goal Autopilot task is not exactly approved for resume")
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp_recovery = None
+    temp_state = None
+    temp_local_recovery = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=path.parent, delete=False
+        ) as handle:
+            temp_recovery = handle.name
+            json.dump(recovery, handle, ensure_ascii=False, sort_keys=True)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+
+        store = RecoveryStore(temp_recovery)
+        current_record = recovery.get("tasks", {}).get(task_id)
+        if not isinstance(current_record, dict):
+            raise ValueError("task must be explicitly resumed before review")
+        if current_record.get("resume_requires_review") is True:
+            store.confirm_resume_review(task_id, reviewed=True)
+            updated_recovery = json.loads(
+                Path(temp_recovery).read_text(encoding="utf-8")
+            )
+        elif (current_record.get("resume_requires_review") is False
+              and isinstance(current_record.get("resume_reviewed_at"), str)
+              and current_record.get("resume_reviewed_at")
+              and "resume_reviewed_evidence_status" not in current_record):
+            # Backfill verified proof for a review already completed before this
+            # evidence-binding field existed; preserve the original review time.
+            updated_recovery = json.loads(json.dumps(recovery))
+        else:
+            raise RecoveryStateError("task is not pending review or eligible for evidence backfill")
+        reviewed_record = updated_recovery["tasks"].get(task_id)
+        if not isinstance(reviewed_record, dict):
+            raise RecoveryStateError("reviewed Recovery AI task record missing")
+        reviewed_record.update({
+            "resume_reviewed_evidence_status": "VERIFIED",
+            "resume_reviewed_repair_sha": repair_sha,
+            "resume_reviewed_failure_run_id": failure_run_id,
+            "resume_reviewed_pytest_run_id": pytest_run_id,
+            "resume_reviewed_rea_run_id": rea_run_id,
+        })
+        Path(temp_recovery).write_text(
+            json.dumps(updated_recovery, ensure_ascii=False, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        state["recovery_ai"] = updated_recovery
+        if goal_record is not None and goal_record.get("status") == "HELD":
+            # Reconcile only this task; preserve an already-PENDING record.
+            # Never enqueue or execute from review confirmation.
+            goal_record["status"] = "PENDING"
+
+        if recovery_state_path is not None:
+            recovery_path = Path(recovery_state_path)
+            try:
+                current_recovery = json.loads(recovery_path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                raise RecoveryStateError("local Recovery AI state unreadable") from exc
+            if current_recovery != recovery:
+                raise RecoveryStateError("local and durable Recovery AI state mismatch")
+            recovery_path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                "w", encoding="utf-8", dir=recovery_path.parent, delete=False
+            ) as handle:
+                temp_local_recovery = handle.name
+                json.dump(updated_recovery, handle, ensure_ascii=False, sort_keys=True)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp_local_recovery, recovery_path)
+            temp_local_recovery = None
+
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=path.parent, delete=False
+        ) as handle:
+            temp_state = handle.name
+            json.dump(state, handle, ensure_ascii=False, indent=2, sort_keys=True)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_state, path)
+        temp_state = None
+
+        # Verify the persisted value, not merely the in-memory mutation.
+        durable = json.loads(path.read_text(encoding="utf-8"))
+        status = durable["recovery_ai"]["tasks"].get(task_id)
+        if (
+            not isinstance(status, dict)
+            or status.get("held") is not False
+            or status.get("resume_requires_review") is not False
+            or not isinstance(status.get("resume_reviewed_at"), str)
+            or not status["resume_reviewed_at"]
+            or status.get("resume_reviewed_evidence_status") != "VERIFIED"
+            or status.get("resume_reviewed_repair_sha") != repair_sha
+            or status.get("resume_reviewed_failure_run_id") != failure_run_id
+            or status.get("resume_reviewed_pytest_run_id") != pytest_run_id
+            or status.get("resume_reviewed_rea_run_id") != rea_run_id
+        ):
+            raise RecoveryStateError("resume review read-back verification failed")
+        if goal_record is not None:
+            durable_goal = durable.get("goal_autopilot")
+            durable_tasks = durable_goal.get("tasks") if isinstance(durable_goal, dict) else None
+            matches = [item for item in durable_tasks if isinstance(item, dict)
+                       and item.get("task_id") == task_id] if isinstance(durable_tasks, list) else []
+            if len(matches) != 1 or matches[0].get("status") != "PENDING":
+                raise RecoveryStateError("Goal Autopilot resume read-back verification failed")
+    finally:
+        for candidate in (temp_recovery, temp_state, temp_local_recovery):
+            if candidate:
+                try:
+                    os.unlink(candidate)
+                except OSError:
+                    pass
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--state-file", required=True)
+    parser.add_argument("--task-id", required=True)
+    parser.add_argument("--recovery-state-file")
+    parser.add_argument("--catalog-file")
+    parser.add_argument("--repair-sha", required=True)
+    parser.add_argument("--failure-run-id", required=True, type=int)
+    parser.add_argument("--pytest-run-id", required=True, type=int)
+    parser.add_argument("--rea-run-id", required=True, type=int)
+    args = parser.parse_args()
+    try:
+        confirm_in_durable_state(
+            args.state_file, args.task_id, args.recovery_state_file,
+            getattr(args, "catalog_file", None), repair_sha=args.repair_sha,
+            failure_run_id=args.failure_run_id, pytest_run_id=args.pytest_run_id,
+            rea_run_id=args.rea_run_id,
+        )
+    except (RecoveryStateError, ValueError) as exc:
+        print(f"Recovery AI resume review blocked: {type(exc).__name__}")
+        return 1
+    print("Recovery AI resume review confirmed and durable read-back verified.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

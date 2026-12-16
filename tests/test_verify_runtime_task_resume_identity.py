@@ -1,0 +1,126 @@
+import copy
+import hashlib
+import json
+
+import pytest
+
+from scripts.verify_runtime_task_resume_identity import verify_runtime_task_identity
+
+
+TASK_ID = "review-coverage-gap-14d64a3a45"
+BASE_SHA = "a" * 40
+FINGERPRINT = "b" * 64
+PATHS = ["tests/test_line_development_worker_v2.py"]
+INSTRUCTION = (
+    "自律ポリシー test-only-append-v1 による限定テストタスクです。"
+    "tests/test_line_development_worker_v2.py の末尾に、"
+    "has_python_compile_failure の境界条件を検証する新しいpytest test関数を1つだけ追記してください。"
+)
+
+
+def _valid():
+    task = {"id": TASK_ID, "instruction": INSTRUCTION, "allowed_paths": PATHS}
+    catalog = {"tasks": [{**task, "execution_approved": True}]}
+    catalog_bytes = json.dumps(catalog, ensure_ascii=False, separators=(",", ":")).encode()
+    catalog_digest = hashlib.sha256(catalog_bytes).hexdigest()
+    instruction_digest = hashlib.sha256(INSTRUCTION.encode()).hexdigest()
+    paths_digest = hashlib.sha256(
+        json.dumps(PATHS, ensure_ascii=False, separators=(",", ":")).encode()
+    ).hexdigest()
+    admission = {
+        "version": 1, "status": "POLICY_ADMITTED",
+        "policy_version": "test-only-append-v1",
+        "execution_scope": "one_test_file_append_only",
+        "admitted_task_id": TASK_ID, "base_sha": BASE_SHA,
+        "admitted_catalog_sha256": catalog_digest,
+        "admitted_allowed_path": PATHS[0],
+        "persistent_catalog_modified": False,
+        "durable_state_modified": False, "held_tasks_resumed": False,
+    }
+    result = {
+        "task_id": TASK_ID, "status": "FAIL", "failure_code": "invalid_task",
+        "base_sha": BASE_SHA, "instruction_sha256": instruction_digest,
+        "allowed_paths_sha256": paths_digest,
+        "execution_approval": {
+            "gate": "PASS", "scope": "run_local_test_policy",
+            "actor": "policy-admission", "task_id": TASK_ID,
+            "instruction_sha256": instruction_digest,
+            "allowed_paths_sha256": paths_digest, "base_sha": BASE_SHA,
+            "execution_authorized": True,
+        },
+        "recovery_ai": {"decision": {
+            "action": "HOLD", "reason": "non_repairable_failure",
+            "task_id": TASK_ID, "fingerprint": FINGERPRINT,
+        }},
+    }
+    return {
+        "task_id": TASK_ID, "failure_run_id": 77,
+        "runtime_queue": {"version": 1, "max_tasks_per_run": 1, "tasks": [task]},
+        "runtime_catalog": catalog, "runtime_catalog_bytes": catalog_bytes,
+        "admission": admission, "result_rows": [result],
+        "failure_run": {
+            "id": 77, "run_attempt": 1,
+            "path": ".github/workflows/distributed-autonomous-loop.yml",
+            "conclusion": "failure", "head_sha": BASE_SHA,
+            "repository": {"full_name": "nonkun12/line-bot"},
+        },
+        "failure_log": f"MINIMAL_LOOP:HALT task={TASK_ID}",
+        "durable_state": {"recovery_ai": {"tasks": {TASK_ID: {
+            "held": True, "last_category": "invalid_task",
+            "last_fingerprint": FINGERPRINT,
+        }}}},
+    }
+
+
+def test_exact_policy_runtime_task_identity_is_verified_without_authority():
+    result = verify_runtime_task_identity(**_valid())
+    assert result["status"] == "RUNTIME_TASK_IDENTITY_VERIFIED_NO_RESUME_AUTHORITY"
+    assert result["hold_preserved"] is True
+    assert result["execution_authorized"] is False
+    assert result["hold_clear_authorized"] is False
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda d: d.update(failure_run_id=78), "failed workflow run identity"),
+        (lambda d: d["failure_run"].update(run_attempt=0), "failed workflow run identity or attempt"),
+        (lambda d: d["failure_run"].pop("run_attempt"), "failed workflow run identity or attempt"),
+        (lambda d: d["runtime_queue"]["tasks"][0].update(
+            allowed_paths=["tests/test_line_development_worker_v2.py", "core/unsafe.py"]
+        ), "differs from its admitted catalog"),
+        (lambda d: d["admission"].update(policy_version="other"), "policy admission receipt"),
+        (lambda d: d["admission"].update(admitted_catalog_sha256="0" * 64), "policy admission receipt"),
+        (lambda d: d["result_rows"][0].update(instruction_sha256="0" * 64), "failed task result"),
+        (lambda d: d["result_rows"][0]["recovery_ai"]["decision"].update(fingerprint="0" * 64), "durable Recovery AI HOLD"),
+        (lambda d: d["durable_state"]["recovery_ai"]["tasks"][TASK_ID].update(held=False), "durable Recovery AI HOLD"),
+        (lambda d: d["failure_run"].update(repository={"full_name": "attacker/repo"}), "failed workflow run identity"),
+        (lambda d: d.update(failure_log="MINIMAL_LOOP:HALT task=other"), "failed run log"),
+    ],
+)
+def test_runtime_task_identity_rejects_mismatched_evidence(mutate, message):
+    data = _valid()
+    mutate(data)
+    with pytest.raises(ValueError, match=message):
+        verify_runtime_task_identity(**data)
+
+
+def test_runtime_task_identity_rejects_duplicate_results():
+    data = _valid()
+    data["result_rows"].append(copy.deepcopy(data["result_rows"][0]))
+    with pytest.raises(ValueError, match="exactly one task result"):
+        verify_runtime_task_identity(**data)
+
+
+def test_runtime_task_identity_rejects_duplicate_catalog_id():
+    data = _valid()
+    data["runtime_catalog"]["tasks"].append(copy.deepcopy(data["runtime_catalog"]["tasks"][0]))
+    with pytest.raises(ValueError, match="exactly once"):
+        verify_runtime_task_identity(**data)
+
+
+def test_runtime_task_identity_rejects_catalog_bytes_substitution():
+    data = _valid()
+    data["runtime_catalog_bytes"] += b" "
+    with pytest.raises(ValueError, match="policy admission receipt"):
+        verify_runtime_task_identity(**data)

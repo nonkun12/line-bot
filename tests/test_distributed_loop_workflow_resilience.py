@@ -1,0 +1,213 @@
+"""Contract tests for Distributed Loop preflight resilience."""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github" / "workflows" / "distributed-autonomous-loop.yml"
+
+
+def test_issue_discovery_retries_and_validates_paginated_api_responses():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    start = text.index("- name: Load all existing issues for candidate deduplication")
+    end = text.index("- name: Publish read-only task review backlog digest", start)
+    step = text[start:end]
+    assert 'while [ "$attempt" -le 3 ]' in step
+    assert 'gh api --paginate "$endpoint"' in step
+    assert "jq -es" in step
+    assert 'sleep "$((attempt * 2))"' in step
+    assert "GitHub pagination blocked after" in step
+    assert r"\${" not in step
+
+
+def test_work_finder_failure_artifact_preserves_sanitized_reason_for_repair():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    start = text.index("if python -m scripts.work_finder_ai")
+    end = text.index("- name: Policy-admit one verified test-only task", start)
+    step = text[start:end]
+    assert "error_message = re.sub" in step
+    assert '"error_message": error_message' in step
+    assert "/tmp/work-finder-stderr.txt" in step
+    assert "stderr_sha256" in step
+
+
+def test_candidate_pool_distinguishes_skipped_task_from_missing_task_evidence():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    start = text.index("- name: Build review-only self-improvement candidate pool")
+    end = text.index("- name: Upload review-only self-improvement candidates", start)
+    step = text[start:end]
+    assert "RUN_TASK_CONCLUSION" in step
+    assert '!= "skipped"' in step
+    assert "missing after an attempted task" in step
+    assert "loading the existing durable state branch read-only" in step
+
+
+def test_goal_runtime_bridge_sets_pythonpath_for_scripts_package_imports():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert "PYTHONPATH=. python scripts/goal_runtime_bridge.py" in text
+    assert "python scripts/goal_runtime_bridge.py" not in text.replace(
+        "PYTHONPATH=. python scripts/goal_runtime_bridge.py", ""
+    )
+
+
+def test_exact_task_comment_dispatch_is_bounded_and_preserves_task_identity():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert "startsWith(github.event.comment.body, '/distributed-loop task_id=')" in text
+    assert r"^/distributed-loop[[:space:]]task_id=([a-z0-9][a-z0-9._-]{2,99})$" in text
+    assert 'SELECTED_TASK_ID="${BASH_REMATCH[1]}"' in text
+    assert 'refill_args+=(--task-id "$SELECTED_TASK_ID")' in text
+
+def test_queue_progress_preflight_diagnostic_uses_real_newline_for_grep():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    start = text.index('if [ -n "$progress_preflight_diagnostic" ]; then')
+    end = text.index("progress_exit=2", start)
+    step = text[start:end]
+    assert "printf '%s\\n'" in step
+    assert "printf '%s\\\\n'" not in step
+
+
+
+def test_catalog_execution_opt_in_is_explicit_and_defaults_disabled():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert "AUTONOMOUS_LOOP_EXECUTION_ENABLED: ${{ vars.AUTONOMOUS_LOOP_EXECUTION_ENABLED || 'false' }}" in text
+
+
+def test_rea_pr_verification_uses_trusted_base_workflow_and_scanner():
+    rea = ROOT / ".github" / "workflows" / "rea-independent-verification.yml"
+    text = rea.read_text(encoding="utf-8")
+    assert "workflow_run:" in text
+    assert "pull_request_target:" not in text
+    assert "permissions:\n  actions: read\n  contents: read\n  pull-requests: read" in text
+    assert 'workflows: ["Pytest"]' in text
+    assert "github.event.workflow_run.conclusion == 'success'" in text
+    assert 'repos/$GITHUB_REPOSITORY/commits/$EXPECTED_SHA/pulls' in text
+    assert 'github.event.workflow_run.head_sha' in text
+    assert "github.repository_id" in text
+    assert "pull_requests[0].head.repo.full_name" not in text
+    assert "pull_requests[0].base.repo.full_name" not in text
+    assert "python -m scripts.rea_workflow_run_pr_resolver" in text
+    resolver = (ROOT / "scripts" / "rea_workflow_run_pr_resolver.py").read_text(encoding="utf-8")
+    assert "merged_at" in resolver and "select_pr_number" in resolver
+    assert "github.event_name" in text and "github.event.workflow_run.event" in text
+    assert "github.event.workflow_run.head_repository.id" in text
+    assert "  tests:" in text and "  rea:" in text
+    assert "needs: [tests]" in text
+    assert "needs.tests.result == 'success'" in text
+    assert "ref: ${{ github.event.repository.default_branch }}" in text
+    assert 'git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"' in text
+    assert "from scripts.rea_readonly_scanner import scan_commit_diff" in text
+    assert "execution_authorized\": False" in text
+    assert "merge_deploy_authorized\": False" in text
+
+
+def test_rea_pr_scan_is_read_only_and_does_not_execute_pr_code():
+    rea = ROOT / ".github" / "workflows" / "rea-independent-verification.yml"
+    text = rea.read_text(encoding="utf-8")
+    trusted_job = text.split("  rea:\n", 1)[1]
+    assert "persist-credentials: true" in trusted_job
+    assert "python -m pytest" not in trusted_job
+    assert "AUTO_APPLY_PATCH" not in trusted_job or "'false'" in trusted_job
+    assert "scan_commit_diff(" in trusted_job
+    assert "workflow_run:" in text
+    assert "pull_request_target:" not in text
+    assert "github.event_name == 'workflow_run'" in text
+    assert "Validate completed upstream Pytest" in text
+
+
+def test_distributed_loop_blocks_execution_when_sandbox_is_not_provisioned():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    admission_start = text.index("- name: Policy-admit one verified test-only task")
+    admission_end = text.index("- name: Create bounded review-only task issues", admission_start)
+    admission = text[admission_start:admission_end]
+    assert 'AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY:-false' in admission
+    assert 'reason=sandbox_not_provisioned' in admission
+    assert 'queue["tasks"] = []' in admission
+    assert '"execution_queue_cleared": had_tasks' in admission
+
+    runner_start = text.index("- name: Run one bounded autonomous task")
+    runner_end = text.index("- name: Diagnose held tasks with REA", runner_start)
+    runner = text[runner_start:runner_end]
+    assert "Defense in depth" in runner
+    assert 'AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY:-false' in runner
+    assert 'queue["tasks"] = []' in runner
+    assert runner.index("effective task queue cleared") < runner.index("PYTHONPATH=. python scripts/goal_runtime_bridge.py")
+
+    final_start = text.index("- name: Build final distributed loop report")
+    final = text[final_start:]
+    assert 'policy.get("reason") == "sandbox_not_provisioned"' in final
+    assert 'outcome, reason = "BLOCKED", "sandbox_not_provisioned"' in final
+    assert "サンドボックス未準備のため実行キューを空にし" in final
+
+
+def test_rea_verifies_successful_main_push_after_merge_without_pr_lookup():
+    rea = ROOT / ".github" / "workflows" / "rea-independent-verification.yml"
+    text = rea.read_text(encoding="utf-8")
+    assert "github.event.workflow_run.event == 'push'" in text
+    assert "github.event.workflow_run.head_branch == 'main'" in text
+    assert 'elif [ "$UPSTREAM_EVENT" = "push" ]; then' in text
+    assert 'elif [ "$EVENT_NAME" = "workflow_run" ] && [ "$UPSTREAM_EVENT" = "push" ]; then' in text
+    assert 'base_sha="$(git rev-parse "$actual^")"' in text
+    assert "Post-merge REA requires a trusted main-branch push SHA." in text
+
+
+def test_owner_issue_comment_can_start_bounded_discovery_without_widening_pr_commands():
+    source = WORKFLOW.read_text(encoding="utf-8")
+    job_if = source.split("  minimal-loop:", 1)[1].split("    # Pin a known LTS image", 1)[0]
+    issue_gate = job_if.split("github.event_name == 'issue_comment' &&", 2)[-1]
+    assert "!github.event.issue.pull_request" in issue_gate
+    assert "github.event.comment.author_association == 'OWNER'" in issue_gate
+    for command in (
+        "/distributed-loop",
+        "/distributed-loop max_tasks=1",
+        "/distributed-loop max_tasks=2",
+        "/distributed-loop max_tasks=3",
+        "/distributed-loop max_tasks=4",
+    ):
+        assert f"github.event.comment.body == '{command}'" in issue_gate
+    # Issue comments only gain the bounded discovery commands; task selection,
+    # resume, and exact execution commands remain PR-comment-only.
+    issue_branch = issue_gate.split("!github.event.issue.pull_request", 1)[1].split(") ||", 1)[0]
+    assert "task_id=" not in issue_branch
+    assert "execute_task_id=" not in issue_branch
+    assert "resume_task_id=" not in issue_branch
+    assert "github.event.issue.pull_request &&" in job_if
+    assert "TASK_DISCOVERY_ENABLED:" in source
+    assert "WORK_FINDER_ENABLED:" in source
+    assert "(!github.event.issue.pull_request && github.event.comment.author_association == 'OWNER')" in source
+    assert "AUTONOMOUS_LOOP_EXECUTION_ENABLED: ${{ vars.AUTONOMOUS_LOOP_EXECUTION_ENABLED || 'false' }}" in source
+    assert "AUTO_APPLY_PATCH: 'false'" in source
+    assert "AUTO_DEPLOY: 'false'" in source
+
+def test_distributed_loop_posts_final_report_to_issue_or_pull_request_by_event_type():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    final_start = text.index("- name: Build final distributed loop report")
+    final_end = text.index("- name: Wake Render before LINE final report", final_start)
+    final = text[final_start:final_end]
+    assert '${GITHUB_EVENT_NAME}" = "issue_comment"' in final
+    assert 'gh issue comment "$PR_NUMBER"' in final
+    assert 'gh pr comment "$PR_NUMBER"' in final
+    assert 'IS_PULL_REQUEST_COMMENT' in final
+
+def test_opencode_admission_failure_reason_is_archived_without_widening_execution():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    start = text.index("- name: Local LFM3 decides bounded task admission")
+    end = text.index("- name: Run one bounded autonomous task", start)
+    step = text[start:end]
+    assert "tee /tmp/opencode-task-admission.log" in step
+    assert "admission_rc=${PIPESTATUS[0]}" in step
+    assert 'exit "$admission_rc"' in step
+    assert "Local LFM3 admission failed closed" in step
+    artifact = text[text.index("- name: Archive bounded policy and execution evidence"):]
+    assert "/tmp/opencode-task-admission.log" in artifact
+    assert "/tmp/opencode-task-admission.json" in artifact
+    # GitHub Actions applies the implicit success() condition to ordinary
+    # sequential steps. The runner must not override it with always()/failure().
+    runner = text[end:text.index("- name: Record pre-execution OpenCode admission block", end)]
+    assert "- name: Run one bounded autonomous task" in runner
+    assert "id: run_task" in runner
+    assert "if: always()" not in runner
+    assert "if: failure()" not in runner
+
+
+def test_distributed_loop_uses_pinned_opencode_cli_version():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert "@opencode/cli@2.5.1" in text
+    assert "@opencode/cli@latest" not in text

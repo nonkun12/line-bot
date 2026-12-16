@@ -1,0 +1,99 @@
+name: Orca Local Ollama Budget Proof
+
+on:
+  workflow_dispatch:
+
+# This is a manual, read-only proof run. It does not claim queue work or
+# enable the Worker, patch application, merge, or deployment.
+permissions:
+  contents: read
+
+concurrency:
+  group: orca-local-ollama-budget-proof
+  cancel-in-progress: false
+
+jobs:
+  prove-local-inference:
+    if: github.repository == 'nonkun12/line-bot' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      GITHUB_RUN_ID: ${{ github.run_id }}
+      GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+      GITHUB_SHA: ${{ github.sha }}
+      RUNNER_LABEL: ubuntu-24.04
+      RSI_MODEL_PROVIDER: ollama
+      RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
+      RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
+      ORCA_LOCAL_INFERENCE_PROOF_PATH: /tmp/orca-local-inference-proof.json
+      ORCA_BUDGET_ATTESTATION_PATH: /tmp/orca-budget-attestation.json
+      AUTO_APPLY_PATCH: 'false'
+      AUTO_DEPLOY: 'false'
+      ORCA_WORKER_ENABLED: 'false'
+    steps:
+      - name: Checkout trusted main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Install Ollama runtime
+        run: |
+          curl --fail --silent --show-error --location https://ollama.com/install.sh | sh
+      - name: Start isolated loopback Ollama service
+        run: |
+          sudo systemctl stop ollama 2>/dev/null || true
+          OLLAMA_HOST=127.0.0.1:11434 ollama serve >/tmp/orca-ollama.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:11434/api/tags >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/orca-ollama.log
+          exit 1
+      - name: Pull the approved free local model
+        run: ollama pull lfm3:1.7b-qad-q4_0
+      - name: Execute and verify a real local inference
+        run: python scripts/orca_ollama_inference_probe.py
+      - name: Build run-bound free-only budget attestation
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FREE_ONLY_BILLING_GUARD_CONFIRMED: 'false'
+          LOCAL_MODEL_INFERENCE_VERIFIED: 'true'
+        run: python scripts/orca_budget_attestation.py
+      - name: Verify safety flags remain disabled
+        run: |
+          test "$ORCA_WORKER_ENABLED" = 'false'
+          test "$AUTO_APPLY_PATCH" = 'false'
+          test "$AUTO_DEPLOY" = 'false'
+      - name: Publish proof summary
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          proof = json.loads(Path("/tmp/orca-local-inference-proof.json").read_text())
+          attestation = json.loads(Path("/tmp/orca-budget-attestation.json").read_text())
+          with open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+              out.write("# Orca Local Ollama Budget Proof\n\n")
+              out.write("- Real local inference: **PASS**\n")
+              out.write(f"- Model: `{proof['model']}`\n")
+              out.write(f"- Model digest: `{proof['model_digest']}`\n")
+              out.write(f"- Response SHA-256: `{proof['response_sha256']}`\n")
+              out.write(f"- Run-bound attestation: **{attestation['schema']}**\n")
+              out.write(f"- Run: `{attestation['run_id']}/{attestation['run_attempt']}`\n")
+              out.write("- Worker / patch / deploy: **disabled**\n")
+          PY
+      - name: Upload run-bound evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: orca-local-ollama-budget-proof-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            /tmp/orca-local-inference-proof.json
+            /tmp/orca-budget-attestation.json
+          if-no-files-found: error
+          retention-days: 14
