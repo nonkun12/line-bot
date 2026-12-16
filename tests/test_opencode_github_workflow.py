@@ -60,7 +60,7 @@ def test_opencode_rejects_fork_draft_and_non_main_pull_requests():
     source = WORKFLOW.read_text(encoding="utf-8")
     assert "OPENCODE_BLOCKED=fork_pr" in source
     assert "OPENCODE_BLOCKED=closed_or_draft_pr" in source
-    assert "OPENCODE_BLOCKED=base_repository" in source
+    assert "OPENCODE_BLOCKED=non_main_base" in source
 
 
 def test_autofix_still_never_merges_or_deploys():
@@ -162,5 +162,5 @@ def test_github_tokens_are_step_scoped_not_exposed_to_install_or_model_steps():
         assert "GH_TOKEN:" not in step
         assert "GITHUB_TOKEN:" not in step
     assert "env -i HOME=\"$HOME\" PATH=\"$PATH\"" in autofix
-    assert "      - name: Enforce free-only standard-runner billing guard\n        env:\n          GH_TOKEN: ${{ github.token }}" in autofix
+    assert "      - name: Enforce free-only standard-runner billing guard and reject unsafe PR context\n        env:\n          GH_TOKEN: ${{ github.token }}" in autofix
     assert "      - name: Publish verified fix as a draft PR\n        env:\n          GH_TOKEN: ${{ github.token }}\n          GITHUB_TOKEN: ${{ github.token }}" in source
