@@ -10,12 +10,22 @@ from core.opencode_line_bridge import (
     "message,expected",
     [
         ("/opencode status", {"action": "status"}),
+        ("/oc status", {"action": "status"}),
         (
             "/opencode fix #123 --files=tests/test_example.py,core/example.py テストを修正する",
             {
                 "action": "fix",
                 "number": 123,
                 "files": ["tests/test_example.py", "core/example.py"],
+                "task": "テストを修正する",
+            },
+        ),
+        (
+            "/oc fix #123 --files=tests/test_example.py テストを修正する",
+            {
+                "action": "fix",
+                "number": 123,
+                "files": ["tests/test_example.py"],
                 "task": "テストを修正する",
             },
         ),
@@ -39,6 +49,9 @@ def test_parse_supported_commands(message, expected):
         "/opencode fix #1 --files=core/approval.py 修正",
         "/opencode fix #1 --files=tests/a.py,tests/a.py 重複",
         "/opencode status extra",
+        "/oc",
+        "/oc merge #2216",
+        "/oc fix #1 --files=core/approval.py 修正",
     ],
 )
 def test_reject_malformed_or_unsafe_commands(message):
@@ -77,7 +90,11 @@ def test_status_is_read_only_and_needs_owner_allowlist():
     assert "認証は有効" in reply
 
 
-def test_dispatch_verifies_github_token_owner_and_posts_exact_comment(monkeypatch):
+@pytest.mark.parametrize("command", [
+    "/opencode fix #123 --files=tests/test_example.py テストを修正する",
+    "/oc fix #123 --files=tests/test_example.py テストを修正する",
+])
+def test_dispatch_verifies_github_token_owner_and_posts_canonical_comment(monkeypatch, command):
     calls = []
 
     class Response:
@@ -102,7 +119,7 @@ def test_dispatch_verifies_github_token_owner_and_posts_exact_comment(monkeypatc
     monkeypatch.setattr("core.opencode_line_bridge.httpx.get", fake_get)
     monkeypatch.setattr("core.opencode_line_bridge.httpx.post", fake_post)
     reply = handle_opencode_line_command(
-        "/opencode fix #123 --files=tests/test_example.py テストを修正する",
+        command,
         user_id="U1",
         token="secret",
         repository="nonkun12/line-bot",
