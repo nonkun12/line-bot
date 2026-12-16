@@ -37,51 +37,45 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Enforce free-only standard-runner billing guard
+      - name: Enforce free-only standard-runner billing guard and reject unsafe PR context
         env:
           GH_TOKEN: ${{ github.token }}
           RUNNER_LABEL: ubuntu-24.04
+          IS_PULL_REQUEST: ${{ github.event.issue.pull_request && 'true' || 'false' }}
         run: |
           set -euo pipefail
           test "$FREE_ONLY_BILLING_GUARD_CONFIRMED" = "true"
           python - <<'PY'
           import json, os, urllib.request
           from scripts.github_actions_billing_guard import evaluate_actions_billing_guard
-          repo = os.environ["GITHUB_REPOSITORY"]
-          req = urllib.request.Request(
-              f"https://api.github.com/repos/{repo}",
-              headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}",
-                       "Accept": "application/vnd.github+json"}
-          )
-          with urllib.request.urlopen(req, timeout=15) as response:
+
+          headers = {
+              "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+              "Accept": "application/vnd.github+json",
+          }
+          repository_url = "https://api.github.com/repos/" + os.environ["GITHUB_REPOSITORY"]
+          request = urllib.request.Request(repository_url, headers=headers)
+          with urllib.request.urlopen(request, timeout=15) as response:
               metadata = json.loads(response.read(1_000_000).decode("utf-8"))
           decision = evaluate_actions_billing_guard(
               repository_private=metadata.get("private"),
               runner_label=os.environ["RUNNER_LABEL"],
               owner_confirmed=os.environ["FREE_ONLY_BILLING_GUARD_CONFIRMED"],
           )
-          print("BILLING_GUARD=" + decision["decision"])
           if decision["dispatch"] != "true":
               raise SystemExit("OPENCODE_BLOCKED=billing_guard")
-          PY
 
-      - name: Reject fork pull requests and non-main targets
-        if: github.event.issue.pull_request
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.issue.number }}" > /tmp/opencode-pr.json
-          python - <<'PY'
-          import json, os
-          pr = json.load(open("/tmp/opencode-pr.json", encoding="utf-8"))
-          if pr.get("state") != "open" or pr.get("draft") is True:
-              raise SystemExit("OPENCODE_BLOCKED=closed_or_draft_pr")
-          if (pr.get("base", {}).get("ref") != "main"
-                  or pr.get("base", {}).get("repo", {}).get("full_name") != os.environ["GITHUB_REPOSITORY"]):
-              raise SystemExit("OPENCODE_BLOCKED=base_repository")
-          if pr.get("head", {}).get("repo", {}).get("full_name") != os.environ["GITHUB_REPOSITORY"]:
-              raise SystemExit("OPENCODE_BLOCKED=fork_pr")
+          if os.environ["IS_PULL_REQUEST"] == "true":
+              pr_url = repository_url + "/pulls/" + os.environ["ISSUE_NUMBER"]
+              request = urllib.request.Request(pr_url, headers=headers)
+              with urllib.request.urlopen(request, timeout=15) as response:
+                  pr = json.loads(response.read(1_000_000).decode("utf-8"))
+              if pr.get("state") != "open" or pr.get("draft") is True:
+                  raise SystemExit("OPENCODE_BLOCKED=closed_or_draft_pr")
+              if pr.get("base", {}).get("ref") != "main":
+                  raise SystemExit("OPENCODE_BLOCKED=non_main_base")
+              if pr.get("head", {}).get("repo", {}).get("full_name") != os.environ["GITHUB_REPOSITORY"]:
+                  raise SystemExit("OPENCODE_BLOCKED=fork_pr")
           PY
 
       - name: Install and start loopback-only Ollama
