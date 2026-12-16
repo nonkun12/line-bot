@@ -60,9 +60,9 @@ def signed():
     return approval, keys
 
 
-def verify(approval, keys, **kwargs):
+def verify(approval, keys, *, candidate=CANDIDATE, **kwargs):
     return verify_candidate_publication_approval(
-        approval, CANDIDATE, repository_full_name="nonkun12/line-bot",
+        approval, candidate, repository_full_name="nonkun12/line-bot",
         source_run_id=12345, source_event="workflow_dispatch",
         public_keys=keys, now=NOW, **kwargs,
     )
@@ -80,7 +80,7 @@ def test_signature_or_candidate_digest_tampering_is_rejected():
     with pytest.raises(CandidatePublicationApprovalError, match="approval_signature_invalid"):
         verify({**approval, "patch_sha256": "d" * 64}, keys)
     with pytest.raises(CandidatePublicationApprovalError, match="candidate_digest_or_lease_mismatch"):
-        verify({**approval, "signature": approval["signature"]}, keys, candidate={"patch_sha256": "d" * 64})
+        verify(approval, keys, candidate={**CANDIDATE, "patch_sha256": "d" * 64})
 
 
 def test_repository_run_task_branch_and_event_are_exactly_bound():
@@ -124,4 +124,4 @@ def test_paths_must_be_exact_sorted_test_scope():
 def test_candidate_sha_and_lease_identity_are_validated():
     approval, keys = signed()
     with pytest.raises(CandidatePublicationApprovalError, match="candidate_base_sha_invalid"):
-        verify(approval, keys, candidate={"base_sha": "bad"})
+        verify(approval, keys, candidate={**CANDIDATE, "base_sha": "bad"})
