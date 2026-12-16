@@ -114,7 +114,7 @@ def test_rejects_missing_worker_before_any_reservation():
 
 def test_rejects_stale_or_mismatched_lease():
     state, plan, preflight = fixture()
-    state["tasks"][0]["active_lease_id"] = "f" * 64
+    plan["candidates"][0]["base_sha"] = "d" * 40
     with pytest.raises(CandidatePublicationReservationError, match="candidate_lease_not_active"):
         reserve_three_worker_candidate_publication(state, candidate_plan=plan, preflight=preflight)
 
