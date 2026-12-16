@@ -89,7 +89,7 @@ def build_signed_task_approval(
     if not isinstance(current, datetime) or current.tzinfo is None:
         raise TaskApprovalSigningError("timezone_aware_time_required")
     current = current.astimezone(timezone.utc)
-    identifier = approval_id or str(uuid.uuid4())
+    identifier = str(uuid.uuid4()) if approval_id is None else approval_id
     if not isinstance(identifier, str) or not identifier.strip():
         raise TaskApprovalSigningError("approval_id_invalid")
 
@@ -116,10 +116,10 @@ def write_approval_file(approval: dict[str, Any], output: str | Path) -> Path:
     target = Path(output)
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open("x", encoding="utf-8") as handle:
+        descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             json.dump(approval, handle, ensure_ascii=False, sort_keys=True, indent=2)
             handle.write("\n")
-        os.chmod(target, 0o600)
     except FileExistsError:
         raise TaskApprovalSigningError("output_already_exists") from None
     except OSError:
