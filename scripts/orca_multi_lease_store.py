@@ -21,6 +21,8 @@ class SQLiteMultiLeaseStore:
         if database_path != ":memory:":
             Path(database_path).parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as connection:
+            if database_path != ":memory:":
+                connection.execute("PRAGMA journal_mode = WAL")
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS multi_lease_state "
                 "(singleton INTEGER PRIMARY KEY CHECK(singleton = 1), "
@@ -41,7 +43,6 @@ class SQLiteMultiLeaseStore:
         connection = sqlite3.connect(self.database_path, timeout=15, isolation_level=None)
         connection.execute("PRAGMA busy_timeout = 15000")
         if self.database_path != ":memory:":
-            connection.execute("PRAGMA journal_mode = WAL")
             connection.execute("PRAGMA synchronous = FULL")
         return connection
 
