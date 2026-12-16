@@ -28,7 +28,7 @@ jobs:
       - name: Checkout trusted main
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.sha }}
           fetch-depth: 1
           persist-credentials: false
 
@@ -51,6 +51,8 @@ jobs:
           )
           with urllib.request.urlopen(request, timeout=15) as response:
               metadata = json.loads(response.read(1_000_000).decode("utf-8"))
+          if metadata.get("private") is not False:
+              raise SystemExit("THREE_WORKER_CANARY_BLOCKED=repository_not_public")
           decision = evaluate_actions_billing_guard(
               repository_private=metadata.get("private"),
               runner_label="ubuntu-24.04",
@@ -63,7 +65,9 @@ jobs:
       - name: Install and start loopback-only Ollama
         run: |
           set -euo pipefail
-          curl -fsSL https://ollama.com/install.sh | sh
+          curl -fsSLo /tmp/ollama-install.sh https://github.com/ollama/ollama/releases/download/v0.40.22/install.sh
+          echo '17659c2456c9e65a3b11056b76da51774911cb822f47bf44f7f3ecc0c40528a8  /tmp/ollama-install.sh' | sha256sum --check
+          OLLAMA_VERSION=0.40.22 sh /tmp/ollama-install.sh
           if command -v systemctl >/dev/null 2>&1; then
             sudo systemctl stop ollama 2>/dev/null || true
             sudo systemctl disable ollama 2>/dev/null || true
@@ -96,6 +100,7 @@ jobs:
             exit 1
           fi
           ollama show lfm3:1.7b-qad-q4_0 >/dev/null
+          curl -fsS http://127.0.0.1:11434/api/tags > /tmp/three-worker-ollama-models.json
 
       - name: Run three concurrent isolated LFM3 inference requests
         run: |
@@ -118,3 +123,30 @@ jobs:
                   if result.get(key) is not False:
                       raise SystemExit("CANARY_AUTHORITY_BOUNDARY_FAILED=" + key)
           PY
+
+      - name: Preserve canary evidence on success or failure
+        if: always()
+        run: |
+          {
+            echo "## Three-worker LFM3 canary evidence"
+            echo
+            echo "- Commit: \`$GITHUB_SHA\`"
+            echo "- Ollama version: \`$(ollama --version 2>/dev/null || echo unavailable)\`"
+            if [ -f /tmp/three-worker-lfm3-result.json ]; then
+              echo
+              python -m json.tool /tmp/three-worker-lfm3-result.json
+            else
+              echo "- Result JSON was not produced."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload bounded canary evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: three-worker-lfm3-canary-evidence
+          if-no-files-found: ignore
+          path: |
+            /tmp/three-worker-lfm3-result.json
+            /tmp/three-worker-ollama-models.json
+            /tmp/three-worker-ollama.log
