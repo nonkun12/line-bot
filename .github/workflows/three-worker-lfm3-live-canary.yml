@@ -1,0 +1,105 @@
+name: Three-worker LFM3 live inference canary
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: three-worker-lfm3-live-canary
+  cancel-in-progress: false
+
+jobs:
+  live-inference:
+    if: github.repository == 'nonkun12/line-bot' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED || 'false' }}
+      OLLAMA_HOST: 127.0.0.1:11434
+      OLLAMA_NUM_PARALLEL: '3'
+      OLLAMA_MAX_LOADED_MODELS: '1'
+    steps:
+      - name: Checkout trusted main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Enforce public standard-runner free-only guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$FREE_ONLY_BILLING_GUARD_CONFIRMED" = "true"
+          python - <<'PY'
+          import json
+          import os
+          import urllib.request
+          from scripts.github_actions_billing_guard import evaluate_actions_billing_guard
+
+          request = urllib.request.Request(
+              "https://api.github.com/repos/" + os.environ["GITHUB_REPOSITORY"],
+              headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                       "Accept": "application/vnd.github+json"},
+          )
+          with urllib.request.urlopen(request, timeout=15) as response:
+              metadata = json.loads(response.read(1_000_000).decode("utf-8"))
+          decision = evaluate_actions_billing_guard(
+              repository_private=metadata.get("private"),
+              runner_label="ubuntu-24.04",
+              owner_confirmed=os.environ["FREE_ONLY_BILLING_GUARD_CONFIRMED"],
+          )
+          if decision.get("dispatch") != "true":
+              raise SystemExit("THREE_WORKER_CANARY_BLOCKED=billing_guard")
+          PY
+
+      - name: Install and start loopback-only Ollama
+        run: |
+          set -euo pipefail
+          curl -fsSL https://ollama.com/install.sh | sh
+          if command -v systemctl >/dev/null 2>&1; then
+            sudo systemctl stop ollama 2>/dev/null || true
+            sudo systemctl disable ollama 2>/dev/null || true
+          fi
+          nohup env OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NUM_PARALLEL=3 OLLAMA_MAX_LOADED_MODELS=1 ollama serve >/tmp/three-worker-ollama.log 2>&1 &
+          ready=false
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != "true" ]; then
+            cat /tmp/three-worker-ollama.log
+            exit 1
+          fi
+          ollama pull lfm3:1.7b-qad-q4_0
+          ollama show lfm3:1.7b-qad-q4_0 >/dev/null
+
+      - name: Run three concurrent isolated LFM3 inference requests
+        run: |
+          set -euo pipefail
+          python scripts/three_worker_lfm3_canary.py | tee /tmp/three-worker-lfm3-result.json
+          cat /tmp/three-worker-lfm3-result.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Assert canary grants no execution or publishing authority
+        if: always()
+        run: |
+          test "$AUTO_APPLY_PATCH" != 'true' 2>/dev/null || exit 1
+          test "$AUTO_DEPLOY" != 'true' 2>/dev/null || exit 1
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          path = Path("/tmp/three-worker-lfm3-result.json")
+          if path.exists():
+              result = json.loads(path.read_text(encoding="utf-8"))
+              for key in ("execution_authorized", "patch_authorized", "merge_deploy_authorized"):
+                  if result.get(key) is not False:
+                      raise SystemExit("CANARY_AUTHORITY_BOUNDARY_FAILED=" + key)
+          PY
