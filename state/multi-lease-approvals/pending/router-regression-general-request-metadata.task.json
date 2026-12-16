@@ -1,0 +1,8 @@
+{
+  "task_id": "router-regression-general-request-metadata",
+  "base_sha": "c21a9deaef9ae74ac738376242989a5d60aac493",
+  "allowed_paths": [
+    "tests/test_management_router.py"
+  ],
+  "instruction_sha256": "172a1b7e5e9afb7a81d13428567b78a9df57d81176e14d4b98e02b6abb1c2321"
+}
