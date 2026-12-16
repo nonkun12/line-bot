@@ -1,0 +1,8 @@
+{
+  "task_id": "recovery-ai-state-isolation",
+  "base_sha": "c21a9deaef9ae74ac738376242989a5d60aac493",
+  "allowed_paths": [
+    "tests/test_recovery_ai.py"
+  ],
+  "instruction_sha256": "1eb5eb081853851a8db81d69931ba7e91d775aa09d91a5a7c621743552d99e02"
+}
