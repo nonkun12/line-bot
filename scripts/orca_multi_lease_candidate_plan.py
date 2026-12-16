@@ -33,12 +33,14 @@ def build_three_worker_candidate_plan(
     base_sha: str,
 ) -> dict[str, Any]:
     """Return three exact task-scoped REA candidate plans, or fail closed."""
-    if type(source_run_id) is not int or source_run_id <= 0:
+    if type(source_run_id) is not int or source_run_id <= 0 or source_run_id >= 10**20:
         raise CandidatePlanError("source_run_id_invalid")
     if not isinstance(base_sha, str) or not _SHA40.fullmatch(base_sha):
         raise CandidatePlanError("base_sha_invalid")
     if not isinstance(worker_results, dict) or len(worker_results) != 3:
         raise CandidatePlanError("exactly_three_worker_results_required")
+    if any(not isinstance(key, str) for key in worker_results):
+        raise CandidatePlanError("task_id_invalid")
     if not isinstance(catalog, dict) or not isinstance(catalog.get("tasks"), list):
         raise CandidatePlanError("task_catalog_invalid")
 
@@ -90,6 +92,17 @@ def build_three_worker_candidate_plan(
         )
         if outside:
             raise CandidatePlanError("changed_paths_outside_task_allowlist")
+        # Independently bind the claimed changed-path list to the actual patch headers.
+        patch_paths = []
+        for line in patch.decode("utf-8", errors="strict").splitlines():
+            if not line.startswith("diff --git "):
+                continue
+            match = re.fullmatch(r"diff --git a/(.+) b/(.+)", line)
+            if not match or match.group(1) != match.group(2):
+                raise CandidatePlanError("patch_path_header_invalid")
+            patch_paths.append(match.group(1))
+        if not patch_paths or len(patch_paths) != len(set(patch_paths)) or set(patch_paths) != set(changed_paths):
+            raise CandidatePlanError("patch_changed_paths_mismatch")
 
         plans.append({
             "task_id": task_id,
