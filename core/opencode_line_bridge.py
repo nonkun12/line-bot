@@ -8,7 +8,7 @@ import uuid
 import httpx
 
 logger = logging.getLogger(__name__)
-_COMMAND = re.compile(r"^/(?:opencode|oc)\\s+(fix|status)(?:\\s+(.*))?$", re.IGNORECASE | re.DOTALL)
+_COMMAND = re.compile(r"^/(?:opencode|oc)\s+(fix|status)(?:\s+(.*))?$", re.IGNORECASE | re.DOTALL)
 _ISSUE_NUMBER = re.compile(r"^#?([1-9][0-9]{0,7})$")
 _FILE_LIST = re.compile(r"^--files=([A-Za-z0-9_./,-]+)$")
 _MAX_BODY = 2000
@@ -34,7 +34,7 @@ def parse_opencode_line_command(message: str):
     if not paths or len(paths) > 8 or len(set(paths)) != len(paths):
         return None
     for path in paths:
-        if (path.startswith("/") or ".." in path.split("/") or "\\\\" in path
+        if (path.startswith("/") or ".." in path.split("/") or "\\" in path
                 or not (path == "app.py" or path.startswith(("core/", "scripts/", "tests/")))
                 or not path.endswith(".py")
                 or any(token in path.lower() for token in (
@@ -66,8 +66,8 @@ def handle_opencode_line_command(
     command = parse_opencode_line_command(message)
     if command is None:
         if str(message or "").strip().lower().startswith(("/opencode", "/oc")):
-            return "OpenCodeコマンド形式が不正です。\\n" \\
-                   "修正: /opencode fix #ISSUE --files=tests/example.py 修正内容\\n" \\
+            return "OpenCodeコマンド形式が不正です。\n" \
+                   "修正: /opencode fix #ISSUE --files=tests/example.py 修正内容\n" \
                    "状態: /opencode status"
         return None
 
@@ -119,4 +119,4 @@ def handle_opencode_line_command(
     author = response.json().get("user", {}).get("login")
     if author != repository.split("/", 1)[0]:
         return "コメントは登録されましたが、所有者本人として認証されませんでした。Actionsは起動しません。"
-    return f"修正コマンドをGitHubに登録しました。\\n対象: #{number}\\n受付ID: {request_id}\\n実行状況はGitHub Actionsで追跡します。"
+    return f"修正コマンドをGitHubに登録しました。\n対象: #{number}\n受付ID: {request_id}\n実行状況はGitHub Actionsで追跡します。"
