@@ -47,6 +47,19 @@ def test_reconciles_exactly_three_distinct_task_scoped_rea_results():
     assert result["merge_deploy_authorized"] is False
 
 
+def test_rejects_mixed_source_run_ids_before_waiting():
+    rows = _candidates()
+    rows[2]["candidate_branch"] = "rea-candidate/67890/task-03"
+    called = []
+    with pytest.raises(ThreeWorkerREAError, match="candidate_source_run_mismatch"):
+        reconcile_three_worker_rea(
+            candidates=rows,
+            dispatched_after={row["task_id"]: "2026-12-16T14:00:00Z" for row in rows},
+            waiter=lambda **kwargs: called.append(kwargs),
+        )
+    assert called == []
+
+
 def test_rejects_missing_or_extra_candidate_before_waiting():
     called = []
     with pytest.raises(ThreeWorkerREAError, match="exactly_three_candidates_required"):
