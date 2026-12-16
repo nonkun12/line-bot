@@ -169,3 +169,99 @@ class WorktreeExecutorRouter:
                 raise WorktreeExecutorError("worktree_router_context_already_consumed")
             self._consumed.add(task.task_id)
         return executor.execute(task)
+
+
+class LeaseBoundWorktreeExecutor:
+    """Require a live durable multi-lease binding both before and after execution.
+
+    A postflight lease loss quarantines the produced result by raising instead
+    of returning it. This adapter never completes, fails, or renews a lease.
+    """
+
+    def __init__(
+        self,
+        context: WorktreeExecutionContext,
+        *,
+        lease_id: str,
+        owner: str,
+        store,
+        executor_factory: ExecutorFactory,
+        clock: Callable | None = None,
+    ) -> None:
+        from datetime import datetime, timezone
+
+        if not isinstance(context, WorktreeExecutionContext):
+            raise WorktreeExecutorError("worktree_context_required")
+        if not isinstance(lease_id, str) or len(lease_id) != 64:
+            raise WorktreeExecutorError("lease_id_invalid")
+        if not isinstance(owner, str) or not owner.strip():
+            raise WorktreeExecutorError("lease_owner_required")
+        if not callable(getattr(store, "snapshot", None)):
+            raise WorktreeExecutorError("lease_store_required")
+        if not callable(executor_factory):
+            raise WorktreeExecutorError("executor_factory_required")
+        self._context = context
+        self._lease_id = lease_id
+        self._owner = owner
+        self._store = store
+        self._executor_factory = executor_factory
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
+
+    def _verify_live_lease(self) -> None:
+        from datetime import datetime, timezone
+        from scripts.orca_multi_lease_queue import MultiLeaseError, _parse
+
+        try:
+            state = self._store.snapshot()
+            if state.get("global_hold") or state.get("emergency_stop"):
+                raise WorktreeExecutorError("lease_execution_safety_hold")
+            lease = state.get("leases", {}).get(self._lease_id)
+            if not isinstance(lease, dict):
+                raise WorktreeExecutorError("lease_not_active")
+            context = self._context
+            expected = {
+                "lease_id": self._lease_id,
+                "owner": self._owner,
+                "run_id": context.run_id,
+                "task_id": context.task_id,
+                "base_sha": context.base_sha,
+            }
+            if any(lease.get(key) != value for key, value in expected.items()):
+                raise WorktreeExecutorError("lease_context_binding_mismatch")
+            task = next(
+                (item for item in state.get("tasks", [])
+                 if item.get("task_id") == context.task_id),
+                None,
+            )
+            if (
+                task is None
+                or task.get("status") != "leased"
+                or task.get("active_lease_id") != self._lease_id
+                or task.get("base_sha") != context.base_sha
+            ):
+                raise WorktreeExecutorError("lease_task_binding_mismatch")
+            now = self._clock()
+            if not isinstance(now, datetime) or now.tzinfo is None:
+                raise WorktreeExecutorError("lease_clock_must_be_timezone_aware")
+            if _parse(lease.get("expires_at")) <= now.astimezone(timezone.utc):
+                raise WorktreeExecutorError("lease_expired")
+        except WorktreeExecutorError:
+            raise
+        except Exception as exc:
+            raise WorktreeExecutorError(
+                f"lease_verification_failed:{type(exc).__name__}"
+            ) from None
+
+    def execute(self, task: AgentTask) -> AgentResult:
+        if not isinstance(task, AgentTask) or task.task_id != self._context.task_id:
+            raise WorktreeExecutorError("worktree_task_identity_mismatch")
+        self._verify_live_lease()
+        bound = WorktreeBoundExecutor(self._context, self._executor_factory)
+        result = bound.execute(task)
+        try:
+            self._verify_live_lease()
+        except WorktreeExecutorError as exc:
+            raise WorktreeExecutorError(
+                "lease_lost_after_execution:" + str(exc)
+            ) from None
+        return result
