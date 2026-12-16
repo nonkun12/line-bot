@@ -85,14 +85,15 @@ def run_parallel_worktree_trial(
     actual_head = _git(repo, "rev-parse", "HEAD")
     _git(repo, "cat-file", "-e", expected_base_sha + "^{commit}")
     task_by_id = {task.task_id: task for task in tasks}
-    repo_roots = [repo]
     paths: list[Path] = []
     for item in ordered:
         raw = Path(item.worktree_path)
         if not raw.is_absolute():
             raise ValueError("worktree paths must be absolute")
+        if raw.is_symlink():
+            raise ValueError(f"worktree target must not be a symlink: {raw}")
         path = raw.resolve(strict=False)
-        if path.exists() or path.is_symlink():
+        if path.exists():
             raise ValueError(f"worktree target already exists: {path}")
         if _inside(path, repo) or _inside(repo, path):
             raise ValueError(f"worktree path overlaps repository checkout: {path}")
