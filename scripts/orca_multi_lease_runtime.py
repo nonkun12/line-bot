@@ -187,7 +187,8 @@ def run_parallel(
         if not callable(callback):
             raise MultiLeaseRuntimeError("worker_factory_returned_invalid_worker")
         receipt = callback(task=task, instruction=instruction, allowed_paths=paths)
-        result = receipt_validator(task, receipt)
+        provisional = _provisional_result(task, receipt)
+        result = provisional if provisional is not None else receipt_validator(task, receipt)
         return receipt, result
 
     with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="orca-goal") as pool:
