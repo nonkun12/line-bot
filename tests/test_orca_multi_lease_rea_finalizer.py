@@ -31,7 +31,7 @@ class MemoryStore:
 
 
 def _fixture():
-    now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc)
     tasks = []
     for index in range(1, 4):
         tasks.append({
