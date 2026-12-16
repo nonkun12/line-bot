@@ -403,7 +403,7 @@ def run(args: argparse.Namespace) -> int:
     root = Path(getattr(args, "root", ROOT)).resolve()
     if not root.is_dir():
         raise ValueError("goal_runtime_root_unavailable")
-    queue_path = Path(os.environ.get("AUTONOMOUS_LOOP_TASK_QUEUE", ".github/autonomous-loop-tasks.json"))
+    queue_path = Path(getattr(args, "task_queue", None) or os.environ.get("AUTONOMOUS_LOOP_TASK_QUEUE", ".github/autonomous-loop-tasks.json"))
     state_path, results_path, stop_file = args.state.resolve(), args.results.resolve(), args.stop_file.resolve()
     goal_output = args.goal_state_output.resolve()
     goal_output.unlink(missing_ok=True)
