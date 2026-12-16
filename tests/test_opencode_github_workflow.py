@@ -152,7 +152,7 @@ def test_github_tokens_are_step_scoped_not_exposed_to_install_or_model_steps():
         "Run OpenCode without GitHub credentials",
         "Enforce exact changed-path boundary and run tests",
     ):
-        step = autofix.split(f"      - name: {step_name}", 1)[1].split("\\n      - name:", 1)[0]
+        step = autofix.split(f"      - name: {step_name}", 1)[1].split("      - name:", 1)[0]
         assert "GH_TOKEN:" not in step
         assert "GITHUB_TOKEN:" not in step
     assert "env -i HOME=\"$HOME\" PATH=\"$PATH\"" in autofix
