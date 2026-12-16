@@ -11,6 +11,7 @@ import json
 import os
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -152,6 +153,7 @@ def run_canary() -> dict:
     rows = []
     failures = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(WORKERS)) as pool:
+        submitted_at = time.monotonic()
         futures = {
             pool.submit(_request_worker, worker_id, endpoint, barrier): worker_id
             for worker_id in WORKERS
@@ -164,10 +166,26 @@ def run_canary() -> dict:
             try:
                 rows.append(future.result())
             except Exception as exc:
-                failures.append({"worker_id": worker_id, "reason_code": type(exc).__name__})
+                if isinstance(exc, urllib.error.HTTPError):
+                    reason_code = "HTTP_" + str(exc.code)
+                elif isinstance(exc, TimeoutError):
+                    reason_code = "WorkerTimeout"
+                elif isinstance(exc, RuntimeError) and ":" in str(exc):
+                    reason_code = str(exc).split(":", 1)[0]
+                else:
+                    reason_code = type(exc).__name__
+                failures.append({
+                    "worker_id": worker_id,
+                    "reason_code": reason_code,
+                    "elapsed_ms": round((time.monotonic() - submitted_at) * 1000, 1),
+                })
         for future in pending:
             future.cancel()
-            failures.append({"worker_id": futures[future], "reason_code": "OverallDeadlineExceeded"})
+            failures.append({
+                "worker_id": futures[future],
+                "reason_code": "OverallDeadlineExceeded",
+                "elapsed_ms": round((time.monotonic() - submitted_at) * 1000, 1),
+            })
     rows.sort(key=lambda row: row["worker_id"])
     events = [
         (timestamp, row["worker_id"])
