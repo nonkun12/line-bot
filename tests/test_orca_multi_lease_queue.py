@@ -85,7 +85,7 @@ class MultiLeaseQueueTests(unittest.TestCase):
                            run_id="run-0", base_sha=BASE, evidence_sha256=DIGEST, now=NOW)
 
     def test_retry_exhaustion_and_nonretryable_failure(self):
-        state, leases = claim(new_state(tasks=[task(0, attempts=1, maximum=2)]), n=1)
+        state, leases = claim(new_state(tasks=[task(0, attempts=0, maximum=2)]), n=1)
         retried = fail_lease(state, expected_revision=state["revision"],
                              lease_id=leases[0]["lease_id"], owner="worker-0",
                              run_id="run-0", base_sha=BASE, evidence_sha256=DIGEST,
