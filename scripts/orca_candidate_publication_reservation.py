@@ -13,6 +13,8 @@ import json
 from datetime import datetime, timezone
 from typing import Any
 
+from scripts.orca_multi_lease_queue import validate_state
+
 
 class CandidatePublicationReservationError(ValueError):
     """The complete publication batch cannot be reserved atomically."""
@@ -34,6 +36,10 @@ def reserve_three_worker_candidate_publication(
     """Return one revision-incremented state reserving all three IDs or none."""
     if not isinstance(state, dict) or not isinstance(candidate_plan, dict) or not isinstance(preflight, dict):
         raise CandidatePublicationReservationError("reservation_input_invalid")
+    try:
+        validate_state(state)
+    except Exception:
+        raise CandidatePublicationReservationError("reservation_state_invalid") from None
     if state.get("global_hold") is not False or state.get("emergency_stop") is not False:
         raise CandidatePublicationReservationError("safety_stop_active")
     revision = state.get("revision")
