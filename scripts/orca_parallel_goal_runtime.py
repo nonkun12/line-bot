@@ -1,6 +1,8 @@
 """Provision one disposable Git worktree per concurrently leased Goal Runtime worker."""
 from __future__ import annotations
 
+import base64
+import hashlib
 import os
 import subprocess
 import tempfile
@@ -65,19 +67,44 @@ class _IsolatedGoalRuntimeWorker:
                 )
                 if _git(worktree, "rev-parse", "HEAD") != base_sha:
                     raise IsolatedGoalRuntimeError("worker_head_moved")
-                changed = set(filter(None, _git(worktree, "diff", "--name-only", base_sha).splitlines()))
-                changed.update(filter(None, _git(
+                untracked = set(filter(None, _git(
                     worktree, "ls-files", "--others", "--exclude-standard"
                 ).splitlines()))
+                changed = set(filter(None, _git(worktree, "diff", "--name-only", base_sha).splitlines()))
+                changed.update(untracked)
                 outside = sorted(path for path in changed if not _within_scope(path, allowed_paths))
                 if outside:
                     raise IsolatedGoalRuntimeError("worker_scope_violation:" + outside[0])
                 for changed_path in changed:
                     current = worktree
-                    for part in PurePosixPath(changed_path).parts[:-1]:
+                    for part in PurePosixPath(changed_path).parts:
                         current = current / part
                         if current.is_symlink():
-                            raise IsolatedGoalRuntimeError("worker_symlink_parent_rejected")
+                            raise IsolatedGoalRuntimeError("worker_symlink_path_rejected")
+                # Preserve a bounded binary diff before deleting the disposable
+                # worktree. Intent-to-add makes new files appear in git diff.
+                if untracked:
+                    add = subprocess.run(
+                        ["git", "-C", str(worktree), "add", "-N", "--", *sorted(untracked)],
+                        capture_output=True, check=False, timeout=30,
+                    )
+                    if add.returncode:
+                        raise IsolatedGoalRuntimeError("worker_patch_stage_failed")
+                diff = subprocess.run(
+                    ["git", "-C", str(worktree), "diff", "--binary", "--no-ext-diff",
+                     "--no-color", base_sha, "--"],
+                    capture_output=True, check=False, timeout=30,
+                )
+                if diff.returncode:
+                    raise IsolatedGoalRuntimeError("worker_patch_export_failed")
+                if len(diff.stdout) > 1_000_000:
+                    raise IsolatedGoalRuntimeError("worker_patch_size_limit_exceeded")
+                if not isinstance(receipt, dict):
+                    raise IsolatedGoalRuntimeError("worker_receipt_shape_invalid")
+                patch = diff.stdout
+                receipt["patch_base64"] = base64.b64encode(patch).decode("ascii")
+                receipt["patch_sha256"] = hashlib.sha256(patch).hexdigest()
+                receipt["changed_paths"] = sorted(changed)
                 return receipt
             finally:
                 # Never retain task output as a branch or commit.
