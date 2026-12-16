@@ -181,6 +181,7 @@ class GoalRuntimeWorker:
                 stop_file=self.stop_file,
                 goal_state_output=self.goal_state_output,
                 max_tasks=1,
+                root=self.root,
             )
             if self.runner is None:
                 from scripts.goal_runtime_bridge import run as goal_runtime_run
