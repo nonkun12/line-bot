@@ -113,7 +113,7 @@ def test_three_goal_runtime_workers_use_independent_worktrees_and_task_queues(
         expected_roots[task_id] = str(worktree.resolve())
         worker_dir = tmp_path / ("worker-" + task_id)
         worker_dir.mkdir()
-        allowed = ["tests/" + task_id + ".txt"]
+        allowed = ["tests/test_" + task_id.replace("-", "_") + ".py"]
         instruction = "Run bounded Goal Runtime integration task " + task_id
         catalog = worker_dir / "catalog.json"
         catalog.write_text(json.dumps({"tasks": [{
