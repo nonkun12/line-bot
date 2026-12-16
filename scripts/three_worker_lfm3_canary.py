@@ -41,22 +41,26 @@ def _ollama_url() -> str:
     return raw.rstrip("/") + "/api/chat"
 
 
-def _max_progress_workers_in_window(events: list[tuple[float, str]], window: float) -> int:
-    """Maximum workers each contributing K chunks within any sliding window."""
+def _max_interleaved_progress_cycles(events: list[tuple[float, str]], window: float) -> int:
+    """Maximum per-worker progress rounds in a window after collapsing adjacent chunks.
+
+    A serialized server emits one contiguous run per worker and therefore scores
+    one cycle, even when all three short generations fit inside the window.
+    """
     ordered = sorted(events)
-    left = 0
-    counts: dict[str, int] = {}
     maximum = 0
-    for right, (timestamp, worker_id) in enumerate(ordered):
-        counts[worker_id] = counts.get(worker_id, 0) + 1
-        while timestamp - ordered[left][0] > window:
-            old_worker = ordered[left][1]
-            counts[old_worker] -= 1
-            left += 1
-        progressing = sum(
-            count >= MIN_CHUNKS_PER_WORKER_IN_WINDOW for count in counts.values()
-        )
-        maximum = max(maximum, progressing)
+    for right, (end_time, _worker_id) in enumerate(ordered):
+        left = right
+        while left > 0 and end_time - ordered[left - 1][0] <= window:
+            left -= 1
+        run_counts = {worker: 0 for worker in WORKERS}
+        previous_worker = None
+        for _timestamp, worker_id in ordered[left:right + 1]:
+            if worker_id != previous_worker:
+                run_counts[worker_id] += 1
+                previous_worker = worker_id
+        cycles = min(run_counts.values())
+        maximum = max(maximum, cycles)
     return maximum
 
 
@@ -192,11 +196,11 @@ def run_canary() -> dict:
         for row in rows
         for timestamp in row["chunk_times"]
     ]
-    max_progressing = _max_progress_workers_in_window(events, PROGRESS_WINDOW_SECONDS)
+    max_interleaved_cycles = _max_interleaved_progress_cycles(events, PROGRESS_WINDOW_SECONDS)
     passed = (
         len(rows) == len(WORKERS)
         and not failures
-        and max_progressing == len(WORKERS)
+        and max_interleaved_cycles >= MIN_CHUNKS_PER_WORKER_IN_WINDOW
     )
     return {
         "status": "PASS" if passed else "FAIL",
@@ -204,7 +208,7 @@ def run_canary() -> dict:
         "model": MODEL,
         "worker_count": len(WORKERS),
         "passed_workers": len(rows),
-        "max_workers_progressing_in_window": max_progressing,
+        "max_interleaved_progress_cycles": max_interleaved_cycles,
         "progress_window_seconds": PROGRESS_WINDOW_SECONDS,
         "minimum_chunks_per_worker_in_window": MIN_CHUNKS_PER_WORKER_IN_WINDOW,
         "workers": [
