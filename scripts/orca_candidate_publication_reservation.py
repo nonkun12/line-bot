@@ -117,6 +117,10 @@ def reserve_three_worker_candidate_publication(
     tasks_by_id = {task.get("task_id"): task for task in tasks if isinstance(task, dict)}
     if len(tasks_by_id) != len(tasks):
         raise CandidatePublicationReservationError("task_state_invalid")
+    current = now or datetime.now(timezone.utc)
+    if not isinstance(current, datetime) or current.tzinfo is None:
+        raise CandidatePublicationReservationError("reservation_clock_timezone_required")
+    current = current.astimezone(timezone.utc)
     for task_id, candidate in candidate_by_task.items():
         lease_id = candidate.get("lease_id")
         task = tasks_by_id.get(task_id)
@@ -126,6 +130,7 @@ def reserve_three_worker_candidate_publication(
             or task.get("active_lease_id") != lease_id
             or not isinstance(lease, dict) or lease.get("task_id") != task_id
             or lease.get("base_sha") != candidate.get("base_sha")
+            or datetime.fromisoformat(lease["expires_at"].replace("Z", "+00:00")).astimezone(timezone.utc) <= current
         ):
             raise CandidatePublicationReservationError("candidate_lease_not_active")
 
@@ -142,9 +147,6 @@ def reserve_three_worker_candidate_publication(
             raise CandidatePublicationReservationError("batch_already_reserved")
         raise CandidatePublicationReservationError("reservation_digest_collision")
 
-    current = now or datetime.now(timezone.utc)
-    if not isinstance(current, datetime) or current.tzinfo is None:
-        raise CandidatePublicationReservationError("reservation_clock_timezone_required")
     result = copy.deepcopy(state)
     result["consumed_candidate_publication_approval_ids"] = sorted(consumed + approval_ids)
     result["candidate_publication_reservations"] = copy.deepcopy(reservations)
@@ -215,7 +217,7 @@ def reserve_three_worker_candidate_publication_durably(
             state, candidate_plan=candidate_plan, preflight=preflight,
         )
         try:
-            store.commit(expected_ref_sha=ref_sha, new_state=updated)
+            committed_ref = store.commit(expected_ref_sha=ref_sha, new_state=updated)
         except Exception as exc:
             # Only a proven ref conflict may be retried. For any ambiguous write,
             # read back once and accept only an exact complete reservation.
@@ -257,6 +259,7 @@ def reserve_three_worker_candidate_publication_durably(
             or record.get("approval_ids") != approval_ids
             or not set(approval_ids).issubset(set(consumed))
             or confirmed.get("revision") != updated["revision"]
+            or confirmed_ref != committed_ref
         ):
             raise CandidatePublicationReservationError("reservation_readback_mismatch")
         return {
