@@ -131,3 +131,40 @@ def test_rejects_verified_identity_tampering():
     preflight["candidates"][1]["patch_sha256"] = "d" * 64
     with pytest.raises(CandidatePublicationReservationError, match="verified_candidate_binding_mismatch"):
         reserve_three_worker_candidate_publication(state, candidate_plan=plan, preflight=preflight)
+
+
+def test_durable_reservation_confirms_cas_write_and_is_idempotent():
+    from scripts.orca_candidate_publication_reservation import (
+        reserve_three_worker_candidate_publication_durably,
+    )
+
+    class Store:
+        def __init__(self, state):
+            self.state = state
+            self.ref = "a" * 40
+            self.commits = 0
+        def load(self):
+            import copy
+            return self.ref, copy.deepcopy(self.state)
+        def commit(self, *, expected_ref_sha, new_state):
+            assert expected_ref_sha == self.ref
+            self.state = new_state
+            self.ref = chr(ord("a") + self.commits + 1) * 40
+            self.commits += 1
+            return self.ref
+
+    state, plan, preflight = fixture()
+    store = Store(state)
+    first = reserve_three_worker_candidate_publication_durably(
+        store, candidate_plan=plan, preflight=preflight,
+    )
+    assert first["status"] == "THREE_WORKER_APPROVALS_RESERVED"
+    assert first["idempotent"] is False
+    assert store.commits == 1
+    second = reserve_three_worker_candidate_publication_durably(
+        store, candidate_plan=plan, preflight=preflight,
+    )
+    assert second["status"] == "THREE_WORKER_APPROVALS_RESERVED"
+    assert second["idempotent"] is True
+    assert store.commits == 1
+    assert first["candidate_publication_authorized"] is False
