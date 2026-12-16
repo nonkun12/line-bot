@@ -148,7 +148,7 @@ def main() -> int:
         ))
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_text(
-            json.dumps(result, ensure_ascii=False, sort_keys=True) + "\\n",
+            json.dumps(result, ensure_ascii=False, sort_keys=True) + "\n",
             encoding="utf-8",
         )
         safe_workers = {}
