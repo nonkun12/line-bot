@@ -141,3 +141,77 @@ def test_context_mismatch_is_rejected(tmp_path):
         _adapter(store, lease, wrong, factory).execute(
             AgentTask("task-1", AgentRole.IMPLEMENTER, "bounded")
         )
+
+
+def test_runtime_allows_three_parallel_tasks_only_through_lease_router(tmp_path):
+    from threading import Barrier, Lock
+    from core.agent_runtime import MultiAgentRuntime
+    from core.multi_agent import AgentRole, AgentTask
+    from core.worktree_executor import LeaseBoundWorktreeRouter
+
+    barrier = Barrier(3)
+    lock = Lock()
+    entered = []
+    bindings = []
+    tasks = []
+    for index in range(3):
+        root = tmp_path / f"worker-{index}"
+        root.mkdir()
+        store, lease, context, _, worker = _fixture(root)
+        class ConcurrentWriter:
+            def __init__(self, worktree):
+                self.worktree = worktree
+            def execute(self, task):
+                with lock:
+                    entered.append(task.task_id)
+                barrier.wait(timeout=5)
+                (self.worktree / "core" / f"{task.task_id}.py").write_text("OK = True\\n")
+                return AgentResult(task.task_id, True, "done")
+        bindings.append(LeaseBoundWorktreeExecutor(
+            context, lease_id=lease["lease_id"], owner=lease["owner"],
+            store=store, executor_factory=lambda _ctx, w=worker: ConcurrentWriter(w),
+            clock=lambda: NOW,
+        ))
+        tasks.append(AgentTask(
+            f"task-{index}", AgentRole.IMPLEMENTER, "bounded",
+            resources=frozenset({f"core/{index}.py"}),
+        ))
+
+    router = LeaseBoundWorktreeRouter(tuple(bindings))
+    runtime = MultiAgentRuntime({}, max_workers=3, worktree_router=router)
+    report = runtime.run(tasks)
+    assert report.success
+    assert len(report.completed) == 3
+    assert set(entered) == {task.task_id for task in tasks}
+
+
+def test_runtime_parallelism_rejects_unleased_or_incomplete_routing():
+    from core.agent_runtime import MultiAgentRuntime
+    from core.worktree_executor import LeaseBoundWorktreeRouter
+
+    with pytest.raises(ValueError, match="lease-bound"):
+        MultiAgentRuntime({}, max_workers=2)
+    with pytest.raises(WorktreeExecutorError, match="requires live lease"):
+        LeaseBoundWorktreeRouter((object(),))
+
+
+def test_runtime_router_must_cover_exact_task_set(tmp_path):
+    from core.agent_runtime import MultiAgentRuntime
+    from core.multi_agent import AgentRole, AgentTask
+    from core.worktree_executor import LeaseBoundWorktreeRouter
+
+    store, lease, context, factory, _ = _fixture(tmp_path)
+    router = LeaseBoundWorktreeRouter((
+        LeaseBoundWorktreeExecutor(
+            context, lease_id=lease["lease_id"], owner=lease["owner"],
+            store=store, executor_factory=factory, clock=lambda: NOW,
+        ),
+    ))
+    runtime = MultiAgentRuntime({}, max_workers=2, worktree_router=router)
+    report = runtime.run([
+        AgentTask("task-1", AgentRole.IMPLEMENTER, "bounded"),
+        AgentTask("unassigned", AgentRole.IMPLEMENTER, "must not fall back"),
+    ])
+    assert not report.success
+    assert report.completed == ()
+    assert "exactly cover" in (report.error or "")

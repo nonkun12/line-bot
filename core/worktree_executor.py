@@ -252,6 +252,10 @@ class LeaseBoundWorktreeExecutor:
                 f"lease_verification_failed:{type(exc).__name__}"
             ) from None
 
+    @property
+    def context(self) -> WorktreeExecutionContext:
+        return self._context
+
     def execute(self, task: AgentTask) -> AgentResult:
         if not isinstance(task, AgentTask) or task.task_id != self._context.task_id:
             raise WorktreeExecutorError("worktree_task_identity_mismatch")
@@ -265,3 +269,45 @@ class LeaseBoundWorktreeExecutor:
                 "lease_lost_after_execution:" + str(exc)
             ) from None
         return result
+
+
+class LeaseBoundWorktreeRouter:
+    """One-shot router that accepts only durable-lease-bound worktree executors."""
+
+    def __init__(self, executors: tuple[LeaseBoundWorktreeExecutor, ...]) -> None:
+        import threading
+
+        if not isinstance(executors, tuple) or not executors:
+            raise WorktreeExecutorError("lease_worktree_router_requires_executor_tuple")
+        by_task: dict[str, LeaseBoundWorktreeExecutor] = {}
+        paths: set[str] = set()
+        for executor in executors:
+            if not isinstance(executor, LeaseBoundWorktreeExecutor):
+                raise WorktreeExecutorError("lease_worktree_router_requires_live_lease_executor")
+            context = executor.context
+            if context.task_id in by_task:
+                raise WorktreeExecutorError("lease_worktree_router_duplicate_task")
+            path = str(Path(context.worktree_path).resolve())
+            if path in paths:
+                raise WorktreeExecutorError("lease_worktree_router_duplicate_worktree")
+            by_task[context.task_id] = executor
+            paths.add(path)
+        self._by_task = by_task
+        self._consumed: set[str] = set()
+        self._lock = threading.Lock()
+
+    @property
+    def task_ids(self) -> frozenset[str]:
+        return frozenset(self._by_task)
+
+    def execute(self, task: AgentTask) -> AgentResult:
+        if not isinstance(task, AgentTask):
+            raise WorktreeExecutorError("lease_worktree_router_task_required")
+        with self._lock:
+            executor = self._by_task.get(task.task_id)
+            if executor is None:
+                raise WorktreeExecutorError("lease_worktree_router_unknown_task")
+            if task.task_id in self._consumed:
+                raise WorktreeExecutorError("lease_worktree_router_context_already_consumed")
+            self._consumed.add(task.task_id)
+        return executor.execute(task)
