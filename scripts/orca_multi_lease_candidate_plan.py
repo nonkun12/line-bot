@@ -22,7 +22,12 @@ class CandidatePlanError(ValueError):
 def _safe_scope(path: Any) -> bool:
     if not isinstance(path, str) or not path or path.startswith("/") or "\\" in path:
         return False
-    return all(part not in {"", ".", ".."} for part in path.split("/"))
+    # Catalog directory scopes conventionally end in "/"; normalize that
+    # one trailing separator while rejecting empty/interior/dot segments.
+    normalized = path[:-1] if path.endswith("/") else path
+    return bool(normalized) and all(
+        part not in {"", ".", ".."} for part in normalized.split("/")
+    )
 
 
 def build_three_worker_candidate_plan(
@@ -88,7 +93,10 @@ def build_three_worker_candidate_plan(
             raise CandidatePlanError("changed_paths_invalid")
         outside = sorted(
             path for path in changed_paths
-            if not any(path == scope or path.startswith(scope.rstrip("/") + "/") for scope in allowed)
+            if not any(
+                path == scope.rstrip("/") or path.startswith(scope.rstrip("/") + "/")
+                for scope in allowed
+            )
         )
         if outside:
             raise CandidatePlanError("changed_paths_outside_task_allowlist")
@@ -119,7 +127,7 @@ def build_three_worker_candidate_plan(
         })
 
     return {
-        "status": "THREE_WORKER_CANDIDATES_READY_FOR_ISOLATED_PUBLICATION",
+        "status": "THREE_WORKER_CANDIDATES_PENDING_SIGNED_PUBLICATION_AUTHORIZATION",
         "source_run_id": source_run_id,
         "base_sha": base_sha,
         "candidates": plans,
