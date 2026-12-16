@@ -130,3 +130,73 @@ def test_worktree_executor_rejects_invalid_factory_result(tmp_path):
     executor = WorktreeBoundExecutor(_context(worktree, base), lambda ctx: object())
     with pytest.raises(WorktreeExecutorError, match="executor_invalid"):
         executor.execute(_task())
+
+
+
+def test_router_dispatches_each_task_to_its_own_worktree_once(tmp_path):
+    from core.worktree_executor import WorktreeExecutorRouter
+
+    _, worktree_a, base = _worktree(tmp_path / "a")
+    _, worktree_b, _ = _worktree(tmp_path / "b")
+    seen = []
+    context_a = _context(worktree_a, base, task_id="a")
+    context_b = _context(worktree_b, base, task_id="b")
+
+    def factory(context):
+        seen.append(context.task_id)
+        return WritingExecutor(context, f"core/{context.task_id}.py")
+
+    router = WorktreeExecutorRouter((
+        WorktreeBoundExecutor(context_a, factory),
+        WorktreeBoundExecutor(context_b, factory),
+    ))
+    assert router.task_ids == frozenset({"a", "b"})
+    assert router.execute(_task("a")).success
+    assert router.execute(_task("b")).success
+    assert seen == ["a", "b"]
+    assert (worktree_a / "core/a.py").is_file()
+    assert (worktree_b / "core/b.py").is_file()
+
+
+def test_router_rejects_duplicate_task_or_worktree_bindings(tmp_path):
+    from core.worktree_executor import WorktreeExecutorRouter
+
+    _, worktree, base = _worktree(tmp_path)
+    context = _context(worktree, base, task_id="a")
+    executor = WorktreeBoundExecutor(context, lambda ctx: WritingExecutor(ctx))
+    with pytest.raises(WorktreeExecutorError, match="duplicate_task"):
+        WorktreeExecutorRouter((executor, executor))
+
+    other_context = _context(worktree, base, task_id="b")
+    other = WorktreeBoundExecutor(other_context, lambda ctx: WritingExecutor(ctx))
+    with pytest.raises(WorktreeExecutorError, match="duplicate_worktree"):
+        WorktreeExecutorRouter((executor, other))
+
+
+def test_router_consumes_context_even_when_worker_fails(tmp_path):
+    from core.worktree_executor import WorktreeExecutorRouter
+
+    _, worktree, base = _worktree(tmp_path)
+
+    class FailingExecutor:
+        def execute(self, task):
+            raise RuntimeError("worker failed")
+
+    router = WorktreeExecutorRouter((
+        WorktreeBoundExecutor(_context(worktree, base), lambda ctx: FailingExecutor()),
+    ))
+    with pytest.raises(RuntimeError, match="worker failed"):
+        router.execute(_task())
+    with pytest.raises(WorktreeExecutorError, match="already_consumed"):
+        router.execute(_task())
+
+
+def test_router_rejects_unknown_task_without_fallback(tmp_path):
+    from core.worktree_executor import WorktreeExecutorRouter
+
+    _, worktree, base = _worktree(tmp_path)
+    router = WorktreeExecutorRouter((
+        WorktreeBoundExecutor(_context(worktree, base), lambda ctx: WritingExecutor(ctx)),
+    ))
+    with pytest.raises(WorktreeExecutorError, match="unknown_task"):
+        router.execute(_task("unassigned"))

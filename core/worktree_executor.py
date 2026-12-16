@@ -121,3 +121,51 @@ class WorktreeBoundExecutor:
         if outside:
             raise WorktreeExecutorError("worktree_scope_violation:" + outside[0])
         return result
+
+
+class WorktreeExecutorRouter:
+    """One-shot task router for a prevalidated set of isolated worktrees.
+
+    Each task ID is bound to exactly one WorktreeBoundExecutor. A binding is
+    consumed before execution (including failed execution), so retries require
+    a newly provisioned context and executor. This is an in-memory routing
+    boundary, not a durable lease or a substitute for queue-level CAS.
+    """
+
+    def __init__(self, executors: tuple[WorktreeBoundExecutor, ...]) -> None:
+        import threading
+
+        if not isinstance(executors, tuple) or not executors:
+            raise WorktreeExecutorError("worktree_router_requires_executor_tuple")
+        by_task: dict[str, WorktreeBoundExecutor] = {}
+        worktree_paths: set[str] = set()
+        for executor in executors:
+            if not isinstance(executor, WorktreeBoundExecutor):
+                raise WorktreeExecutorError("worktree_router_invalid_executor")
+            context = executor.context
+            if context.task_id in by_task:
+                raise WorktreeExecutorError("worktree_router_duplicate_task")
+            path = context.worktree_path.rstrip("/")
+            if path in worktree_paths:
+                raise WorktreeExecutorError("worktree_router_duplicate_worktree")
+            by_task[context.task_id] = executor
+            worktree_paths.add(path)
+        self._by_task = by_task
+        self._consumed: set[str] = set()
+        self._lock = threading.Lock()
+
+    @property
+    def task_ids(self) -> frozenset[str]:
+        return frozenset(self._by_task)
+
+    def execute(self, task: AgentTask) -> AgentResult:
+        if not isinstance(task, AgentTask):
+            raise WorktreeExecutorError("worktree_router_task_required")
+        with self._lock:
+            executor = self._by_task.get(task.task_id)
+            if executor is None:
+                raise WorktreeExecutorError("worktree_router_unknown_task")
+            if task.task_id in self._consumed:
+                raise WorktreeExecutorError("worktree_router_context_already_consumed")
+            self._consumed.add(task.task_id)
+        return executor.execute(task)
