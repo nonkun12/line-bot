@@ -93,3 +93,23 @@ def test_failed_worker_blocks_instead_of_publishing_partial_batch():
         build_three_worker_candidate_plan(
             worker_results=workers, catalog=catalog, source_run_id=12345, base_sha=BASE,
         )
+
+
+
+def test_patch_headers_must_match_changed_path_receipt():
+    workers, catalog = fixture()
+    patch = b"diff --git a/tests/not_the_receipt.py b/tests/not_the_receipt.py\n"
+    workers["task-alpha"]["patch_base64"] = base64.b64encode(patch).decode()
+    workers["task-alpha"]["patch_sha256"] = hashlib.sha256(patch).hexdigest()
+    with pytest.raises(CandidatePlanError, match="patch_changed_paths_mismatch"):
+        build_three_worker_candidate_plan(
+            worker_results=workers, catalog=catalog, source_run_id=12345, base_sha=BASE,
+        )
+
+
+def test_source_run_id_must_fit_supported_branch_identity():
+    workers, catalog = fixture()
+    with pytest.raises(CandidatePlanError, match="source_run_id_invalid"):
+        build_three_worker_candidate_plan(
+            worker_results=workers, catalog=catalog, source_run_id=10**20, base_sha=BASE,
+        )
