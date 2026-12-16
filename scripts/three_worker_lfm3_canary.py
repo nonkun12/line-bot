@@ -1,4 +1,8 @@
-"""Run three concurrent, tool-free LFM3 streaming generations against loopback Ollama."""
+"""Measure interleaved LFM3 response-stream progress against loopback Ollama.
+
+A PASS proves interleaved HTTP stream progress only; it does not prove Ollama's
+internal model kernels execute in parallel.
+"""
 from __future__ import annotations
 
 import concurrent.futures
@@ -13,6 +17,13 @@ import urllib.request
 MODEL = "lfm3:1.7b-qad-q4_0"
 WORKERS = ("worker-a", "worker-b", "worker-c")
 REQUEST_TIMEOUT_SECONDS = 300
+PROGRESS_WINDOW_SECONDS = 1.5
+MIN_CHUNKS_PER_WORKER_IN_WINDOW = 3
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def _ollama_url() -> str:
@@ -29,6 +40,25 @@ def _ollama_url() -> str:
     return raw.rstrip("/") + "/api/chat"
 
 
+def _max_progress_workers_in_window(events: list[tuple[float, str]], window: float) -> int:
+    """Maximum workers each contributing K chunks within any sliding window."""
+    ordered = sorted(events)
+    left = 0
+    counts: dict[str, int] = {}
+    maximum = 0
+    for right, (timestamp, worker_id) in enumerate(ordered):
+        counts[worker_id] = counts.get(worker_id, 0) + 1
+        while timestamp - ordered[left][0] > window:
+            old_worker = ordered[left][1]
+            counts[old_worker] -= 1
+            left += 1
+        progressing = sum(
+            count >= MIN_CHUNKS_PER_WORKER_IN_WINDOW for count in counts.values()
+        )
+        maximum = max(maximum, progressing)
+    return maximum
+
+
 def _request_worker(worker_id: str, endpoint: str, start_barrier: threading.Barrier) -> dict:
     marker = "LFM3_" + worker_id.upper().replace("-", "_") + "_OK"
     payload = {
@@ -37,30 +67,44 @@ def _request_worker(worker_id: str, endpoint: str, start_barrier: threading.Barr
         "messages": [
             {
                 "role": "system",
-                "content": "You are an inference canary. Do not use tools. Reply with the exact marker requested.",
+                "content": "You are an inference canary. Do not use tools. Do not explain.",
             },
             {
                 "role": "user",
-                "content": "Reply with exactly this marker and nothing else: " + marker,
+                "content": (
+                    "Output the exact marker " + marker +
+                    " followed by at least 64 repetitions of the word ORBIT, "
+                    "space-separated. Do not stop early."
+                ),
             },
         ],
-        "options": {"temperature": 0, "num_predict": 48},
+        "think": False,
+        "options": {"temperature": 0, "num_predict": 160},
         "keep_alive": "5m",
     }
     start_barrier.wait(timeout=15)
     request_started = time.monotonic()
+    deadline = request_started + REQUEST_TIMEOUT_SECONDS
     request = urllib.request.Request(
         endpoint,
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    content_parts = []
-    first_token_started = None
+    content_parts: list[str] = []
+    chunk_times: list[float] = []
     generation_finished = None
     metrics = {}
-    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        _NoRedirect(),
+    )
+    with opener.open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
         while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("worker_deadline_exceeded:" + worker_id)
+            response.fp.raw._sock.settimeout(remaining)
             line = response.readline(1_000_000)
             if not line:
                 break
@@ -71,46 +115,35 @@ def _request_worker(worker_id: str, endpoint: str, start_barrier: threading.Barr
                 raise RuntimeError("ollama_stream_error:" + worker_id)
             piece = decoded.get("message", {}).get("content", "")
             if piece:
-                if first_token_started is None:
-                    first_token_started = time.monotonic()
                 content_parts.append(piece)
+                chunk_times.append(time.monotonic())
             if decoded.get("done") is True:
                 generation_finished = time.monotonic()
                 metrics = {
                     key: decoded[key]
-                    for key in ("total_duration", "load_duration", "prompt_eval_count", "eval_count")
+                    for key in ("total_duration", "load_duration", "prompt_eval_count", "eval_count", "done_reason")
                     if key in decoded
                 }
                 break
     request_finished = time.monotonic()
     content = "".join(content_parts)
-    if first_token_started is None or generation_finished is None:
+    if generation_finished is None:
         raise RuntimeError("ollama_stream_incomplete:" + worker_id)
-    if marker not in content:
+    if marker not in content.split():
         raise RuntimeError("worker_marker_missing:" + worker_id)
+    if len(chunk_times) < MIN_CHUNKS_PER_WORKER_IN_WINDOW:
+        raise RuntimeError("insufficient_stream_chunks:" + worker_id)
     return {
         "worker_id": worker_id,
         "status": "PASS",
         "marker_verified": True,
         "request_duration_ms": round((request_finished - request_started) * 1000, 1),
-        "generation_started": first_token_started,
-        "generation_finished": generation_finished,
-        "generation_duration_ms": round((generation_finished - first_token_started) * 1000, 1),
+        "generation_duration_ms": round((generation_finished - chunk_times[0]) * 1000, 1),
+        "chunk_times": chunk_times,
+        "chunk_count": len(chunk_times),
         "response_sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(),
         "ollama_metrics": metrics,
     }
-
-
-def _maximum_stream_overlap(rows: list[dict]) -> int:
-    events = []
-    for row in rows:
-        events.append((row["generation_started"], 1))
-        events.append((row["generation_finished"], -1))
-    active = maximum = 0
-    for _, delta in sorted(events, key=lambda item: (item[0], item[1])):
-        active += delta
-        maximum = max(maximum, active)
-    return maximum
 
 
 def run_canary() -> dict:
@@ -123,29 +156,48 @@ def run_canary() -> dict:
             pool.submit(_request_worker, worker_id, endpoint, barrier): worker_id
             for worker_id in WORKERS
         }
-        for future, worker_id in futures.items():
+        done, pending = concurrent.futures.wait(
+            futures, timeout=REQUEST_TIMEOUT_SECONDS + 20
+        )
+        for future in done:
+            worker_id = futures[future]
             try:
-                rows.append(future.result(timeout=REQUEST_TIMEOUT_SECONDS + 20))
+                rows.append(future.result())
             except Exception as exc:
                 failures.append({"worker_id": worker_id, "reason_code": type(exc).__name__})
+        for future in pending:
+            future.cancel()
+            failures.append({"worker_id": futures[future], "reason_code": "OverallDeadlineExceeded"})
     rows.sort(key=lambda row: row["worker_id"])
-    maximum = _maximum_stream_overlap(rows)
-    passed = len(rows) == len(WORKERS) and not failures and maximum == len(WORKERS)
+    events = [
+        (timestamp, row["worker_id"])
+        for row in rows
+        for timestamp in row["chunk_times"]
+    ]
+    max_progressing = _max_progress_workers_in_window(events, PROGRESS_WINDOW_SECONDS)
+    passed = (
+        len(rows) == len(WORKERS)
+        and not failures
+        and max_progressing == len(WORKERS)
+    )
     return {
         "status": "PASS" if passed else "FAIL",
+        "evidence_level": "L2_interleaved_http_stream_progress",
         "model": MODEL,
         "worker_count": len(WORKERS),
         "passed_workers": len(rows),
-        "max_concurrent_streams": maximum,
+        "max_workers_progressing_in_window": max_progressing,
+        "progress_window_seconds": PROGRESS_WINDOW_SECONDS,
+        "minimum_chunks_per_worker_in_window": MIN_CHUNKS_PER_WORKER_IN_WINDOW,
         "workers": [
-            {key: value for key, value in row.items()
-             if key not in {"generation_started", "generation_finished"}}
+            {key: value for key, value in row.items() if key != "chunk_times"}
             for row in rows
         ],
         "failures": failures,
         "execution_authorized": False,
         "patch_authorized": False,
         "merge_deploy_authorized": False,
+        "internal_model_parallelism_proven": False,
     }
 
 
