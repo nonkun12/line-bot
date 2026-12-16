@@ -63,6 +63,12 @@ def test_opencode_rejects_fork_draft_and_non_main_pull_requests():
     assert "OPENCODE_BLOCKED=non_main_base" in source
 
 
+def test_autofix_requires_explicit_repository_opt_in():
+    source = WORKFLOW.read_text(encoding="utf-8")
+    autofix = source.split("  autofix:", 1)[1]
+    assert "vars.OPENCODE_AUTOFIX_ENABLED == 'true'" in autofix
+
+
 def test_autofix_still_never_merges_or_deploys():
     source = WORKFLOW.read_text(encoding="utf-8")
     autofix = source.split("  autofix:", 1)[1]
