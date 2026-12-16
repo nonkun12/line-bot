@@ -159,3 +159,119 @@ def reserve_three_worker_candidate_publication(
     result["revision"] = revision + 1
     # Reservation itself grants no publication, execution, patch, merge or deploy authority.
     return result
+
+
+def reserve_three_worker_candidate_publication_durably(
+    store: Any,
+    *,
+    candidate_plan: dict[str, Any],
+    preflight: dict[str, Any],
+    max_cas_attempts: int = 3,
+) -> dict[str, Any]:
+    """CAS-persist the complete reservation, then reload to confirm it.
+
+    The store must expose load() -> (ref_sha, state) and commit(...). No branch
+    publication is performed. A failed/ambiguous write is never treated as
+    authorization unless a fresh read confirms the complete reservation.
+    """
+    if type(max_cas_attempts) is not int or not 1 <= max_cas_attempts <= 5:
+        raise CandidatePublicationReservationError("cas_attempt_limit_invalid")
+    approval_ids = preflight.get("approval_ids_to_reserve") if isinstance(preflight, dict) else None
+    candidates = candidate_plan.get("candidates") if isinstance(candidate_plan, dict) else None
+    source_run_id = candidate_plan.get("source_run_id") if isinstance(candidate_plan, dict) else None
+    if not isinstance(approval_ids, list) or not isinstance(candidates, list):
+        raise CandidatePublicationReservationError("reservation_input_invalid")
+    batch_digest = _canonical_digest({
+        "source_run_id": source_run_id,
+        "candidates": sorted(candidates, key=lambda row: row["task_id"]),
+        "approval_ids": approval_ids,
+    })
+
+    last_conflict = False
+    for _ in range(max_cas_attempts):
+        ref_sha, state = store.load()
+        existing = state.get("candidate_publication_reservations", {}).get(batch_digest)
+        if existing is not None:
+            consumed = state.get("consumed_candidate_publication_approval_ids", [])
+            if (
+                existing.get("status") == "reserved"
+                and existing.get("approval_ids") == approval_ids
+                and set(approval_ids).issubset(set(consumed))
+            ):
+                return {
+                    "status": "THREE_WORKER_APPROVALS_RESERVED",
+                    "batch_digest": batch_digest,
+                    "approval_ids": approval_ids,
+                    "revision": state["revision"],
+                    "ref_sha": ref_sha,
+                    "idempotent": True,
+                    "candidate_publication_authorized": False,
+                    "execution_authorized": False,
+                    "patch_authorized": False,
+                    "merge_deploy_authorized": False,
+                }
+            raise CandidatePublicationReservationError("reservation_record_inconsistent")
+        updated = reserve_three_worker_candidate_publication(
+            state, candidate_plan=candidate_plan, preflight=preflight,
+        )
+        try:
+            store.commit(expected_ref_sha=ref_sha, new_state=updated)
+        except Exception as exc:
+            # Only a proven ref conflict may be retried. For any ambiguous write,
+            # read back once and accept only an exact complete reservation.
+            if type(exc).__name__ == "MultiLeaseStateConflict":
+                last_conflict = True
+                continue
+            try:
+                confirmed_ref, confirmed = store.load()
+                record = confirmed.get("candidate_publication_reservations", {}).get(batch_digest)
+                consumed = confirmed.get("consumed_candidate_publication_approval_ids", [])
+                if not (
+                    isinstance(record, dict) and record.get("status") == "reserved"
+                    and record.get("approval_ids") == approval_ids
+                    and set(approval_ids).issubset(set(consumed))
+                ):
+                    raise CandidatePublicationReservationError("reservation_write_unconfirmed") from None
+                return {
+                    "status": "THREE_WORKER_APPROVALS_RESERVED",
+                    "batch_digest": batch_digest,
+                    "approval_ids": approval_ids,
+                    "revision": confirmed["revision"],
+                    "ref_sha": confirmed_ref,
+                    "idempotent": True,
+                    "candidate_publication_authorized": False,
+                    "execution_authorized": False,
+                    "patch_authorized": False,
+                    "merge_deploy_authorized": False,
+                }
+            except CandidatePublicationReservationError:
+                raise
+            except Exception:
+                raise CandidatePublicationReservationError("reservation_write_unconfirmed") from None
+
+        confirmed_ref, confirmed = store.load()
+        record = confirmed.get("candidate_publication_reservations", {}).get(batch_digest)
+        consumed = confirmed.get("consumed_candidate_publication_approval_ids", [])
+        if (
+            not isinstance(record, dict) or record.get("status") != "reserved"
+            or record.get("approval_ids") != approval_ids
+            or not set(approval_ids).issubset(set(consumed))
+            or confirmed.get("revision") != updated["revision"]
+        ):
+            raise CandidatePublicationReservationError("reservation_readback_mismatch")
+        return {
+            "status": "THREE_WORKER_APPROVALS_RESERVED",
+            "batch_digest": batch_digest,
+            "approval_ids": approval_ids,
+            "revision": confirmed["revision"],
+            "ref_sha": confirmed_ref,
+            "idempotent": False,
+            "candidate_publication_authorized": False,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "merge_deploy_authorized": False,
+        }
+
+    if last_conflict:
+        raise CandidatePublicationReservationError("reservation_cas_conflict_exhausted")
+    raise CandidatePublicationReservationError("reservation_not_committed")
