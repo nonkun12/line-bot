@@ -13,7 +13,7 @@ from core.opencode_local_model_client import (
 
 def _configured_root(tmp_path):
     core_dir = tmp_path / "core"
-    core_dir.mkdir()
+    core_dir.mkdir(parents=True)
     config = {
         "default_agent": "loop-developer",
         "providers": {
