@@ -160,3 +160,87 @@ def test_provisional_rea_receipts_keep_lease_active_and_preserve_patch():
     assert all(task["status"] == "leased" for task in store.state["tasks"])
     assert len(store.state["leases"]) == 3
     assert store.state["results"] == []
+
+
+def _signed_approval(task, private_key, *, now):
+    import base64
+    from datetime import timedelta
+    from cryptography.hazmat.primitives import serialization
+    from scripts.orca_approval_verifier import canonical_payload
+
+    approval = {
+        "schema_version": 1,
+        "approval_id": "approval-" + task["task_id"],
+        "task_id": task["task_id"],
+        "base_sha": task["base_sha"],
+        "allowed_paths": task["allowed_paths"],
+        "instruction_sha256": task["instruction_sha256"],
+        "issued_at": now.isoformat().replace("+00:00", "Z"),
+        "expires_at": (now + timedelta(minutes=30)).isoformat().replace("+00:00", "Z"),
+        "key_id": "ephemeral-test-key",
+        "signature": "",
+    }
+    approval["signature"] = base64.b64encode(
+        private_key.sign(canonical_payload(approval))
+    ).decode("ascii")
+    return approval
+
+
+@pytest.mark.parametrize("tamper_signature", [False, True])
+def test_three_worker_claims_use_real_ed25519_signatures_before_any_worker_starts(tamper_signature):
+    import base64
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from scripts.orca_approval_verifier import build_ed25519_verifier
+
+    now = datetime(2026, 12, 16, tzinfo=timezone.utc)
+    private_key = Ed25519PrivateKey.generate()
+    public_key = base64.b64encode(
+        private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+    ).decode("ascii")
+    store = MemoryStore()
+    for task in store.state["tasks"]:
+        task["approval"] = _signed_approval(task, private_key, now=now)
+    if tamper_signature:
+        store.state["tasks"][1]["approval"]["signature"] = base64.b64encode(b"\\x00" * 64).decode("ascii")
+
+    barrier = Barrier(3)
+    started = []
+    def factory(task, lease, instruction, paths):
+        started.append(task["task_id"])
+        return Worker(task, barrier)
+
+    verifier = build_ed25519_verifier(
+        {"ephemeral-test-key": public_key},
+        clock=lambda: now,
+    )
+    if tamper_signature:
+        with pytest.raises(MultiLeaseRuntimeError, match="claim_rejected"):
+            run_parallel(
+                store=store, workers=workers(),
+                catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+                expected_base_sha=BASE, approval_verifier=verifier,
+                worker_factory=factory, now=now,
+            )
+        assert started == []
+        assert store.state["revision"] == 0
+        assert all(task["status"] == "queued" for task in store.state["tasks"])
+    else:
+        result = run_parallel(
+            store=store, workers=workers(),
+            catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+            expected_base_sha=BASE, approval_verifier=verifier,
+            worker_factory=factory, now=now,
+            receipt_validator=lambda task, receipt: {
+                "status": "PASS", "produced_sha": BASE,
+            },
+        )
+        assert result["claimed"] == 3
+        assert len(started) == 3
+        assert len(set(started)) == 3
+        assert all(row["status"] == "REVIEW_PENDING" for row in result["workers"].values())
+        assert result["patch_authorized"] is False
+        assert result["merge_deploy_authorized"] is False
