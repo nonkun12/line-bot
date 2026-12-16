@@ -350,3 +350,33 @@ def create_opencode_local_model_client_from_env():
         timeout=timeout,
         repo_root=Path(os.environ.get("GITHUB_WORKSPACE", Path.cwd())),
     )
+
+
+
+def create_worktree_opencode_client(context, *, timeout: float = 120.0):
+    """Create a fresh local-only OpenCode model client rooted at one task worktree.
+
+    The context is an identity/scope contract, not an execution grant. This
+    factory deliberately creates a planning/model client only; it does not
+    turn OpenCode into a patch writer or bypass the guarded Python worker.
+    """
+    from .isolated_worktree import WorktreeExecutionContext
+
+    if not isinstance(context, WorktreeExecutionContext):
+        raise OpenCodeLocalModelError("opencode_worktree_context_required")
+    root = Path(context.worktree_path)
+    if root.is_symlink():
+        raise OpenCodeLocalModelError("opencode_worktree_symlink_rejected")
+    try:
+        root = root.resolve(strict=True)
+    except OSError:
+        raise OpenCodeLocalModelError("opencode_worktree_root_unavailable") from None
+    if not root.is_dir() or not (root / "core" / "opencode.json").is_file():
+        raise OpenCodeLocalModelError("opencode_worktree_config_missing")
+    return OpenCodeLocalModelClient(
+        ALLOWED_BASE_URL,
+        ALLOWED_MODEL,
+        ALLOWED_PROTOCOL,
+        timeout=timeout,
+        repo_root=root,
+    )

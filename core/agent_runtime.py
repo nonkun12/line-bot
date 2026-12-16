@@ -77,7 +77,7 @@ class RuntimeReport:
 
 
 class MultiAgentRuntime:
-    """Execute a plan with bounded, currently serialized worktree access."""
+    """Use serialized defaults; opt-in parallelism requires live leased worktrees."""
 
     def __init__(
         self,
@@ -90,15 +90,21 @@ class MultiAgentRuntime:
         self_improvement_history_path: str | Path | None = None,
         self_improvement_target_paths: tuple[str, ...] = (),
         self_improvement_handoff_path: str | Path | None = None,
+        worktree_router=None,
     ) -> None:
-        if max_workers < 1:
-            raise ValueError("max_workers must be >= 1")
-        if max_workers > 1:
-            raise ValueError("max_workers > 1 requires isolated git worktrees")
+        if max_workers < 1 or max_workers > 3:
+            raise ValueError("max_workers must be between 1 and 3")
+        if worktree_router is not None:
+            from .worktree_executor import LeaseBoundWorktreeRouter
+            if not isinstance(worktree_router, LeaseBoundWorktreeRouter):
+                raise ValueError("worktree_router must enforce durable SQLite leases")
+        if max_workers > 1 and worktree_router is None:
+            raise ValueError("max_workers > 1 requires a lease-bound isolated worktree router")
         if max_rounds < 1 or max_rounds > 3:
             raise ValueError("max_rounds must be between 1 and 3")
         self._executors = dict(executors)
         self._max_workers = max_workers
+        self._worktree_router = worktree_router
         self._max_rounds = max_rounds
         self._feedback_engine = feedback_engine
         self._control_tower = control_tower
@@ -242,11 +248,17 @@ class MultiAgentRuntime:
         """Execute one static plan and fail closed on any unsafe result."""
         try:
             batches = plan_batches(tasks)
+            if self._worktree_router is not None:
+                requested = {task.task_id for task in tasks}
+                if self._worktree_router.task_ids != frozenset(requested):
+                    raise ValueError("lease-bound worktree assignments must exactly cover the run")
         except Exception as exc:
             return RuntimeReport((), error=f"{type(exc).__name__}: {exc}")
         completed: list[RuntimeTaskResult] = []
         for batch in batches:
-            missing = [task for task in batch.tasks if task.role not in self._executors]
+            missing = [] if self._worktree_router is not None else [
+                task for task in batch.tasks if task.role not in self._executors
+            ]
             if missing:
                 task = missing[0]
                 return RuntimeReport(tuple(completed), task.task_id, f"missing executor for role: {task.role.value}")
@@ -316,7 +328,14 @@ class MultiAgentRuntime:
     def _run_batch(self, tasks: Sequence[AgentTask]) -> list[tuple[AgentTask, AgentResult]]:
         workers = min(self._max_workers, len(tasks))
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = {task.task_id: pool.submit(self._executors[task.role].execute, task) for task in tasks}
+            futures = {
+                task.task_id: pool.submit(
+                    self._worktree_router.execute if self._worktree_router is not None
+                    else self._executors[task.role].execute,
+                    task,
+                )
+                for task in tasks
+            }
             results: list[tuple[AgentTask, AgentResult]] = []
             for task in tasks:
                 try:

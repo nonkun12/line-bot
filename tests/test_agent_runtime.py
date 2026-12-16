@@ -304,9 +304,11 @@ def test_max_rounds_cannot_be_unbounded() -> None:
         MultiAgentRuntime({}, max_rounds=4)
 
 
-def test_parallel_workers_are_rejected_until_worktree_isolation() -> None:
-    with pytest.raises(ValueError, match="isolated git worktrees"):
+def test_parallel_workers_require_lease_bound_worktree_router() -> None:
+    with pytest.raises(ValueError, match="lease-bound isolated worktree router"):
         MultiAgentRuntime({}, max_workers=2)
+    with pytest.raises(ValueError, match="between 1 and 3"):
+        MultiAgentRuntime({}, max_workers=4)
 
 
 def test_control_tower_receives_final_success_report() -> None:

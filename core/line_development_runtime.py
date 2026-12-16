@@ -56,6 +56,56 @@ def _rollback_to_clean_baseline(baseline_sha: str) -> bool:
     return clean.returncode == 0
 
 
+def _run_no_publish_trial(baseline_sha: str, touched: list[str]) -> int:
+    """Finish a verified trial in its worktree without staging, committing, or publishing."""
+    if os.environ.get("AUTONOMOUS_NO_PUBLISH_TRIAL", "").strip().lower() not in {"1", "true", "yes", "on"}:
+        return -1
+    required_guards = {"AUTO_DEPLOY": "false", "AUTO_APPLY_PATCH": "false", "dispatch_allowed": "false"}
+    for name, expected in required_guards.items():
+        if os.environ.get(name, "").strip().lower() != expected:
+            print(f"NO_PUBLISH_TRIAL=BLOCKED reason={name}_guard_missing", flush=True)
+            return 1
+    head = worker.run(["git", "rev-parse", "HEAD"])
+    if head.returncode != 0 or head.stdout.strip() != baseline_sha:
+        print("NO_PUBLISH_TRIAL=BLOCKED reason=HEAD_changed", flush=True)
+        return 1
+    check = worker.run(["git", "diff", "--check"])
+    if check.returncode != 0:
+        print("NO_PUBLISH_TRIAL=BLOCKED reason=diff_check_failed", flush=True)
+        return 1
+    from pathlib import Path
+    allowed = set()
+    for raw_path in touched:
+        candidate = Path(raw_path)
+        if candidate.is_absolute() or not candidate.parts or '..' in candidate.parts:
+            print("NO_PUBLISH_TRIAL=BLOCKED reason=invalid_allowed_path", flush=True)
+            return 1
+        allowed.add(candidate.as_posix())
+    status = worker.run(["git", "status", "--porcelain=v1", "--untracked-files=all"])
+    if status.returncode != 0:
+        print("NO_PUBLISH_TRIAL=BLOCKED reason=status_unavailable", flush=True)
+        return 1
+    tracked = worker.run(["git", "diff", "--name-only"])
+    staged = worker.run(["git", "diff", "--cached", "--name-only"])
+    untracked = worker.run(["git", "ls-files", "--others", "--exclude-standard"])
+    if any(item.returncode != 0 for item in (tracked, staged, untracked)):
+        print("NO_PUBLISH_TRIAL=BLOCKED reason=changed_paths_unavailable", flush=True)
+        return 1
+    actual = {line for line in tracked.stdout.splitlines() if line}
+    staged_paths = {line for line in staged.stdout.splitlines() if line}
+    untracked_paths = {line for line in untracked.stdout.splitlines() if line}
+    if staged_paths or untracked_paths or not actual.issubset(allowed):
+        print("NO_PUBLISH_TRIAL=BLOCKED reason=unexpected_changed_paths", flush=True)
+        return 1
+    diff = worker.run(["git", "diff", "--no-ext-diff", "--", *sorted(allowed)])
+    if diff.returncode != 0:
+        print("NO_PUBLISH_TRIAL=BLOCKED reason=diff_unavailable", flush=True)
+        return 1
+    import hashlib
+    digest = hashlib.sha256(diff.stdout.encode("utf-8")).hexdigest()
+    print(f"NO_PUBLISH_TRIAL=PASS base={baseline_sha[:12]} changed={len(actual)} dirty={bool(status.stdout.strip())} diff_sha256={digest}", flush=True)
+    return 0
+
 def _push_development_branch(branch: str) -> tuple[bool, str]:
     """Push normally, or defer publishing to the authenticated GitHub Actions step."""
     if os.environ.get("AUTONOMOUS_PUBLISH_VIA_WORKFLOW", "").strip().lower() in {"1", "true", "yes", "on"}:
@@ -3467,6 +3517,17 @@ def execute(instruction: str) -> int:
         _rollback_to_clean_baseline(baseline_sha)
         _write_development_audit_to_google_sheets(instruction=instruction, status="STOP", target_path=state.chosen, branch=None, exit_detail=str(exc), base_sha=baseline_sha, produced_sha=None)
         return 1
+    trial_result = _run_no_publish_trial(baseline_sha, touched)
+    if trial_result >= 0:
+        _write_development_audit_to_google_sheets(
+            instruction=instruction,
+            status="TRIAL_PASS" if trial_result == 0 else "TRIAL_BLOCKED",
+            target_path=state.chosen, branch=None,
+            exit_detail="no-publish worktree trial",
+            base_sha=baseline_sha,
+            produced_sha=baseline_sha if trial_result == 0 else None,
+        )
+        return trial_result
     branch = f"line-dev/{os.environ.get('GITHUB_RUN_ID', 'manual')}"
     identity = ["-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com"]
     add = worker.run(["git", "add", "--", *touched])
