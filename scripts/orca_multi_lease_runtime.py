@@ -6,8 +6,11 @@ recorded independently; no task is automatically re-executed or merged.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
+import re
+from pathlib import PurePosixPath
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable
 
@@ -66,6 +69,61 @@ def _transition(store, lease: dict, evidence_sha256: str, *, success: bool,
                 raise
             # Safe: only the idempotent queue transition is retried, never the worker.
     raise MultiLeaseRuntimeError("lease_transition_cas_exhausted")
+
+
+def _patch_envelope(receipt: dict[str, Any], allowed_paths: list[str]) -> dict[str, Any] | None:
+    encoded = receipt.get("patch_base64")
+    digest = receipt.get("patch_sha256")
+    changed = receipt.get("changed_paths")
+    if encoded is None and digest is None and changed is None:
+        return None
+    if not isinstance(encoded, str) or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise MultiLeaseRuntimeError("worker_patch_envelope_invalid")
+    try:
+        patch = base64.b64decode(encoded, validate=True)
+    except (ValueError, base64.binascii.Error):
+        raise MultiLeaseRuntimeError("worker_patch_encoding_invalid") from None
+    if len(patch) > 1_000_000 or hashlib.sha256(patch).hexdigest() != digest:
+        raise MultiLeaseRuntimeError("worker_patch_digest_or_size_invalid")
+    if not isinstance(changed, list) or any(not isinstance(path, str) for path in changed):
+        raise MultiLeaseRuntimeError("worker_changed_paths_invalid")
+    for path in changed:
+        candidate = PurePosixPath(path)
+        if (candidate.is_absolute() or ".." in candidate.parts or "\\" in path
+                or not any(path == scope or path.startswith(scope.rstrip("/") + "/") for scope in allowed_paths)):
+            raise MultiLeaseRuntimeError("worker_patch_scope_invalid")
+    return {"patch_base64": encoded, "patch_sha256": digest, "changed_paths": sorted(changed)}
+
+
+def _provisional_result(task: dict[str, Any], receipt: Any) -> dict[str, Any] | None:
+    """Recognize the existing Goal Runtime provisional REA hold without finalizing its lease."""
+    if not isinstance(receipt, dict):
+        return None
+    result = receipt.get("result")
+    if not isinstance(result, dict) or result.get("status") != "BLOCKED":
+        return None
+    if (
+        result.get("finalization_state") != "PROVISIONAL"
+        or result.get("failure_reason") != "rea_artifact_hold"
+    ):
+        return None
+    if (
+        receipt.get("task_id") != task.get("task_id")
+        or receipt.get("base_sha") != task.get("base_sha")
+        or receipt.get("instruction_sha256") != task.get("instruction_sha256")
+        or receipt.get("allowed_paths") != task.get("allowed_paths")
+        or result.get("task_id") != task.get("task_id")
+        or result.get("base_sha") != task.get("base_sha")
+        or result.get("orca_lease") != task.get("orca_lease")
+    ):
+        raise MultiLeaseRuntimeError("provisional_receipt_identity_mismatch")
+    produced_sha = result.get("produced_sha")
+    nonce = result.get("run_nonce")
+    if not isinstance(produced_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", produced_sha):
+        raise MultiLeaseRuntimeError("provisional_candidate_sha_invalid")
+    if not isinstance(nonce, str) or not re.fullmatch(r"[0-9a-f]{32}", nonce):
+        raise MultiLeaseRuntimeError("provisional_run_nonce_invalid")
+    return {"produced_sha": produced_sha, "run_nonce": nonce}
 
 
 def run_parallel(
@@ -139,12 +197,36 @@ def run_parallel(
             task_id = lease["task_id"]
             try:
                 receipt, result = future.result()
+                provisional = _provisional_result(task_by_id[task_id] | {
+                    "orca_lease": {
+                        "lease_id": lease["lease_id"], "owner": lease["owner"],
+                        "run_id": lease["run_id"], "expires_at": lease["expires_at"],
+                    }
+                }, receipt)
+                patch = _patch_envelope(receipt, resolved[task_id][1])
+                if provisional is not None:
+                    if patch is None:
+                        raise MultiLeaseRuntimeError("provisional_patch_missing")
+                    # Keep the lease active for a separately verified REA handoff.
+                    # It expires under the queue's normal lease policy if no handoff occurs.
+                    output[task_id] = {
+                        "status": "PROVISIONAL_PENDING_REA",
+                        "lease_id": lease["lease_id"],
+                        **provisional,
+                        **patch,
+                        "rea_verification_required": True,
+                        "execution_authorized": False,
+                        "patch_authorized": False,
+                        "merge_deploy_authorized": False,
+                    }
+                    continue
                 digest = _digest(receipt)
                 _transition(store, lease, digest, success=True, now=now)
                 output[task_id] = {
                     "status": "REVIEW_PENDING", "lease_id": lease["lease_id"],
                     "result_status": result["status"], "produced_sha": result["produced_sha"],
                     "evidence_sha256": digest,
+                    **(patch or {}),
                 }
             except Exception as exc:
                 # Failure evidence is deterministic and contains no raw model output.
