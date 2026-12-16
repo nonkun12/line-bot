@@ -13,7 +13,6 @@ import tempfile
 from argparse import Namespace
 from pathlib import Path
 from typing import Any, Callable
-from unittest.mock import patch
 
 from scripts.orca_budget_attestation import BudgetAttestationError, validate_attestation
 from scripts.orca_state_branch_guard import require_protected_branch
