@@ -65,7 +65,8 @@ class WorktreeExecutionContext:
         if (
             not isinstance(self.worktree_path, str)
             or not self.worktree_path.startswith("/")
-            or "\\\\" in self.worktree_path
+            or "\\" in self.worktree_path
+            or "\x00" in self.worktree_path
             or any(part in {"", ".", ".."} for part in self.worktree_path.split("/")[1:])
         ):
             raise ValueError("worktree_path must be a normalized absolute path")
