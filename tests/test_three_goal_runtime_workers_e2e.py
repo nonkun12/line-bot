@@ -132,15 +132,20 @@ def test_three_goal_runtime_workers_use_independent_worktrees_and_task_queues(
         )
 
         class GoalWorkerExecutor:
+            def __init__(self, assigned_worker, assigned_instruction, assigned_allowed):
+                self.worker = assigned_worker
+                self.instruction = assigned_instruction
+                self.allowed = assigned_allowed
+
             def execute(self, task: AgentTask) -> AgentResult:
-                receipt = worker.run_claimed_task(
+                receipt = self.worker.run_claimed_task(
                     task={
                         "task_id": task.task_id,
                         "base_sha": base_sha,
                         "orca_lease": lease_by_task[task.task_id],
                     },
-                    instruction=instruction,
-                    allowed_paths=allowed,
+                    instruction=self.instruction,
+                    allowed_paths=self.allowed,
                 )
                 if receipt["result"].get("status") != "PASS":
                     raise AssertionError("Goal Runtime did not produce PASS")
@@ -163,7 +168,7 @@ def test_three_goal_runtime_workers_use_independent_worktrees_and_task_queues(
             lease_id=lease["lease_id"],
             owner=lease["owner"],
             store=store,
-            executor_factory=lambda _context, executor=GoalWorkerExecutor(): executor,
+            executor_factory=lambda _context, executor=GoalWorkerExecutor(worker, instruction, allowed): executor,
             clock=lambda: NOW,
         ))
 
