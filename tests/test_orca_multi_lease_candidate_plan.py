@@ -12,9 +12,6 @@ from scripts.orca_multi_lease_candidate_plan import (
 
 
 BASE = "a" * 40
-PATCH = b"diff --git a/tests/test_example.py b/tests/test_example.py\n"
-
-
 def fixture():
     ids = ["task-alpha", "task-bravo", "task-charlie"]
     catalog = {"tasks": [
@@ -23,7 +20,8 @@ def fixture():
     ]}
     workers = {}
     for index, task_id in enumerate(ids, 1):
-        patch = PATCH + str(index).encode()
+        path = f"tests/test_worker_{index}.py"
+        patch = f"diff --git a/{path} b/{path}\\n".encode() + str(index).encode()
         workers[task_id] = {
             "status": "PROVISIONAL_PENDING_REA",
             "lease_id": f"{index:064x}",
