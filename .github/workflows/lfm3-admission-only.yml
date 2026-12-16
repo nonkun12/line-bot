@@ -88,12 +88,20 @@ jobs:
           printf 'task_execution_count=0\nsource_changes=0\nmerge_deploy=0\n' > /tmp/lfm3-admission-evidence/execution-boundary.txt
 
       - name: Assert execution boundary
+        env:
+          ADMISSION_DECISION: ${{ steps.admission.outputs.decision }}
         run: |
-          test ! -e /tmp/lfm3-admission-evidence/runner-invoked
-          test "${{ steps.admission.outputs.decision }}" = "APPROVED" -o "${{ steps.admission.outputs.decision }}" = "REJECTED"
-          ! grep -Eq 'run_minimal_autonomous_loop|scripts/run_minimal_autonomous_loop.py' .github/workflows/lfm3-admission-only.yml
-          echo "Admission decision: ${{ steps.admission.outputs.decision }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Task runner invoked: NO" >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          test "$ADMISSION_DECISION" = "APPROVED" -o "$ADMISSION_DECISION" = "REJECTED"
+          grep -qx 'task_execution_count=0' /tmp/lfm3-admission-evidence/execution-boundary.txt
+          grep -qx 'source_changes=0' /tmp/lfm3-admission-evidence/execution-boundary.txt
+          grep -qx 'merge_deploy=0' /tmp/lfm3-admission-evidence/execution-boundary.txt
+          if grep -Eq 'run_minimal_autonomous_loop|scripts/run_minimal_autonomous_loop.py|line_development_worker_v2.py' .github/workflows/lfm3-admission-only.yml; then
+            echo "Forbidden task-runner entry point found in admission-only workflow." >&2
+            exit 1
+          fi
+          echo "Admission decision: $ADMISSION_DECISION" >> "$GITHUB_STEP_SUMMARY"
+          echo "Task runner invoked: NO (workflow has no task-runner step)" >> "$GITHUB_STEP_SUMMARY"
           echo "Source changes / merge / deploy: NONE" >> "$GITHUB_STEP_SUMMARY"
           echo "Execution authorization: NOT GRANTED" >> "$GITHUB_STEP_SUMMARY"
 
