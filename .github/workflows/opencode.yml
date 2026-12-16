@@ -27,8 +27,6 @@ jobs:
     timeout-minutes: 45
     env:
       FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED || 'false' }}
-      GH_TOKEN: ${{ github.token }}
-      GITHUB_TOKEN: ${{ github.token }}
       OLLAMA_HOST: 127.0.0.1:11434
       OLLAMA_NUM_PARALLEL: '1'
     steps:
@@ -41,6 +39,7 @@ jobs:
 
       - name: Enforce free-only standard-runner billing guard
         env:
+          GH_TOKEN: ${{ github.token }}
           RUNNER_LABEL: ubuntu-24.04
         run: |
           set -euo pipefail
@@ -68,6 +67,8 @@ jobs:
 
       - name: Reject fork pull requests and non-main targets
         if: github.event.issue.pull_request
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.issue.number }}" > /tmp/opencode-pr.json
@@ -146,6 +147,8 @@ jobs:
 
       - name: Run tool-free LFM3 inference smoke test and publish result
         env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
           set -euo pipefail
@@ -177,8 +180,6 @@ jobs:
       issues: write
     env:
       FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED || 'false' }}
-      GH_TOKEN: ${{ github.token }}
-      GITHUB_TOKEN: ${{ github.token }}
       OLLAMA_HOST: 127.0.0.1:11434
       OLLAMA_NUM_PARALLEL: '1'
       ISSUE_NUMBER: ${{ github.event.issue.number }}
@@ -218,6 +219,8 @@ jobs:
 
       - name: Reject unsafe PR context
         if: github.event.issue.pull_request
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/pulls/$ISSUE_NUMBER" > /tmp/pr.json
