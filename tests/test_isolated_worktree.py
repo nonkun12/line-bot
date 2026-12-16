@@ -5,6 +5,7 @@ import pytest
 from core.multi_agent import AgentRole, AgentTask
 from core.isolated_worktree import (
     WorktreeAssignment,
+    WorktreeExecutionContext,
     validate_isolated_worktree_assignments,
 )
 
@@ -89,3 +90,27 @@ def test_rejects_unsafe_path_scope(path: str) -> None:
             [assignment("a", "/tmp/wt-a", (path,))],
             expected_base_sha=BASE,
         )
+
+
+def test_worktree_execution_context_is_immutable_and_normalizes_scope() -> None:
+    context = WorktreeExecutionContext(
+        "run-1", "task-a", BASE, "/tmp/wt-a", ("core/a.py",)
+    )
+    assert context.allowed_paths == ("core/a.py",)
+    with pytest.raises((AttributeError, TypeError)):
+        context.task_id = "other"
+
+
+@pytest.mark.parametrize(
+    ("worktree_path", "allowed_paths"),
+    [
+        ("relative/wt", ("core/a.py",)),
+        ("/tmp/wt/../escape", ("core/a.py",)),
+        ("/tmp/wt", ("../secret",)),
+        ("/tmp/wt", ()),
+        ("/tmp/wt", ("core/a.py", "core/a.py")),
+    ],
+)
+def test_worktree_execution_context_rejects_unsafe_metadata(worktree_path, allowed_paths) -> None:
+    with pytest.raises(ValueError):
+        WorktreeExecutionContext("run-1", "task-a", BASE, worktree_path, allowed_paths)

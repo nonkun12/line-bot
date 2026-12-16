@@ -42,6 +42,41 @@ def _scopes_overlap(left: str, right: str) -> bool:
     return left == right or left.startswith(right + "/") or right.startswith(left + "/")
 
 
+@dataclass(frozen=True)
+class WorktreeExecutionContext:
+    """Immutable task-scoped identity passed to a worktree-aware executor.
+
+    This is metadata, not an execution grant. The executor must independently
+    verify that the directory is the assigned worktree and enforce the scope.
+    """
+    run_id: str
+    task_id: str
+    base_sha: str
+    worktree_path: str
+    allowed_paths: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.run_id, str) or not self.run_id.strip() or len(self.run_id) > 128:
+            raise ValueError("run_id must be a non-empty string <= 128 characters")
+        if not isinstance(self.task_id, str) or not self.task_id.strip() or len(self.task_id) > 200:
+            raise ValueError("task_id must be a non-empty string <= 200 characters")
+        if not isinstance(self.base_sha, str) or not _SHA_RE.fullmatch(self.base_sha):
+            raise ValueError("base_sha must be a full 40-character commit SHA")
+        if (
+            not isinstance(self.worktree_path, str)
+            or not self.worktree_path.startswith("/")
+            or "\\\\" in self.worktree_path
+            or any(part in {"", ".", ".."} for part in self.worktree_path.split("/")[1:])
+        ):
+            raise ValueError("worktree_path must be a normalized absolute path")
+        if not isinstance(self.allowed_paths, tuple) or not self.allowed_paths:
+            raise ValueError("allowed_paths must be a non-empty tuple")
+        normalized = tuple(_normalise_scope(path) for path in self.allowed_paths)
+        if len(normalized) != len(set(normalized)):
+            raise ValueError("allowed_paths must not contain duplicates")
+        object.__setattr__(self, "allowed_paths", normalized)
+
+
 def validate_isolated_worktree_assignments(
     tasks: Sequence[AgentTask],
     assignments: Sequence[WorktreeAssignment],
