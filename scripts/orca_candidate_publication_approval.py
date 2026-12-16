@@ -158,3 +158,82 @@ def verify_candidate_publication_approval(
     except (ValueError, TypeError, binascii.Error, InvalidSignature):
         raise CandidatePublicationApprovalError("approval_signature_invalid") from None
     return True
+
+
+
+def verify_three_worker_candidate_publication_batch(
+    candidate_plan: dict[str, Any],
+    approvals_by_task: dict[str, dict[str, Any]],
+    *,
+    repository_full_name: str,
+    source_event: str,
+    public_keys: dict[str, str],
+    consumed_approval_ids: list[str] | tuple[str, ...] = (),
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Preflight all three signatures as one batch; never authorize a partial batch.
+
+    The caller must atomically reserve/consume the returned approval IDs in its
+    durable state before it performs any candidate-ref write. This pure function
+    performs no persistence or Git operation.
+    """
+    if not isinstance(candidate_plan, dict) or not isinstance(approvals_by_task, dict):
+        raise CandidatePublicationApprovalError("batch_input_invalid")
+    candidates = candidate_plan.get("candidates")
+    source_run_id = candidate_plan.get("source_run_id")
+    if (
+        candidate_plan.get("status") != "THREE_WORKER_CANDIDATES_PENDING_SIGNED_PUBLICATION_AUTHORIZATION"
+        or type(source_run_id) is not int
+        or not isinstance(candidates, list) or len(candidates) != 3
+        or len(approvals_by_task) != 3
+    ):
+        raise CandidatePublicationApprovalError("exact_three_candidate_batch_required")
+
+    task_ids = [row.get("task_id") if isinstance(row, dict) else None for row in candidates]
+    if (
+        any(not isinstance(task_id, str) or not _TASK.fullmatch(task_id) for task_id in task_ids)
+        or len(set(task_ids)) != 3
+        or set(approvals_by_task) != set(task_ids)
+    ):
+        raise CandidatePublicationApprovalError("candidate_batch_task_identity_invalid")
+
+    approval_ids = []
+    verified = []
+    # Verify every signature before returning any positive batch result.
+    for candidate in sorted(candidates, key=lambda row: row["task_id"]):
+        approval = approvals_by_task[candidate["task_id"]]
+        verify_candidate_publication_approval(
+            approval, candidate,
+            repository_full_name=repository_full_name,
+            source_run_id=source_run_id,
+            source_event=source_event,
+            public_keys=public_keys,
+            consumed_approval_ids=consumed_approval_ids,
+            now=now,
+        )
+        approval_ids.append(approval["approval_id"])
+        verified.append({
+            "task_id": candidate["task_id"],
+            "candidate_branch": candidate["candidate_branch"],
+            "lease_id": candidate["lease_id"],
+            "patch_sha256": candidate["patch_sha256"],
+            "candidate_publication_preflight_verified": True,
+            "candidate_publication_authorized": False,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "merge_deploy_authorized": False,
+        })
+    if len(set(approval_ids)) != 3 or set(approval_ids) & set(consumed_approval_ids):
+        raise CandidatePublicationApprovalError("approval_id_reused_in_batch")
+
+    return {
+        "status": "THREE_WORKER_PUBLICATION_PREFLIGHT_VERIFIED_PENDING_ATOMIC_RESERVATION",
+        "source_run_id": source_run_id,
+        "candidates": verified,
+        "approval_ids_to_reserve": sorted(approval_ids),
+        "candidate_publication_preflight_verified": True,
+        "candidate_publication_authorized": False,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "merge_deploy_authorized": False,
+    }
