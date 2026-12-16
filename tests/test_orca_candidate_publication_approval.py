@@ -78,7 +78,7 @@ def test_exact_candidate_publication_approval_is_accepted_without_broad_authorit
 def test_signature_or_candidate_digest_tampering_is_rejected():
     approval, keys = signed()
     with pytest.raises(CandidatePublicationApprovalError, match="approval_signature_invalid"):
-        verify({**approval, "signature": base64.b64encode(b"\\x00" * 64).decode("ascii")}, keys)
+        verify({**approval, "signature": base64.b64encode(b"\x00" * 64).decode("ascii")}, keys)
     with pytest.raises(CandidatePublicationApprovalError, match="candidate_digest_or_lease_mismatch"):
         verify(approval, keys, candidate={**CANDIDATE, "patch_sha256": "d" * 64})
 
