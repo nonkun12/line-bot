@@ -36,7 +36,7 @@ def _task(task_id="task-1"):
     return AgentTask(task_id, AgentRole.IMPLEMENTER, "bounded task")
 
 
-def _context(worktree, base, task_id="task-1", allowed=("core/",)):
+def _context(worktree, base, task_id="task-1", allowed=("core",)):
     return WorktreeExecutionContext(
         run_id="run-1",
         task_id=task_id,
