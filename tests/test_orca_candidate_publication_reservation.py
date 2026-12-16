@@ -168,3 +168,72 @@ def test_durable_reservation_confirms_cas_write_and_is_idempotent():
     assert second["idempotent"] is True
     assert store.commits == 1
     assert first["candidate_publication_authorized"] is False
+
+
+def test_rejects_expired_worker_lease():
+    state, plan, preflight = fixture()
+    state["leases"]["1" * 64]["expires_at"] = "2026-12-15T23:59:00Z"
+    with pytest.raises(CandidatePublicationReservationError, match="candidate_lease_not_active"):
+        reserve_three_worker_candidate_publication(
+            state, candidate_plan=plan, preflight=preflight,
+            now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        )
+
+
+def test_reservation_transition_preserves_multi_lease_state_schema():
+    from scripts.orca_multi_lease_queue import validate_state
+
+    state, plan, preflight = fixture()
+    result = reserve_three_worker_candidate_publication(
+        state, candidate_plan=plan, preflight=preflight,
+        now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+    )
+    assert validate_state(result) is result
+
+
+def test_verify_and_reserve_calls_signature_preflight_before_cas(monkeypatch):
+    import copy
+    import scripts.orca_candidate_publication_approval as approval_module
+    from scripts.orca_candidate_publication_reservation import (
+        verify_and_reserve_three_worker_candidate_publication,
+    )
+
+    state, plan, preflight = fixture()
+
+    class Store:
+        def __init__(self):
+            self.state = state
+            self.ref = "a" * 40
+            self.commits = 0
+        def load(self):
+            return self.ref, copy.deepcopy(self.state)
+        def commit(self, *, expected_ref_sha, new_state):
+            assert expected_ref_sha == self.ref
+            self.state = copy.deepcopy(new_state)
+            self.ref = "b" * 40
+            self.commits += 1
+            return self.ref
+
+    seen = {}
+    def verify(*args, **kwargs):
+        seen["called"] = True
+        seen["consumed"] = kwargs["consumed_approval_ids"]
+        return preflight
+
+    monkeypatch.setattr(
+        approval_module, "verify_three_worker_candidate_publication_batch", verify,
+    )
+    store = Store()
+    result = verify_and_reserve_three_worker_candidate_publication(
+        store,
+        candidate_plan=plan,
+        approvals_by_task={"task-alpha": {}, "task-bravo": {}, "task-charlie": {}},
+        repository_full_name="owner/repo",
+        source_event="workflow_dispatch",
+        public_keys={"test-key": "unused"},
+        now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+    )
+    assert seen == {"called": True, "consumed": []}
+    assert result["status"] == "THREE_WORKER_APPROVALS_RESERVED"
+    assert store.commits == 1
+    assert result["candidate_publication_authorized"] is False
