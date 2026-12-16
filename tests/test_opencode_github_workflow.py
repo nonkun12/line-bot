@@ -145,9 +145,16 @@ def test_github_tokens_are_step_scoped_not_exposed_to_install_or_model_steps():
         assert "GITHUB_TOKEN:" not in job_env
 
     autofix = source.split("  autofix:", 1)[1]
-    install_and_model_steps = autofix.split("      - name: Publish verified fix as a draft PR", 1)[0]
-    assert "GH_TOKEN:" not in install_and_model_steps
-    assert "GITHUB_TOKEN:" not in install_and_model_steps
-    assert "env -i HOME=\"$HOME\" PATH=\"$PATH\"" in install_and_model_steps
+    for step_name in (
+        "Install and start loopback-only Ollama",
+        "Install pinned OpenCode CLI",
+        "Require explicit repair file scope and prepare isolated agent",
+        "Run OpenCode without GitHub credentials",
+        "Enforce exact changed-path boundary and run tests",
+    ):
+        step = autofix.split(f"      - name: {step_name}", 1)[1].split("\\n      - name:", 1)[0]
+        assert "GH_TOKEN:" not in step
+        assert "GITHUB_TOKEN:" not in step
+    assert "env -i HOME=\"$HOME\" PATH=\"$PATH\"" in autofix
     assert "      - name: Enforce free-only standard-runner billing guard\n        env:\n          GH_TOKEN: ${{ github.token }}" in autofix
     assert "      - name: Publish verified fix as a draft PR\n        env:\n          GH_TOKEN: ${{ github.token }}\n          GITHUB_TOKEN: ${{ github.token }}" in source
