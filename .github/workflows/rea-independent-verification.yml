@@ -23,6 +23,10 @@ on:
         description: 'Exact candidate or PR head SHA to verify'
         required: false
         type: string
+      candidate_branch:
+        description: 'Exact rea-candidate/<source-run-id>/<task-id> branch for this candidate SHA'
+        required: false
+        type: string
 
 permissions:
   actions: read
@@ -30,7 +34,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: rea-independent-verification-${{ github.event_name }}-${{ github.event.workflow_run.event || 'none' }}-${{ github.event.workflow_run.head_branch || github.ref_name }}-${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
+  group: rea-independent-verification-${{ github.event_name }}-${{ github.event.workflow_run.event || 'none' }}-${{ github.event.workflow_run.head_branch || inputs.candidate_branch || github.ref_name }}-${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -129,7 +133,7 @@ jobs:
           EXPECTED_SHA: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha || inputs.expected_sha || github.sha }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
           PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number || '' }}
-          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch || github.event.pull_request.head.ref || github.ref_name }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch || github.event.pull_request.head.ref || inputs.candidate_branch || github.ref_name }}
           PUSH_BEFORE_SHA: ${{ github.event.before || '' }}
           GH_TOKEN: ${{ github.token }}
         run: |

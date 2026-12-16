@@ -83,3 +83,14 @@ def test_rejects_source_run_id_mismatch_for_worker_ref():
             candidate_sha=CANDIDATE,
             parent_sha=BASE,
         )
+
+
+def test_workflow_dispatch_accepts_explicit_task_scoped_candidate_branch():
+    from pathlib import Path
+
+    workflow = Path(".github/workflows/rea-independent-verification.yml").read_text(
+        encoding="utf-8",
+    )
+    assert "candidate_branch:" in workflow
+    assert "inputs.candidate_branch || github.ref_name" in workflow
+    assert "inputs.expected_sha" in workflow
