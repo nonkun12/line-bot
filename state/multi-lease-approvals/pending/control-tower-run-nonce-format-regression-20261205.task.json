@@ -1,0 +1,8 @@
+{
+  "task_id": "control-tower-run-nonce-format-regression-20261205",
+  "base_sha": "c21a9deaef9ae74ac738376242989a5d60aac493",
+  "allowed_paths": [
+    "tests/test_control_tower_orchestrator.py"
+  ],
+  "instruction_sha256": "8bfc9f29c54e758f83bce1ddd7888c66e24205f85924f5c4511b4eeabbb84bb1"
+}
