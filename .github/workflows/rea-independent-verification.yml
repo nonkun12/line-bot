@@ -161,7 +161,7 @@ jobs:
               echo "::error::REA dispatch requires an exact 40-character candidate or PR head SHA."
               exit 1
             fi
-            if [[ "$HEAD_BRANCH" =~ ^rea-candidate/([1-9][0-9]{0,19})$ ]] && [ -z "$PR_NUMBER" ]; then
+            if [[ "$HEAD_BRANCH" =~ ^rea-candidate/([1-9][0-9]{0,19})(/[a-z0-9][a-z0-9._-]{2,99})?$ ]] && [ -z "$PR_NUMBER" ]; then
               source_run_id="${BASH_REMATCH[1]}"
               source_run_file=/tmp/rea-candidate-source-run.json
               gh api "repos/$GITHUB_REPOSITORY/actions/runs/$source_run_id" > "$source_run_file"
@@ -196,7 +196,7 @@ jobs:
               test "$actual" = "$EXPECTED_SHA"
               base_sha="$(git merge-base "$base_sha" "$actual")"
             else
-              echo "::error::REA dispatch must target a numeric rea-candidate branch or include a valid PR number."
+              echo "::error::REA dispatch must target rea-candidate/<source-run-id>[/<task-id>] or include a valid PR number."
               exit 1
             fi
           elif [ "$EVENT_NAME" = "workflow_run" ] && [ "$UPSTREAM_EVENT" = "push" ]; then
