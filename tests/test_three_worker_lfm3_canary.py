@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-import time
+import threading
 
 import pytest
 
@@ -24,6 +24,8 @@ def test_three_workers_measure_overlapping_streamed_generations_and_never_author
 ) -> None:
     monkeypatch.setenv("OLLAMA_HOST", "127.0.0.1:11434")
 
+    stream_barrier = threading.Barrier(len(canary.WORKERS))
+
     class FakeResponse:
         def __init__(self, lines: list[bytes]) -> None:
             self.lines = iter(lines)
@@ -37,10 +39,10 @@ def test_three_workers_measure_overlapping_streamed_generations_and_never_author
 
         def readline(self, _limit: int) -> bytes:
             self.read_count += 1
-            # Keep each mocked generation active after its first token so the
-            # overlap assertion tests generation intervals, not just request starts.
+            # All workers must reach the active-stream point together. This
+            # fails if the executor is accidentally reduced to one worker.
             if self.read_count == 2:
-                time.sleep(0.1)
+                stream_barrier.wait(timeout=3)
             return next(self.lines, b"")
 
     def fake_urlopen(request, timeout):
@@ -49,7 +51,6 @@ def test_three_workers_measure_overlapping_streamed_generations_and_never_author
         assert payload["stream"] is True
         prompt = payload["messages"][-1]["content"]
         marker = prompt.rsplit(" ", 1)[-1]
-        time.sleep(0.05)
         chunks = [
             {"message": {"content": marker}, "done": False},
             {
@@ -69,7 +70,7 @@ def test_three_workers_measure_overlapping_streamed_generations_and_never_author
     assert result["status"] == "PASS"
     assert result["worker_count"] == 3
     assert result["passed_workers"] == 3
-    assert result["max_concurrent_generations"] == 3
+    assert result["max_concurrent_streams"] == 3
     assert {row["worker_id"] for row in result["workers"]} == set(canary.WORKERS)
     assert all(row["marker_verified"] for row in result["workers"])
     assert all(row["ollama_metrics"]["eval_count"] == 4 for row in result["workers"])
