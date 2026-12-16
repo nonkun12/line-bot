@@ -34,6 +34,7 @@ def reconcile_three_worker_rea(
     by_task: dict[str, dict[str, Any]] = {}
     seen_branches: set[str] = set()
     seen_shas: set[str] = set()
+    source_run_ids: set[str] = set()
     for row in candidates:
         if not isinstance(row, dict):
             raise ThreeWorkerREAError("candidate_row_invalid")
@@ -47,10 +48,13 @@ def reconcile_three_worker_rea(
             raise ThreeWorkerREAError("candidate_sha_invalid")
         if task_id in by_task or branch in seen_branches or sha in seen_shas:
             raise ThreeWorkerREAError("candidate_identity_reused")
+        source_run_ids.add(match.group(1))
         by_task[task_id] = row
         seen_branches.add(branch)
         seen_shas.add(sha)
 
+    if len(source_run_ids) != 1:
+        raise ThreeWorkerREAError("candidate_source_run_mismatch")
     if set(dispatched_after) != set(by_task):
         raise ThreeWorkerREAError("dispatch_timestamp_task_set_mismatch")
 
