@@ -77,7 +77,7 @@ class RuntimeReport:
 
 
 class MultiAgentRuntime:
-    """Execute a plan with bounded, currently serialized worktree access."""
+    """Use serialized defaults; opt-in parallelism requires live leased worktrees."""
 
     def __init__(
         self,

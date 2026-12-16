@@ -193,6 +193,8 @@ def test_runtime_parallelism_rejects_unleased_or_incomplete_routing():
         MultiAgentRuntime({}, max_workers=2)
     with pytest.raises(WorktreeExecutorError, match="requires live lease"):
         LeaseBoundWorktreeRouter((object(),))
+    with pytest.raises(WorktreeExecutorError, match="max_three_workers"):
+        LeaseBoundWorktreeRouter((object(), object(), object(), object()))
 
 
 def test_runtime_router_must_cover_exact_task_set(tmp_path):

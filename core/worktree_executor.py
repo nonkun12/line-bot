@@ -279,6 +279,8 @@ class LeaseBoundWorktreeRouter:
 
         if not isinstance(executors, tuple) or not executors:
             raise WorktreeExecutorError("lease_worktree_router_requires_executor_tuple")
+        if len(executors) > 3:
+            raise WorktreeExecutorError("lease_worktree_router_max_three_workers")
         by_task: dict[str, LeaseBoundWorktreeExecutor] = {}
         paths: set[str] = set()
         for executor in executors:
