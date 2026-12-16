@@ -260,3 +260,62 @@ def test_repository_opencode_config_denies_grep_and_sensitive_reads():
     assert {"action": "read", "resource": "*.env", "effect": "deny"} in permissions
     assert {"action": "read", "resource": "*.env.*", "effect": "deny"} in permissions
     assert {"action": "read", "resource": "secrets/**", "effect": "deny"} in permissions
+
+
+
+def test_worktree_opencode_client_factory_pins_distinct_roots(tmp_path):
+    from core.isolated_worktree import WorktreeExecutionContext
+    from core.opencode_local_model_client import create_worktree_opencode_client
+
+    roots = [_configured_root(tmp_path / "worker-a"), _configured_root(tmp_path / "worker-b")]
+    clients = [
+        create_worktree_opencode_client(
+            WorktreeExecutionContext(
+                run_id="run-1",
+                task_id=f"task-{index}",
+                base_sha="a" * 40,
+                worktree_path=str(root),
+                allowed_paths=("core",),
+            )
+        )
+        for index, root in enumerate(roots)
+    ]
+    assert clients[0] is not clients[1]
+    assert clients[0].repo_root == roots[0].resolve()
+    assert clients[1].repo_root == roots[1].resolve()
+    assert clients[0].repo_root != clients[1].repo_root
+
+
+def test_worktree_opencode_client_factory_rejects_missing_guarded_config(tmp_path):
+    from core.isolated_worktree import WorktreeExecutionContext
+    from core.opencode_local_model_client import create_worktree_opencode_client
+
+    root = tmp_path / "worktree"
+    root.mkdir()
+    context = WorktreeExecutionContext(
+        run_id="run-1",
+        task_id="task-1",
+        base_sha="a" * 40,
+        worktree_path=str(root),
+        allowed_paths=("core",),
+    )
+    with pytest.raises(OpenCodeLocalModelError, match="worktree_config_missing"):
+        create_worktree_opencode_client(context)
+
+
+def test_worktree_opencode_client_factory_rejects_symlink_root(tmp_path):
+    from core.isolated_worktree import WorktreeExecutionContext
+    from core.opencode_local_model_client import create_worktree_opencode_client
+
+    real = _configured_root(tmp_path / "real")
+    link = tmp_path / "linked"
+    link.symlink_to(real, target_is_directory=True)
+    context = WorktreeExecutionContext(
+        run_id="run-1",
+        task_id="task-1",
+        base_sha="a" * 40,
+        worktree_path=str(link),
+        allowed_paths=("core",),
+    )
+    with pytest.raises(OpenCodeLocalModelError, match="worktree_symlink_rejected"):
+        create_worktree_opencode_client(context)
