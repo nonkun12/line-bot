@@ -116,7 +116,15 @@ def handle_opencode_line_command(
     if response.status_code != 201:
         logger.warning("opencode_line request_id=%s github_status=%s", request_id, response.status_code)
         return f"GitHubコマンド登録に失敗しました（HTTP {response.status_code}、受付ID: {request_id}）。"
-    author = response.json().get("user", {}).get("login")
+    try:
+        response_data = response.json()
+        author = response_data.get("user", {}).get("login")
+    except (ValueError, TypeError, AttributeError):
+        logger.warning("opencode_line request_id=%s created_comment_response_unreadable", request_id)
+        return (
+            "GitHubはコメント作成成功を返しましたが、応答を検証できませんでした。"
+            f"受付状態をGitHubで確認してください（受付ID: {request_id}）。"
+        )
     if author != repository.split("/", 1)[0]:
         return "コメントは登録されましたが、所有者本人として認証されませんでした。Actionsは起動しません。"
     return f"修正コマンドをGitHubに登録しました。\n対象: #{number}\n受付ID: {request_id}\n実行状況はGitHub Actionsで追跡します。"
