@@ -71,7 +71,8 @@ def configured(monkeypatch):
 @pytest.mark.parametrize("count", [0, 1, 2, 4])
 def test_rejects_any_task_count_other_than_three(configured, monkeypatch, count):
     tasks, approvals, _catalog, store = configured
-    monkeypatch.setenv("ORCA_MULTI_LEASE_TASKS_JSON", json.dumps(tasks[:count]))
+    invalid_tasks = tasks[:count] if count < 4 else tasks + [dict(tasks[-1], task_id="extra-task")]
+    monkeypatch.setenv("ORCA_MULTI_LEASE_TASKS_JSON", json.dumps(invalid_tasks))
     with pytest.raises(SystemExit, match="exactly_three_tasks_required"):
         admission.main()
     assert store.committed is None
