@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "revision": 0,
+  "global_hold": false,
+  "emergency_stop": false,
+  "tasks": [],
+  "leases": {},
+  "results": []
+}
