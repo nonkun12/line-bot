@@ -153,3 +153,98 @@ def test_wrong_github_token_identity_fails_closed(monkeypatch):
         owner_user_id="U1",
     )
     assert "一致しません" in reply
+
+
+def test_created_comment_with_malformed_response_is_reported_without_crashing(monkeypatch):
+    class Response:
+        def __init__(self, status_code):
+            self.status_code = status_code
+            self.text = ""
+
+        def json(self):
+            if self.status_code == 201:
+                raise ValueError("invalid JSON")
+            return {"login": "nonkun12"}
+
+    def fake_get(url, **kwargs):
+        if url.endswith("/user"):
+            return Response(200)
+        return type("IssueResponse", (), {
+            "status_code": 200,
+            "json": lambda self: {"state": "open"},
+        })()
+
+    monkeypatch.setattr("core.opencode_line_bridge.httpx.get", fake_get)
+    monkeypatch.setattr("core.opencode_line_bridge.httpx.post", lambda *a, **k: Response(201))
+    reply = handle_opencode_line_command(
+        "/opencode fix #123 --files=tests/test_example.py 修正する",
+        user_id="U1",
+        token="secret",
+        repository="nonkun12/line-bot",
+        owner_user_id="U1",
+    )
+    assert "応答を検証できませんでした" in reply
+    assert "受付ID" in reply
+
+
+def test_github_comment_permission_denial_is_reported(monkeypatch):
+    class Response:
+        status_code = 200
+
+        def __init__(self, url):
+            self.url = url
+
+        def json(self):
+            return {"login": "nonkun12"} if self.url.endswith("/user") else {"state": "open"}
+
+    def fake_get(url, **kwargs):
+        return Response(url)
+
+    class Denied:
+        status_code = 403
+        text = "forbidden"
+
+    monkeypatch.setattr("core.opencode_line_bridge.httpx.get", fake_get)
+    monkeypatch.setattr("core.opencode_line_bridge.httpx.post", lambda *a, **k: Denied())
+    reply = handle_opencode_line_command(
+        "/opencode fix #123 --files=tests/test_example.py 修正する",
+        user_id="U1",
+        token="secret",
+        repository="nonkun12/line-bot",
+        owner_user_id="U1",
+    )
+    assert "HTTP 403" in reply
+
+
+def test_closed_issue_is_not_dispatched(monkeypatch):
+    calls = []
+
+    class Response:
+        status_code = 200
+
+        def __init__(self, payload):
+            self.payload = payload
+
+        def json(self):
+            return self.payload
+
+    def fake_get(url, **kwargs):
+        calls.append(url)
+        if url.endswith("/user"):
+            return Response({"login": "nonkun12"})
+        return Response({"state": "closed"})
+
+    monkeypatch.setattr("core.opencode_line_bridge.httpx.get", fake_get)
+    monkeypatch.setattr(
+        "core.opencode_line_bridge.httpx.post",
+        lambda *a, **k: pytest.fail("closed issues must not receive comments"),
+    )
+    reply = handle_opencode_line_command(
+        "/opencode fix #123 --files=tests/test_example.py 修正する",
+        user_id="U1",
+        token="secret",
+        repository="nonkun12/line-bot",
+        owner_user_id="U1",
+    )
+    assert "Openではありません" in reply
+    assert len(calls) == 2
