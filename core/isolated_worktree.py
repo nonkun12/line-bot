@@ -27,10 +27,15 @@ class WorktreeAssignment:
 def _normalise_scope(path: str) -> str:
     if not isinstance(path, str) or not path or path.strip() != path:
         raise ValueError("allowed paths must be non-empty relative paths")
-    candidate = PurePosixPath(path)
-    if candidate.is_absolute() or any(part in ("", ".", "..") for part in candidate.parts):
+    if "\\\\" in path or "\\x00" in path or path.startswith("/"):
         raise ValueError(f"unsafe allowed path: {path!r}")
-    return candidate.as_posix().rstrip("/")
+    raw_parts = path.split("/")
+    if any(part in ("", ".", "..") for part in raw_parts):
+        raise ValueError(f"unsafe allowed path: {path!r}")
+    candidate = PurePosixPath(path)
+    if candidate.is_absolute():
+        raise ValueError(f"unsafe allowed path: {path!r}")
+    return candidate.as_posix()
 
 
 def _scopes_overlap(left: str, right: str) -> bool:
