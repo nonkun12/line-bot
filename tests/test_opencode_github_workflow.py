@@ -145,6 +145,12 @@ def test_github_tokens_are_step_scoped_not_exposed_to_install_or_model_steps():
         assert "GITHUB_TOKEN:" not in job_env
 
     autofix = source.split("  autofix:", 1)[1]
+    assert autofix.count("GH_TOKEN: ${{ github.token }}") == 2
+    assert autofix.count("GITHUB_TOKEN: ${{ github.token }}") == 1
+    assert "IS_PULL_REQUEST:" in autofix
+    assert "Reject unsafe PR context" not in autofix
+    assert "OPENCODE_BLOCKED=non_main_base" in autofix
+    assert "OPENCODE_BLOCKED=fork_pr" in autofix
     for step_name in (
         "Install and start loopback-only Ollama",
         "Install pinned OpenCode CLI",
