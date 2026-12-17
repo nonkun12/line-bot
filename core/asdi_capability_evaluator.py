@@ -128,6 +128,8 @@ def evaluate_capability_comparison(
     candidate_failures: list[str] = []
     for benchmark_id in sorted(grouped):
         samples = grouped[benchmark_id]
+        if benchmark_id in targets and len(samples) < 2:
+            raise CapabilityEvaluationError("target_requires_repeated_trials")
         deltas = [after - before for before, after, _, _ in samples]
         mean_delta = fmean(deltas)
         metrics[benchmark_id] = {
