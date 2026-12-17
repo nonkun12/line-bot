@@ -32,7 +32,7 @@ on:
       enable_task_discovery:
         description: 'Run issue scanning and review-only task discovery (disable to skip)'
         required: false
-        default: true
+        default: false
         type: boolean
       request_id:
         description: 'Optional correlation ID for a LINE-queued request'
