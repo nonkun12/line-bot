@@ -58,7 +58,13 @@ class GitHubQueueStateStore:
             if method == "PATCH" and exc.code in (409, 422):
                 raise QueueStateConflict("queue_state_ref_conflict") from None
             if exc.code == 404:
-                raise QueueStoreError("queue_state_resource_not_found") from None
+                if "/git/ref/" in route:
+                    reason = "queue_state_branch_ref_not_found"
+                elif "/contents/" in route:
+                    reason = "queue_state_document_not_found"
+                else:
+                    reason = "github_api_resource_not_found"
+                raise QueueStoreError(reason) from None
             raise QueueStoreError("github_api_write_or_read_rejected") from None
         except (urllib.error.URLError, TimeoutError, UnicodeError, json.JSONDecodeError):
             raise QueueStoreError("github_api_unavailable_or_invalid") from None
