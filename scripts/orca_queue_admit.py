@@ -11,10 +11,14 @@ import sys
 from datetime import datetime
 from typing import Any
 
-from scripts.orca_approval_verifier import build_ed25519_verifier
-from scripts.orca_github_queue_store import GitHubQueueStateStore
+from scripts.orca_approval_verifier import (
+    ApprovalVerificationError, build_ed25519_verifier,
+)
+from scripts.orca_github_queue_store import GitHubQueueStateStore, QueueStoreError
 from scripts.orca_queue_runtime import OrcaQueueRuntime
-from scripts.orca_state_branch_guard import require_protected_branch
+from scripts.orca_state_branch_guard import (
+    OrcaStateBranchGuardError, require_protected_branch,
+)
 
 
 class AdmissionError(ValueError):
@@ -79,6 +83,22 @@ def _json_object_from_env(name: str) -> dict[str, Any]:
     return value
 
 
+
+def _safe_diagnostic_reason(exc: Exception) -> str:
+    """Return only fixed-format codes from trusted internal exception types."""
+    safe_types = (
+        AdmissionError, ApprovalVerificationError, QueueStoreError,
+        OrcaStateBranchGuardError,
+    )
+    if isinstance(exc, safe_types):
+        candidate = str(exc)
+        if candidate and len(candidate) <= 120 and all(
+            char.islower() or char.isdigit() or char == "_"
+            for char in candidate
+        ):
+            return candidate
+    return "admission_runtime_failed"
+
 def main() -> int:
     try:
         task = _json_object_from_env("ORCA_ADMISSION_TASK_JSON")
@@ -126,10 +146,10 @@ def main() -> int:
         }, sort_keys=True))
         return 0
     except Exception as exc:
-        reason = str(exc) if isinstance(exc, (AdmissionError, ValueError)) else "admission_runtime_failed"
         print(json.dumps({
             "status": "BLOCKED",
-            "reason_code": reason[:120],
+            "exception_type": type(exc).__name__,
+            "reason_code": _safe_diagnostic_reason(exc),
             "queue_write_authorized": False,
             "execution_started": False,
             "patch_authorized": False,

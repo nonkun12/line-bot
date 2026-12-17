@@ -2,7 +2,9 @@ import hashlib
 
 import pytest
 
-from scripts.orca_queue_admit import AdmissionError, admit_task
+from scripts.orca_queue_admit import (
+    AdmissionError, _safe_diagnostic_reason, admit_task,
+)
 
 
 BASE_SHA = "a" * 40
@@ -316,3 +318,35 @@ def test_admission_script_imports_package_when_invoked_like_workflow(tmp_path):
     output = json.loads(completed.stdout.strip().splitlines()[-1])
     assert output["status"] == "BLOCKED"
     assert output["reason_code"] == "admission_github_identity_missing"
+
+
+
+def test_safe_diagnostic_reason_preserves_only_known_internal_codes():
+    from scripts.orca_approval_verifier import ApprovalVerificationError
+    from scripts.orca_github_queue_store import QueueStoreError
+    from scripts.orca_state_branch_guard import OrcaStateBranchGuardError
+
+    assert _safe_diagnostic_reason(AdmissionError("admission_catalog_unavailable")) == (
+        "admission_catalog_unavailable"
+    )
+    assert _safe_diagnostic_reason(ApprovalVerificationError("approval_signature_invalid")) == (
+        "approval_signature_invalid"
+    )
+    assert _safe_diagnostic_reason(QueueStoreError("github_api_write_or_read_rejected")) == (
+        "github_api_write_or_read_rejected"
+    )
+    assert _safe_diagnostic_reason(
+        OrcaStateBranchGuardError("orca_state_branch_not_protected")
+    ) == "orca_state_branch_not_protected"
+
+
+def test_safe_diagnostic_reason_redacts_unknown_or_unstructured_exception_text():
+    class ProviderError(RuntimeError):
+        pass
+
+    assert _safe_diagnostic_reason(
+        ProviderError("authorization Bearer do-not-log-this")
+    ) == "admission_runtime_failed"
+    assert _safe_diagnostic_reason(
+        AdmissionError("authorization Bearer do-not-log-this")
+    ) == "admission_runtime_failed"
