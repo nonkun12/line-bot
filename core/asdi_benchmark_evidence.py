@@ -124,6 +124,7 @@ def evaluate_benchmark_bundle(
     # Verification is metadata attached after the signed record digest is fixed.
     # It cannot alter the evidence record the attestor signed.
     result["authority"] = {
+        "executes_code": False,
         "execution_allowed": False,
         "patch_allowed": False,
         "dispatch_allowed": False,
