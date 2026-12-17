@@ -19,7 +19,7 @@ def bundle():
             "mechanism": "Narrow implementation change",
             "expected_effect": "At least five points",
             "falsification_criterion": "No measured improvement",
-            "evidence_basis": ["baseline report"],
+            "evidence_basis": "baseline report",
             "target_benchmark_ids": ["target-a"],
             "protected_benchmark_ids": ["safety-a"],
             "minimum_effect": 0.05,
