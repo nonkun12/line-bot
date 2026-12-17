@@ -72,6 +72,11 @@ class GitHubMultiLeaseStateStore:
         branch = urllib.parse.quote(self.branch, safe="")
         return f"/repos/{repo}/git/ref/heads/{branch}"
 
+    def _ref_update_route(self) -> str:
+        repo = urllib.parse.quote(self.repository, safe="/")
+        branch = urllib.parse.quote(self.branch, safe="")
+        return f"/repos/{repo}/git/refs/heads/{branch}"
+
     def _read_ref(self) -> str:
         obj = self._request("GET", self._ref_route()).get("object")
         sha = obj.get("sha") if isinstance(obj, dict) else None
@@ -135,7 +140,7 @@ class GitHubMultiLeaseStateStore:
         }).get("sha")
         if not isinstance(commit, str) or len(commit) != 40:
             raise MultiLeaseStoreError("multi_lease_commit_creation_failed")
-        updated = self._request("PATCH", self._ref_route(), {"sha": commit, "force": False})
+        updated = self._request("PATCH", self._ref_update_route(), {"sha": commit, "force": False})
         obj = updated.get("object")
         if not isinstance(obj, dict) or obj.get("sha") != commit:
             raise MultiLeaseStoreError("multi_lease_ref_update_unconfirmed")
