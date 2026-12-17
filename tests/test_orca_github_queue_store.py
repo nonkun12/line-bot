@@ -97,3 +97,27 @@ def test_nonsequential_revision_is_rejected():
     )
     with pytest.raises(QueueStoreError, match="queue_state_revision_not_sequential"):
         store.commit(expected_ref_sha=BASE_SHA, new_state={**STATE, "revision": 3})
+
+
+@pytest.mark.parametrize(
+    ("route", "expected"),
+    [
+        ("/repos/owner/repo/git/ref/heads/orca-state",
+         "queue_state_branch_ref_not_found"),
+        ("/repos/owner/repo/contents/state/queue.json?ref=" + BASE_SHA,
+         "queue_state_document_not_found"),
+        ("/repos/owner/repo/unknown",
+         "github_api_resource_not_found"),
+    ],
+)
+def test_http_404_reports_resource_category(route, expected):
+    def not_found(request, timeout=15):
+        raise urllib.error.HTTPError(
+            request.full_url, 404, "Not Found", {}, BytesIO(b"{}"),
+        )
+
+    store = GitHubQueueStateStore(
+        token="test-token", repository="owner/repo", opener=not_found,
+    )
+    with pytest.raises(QueueStoreError, match=expected):
+        store._request("GET", route)
