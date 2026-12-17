@@ -49,7 +49,7 @@ def fixture():
         leases[lease_id] = {
             "lease_id": lease_id, "task_id": task_id,
             "owner": f"worker-{index}", "run_id": f"run-{index}",
-            "base_sha": BASE, "expires_at": "2026-12-16T23:59:00Z",
+            "base_sha": BASE, "expires_at": "2099-12-31T23:59:00Z",
             "attempt": 1,
         }
     plan = {
