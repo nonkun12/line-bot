@@ -31,7 +31,7 @@ def sample_bundle():
         "provenance": {
             "benchmark_suite_id": "suite-v1",
             "source": "independent-benchmark-runner",
-            "source_run_id": "run-123",
+            "source_run_id": source_run_id,
             "baseline_revision": "a" * 40,
             "candidate_revision": "b" * 40,
             "dataset_sha256": "c" * 64,
@@ -52,7 +52,7 @@ def sample_bundle():
     }
 
 
-def make_attestation(record_sha256):
+def make_attestation(record_sha256, *, source_run_id="run-123"):
     private = Ed25519PrivateKey.generate()
     public = private.public_key().public_bytes(
         encoding=serialization.Encoding.Raw,
@@ -98,8 +98,7 @@ def test_valid_attestation_is_bound_to_exact_evidence_record():
 def test_attestation_metadata_must_match_evidence_bundle():
     bundle = sample_bundle()
     record = evaluate_benchmark_bundle(bundle)
-    attestation, keys = make_attestation(record["record_sha256"])
-    attestation["source_run_id"] = "different-run"
+    attestation, keys = make_attestation(record["record_sha256"], source_run_id="different-run")
 
     with pytest.raises(BenchmarkEvidenceError, match="attestation_source_run_id_mismatch"):
         evaluate_benchmark_bundle(bundle, attestation=attestation, trusted_public_keys=keys)
