@@ -15,6 +15,7 @@ _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 _ALLOWED_REASONS = {
     "approval_missing_invalid_or_consumed",
     "independent_execution_approval_missing_or_invalid",
+    "catalog_execution_preapproval_missing_or_invalid",
 }
 _FALSE_AUTHORITY_FIELDS = (
     "execution_authorized",
