@@ -182,10 +182,11 @@ def test_scheduled_loop_keeps_task_discovery_out_of_the_execution_lane():
     source = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
 
     discovery_input = source.split("      enable_task_discovery:", 1)[1].split("      request_id:", 1)[0]
-    assert "default: true" in discovery_input
+    assert "default: false" in discovery_input
     assert "type: boolean" in discovery_input
     assert "TASK_DISCOVERY_ENABLED:" in source
     assert "github.event.inputs.enable_task_discovery == 'true'" in source
+    assert "github.event_name == 'schedule'" in source.split("      WORK_FINDER_ENABLED:", 1)[1].split("\n", 1)[0]
     assert "github.event_name == 'workflow_dispatch' && github.event.inputs.enable_task_discovery == 'true'" in source
     assert "github.event_name == 'issue_comment' &&" in source
     assert "github.event.issue.pull_request &&" in source
