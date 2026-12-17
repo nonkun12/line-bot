@@ -1,4 +1,4 @@
-""""Strict intake and evaluation for externally collected ASDI benchmark evidence.
+"""Strict intake and evaluation for externally collected ASDI benchmark evidence.
 
 This module never executes candidate code or a model. It validates a captured
 benchmark bundle, evaluates paired observations, and labels evidence as
