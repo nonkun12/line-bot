@@ -31,7 +31,7 @@ def sample_bundle():
         "provenance": {
             "benchmark_suite_id": "suite-v1",
             "source": "independent-benchmark-runner",
-            "source_run_id": source_run_id,
+            "source_run_id": "run-123",
             "baseline_revision": "a" * 40,
             "candidate_revision": "b" * 40,
             "dataset_sha256": "c" * 64,
@@ -65,7 +65,7 @@ def make_attestation(record_sha256, *, source_run_id="run-123"):
         "attestor_id": "independent-reviewer-01",
         "evidence_record_sha256": record_sha256,
         "benchmark_suite_id": "suite-v1",
-        "source_run_id": "run-123",
+        "source_run_id": source_run_id,
         "baseline_revision": "a" * 40,
         "candidate_revision": "b" * 40,
         "dataset_sha256": "c" * 64,
