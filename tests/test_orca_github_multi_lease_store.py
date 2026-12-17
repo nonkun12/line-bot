@@ -39,7 +39,7 @@ class FakeGitHub:
             return Response({"sha": "d" * 40})
         if method == "POST" and url.endswith("/git/commits"):
             return Response({"sha": "e" * 40})
-        if method == "PATCH" and url.endswith("/git/ref/heads/orca-state"):
+        if method == "PATCH" and url.endswith("/git/refs/heads/orca-state"):
             return Response({"object": {"sha": "e" * 40}})
         raise AssertionError((method, url))
 
