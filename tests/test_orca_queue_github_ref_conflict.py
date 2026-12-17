@@ -59,7 +59,7 @@ class RefRaceGitHub:
             return FakeResponse({"sha": "d" * 40})
         if method == "POST" and url.endswith("/git/commits"):
             return FakeResponse({"sha": "e" * 40})
-        if method == "PATCH" and url.endswith("/git/ref/heads/orca-state"):
+        if method == "PATCH" and url.endswith("/git/refs/heads/orca-state"):
             self.patch_payload = json.loads(request.data.decode("utf-8"))
             raise urllib.error.HTTPError(
                 url, self.status, "reference moved concurrently",

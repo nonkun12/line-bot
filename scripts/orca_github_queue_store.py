@@ -77,6 +77,11 @@ class GitHubQueueStateStore:
         branch = urllib.parse.quote(self.branch, safe="")
         return f"/repos/{repo}/git/ref/heads/{branch}"
 
+    def _ref_update_route(self) -> str:
+        repo = urllib.parse.quote(self.repository, safe="/")
+        branch = urllib.parse.quote(self.branch, safe="")
+        return f"/repos/{repo}/git/refs/heads/{branch}"
+
     def _read_ref(self) -> str:
         response = self._request("GET", self._ref_route())
         obj = response.get("object")
@@ -146,7 +151,7 @@ class GitHubQueueStateStore:
         if not isinstance(commit_sha, str) or len(commit_sha) != 40:
             raise QueueStoreError("queue_state_commit_creation_failed")
 
-        updated = self._request("PATCH", self._ref_route(), {
+        updated = self._request("PATCH", self._ref_update_route(), {
             "sha": commit_sha, "force": False,
         })
         obj = updated.get("object")
