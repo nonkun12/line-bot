@@ -121,3 +121,34 @@ def test_http_404_reports_resource_category(route, expected):
     )
     with pytest.raises(QueueStoreError, match=expected):
         store._request("GET", route)
+
+
+@pytest.mark.parametrize(
+    ("method", "route", "status", "expected"),
+    [
+        ("GET", "/repos/owner/repo/git/ref/heads/orca-state", 403,
+         "github_api_http_status_403_get_git_ref_read"),
+        ("GET", "/repos/owner/repo/contents/state/queue.json", 401,
+         "github_api_http_status_401_get_contents"),
+        ("POST", "/repos/owner/repo/git/blobs", 403,
+         "github_api_http_status_403_post_git_blob_create"),
+        ("PATCH", "/repos/owner/repo/git/refs/heads/orca-state", 403,
+         "github_api_http_status_403_patch_git_ref_update"),
+    ],
+)
+def test_http_rejection_reports_only_safe_status_method_and_endpoint(
+    method, route, status, expected,
+):
+    def rejected(request, timeout=15):
+        raise urllib.error.HTTPError(
+            request.full_url, status, "sensitive body must not leak", {},
+            BytesIO(b"secret response content"),
+        )
+
+    store = GitHubQueueStateStore(
+        token="test-token", repository="owner/repo", opener=rejected,
+    )
+    with pytest.raises(QueueStoreError, match=expected) as captured:
+        store._request(method, route)
+    assert "secret" not in str(captured.value)
+    assert "sensitive" not in str(captured.value)
