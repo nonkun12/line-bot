@@ -92,6 +92,14 @@ def evaluate_benchmark_bundle(
         "trust_status": "UNTRUSTED_PENDING_INDEPENDENT_ATTESTATION",
         "execution_performed_by_this_tool": False,
     }
+    result["authority"] = {
+        "executes_code": False,
+        "execution_allowed": False,
+        "patch_allowed": False,
+        "dispatch_allowed": False,
+        "merge_allowed": False,
+        "deploy_allowed": False,
+    }
     canonical = json.dumps(
         {k: v for k, v in result.items() if k != "record_sha256"},
         ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
@@ -121,14 +129,5 @@ def evaluate_benchmark_bundle(
         result["evidence_provenance"]["trust_status"] = verified["trust_status"]
         result["attestation_verification"] = verified
 
-    # Verification is metadata attached after the signed record digest is fixed.
-    # It cannot alter the evidence record the attestor signed.
-    result["authority"] = {
-        "executes_code": False,
-        "execution_allowed": False,
-        "patch_allowed": False,
-        "dispatch_allowed": False,
-        "merge_allowed": False,
-        "deploy_allowed": False,
-    }
+    # Verification metadata is appended after the signed record digest is fixed.
     return result
