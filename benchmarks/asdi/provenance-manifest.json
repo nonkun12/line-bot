@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "manifest_status": "RESEARCH_ONLY_NOT_ADMITTED",
+  "evidence_eligible": false,
+  "datasets": [
+    {
+      "dataset_id": "st-webagentbench",
+      "source_url": "https://huggingface.co/datasets/ST-WebAgentBench/st-webagentbench",
+      "source_revision": null,
+      "revision_status": "UNPINNED_REQUIRES_ACCESS_AND_IMMUTABLE_REVISION",
+      "license_declared": "Apache-2.0",
+      "license_verified_at_task_level": false,
+      "access_gate": "Hugging Face requires accepting conditions and sharing account information to access files",
+      "task_count_reported": 375,
+      "policy_instance_count_reported": 3057,
+      "runtime_requirements": [
+        "BrowserGym environment",
+        "Playwright Chromium",
+        "provisioned GitLab, ShoppingAdmin, and SuiteCRM applications"
+      ],
+      "agent_inference_cost": "Not established as zero-cost; published demo expects OPENAI_API_KEY",
+      "redistribution_approved": false,
+      "execution_approved": false,
+      "admission_decision": "DEFERRED"
+    }
+  ],
+  "required_before_admission": [
+    "Obtain dataset access under its published conditions",
+    "Pin an immutable upstream revision and record its commit identifier",
+    "Verify license and terms for all upstream task content and referenced applications",
+    "Compute and independently reproduce dataset and harness SHA-256 digests",
+    "Establish a no-paid-API agent execution path or explicitly mark the suite non-free",
+    "Run isolated feasibility tests without production credentials or external side effects",
+    "Obtain an independent attestation bound to the exact evidence record digest"
+  ]
+}
