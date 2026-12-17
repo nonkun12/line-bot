@@ -1,8 +1,8 @@
-"""Strict intake and evaluation for externally collected ASDI benchmark evidence.
+""""Strict intake and evaluation for externally collected ASDI benchmark evidence.
 
 This module never executes candidate code or a model. It validates a captured
 benchmark bundle, evaluates paired observations, and labels evidence as
-untrusted until an independent attestation workflow is added.
+untrusted until an independent attestation is verified.
 """
 from __future__ import annotations
 
@@ -13,6 +13,10 @@ from collections.abc import Mapping
 from typing import Any
 
 from core.asdi_research_evaluation import evaluate_research_hypothesis
+from core.asdi_benchmark_attestation import (
+    BenchmarkAttestationError,
+    verify_benchmark_attestation,
+)
 
 
 class BenchmarkEvidenceError(ValueError):
@@ -29,12 +33,24 @@ def _text(value: object, field: str, limit: int = 200) -> str:
     return value.strip()
 
 
-def evaluate_benchmark_bundle(bundle: Mapping[str, Any]) -> dict[str, Any]:
-    """Evaluate a captured bundle; never promote it to trusted production evidence."""
+def evaluate_benchmark_bundle(
+    bundle: Mapping[str, Any],
+    *,
+    attestation: dict[str, Any] | None = None,
+    trusted_public_keys: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Evaluate captured observations and optionally verify a detached signature.
+
+    A verified signature remains pending policy review. This function never
+    grants execution, patch, dispatch, merge, or deployment authority.
+    """
     if not isinstance(bundle, Mapping):
         raise BenchmarkEvidenceError("bundle_invalid")
     if bundle.get("schema_version") != 1:
         raise BenchmarkEvidenceError("schema_version_unsupported")
+
+    if (attestation is None) != (trusted_public_keys is None):
+        raise BenchmarkEvidenceError("attestation_and_trusted_keys_must_be_supplied_together")
 
     provenance = bundle.get("provenance")
     if not isinstance(provenance, Mapping):
@@ -80,5 +96,38 @@ def evaluate_benchmark_bundle(bundle: Mapping[str, Any]) -> dict[str, Any]:
         {k: v for k, v in result.items() if k != "record_sha256"},
         ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
     ).encode("utf-8")
-    result["record_sha256"] = hashlib.sha256(canonical).hexdigest()
+    record_sha256 = hashlib.sha256(canonical).hexdigest()
+    result["record_sha256"] = record_sha256
+
+    if attestation is not None and trusted_public_keys is not None:
+        try:
+            verified = verify_benchmark_attestation(
+                attestation,
+                trusted_public_keys,
+                expected_record_sha256=record_sha256,
+            )
+        except BenchmarkAttestationError as exc:
+            raise BenchmarkEvidenceError(f"attestation_rejected:{exc}") from None
+        expected_metadata = {
+            "benchmark_suite_id": suite,
+            "source_run_id": source_run_id,
+            "baseline_revision": baseline_revision,
+            "candidate_revision": candidate_revision,
+            "dataset_sha256": dataset_sha256,
+        }
+        for field, expected in expected_metadata.items():
+            if attestation.get(field) != expected:
+                raise BenchmarkEvidenceError(f"attestation_{field}_mismatch")
+        result["evidence_provenance"]["trust_status"] = verified["trust_status"]
+        result["attestation_verification"] = verified
+
+    # Verification is metadata attached after the signed record digest is fixed.
+    # It cannot alter the evidence record the attestor signed.
+    result["authority"] = {
+        "execution_allowed": False,
+        "patch_allowed": False,
+        "dispatch_allowed": False,
+        "merge_allowed": False,
+        "deploy_allowed": False,
+    }
     return result
