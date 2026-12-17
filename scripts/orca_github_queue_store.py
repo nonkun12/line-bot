@@ -36,6 +36,24 @@ class GitHubQueueStateStore:
         self.path = path
         self.opener = opener
 
+    @staticmethod
+    def _endpoint_label(route: str) -> str:
+        if "/git/refs/" in route:
+            return "git_ref_update"
+        if "/git/ref/" in route:
+            return "git_ref_read"
+        if "/contents/" in route:
+            return "contents"
+        if route.endswith("/git/blobs"):
+            return "git_blob_create"
+        if "/git/commits/" in route:
+            return "git_commit_read"
+        if route.endswith("/git/trees"):
+            return "git_tree_create"
+        if route.endswith("/git/commits"):
+            return "git_commit_create"
+        return "other"
+
     def _request(self, method: str, route: str, payload: dict | None = None) -> dict:
         body = None if payload is None else json.dumps(payload, sort_keys=True).encode("utf-8")
         request = urllib.request.Request(
@@ -65,7 +83,13 @@ class GitHubQueueStateStore:
                 else:
                     reason = "github_api_resource_not_found"
                 raise QueueStoreError(reason) from None
-            raise QueueStoreError("github_api_write_or_read_rejected") from None
+            # Deliberately log only status, method, and a fixed endpoint category.
+            # Never include response bodies, headers, tokens, or raw URLs.
+            reason = (
+                f"github_api_http_status_{exc.code}_"
+                f"{method.lower()}_{self._endpoint_label(route)}"
+            )
+            raise QueueStoreError(reason) from None
         except (urllib.error.URLError, TimeoutError, UnicodeError, json.JSONDecodeError):
             raise QueueStoreError("github_api_unavailable_or_invalid") from None
         if not isinstance(value, dict):
