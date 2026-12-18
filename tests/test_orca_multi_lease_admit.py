@@ -130,7 +130,8 @@ def test_catalog_must_approve_every_task():
 def test_replay_of_existing_approval_blocks_entire_batch():
     tasks, approvals, keys, catalog = make_batch()
     store = MemoryStore()
-    store.state["tasks"].append({"task_id": "old-task", "status": "failed",
+    store.state["tasks"].append({"task_id": "old-task", "base_sha": BASE,
+        "allowed_paths": ["tests/old.py"], "status": "failed",
         "attempts": 1, "max_attempts": 1, "active_lease_id": None,
         "approval": approvals[0]})
     with pytest.raises(AdmissionError, match="replay_detected"):
