@@ -44,7 +44,7 @@ def test_dispatch_never_attempts_local_model_from_hosted_runner():
         repair_runner=lambda *_args: called.append(True),
     )
     assert result["status"] == "BLOCKED"
-    assert result["reason_code"] == "local_model_not_available_in_hosted_runner"
+    assert result["reason_code"] == "hosted_local_repair_runtime_not_verified"
     assert called == []
 
 
@@ -78,3 +78,29 @@ def test_dispatch_allows_only_preapproved_catalog_patch_on_hosted_runner():
     )
     assert result["status"] == "REPAIR_VERIFIED"
     assert calls == [("task-1", "/tmp/recovery.json", "token")]
+
+
+
+def test_dispatch_allows_hosted_repair_only_after_local_model_smoke_proof():
+    calls = []
+    result = maybe_run_repair(
+        "task-1", _recovery(), _catalog(), "/tmp/recovery.json",
+        env={"GITHUB_ACTIONS": "true", "LOCAL_MODEL_INFERENCE_VERIFIED": "true",
+             "GITHUB_TOKEN": "token"},
+        repair_runner=lambda *args: calls.append(args) or {"status": "REPAIR_VERIFIED"},
+    )
+    assert result["status"] == "REPAIR_VERIFIED"
+    assert calls == [("task-1", "/tmp/recovery.json", "token")]
+    assert result["hold_clear_authorized"] is False
+    assert result["resume_authorized"] is False
+    assert result["merge_deploy_authorized"] is False
+
+
+def test_dispatch_still_requires_separate_repair_approval_with_local_model():
+    result = maybe_run_repair(
+        "task-1", _recovery(), _catalog(repair_approved=False), "/tmp/recovery.json",
+        env={"GITHUB_ACTIONS": "true", "LOCAL_MODEL_INFERENCE_VERIFIED": "true",
+             "GITHUB_TOKEN": "token"},
+    )
+    assert result["status"] == "BLOCKED"
+    assert result["reason_code"] == "catalog_repair_approval_missing"

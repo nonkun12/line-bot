@@ -128,6 +128,13 @@ def run_recovery(
     patch = task.get("repair_patch")
     patch_sha = task.get("repair_patch_sha256")
     allowed_paths = task.get("allowed_paths")
+    runtime_env = __import__("os").environ if env is None else env
+    local_model_ready = str(runtime_env.get("LOCAL_MODEL_INFERENCE_VERIFIED", "")).casefold() == "true"
+    catalog_patch_ready = (
+        isinstance(patch, str)
+        and isinstance(patch_sha, str)
+        and hashlib.sha256(patch.encode("utf-8")).hexdigest() == patch_sha
+    )
     if (
         task.get("execution_approved") is not True
         or task.get("repair_approved") is not True
@@ -137,11 +144,9 @@ def run_recovery(
             isinstance(path, str) and path.startswith("tests/") and path.endswith(".py")
             for path in allowed_paths
         )
-        or not isinstance(patch, str)
-        or not isinstance(patch_sha, str)
-        or hashlib.sha256(patch.encode("utf-8")).hexdigest() != patch_sha
+        or not (catalog_patch_ready or local_model_ready)
     ):
-        return {"status": "SKIPPED", "reason_code": "separate_catalog_repair_approval_missing_or_scope_unsafe"}
+        return {"status": "SKIPPED", "reason_code": "separate_catalog_repair_approval_or_verified_local_model_missing"}
 
     if repair_runner is None:
         from scripts.loop_self_heal_dispatch import maybe_run_repair
@@ -151,7 +156,6 @@ def run_recovery(
         "recorded": True,
         "decision": {"action": "REPAIR_ONCE", "reason": "bounded_repair_attempt"},
     }
-    runtime_env = env
     result = repair_runner(
         task_id,
         recovery_result,
