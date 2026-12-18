@@ -1,17 +1,7 @@
 {
   "emergency_stop": false,
   "global_hold": false,
-  "leases": {
-    "c450b93bffbf1cee69c7a658277c8483bf3f0574eb79a30784edacacd5f9c73f": {
-      "attempt": 1,
-      "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
-      "expires_at": "2026-12-18T12:38:50.939134Z",
-      "lease_id": "c450b93bffbf1cee69c7a658277c8483bf3f0574eb79a30784edacacd5f9c73f",
-      "owner": "github-actions:nonkun12:worker-2",
-      "run_id": "50294363944:2",
-      "task_id": "recovery-ai-state-isolation"
-    }
-  },
+  "leases": {},
   "results": [
     {
       "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
@@ -32,9 +22,19 @@
       "run_id": "50294363944:1",
       "status": "failed",
       "task_id": "ai-speaker-empty-transcript-no-brain-call"
+    },
+    {
+      "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
+      "evidence_sha256": "677c883cedfd9138c57c456f301fa8c823e7f0dcf5614d5ad13f3b205abffb4c",
+      "lease_id": "c450b93bffbf1cee69c7a658277c8483bf3f0574eb79a30784edacacd5f9c73f",
+      "owner": "github-actions:nonkun12:worker-2",
+      "recorded_at": "2026-12-18T12:23:57.531261Z",
+      "run_id": "50294363944:2",
+      "status": "failed",
+      "task_id": "recovery-ai-state-isolation"
     }
   ],
-  "revision": 6,
+  "revision": 7,
   "schema_version": 1,
   "tasks": [
     {
@@ -65,7 +65,7 @@
       "updated_at": "2026-12-18T12:23:55.401576Z"
     },
     {
-      "active_lease_id": "c450b93bffbf1cee69c7a658277c8483bf3f0574eb79a30784edacacd5f9c73f",
+      "active_lease_id": null,
       "allowed_paths": [
         "tests/test_recovery_ai.py"
       ],
@@ -87,8 +87,9 @@
       "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
       "instruction_sha256": "1eb5eb081853851a8db81d69931ba7e91d775aa09d91a5a7c621743552d99e02",
       "max_attempts": 1,
-      "status": "leased",
-      "task_id": "recovery-ai-state-isolation"
+      "status": "failed",
+      "task_id": "recovery-ai-state-isolation",
+      "updated_at": "2026-12-18T12:23:57.531261Z"
     },
     {
       "active_lease_id": null,
