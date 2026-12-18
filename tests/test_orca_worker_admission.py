@@ -10,6 +10,7 @@ from scripts.orca_worker_admission import create_worker_proof, verify_worker_pro
 BASE="a"*40; INSTRUCTION="Run bounded test task"; PATHS=["tests/test_example.py"]
 CATALOG={"tasks":[{"id":"task-a","instruction":INSTRUCTION,"allowed_paths":PATHS,"execution_approved":True}]}
 def _proof(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("GITHUB_SHA", BASE)
     now=datetime.now(timezone.utc); private=Ed25519PrivateKey.generate()
     public=private.public_key().public_bytes(serialization.Encoding.Raw,serialization.PublicFormat.Raw)
     approval={"schema_version":1,"approval_id":"approval-a","task_id":"task-a","base_sha":BASE,"allowed_paths":PATHS,"instruction_sha256":__import__("hashlib").sha256(INSTRUCTION.encode()).hexdigest(),"issued_at":(now-timedelta(minutes=1)).isoformat(),"expires_at":(now+timedelta(minutes=30)).isoformat(),"key_id":"test-key","signature":""}
