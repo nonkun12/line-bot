@@ -92,9 +92,9 @@ jobs:
                   task, private, key_id=key_id, ttl_seconds=900))
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
               env.write("ORCA_MULTI_LEASE_ADMISSION_TASKS_JSON=" +
-                        json.dumps(tasks, separators=(",", ":")) + "\\n")
+                        json.dumps(tasks, separators=(",", ":")) + "\n")
               env.write("ORCA_MULTI_LEASE_ADMISSION_APPROVALS_JSON=" +
-                        json.dumps(approvals, separators=(",", ":")) + "\\n")
+                        json.dumps(approvals, separators=(",", ":")) + "\n")
           print(json.dumps({"signed_task_count": len(tasks), "base_sha": base_sha,
                             "private_key_material_emitted": False}))
           PY
