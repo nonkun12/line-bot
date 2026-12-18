@@ -85,3 +85,28 @@ def test_recovery_repair_requires_pre_repair_rea_before_executor(tmp_path, monke
     assert result["status"] == "BLOCKED"
     assert result["reason_code"] == "pre_repair_rea_not_pass"
     assert calls == []
+
+
+
+def test_recovery_repair_requires_persisted_repair_once_decision(tmp_path, monkeypatch):
+    monkeypatch.setattr(run_loop_repair, "ROOT", tmp_path)
+    _catalog(tmp_path)
+    monkeypatch.setattr(run_loop_repair, "_git", lambda *args: "" if args[0] == "status" else BASE)
+
+    class Store:
+        def __init__(self, _path):
+            pass
+        def task_status(self, _task_id):
+            return {
+                "held": False,
+                "last_category": "test_regression",
+                "last_fingerprint": FINGERPRINT,
+                "same_fingerprint_attempts": 1,
+                "last_decision_action": "HOLD",
+                "resume_requires_review": False,
+            }
+
+    monkeypatch.setattr("scripts.recovery_ai.RecoveryStore", Store)
+    result = run_loop_repair.run(TASK_ID, tmp_path / "recovery.json", "token")
+    assert result["status"] == "BLOCKED"
+    assert result["reason_code"] == "recovery_state_not_eligible_for_single_repair"
