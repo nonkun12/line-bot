@@ -65,12 +65,15 @@ def verify_worker_proof(*, proof_path: str, key: str, evidence_sha: str, queued_
         raise ValueError("orca_admission_lease_binding_mismatch")
     workflow_run_id = os.environ.get("GITHUB_RUN_ID", "").strip()
     workflow_actor = os.environ.get("GITHUB_ACTOR", "").strip()
-    workflow_owner = "github-actions:" + workflow_actor if workflow_actor else ""
+    workflow_owner_prefix = "github-actions:" + workflow_actor + ":" if workflow_actor else ""
+    proof_owner = payload.get("owner")
     if (
         not workflow_run_id
-        or not workflow_owner
+        or not workflow_owner_prefix
+        or not isinstance(proof_owner, str)
+        or not proof_owner.startswith(workflow_owner_prefix)
+        or not proof_owner[len(workflow_owner_prefix):].strip()
         or payload.get("run_id") != workflow_run_id
-        or payload.get("owner") != workflow_owner
     ):
         raise ValueError("orca_admission_workflow_identity_mismatch")
     return matches[0]
