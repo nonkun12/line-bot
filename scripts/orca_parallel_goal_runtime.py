@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import os
 import subprocess
 import tempfile
@@ -54,9 +55,17 @@ class _IsolatedGoalRuntimeWorker:
             try:
                 if worktree.is_symlink() or _git(worktree, "rev-parse", "--show-toplevel") != str(worktree):
                     raise IsolatedGoalRuntimeError("worker_worktree_root_invalid")
+                state_path = Path(temp) / "runtime-state.json"
+                # The Goal Runtime bridge reads this state before it claims any
+                # task. Without an initialized file, read_json() converts the
+                # missing file into ValueError and every isolated worker fails
+                # before producing any evidence.
+                state_path.write_text(
+                    json.dumps({"completed": []}, sort_keys=True) + "\n", encoding="utf-8"
+                )
                 worker = GoalRuntimeWorker(
                     catalog_path=worktree / ".github/autonomous-loop-task-catalog.json",
-                    state_path=Path(temp) / "runtime-state.json",
+                    state_path=state_path,
                     stop_file=Path(temp) / "stop",
                     goal_state_output=Path(temp) / "goal-state.json",
                     results_path=Path(temp) / "results.jsonl",

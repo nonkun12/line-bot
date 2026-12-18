@@ -62,6 +62,36 @@ def test_isolated_worker_uses_and_removes_unique_git_worktree(tmp_path, monkeypa
     assert not (repo / "tests/worker-output.txt").exists()
 
 
+def test_isolated_worker_initializes_goal_runtime_state_before_run(tmp_path, monkeypatch):
+    """The bridge reads state before claiming; a missing file becomes ValueError."""
+    import json
+
+    import scripts.orca_goal_runtime_adapter as adapter
+
+    repo = tmp_path / "repo"
+    base = make_repo(repo)
+    scratch = tmp_path / "scratch"
+    state_paths = []
+
+    class FakeGoalRuntimeWorker:
+        def __init__(self, **kwargs):
+            state_paths.append(Path(kwargs["state_path"]))
+
+        def run_claimed_task(self, *, task, instruction, allowed_paths):
+            path = state_paths[-1]
+            assert path.is_file(), "goal runtime state must exist before the worker runs"
+            assert json.loads(path.read_text(encoding="utf-8")) == {"completed": []}
+            return {"task_id": task["task_id"]}
+
+    monkeypatch.setattr(adapter, "GoalRuntimeWorker", FakeGoalRuntimeWorker)
+    factory = isolated_goal_runtime_worker_factory(repo_root=repo, scratch_root=scratch)
+    task = {"task_id": "one", "base_sha": base}
+    worker = factory(task, {"lease_id": "1" * 64}, "instruction", ["tests/"])
+    result = worker.run_claimed_task(task=task, instruction="instruction", allowed_paths=["tests/"])
+    assert result["task_id"] == "one"
+    assert len(state_paths) == 1
+
+
 def test_isolated_worker_rejects_out_of_scope_changes_and_cleans_worktree(tmp_path, monkeypatch):
     import scripts.orca_goal_runtime_adapter as adapter
 
