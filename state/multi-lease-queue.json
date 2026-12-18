@@ -1,13 +1,41 @@
 {
   "emergency_stop": false,
   "global_hold": false,
-  "leases": {},
+  "leases": {
+    "0714acecae02cc18df5bc202ab54598c4f853d693b4df68ec2c457d94885d412": {
+      "attempt": 1,
+      "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
+      "expires_at": "2026-12-18T12:38:50.939134Z",
+      "lease_id": "0714acecae02cc18df5bc202ab54598c4f853d693b4df68ec2c457d94885d412",
+      "owner": "github-actions:nonkun12:worker-1",
+      "run_id": "50294363944:1",
+      "task_id": "ai-speaker-empty-transcript-no-brain-call"
+    },
+    "c450b93bffbf1cee69c7a658277c8483bf3f0574eb79a30784edacacd5f9c73f": {
+      "attempt": 1,
+      "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
+      "expires_at": "2026-12-18T12:38:50.939134Z",
+      "lease_id": "c450b93bffbf1cee69c7a658277c8483bf3f0574eb79a30784edacacd5f9c73f",
+      "owner": "github-actions:nonkun12:worker-2",
+      "run_id": "50294363944:2",
+      "task_id": "recovery-ai-state-isolation"
+    },
+    "e0bd02983acc6f052a544d7208fbac5285f5a4826b350bbad409fb8397371e82": {
+      "attempt": 1,
+      "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
+      "expires_at": "2026-12-18T12:38:50.939134Z",
+      "lease_id": "e0bd02983acc6f052a544d7208fbac5285f5a4826b350bbad409fb8397371e82",
+      "owner": "github-actions:nonkun12:worker-3",
+      "run_id": "50294363944:3",
+      "task_id": "router-regression-general-request-metadata"
+    }
+  },
   "results": [],
-  "revision": 3,
+  "revision": 4,
   "schema_version": 1,
   "tasks": [
     {
-      "active_lease_id": null,
+      "active_lease_id": "0714acecae02cc18df5bc202ab54598c4f853d693b4df68ec2c457d94885d412",
       "allowed_paths": [
         "tests/test_ai_speaker.py"
       ],
@@ -25,15 +53,15 @@
         "signature": "BoCXP1iJB+radXFuLd80qSbvWmie6GuC71DJPfWOMNZOxwvnQvKOFCBfgdMALQ3qmasX4oTv7aD90Qx6Vu35DQ==",
         "task_id": "ai-speaker-empty-transcript-no-brain-call"
       },
-      "attempts": 0,
+      "attempts": 1,
       "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
       "instruction_sha256": "c634b9fddf34f92992cf67e3a356b2ad741c2fff85cfd7e730f0316ca05212c2",
       "max_attempts": 1,
-      "status": "queued",
+      "status": "leased",
       "task_id": "ai-speaker-empty-transcript-no-brain-call"
     },
     {
-      "active_lease_id": null,
+      "active_lease_id": "c450b93bffbf1cee69c7a658277c8483bf3f0574eb79a30784edacacd5f9c73f",
       "allowed_paths": [
         "tests/test_recovery_ai.py"
       ],
@@ -51,15 +79,15 @@
         "signature": "92oTxdaEqp1UoF/lnEsAmNazfP75r4WejWokm77zpm/S27cUnjOHcvJqYb0ewDNg5lAPymzHdIvAwApEQ5ngCg==",
         "task_id": "recovery-ai-state-isolation"
       },
-      "attempts": 0,
+      "attempts": 1,
       "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
       "instruction_sha256": "1eb5eb081853851a8db81d69931ba7e91d775aa09d91a5a7c621743552d99e02",
       "max_attempts": 1,
-      "status": "queued",
+      "status": "leased",
       "task_id": "recovery-ai-state-isolation"
     },
     {
-      "active_lease_id": null,
+      "active_lease_id": "e0bd02983acc6f052a544d7208fbac5285f5a4826b350bbad409fb8397371e82",
       "allowed_paths": [
         "tests/test_management_router.py"
       ],
@@ -77,11 +105,11 @@
         "signature": "l3RYQ9wYUSfsfxqY4XoY7d0Tbr5fXn9Wncmuabp3DvKJlD/Eiq3wajKkMGMjIZa5NpzKYWSNdoeThHM9jBMmCQ==",
         "task_id": "router-regression-general-request-metadata"
       },
-      "attempts": 0,
+      "attempts": 1,
       "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
       "instruction_sha256": "172a1b7e5e9afb7a81d13428567b78a9df57d81176e14d4b98e02b6abb1c2321",
       "max_attempts": 1,
-      "status": "queued",
+      "status": "leased",
       "task_id": "router-regression-general-request-metadata"
     }
   ]
