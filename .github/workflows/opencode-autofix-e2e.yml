@@ -324,3 +324,4 @@ jobs:
           print("OUT_OF_SCOPE_FILES=UNCHANGED")
           print("GITHUB_WRITE_TOKEN=NOT_PROVIDED")
           PY
+# Isolated E2E retrigger: no production behavior change.
