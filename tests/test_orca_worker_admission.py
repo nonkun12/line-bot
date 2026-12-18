@@ -17,7 +17,7 @@ from scripts.orca_worker_admission import _canonical, create_worker_proof, verif
 BASE = "a" * 40
 INSTRUCTION = "Run bounded test task"
 PATHS = ["tests/test_example.py"]
-LEASE = {"lease_id": "lease-a", "owner": "github-actions:tester", "run_id": "run-a"}
+LEASE = {"lease_id": "lease-a", "owner": "github-actions:tester:worker-1", "run_id": "run-a"}
 CATALOG = {
     "tasks": [
         {
