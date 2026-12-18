@@ -37,7 +37,7 @@ def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
     if not isinstance(paths, list) or not paths or task.get("allowed_paths") != paths:
         raise AdmissionError("admission_catalog_path_scope_mismatch")
     if any(not isinstance(p, str) or not p.startswith("tests/") or ".." in p.split("/")
-           or "*" in p or "\\\\" in p for p in paths):
+           or "*" in p or "\\" in p for p in paths):
         raise AdmissionError("admission_test_scope_only")
     import hashlib
     if task.get("instruction_sha256") != hashlib.sha256(instruction.encode()).hexdigest():
