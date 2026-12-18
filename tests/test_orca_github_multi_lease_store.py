@@ -79,3 +79,13 @@ def test_invalid_schema_and_revision_fail_before_write():
     with pytest.raises(MultiLeaseStoreError, match="revision_not_sequential"):
         make(gh).commit(expected_ref_sha=REF, new_state={**STATE, "revision": 2})
     assert set(gh.calls) == {"GET"}
+
+
+def test_http_failure_reports_safe_operation_and_status_without_response_body():
+    import urllib.error
+
+    def denied(request, timeout=15):
+        raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", {}, None)
+
+    with pytest.raises(MultiLeaseStoreError, match="github_api_git_ref_read_http_403"):
+        make(denied).load()
