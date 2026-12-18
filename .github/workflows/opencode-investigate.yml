@@ -86,7 +86,7 @@ jobs:
           (root / "pr-2282.patch").write_bytes(get("pulls/2282", "application/vnd.github.v3.diff"))
           (root / "pr-2282-files.json").write_bytes(get("pulls/2282/files?per_page=100"))
           for branch, filename in [
-              ("orca-state", "queue-multi-lease.json"),
+              ("orca-state", "multi-lease-queue.json"),
               ("orca-state", "queue.json"),
           ]:
               try:
