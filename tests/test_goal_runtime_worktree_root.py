@@ -40,6 +40,8 @@ def test_goal_runtime_worker_passes_assigned_worktree_root_to_runner(
 
     monkeypatch.setattr(adapter, "validate_execution_environment", lambda: None)
     monkeypatch.setenv("GITHUB_SHA", base_sha)
+    monkeypatch.setenv("GITHUB_ACTOR", "test-worker")
+    monkeypatch.setenv("GITHUB_RUN_ID", "test-run")
     worker = adapter.GoalRuntimeWorker(
         catalog_path=catalog,
         state_path=tmp_path / "state.json",
