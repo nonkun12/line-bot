@@ -356,3 +356,33 @@ def test_end_to_end_recovery_dispatch_binds_upstream_identity_and_terminal_failu
     assert 'if [ "$observed_sha" != "$SOURCE_SHA" ]; then' in recovery
     assert 'run-id: ${{ inputs.source_run_id }}' in recovery
     assert 'name: minimal-autonomous-loop-${{ inputs.source_run_id }}' in recovery
+
+
+
+def test_allows_local_lfm3_without_static_patch_but_requires_repair_approval(tmp_path):
+    results, state, catalog, task_id = _fixtures(tmp_path)
+    data = json.loads(catalog.read_text(encoding="utf-8"))
+    data["tasks"][0].pop("repair_patch")
+    data["tasks"][0].pop("repair_patch_sha256")
+    catalog.write_text(json.dumps(data), encoding="utf-8")
+    calls = []
+    result = run_recovery(
+        results, state, catalog,
+        env={"LOCAL_MODEL_INFERENCE_VERIFIED": "true"},
+        repair_runner=lambda *a, **k: calls.append((a, k)) or {
+            "status": "REPAIR_VERIFIED", "changed_paths": ["tests/test_example.py"]
+        },
+    )
+    assert result["status"] == "REPAIR_VERIFIED"
+    assert len(calls) == 1
+
+    data["tasks"][0]["repair_approved"] = False
+    catalog.write_text(json.dumps(data), encoding="utf-8")
+    calls.clear()
+    result = run_recovery(
+        results, state, catalog,
+        env={"LOCAL_MODEL_INFERENCE_VERIFIED": "true"},
+        repair_runner=lambda *a, **k: calls.append(True),
+    )
+    assert result["status"] == "SKIPPED"
+    assert calls == []
