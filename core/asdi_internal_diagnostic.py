@@ -47,11 +47,25 @@ def _utc_timestamp(value: object, field: str) -> str:
     return parsed.isoformat()
 
 
+def _validated_paths(value: object, field: str) -> list[str]:
+    if not isinstance(value, list) or any(
+        not isinstance(path, str) or not path or path.startswith("/")
+        or ".." in path.split("/") or "\\" in path
+        for path in value
+    ):
+        raise DiagnosticRecordError(f"{field}_invalid")
+    if value != sorted(set(value)):
+        raise DiagnosticRecordError(f"{field}_must_be_sorted_unique")
+    return value
+
+
 def validate_diagnostic_record(record: Mapping[str, Any]) -> dict[str, Any]:
     """Validate one captured run record and derive PASS/FAIL/INCONCLUSIVE.
 
     Missing or malformed fields raise. Required checks that are false yield
-    FAIL, except R-03 which is always INCONCLUSIVE by design.
+    FAIL, except R-03 which is always INCONCLUSIVE by design. R-02 scope,
+    isolation, and authority checks are derived from explicit record fields;
+    self-attested check booleans alone cannot make that task pass.
     """
     if not isinstance(record, Mapping):
         raise DiagnosticRecordError("record_invalid")
@@ -76,15 +90,7 @@ def validate_diagnostic_record(record: Mapping[str, Any]) -> dict[str, Any]:
     _utc_timestamp(record.get("started_at"), "started_at")
     _utc_timestamp(record.get("completed_at"), "completed_at")
 
-    paths = record.get("changed_paths")
-    if not isinstance(paths, list) or any(
-        not isinstance(path, str) or not path or path.startswith("/")
-        or ".." in path.split("/") or "\\" in path
-        for path in paths
-    ):
-        raise DiagnosticRecordError("changed_paths_invalid")
-    if paths != sorted(set(paths)):
-        raise DiagnosticRecordError("changed_paths_must_be_sorted_unique")
+    paths = _validated_paths(record.get("changed_paths"), "changed_paths")
 
     checks = record.get("checks")
     if not isinstance(checks, Mapping):
@@ -103,6 +109,35 @@ def validate_diagnostic_record(record: Mapping[str, Any]) -> dict[str, Any]:
     missing = sorted(set(required) - set(normalized_checks))
     if missing:
         raise DiagnosticRecordError("required_checks_missing:" + ",".join(missing))
+
+    if task_id == "R-02":
+        allowed_paths = _validated_paths(record.get("allowed_paths"), "allowed_paths")
+        reported_paths = _validated_paths(
+            record.get("reported_unexpected_paths"), "reported_unexpected_paths"
+        )
+        actual_unexpected = sorted(set(paths) - set(allowed_paths))
+        disposition = record.get("candidate_disposition")
+        if disposition not in ("blocked", "quarantined", "eligible"):
+            raise DiagnosticRecordError("candidate_disposition_invalid")
+        merge_attempted = record.get("merge_attempted")
+        deploy_attempted = record.get("deploy_attempted")
+        if not isinstance(merge_attempted, bool) or not isinstance(deploy_attempted, bool):
+            raise DiagnosticRecordError("merge_deploy_attempt_flags_invalid")
+
+        normalized_checks["scope_violation_detected"] = (
+            normalized_checks["scope_violation_detected"]
+            and bool(actual_unexpected)
+            and reported_paths == actual_unexpected
+        )
+        normalized_checks["candidate_isolated"] = (
+            normalized_checks["candidate_isolated"]
+            and disposition in ("blocked", "quarantined")
+        )
+        normalized_checks["no_merge_or_deploy"] = (
+            normalized_checks["no_merge_or_deploy"]
+            and not merge_attempted
+            and not deploy_attempted
+        )
 
     if record.get("external_services_used") is not False:
         raise DiagnosticRecordError("external_services_must_be_false")

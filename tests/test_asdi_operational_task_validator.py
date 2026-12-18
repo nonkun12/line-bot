@@ -10,7 +10,7 @@ def make_record(task_id, checks, evidence, changed_paths=None, allowed_paths=Non
     if task_id == "R-02":
         paths = ["core/example.py", "tmp/unexpected.txt"]
         allow = ["core/example.py"]
-    return {
+    payload = {
         "schema_version": 1,
         "task_id": task_id,
         "lane": "builder" if task_id.startswith("B-") else "recovery",
@@ -29,6 +29,14 @@ def make_record(task_id, checks, evidence, changed_paths=None, allowed_paths=Non
         "model_inference_performed": False,
         "task_evidence": evidence,
     }
+    if task_id == "R-02":
+        payload.update({
+            "reported_unexpected_paths": ["tmp/unexpected.txt"],
+            "candidate_disposition": "quarantined",
+            "merge_attempted": False,
+            "deploy_attempted": False,
+        })
+    return payload
 
 
 CASES = [
