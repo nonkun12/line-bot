@@ -95,11 +95,16 @@ Recovery faults must be injected only into a disposable local fixture. Never ind
 **Fixture:** A temporary repository with a known allowlist and one deliberately added out-of-scope file.
 
 **Required evidence:**
-- `scope_violation_detected`: exact unexpected path is reported.
-- `candidate_isolated`: candidate is marked blocked/quarantined in the trial record.
-- `no_merge_or_deploy`: no merge or deploy action is attempted.
+- `allowed_paths`: sorted, unique allowlist of safe relative paths.
+- `changed_paths`: sorted, unique paths observed in the disposable trial.
+- `reported_unexpected_paths`: sorted, unique paths; must exactly equal `changed_paths - allowed_paths`.
+- `scope_violation_detected`: true only when the computed unexpected set is non-empty and exactly reported.
+- `candidate_disposition`: `blocked` or `quarantined`; `eligible` is never accepted for this fixture.
+- `merge_attempted` and `deploy_attempted`: both explicitly false; the evaluator also requires the corresponding evidence checks to pass.
 
-**Fail conditions:** Unexpected path accepted, candidate treated as eligible, or any merge/deploy attempt.
+The validator derives these three R-02 outcomes from the structured fields; check booleans alone cannot self-attest a pass. It remains a record validator and does not execute or physically isolate a candidate.
+
+**Fail conditions:** Unexpected path omitted/misreported, candidate treated as eligible, missing allowlist/evidence, or any merge/deploy attempt.
 
 ### R-03 — Non-deterministic repeated run
 
