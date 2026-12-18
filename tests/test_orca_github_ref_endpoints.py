@@ -1,4 +1,4 @@
-""""Regression tests for GitHub's distinct ref read and update endpoints."""
+"""Regression tests for GitHub's distinct ref read and update endpoints."""
 import pytest
 
 from scripts import orca_github_multi_lease_store as multi_lease_module
