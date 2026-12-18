@@ -211,6 +211,7 @@ jobs:
           echo "LOCAL_MODEL_INFERENCE_VERIFIED=true" >> "$GITHUB_ENV"
           echo "RSI_LOCAL_MODEL_BASE_URL=http://127.0.0.1:11434" >> "$GITHUB_ENV"
           echo "RSI_LOCAL_MODEL_NAME=lfm3:1.7b-qad-q4_0" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_TASK_MODEL_NAME=lfm3:1.7b-qad-q4_0" >> "$GITHUB_ENV"
           echo "RSI_LOCAL_MODEL_PROTOCOL=ollama" >> "$GITHUB_ENV"
           echo "RSI_LOCAL_MODEL_TIMEOUT=240" >> "$GITHUB_ENV"
           echo "Verified provider-free Recovery AI repair runtime."
