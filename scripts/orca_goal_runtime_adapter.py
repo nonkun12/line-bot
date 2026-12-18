@@ -67,6 +67,19 @@ def validate_execution_environment(env: dict[str, str] | None = None) -> None:
     _validate_budget_attestation(values)
 
 
+def _workflow_worker_owner(env: dict[str, str] | Any = os.environ) -> str:
+    """Build a lease owner in the authenticated workflow actor namespace."""
+    actor = env.get("GITHUB_ACTOR", "").strip()
+    worker_id = env.get("ORCA_WORKER_ID", "worker-1").strip()
+    if (
+        not actor
+        or not worker_id
+        or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-" for ch in worker_id)
+    ):
+        raise GoalRuntimeAdapterError("github_worker_identity_invalid")
+    return f"github-actions:{actor}:{worker_id}"
+
+
 def _read_result_rows(path: Path) -> list[dict[str, Any]]:
     if not path.is_file():
         raise GoalRuntimeAdapterError("goal_runtime_result_missing")
@@ -347,7 +360,7 @@ def main() -> int:
             stop_file=args.stop_file,
             goal_state_output=args.goal_state_output,
             results_path=args.results,
-            owner="github-actions:" + os.environ.get("GITHUB_ACTOR", "unknown"),
+            owner=_workflow_worker_owner(),
             run_id=run_id,
             expected_base_sha=base_sha,
         )
