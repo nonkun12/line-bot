@@ -502,7 +502,17 @@ def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
                 or os.environ.get("LOCAL_MODEL_INFERENCE_VERIFIED", "").casefold() != "true"
             ):
                 raise ValueError("orca_admission_local_model_not_verified")
-            admitted = verify_worker_proof(proof_path=orca_proof_path, key=os.environ.get("ORCA_WORKER_ADMISSION_PROOF_KEY", ""), evidence_sha=evidence_sha, queued_tasks=queued_tasks, catalog_tasks=base_catalog_tasks, catalog_bytes=catalog_bytes)
+            admitted = verify_worker_proof(
+                proof_path=orca_proof_path,
+                key=os.environ.get("ORCA_WORKER_ADMISSION_PROOF_KEY", ""),
+                evidence_sha=evidence_sha,
+                queued_tasks=queued_tasks,
+                catalog_tasks=base_catalog_tasks,
+                catalog_bytes=catalog_bytes,
+                expected_lease_id=os.environ.get("ORCA_EXPECTED_LEASE_ID", ""),
+                expected_lease_owner=os.environ.get("ORCA_EXPECTED_LEASE_OWNER", ""),
+                expected_lease_run_id=os.environ.get("ORCA_EXPECTED_LEASE_RUN_ID", ""),
+            )
             task_id = admitted["id"]
             definitions[task_id] = {"id":task_id,"instruction":admitted["instruction"],"allowed_paths":list(admitted["allowed_paths"]),"execution_approved":True,"repair_approved":admitted.get("repair_approved",False)}
         except Exception as exc: raise ValueError(_safe_catalog_failure_reason(exc)) from None
