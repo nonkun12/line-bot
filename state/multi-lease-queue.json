@@ -19,19 +19,21 @@
       "owner": "github-actions:nonkun12:worker-2",
       "run_id": "50294363944:2",
       "task_id": "recovery-ai-state-isolation"
-    },
-    "e0bd02983acc6f052a544d7208fbac5285f5a4826b350bbad409fb8397371e82": {
-      "attempt": 1,
-      "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
-      "expires_at": "2026-12-18T12:38:50.939134Z",
-      "lease_id": "e0bd02983acc6f052a544d7208fbac5285f5a4826b350bbad409fb8397371e82",
-      "owner": "github-actions:nonkun12:worker-3",
-      "run_id": "50294363944:3",
-      "task_id": "router-regression-general-request-metadata"
     }
   },
-  "results": [],
-  "revision": 4,
+  "results": [
+    {
+      "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
+      "evidence_sha256": "84eff303fb3c84a5264ab3369bcdc8e8f087b6d3acf60a514bf76bad641ca2e4",
+      "lease_id": "e0bd02983acc6f052a544d7208fbac5285f5a4826b350bbad409fb8397371e82",
+      "owner": "github-actions:nonkun12:worker-3",
+      "recorded_at": "2026-12-18T12:23:53.230770Z",
+      "run_id": "50294363944:3",
+      "status": "failed",
+      "task_id": "router-regression-general-request-metadata"
+    }
+  ],
+  "revision": 5,
   "schema_version": 1,
   "tasks": [
     {
@@ -87,7 +89,7 @@
       "task_id": "recovery-ai-state-isolation"
     },
     {
-      "active_lease_id": "e0bd02983acc6f052a544d7208fbac5285f5a4826b350bbad409fb8397371e82",
+      "active_lease_id": null,
       "allowed_paths": [
         "tests/test_management_router.py"
       ],
@@ -109,8 +111,9 @@
       "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
       "instruction_sha256": "172a1b7e5e9afb7a81d13428567b78a9df57d81176e14d4b98e02b6abb1c2321",
       "max_attempts": 1,
-      "status": "leased",
-      "task_id": "router-regression-general-request-metadata"
+      "status": "failed",
+      "task_id": "router-regression-general-request-metadata",
+      "updated_at": "2026-12-18T12:23:53.230770Z"
     }
   ]
 }
