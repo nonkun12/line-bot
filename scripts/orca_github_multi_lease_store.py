@@ -69,7 +69,38 @@ class GitHubMultiLeaseStateStore:
         except urllib.error.HTTPError as exc:
             if method == "PATCH" and exc.code in (409, 422):
                 raise MultiLeaseStateConflict("multi_lease_ref_conflict") from None
-            raise MultiLeaseStoreError(f"github_api_{operation}_http_{exc.code}") from None
+            # Preserve only bounded, non-secret GitHub diagnostics so permission
+            # failures can be distinguished from policy/ruleset failures.
+            detail = {}
+            try:
+                raw_error = exc.read(16_384).decode("utf-8", errors="replace")
+                parsed = json.loads(raw_error)
+                if isinstance(parsed, dict):
+                    message = parsed.get("message")
+                    if isinstance(message, str):
+                        detail["message"] = message[:240]
+                    doc = parsed.get("documentation_url")
+                    if isinstance(doc, str) and doc.startswith("https://docs.github.com/"):
+                        detail["documentation_url"] = doc[:300]
+                    errors = parsed.get("errors")
+                    if isinstance(errors, list):
+                        safe_errors = []
+                        for item in errors[:3]:
+                            if isinstance(item, dict):
+                                row = {k: item[k] for k in ("resource", "field", "code", "message")
+                                       if isinstance(item.get(k), str)}
+                                if row:
+                                    safe_errors.append(row)
+                        if safe_errors:
+                            detail["errors"] = safe_errors
+            except (UnicodeError, json.JSONDecodeError, OSError):
+                pass
+            suffix = ""
+            if detail:
+                suffix = ":" + json.dumps(detail, sort_keys=True, separators=(",", ":"))
+            raise MultiLeaseStoreError(
+                f"github_api_{operation}_http_{exc.code}{suffix}"
+            ) from None
         except (urllib.error.URLError, TimeoutError, UnicodeError, json.JSONDecodeError):
             raise MultiLeaseStoreError(f"github_api_{operation}_unavailable_or_invalid") from None
         if not isinstance(value, dict):
