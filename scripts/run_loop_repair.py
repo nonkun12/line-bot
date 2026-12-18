@@ -72,7 +72,8 @@ def run(task_id: str, recovery_state_path: str | Path, token: str) -> dict[str, 
         from scripts.recovery_ai import RecoveryStore
         record = RecoveryStore(recovery_state_path).task_status(task_id)
         if (
-            record.get("held") is not False
+            record.get("last_decision_action") != "REPAIR_ONCE"
+            or record.get("held") is not False
             or record.get("resume_requires_review") is True
             or record.get("last_category") not in {"test_regression", "timeout", "process_crash"}
             or not isinstance(record.get("last_fingerprint"), str)
