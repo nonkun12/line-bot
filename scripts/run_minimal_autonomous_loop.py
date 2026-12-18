@@ -495,6 +495,13 @@ def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
             runtime_queue = json.loads(QUEUE.read_text(encoding="utf-8"))
             queued_tasks = runtime_queue.get("tasks") if isinstance(runtime_queue, dict) else None
             if not isinstance(queued_tasks, list): raise ValueError("orca_admission_runtime_queue_invalid")
+            if (
+                os.environ.get("RSI_MODEL_PROVIDER", "").casefold() != "ollama"
+                or os.environ.get("LOCAL_MODEL_PROVIDER", "").casefold() != "ollama"
+                or os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "").strip() != "lfm3:1.7b-qad-q4_0"
+                or os.environ.get("LOCAL_MODEL_INFERENCE_VERIFIED", "").casefold() != "true"
+            ):
+                raise ValueError("orca_admission_local_model_not_verified")
             admitted = verify_worker_proof(proof_path=orca_proof_path, key=os.environ.get("ORCA_WORKER_ADMISSION_PROOF_KEY", ""), evidence_sha=evidence_sha, queued_tasks=queued_tasks, catalog_tasks=base_catalog_tasks, catalog_bytes=catalog_bytes)
             task_id = admitted["id"]
             definitions[task_id] = {"id":task_id,"instruction":admitted["instruction"],"allowed_paths":list(admitted["allowed_paths"]),"execution_approved":True,"repair_approved":admitted.get("repair_approved",False)}

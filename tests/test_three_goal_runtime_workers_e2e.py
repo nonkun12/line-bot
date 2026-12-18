@@ -145,6 +145,7 @@ def test_three_goal_runtime_workers_use_independent_worktrees_and_task_queues(
                         "task_id": task.task_id,
                         "base_sha": base_sha,
                         "orca_lease": lease_by_task[task.task_id],
+                        "approval": {"task_id": task.task_id, "base_sha": base_sha, "signature": "test-only"},
                     },
                     instruction=self.instruction,
                     allowed_paths=self.allowed,
