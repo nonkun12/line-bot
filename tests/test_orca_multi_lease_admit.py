@@ -10,7 +10,7 @@ from scripts.orca_multi_lease_admit import AdmissionError, admit_one
 from scripts.orca_multi_lease_queue import new_state, validate_state
 
 BASE = "a" * 40
-TASK_ID = "task-a"
+TASK_ID = "ai-speaker-empty-transcript-no-brain-call"
 INSTRUCTION = "Add one scoped regression test"
 PATHS = ["tests/test_example.py"]
 
@@ -18,19 +18,19 @@ def make_catalog(approved=True):
     return {"tasks": [{"id": TASK_ID, "instruction": INSTRUCTION,
         "allowed_paths": PATHS, "execution_approved": approved}]}
 
-def make_task():
-    return {"task_id": TASK_ID, "base_sha": BASE, "allowed_paths": PATHS,
+def make_task(task_id=TASK_ID):
+    return {"task_id": task_id, "base_sha": BASE, "allowed_paths": PATHS,
         "instruction_sha256": hashlib.sha256(INSTRUCTION.encode()).hexdigest()}
 
-def make_signature():
+def make_signature(task_id=TASK_ID):
     now = datetime.now(timezone.utc)
     private = Ed25519PrivateKey.generate()
     public = base64.b64encode(private.public_key().public_bytes(
         encoding=serialization.Encoding.Raw,
         format=serialization.PublicFormat.Raw)).decode("ascii")
-    task = make_task()
-    approval = {"schema_version": 1, "approval_id": "approval-" + TASK_ID,
-        "task_id": TASK_ID, "base_sha": BASE, "allowed_paths": PATHS,
+    task = make_task(task_id)
+    approval = {"schema_version": 1, "approval_id": "approval-" + task_id,
+        "task_id": task_id, "base_sha": BASE, "allowed_paths": PATHS,
         "instruction_sha256": task["instruction_sha256"],
         "issued_at": now.isoformat().replace("+00:00", "Z"),
         "expires_at": (now + timedelta(minutes=10)).isoformat().replace("+00:00", "Z"),
@@ -122,4 +122,13 @@ def test_approval_replay_id_is_rejected_across_distinct_tasks():
         "active_lease_id":None, "approval":approval})
     with pytest.raises(AdmissionError, match="replay_detected"):
         admit(store, task, approval, keys)
+    assert store.commits == 0
+
+def test_execution_approved_but_unselected_catalog_task_is_rejected():
+    task, approval, keys = make_signature("task-refill-cli-test-20261102")
+    store = MemoryStore()
+    other_catalog = {"tasks": [{"id": task["task_id"], "instruction": INSTRUCTION,
+        "allowed_paths": PATHS, "execution_approved": True}]}
+    with pytest.raises(AdmissionError, match="not_in_three_worker_trial"):
+        admit(store, task, approval, keys, catalog=other_catalog)
     assert store.commits == 0
