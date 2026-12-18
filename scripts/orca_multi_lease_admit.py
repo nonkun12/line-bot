@@ -1,0 +1,135 @@
+"""Fail-closed admission of one signed task into the independent multi-lease queue."""
+from __future__ import annotations
+import copy, json, os, re
+from typing import Any
+from scripts.orca_approval_verifier import ApprovalVerificationError, verify_ed25519_approval
+from scripts.orca_github_multi_lease_store import GitHubMultiLeaseStateStore, MultiLeaseStoreError
+from scripts.orca_multi_lease_queue import MultiLeaseError, validate_state
+from scripts.orca_state_branch_guard import OrcaStateBranchGuardError, require_protected_branch
+
+class AdmissionError(ValueError):
+    """A signed task cannot be safely admitted."""
+
+_ALLOWED_TASK_FIELDS = {"task_id", "base_sha", "allowed_paths", "instruction_sha256"}
+_SHA40 = re.compile(r"^[0-9a-f]{40}$")
+_ALLOWED_TRIAL_TASK_IDS = frozenset({
+    "ai-speaker-empty-transcript-no-brain-call",
+    "recovery-ai-state-isolation",
+    "router-regression-general-request-metadata",
+})
+
+def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
+                      catalog: dict[str, Any], expected_base_sha: str,
+                      public_keys: dict[str, str], state: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(task, dict) or set(task) != _ALLOWED_TASK_FIELDS:
+        raise AdmissionError("admission_task_fields_invalid")
+    if not isinstance(catalog, dict) or not isinstance(catalog.get("tasks"), list):
+        raise AdmissionError("admission_catalog_invalid")
+    if not isinstance(expected_base_sha, str) or not _SHA40.fullmatch(expected_base_sha):
+        raise AdmissionError("admission_expected_base_sha_invalid")
+    if task.get("base_sha") != expected_base_sha:
+        raise AdmissionError("admission_base_sha_mismatch")
+    if task.get("task_id") not in _ALLOWED_TRIAL_TASK_IDS:
+        raise AdmissionError("admission_task_not_in_three_worker_trial")
+    matches = [item for item in catalog["tasks"]
+               if isinstance(item, dict) and item.get("id") == task.get("task_id")]
+    if len(matches) != 1:
+        raise AdmissionError("admission_catalog_task_missing_or_ambiguous")
+    entry = matches[0]
+    if entry.get("execution_approved") is not True:
+        raise AdmissionError("admission_catalog_execution_not_approved")
+    instruction, paths = entry.get("instruction"), entry.get("allowed_paths")
+    if not isinstance(instruction, str) or not instruction.strip():
+        raise AdmissionError("admission_catalog_instruction_invalid")
+    if not isinstance(paths, list) or not paths or task.get("allowed_paths") != paths:
+        raise AdmissionError("admission_catalog_path_scope_mismatch")
+    if any(not isinstance(p, str) or not p.startswith("tests/") or ".." in p.split("/")
+           or "*" in p or "\\" in p for p in paths):
+        raise AdmissionError("admission_test_scope_only")
+    import hashlib
+    if task.get("instruction_sha256") != hashlib.sha256(instruction.encode()).hexdigest():
+        raise AdmissionError("admission_instruction_digest_mismatch")
+    if not isinstance(task.get("task_id"), str) or not task["task_id"].strip():
+        raise AdmissionError("admission_task_id_invalid")
+    validate_state(state)
+    if state["global_hold"] is not False:
+        raise AdmissionError("multi_lease_global_hold_active")
+    if state["emergency_stop"] is not False:
+        raise AdmissionError("multi_lease_emergency_stop_active")
+    if any(row.get("task_id") == task["task_id"] for row in state["tasks"]):
+        raise AdmissionError("multi_lease_task_already_exists")
+    approval_id = approval.get("approval_id") if isinstance(approval, dict) else None
+    if not isinstance(approval_id, str) or not approval_id.strip():
+        raise AdmissionError("approval_id_invalid")
+    if any(isinstance(row.get("approval"), dict)
+           and row["approval"].get("approval_id") == approval_id for row in state["tasks"]):
+        raise AdmissionError("approval_replay_detected")
+    queued = {**task, "status": "queued", "attempts": 0,
+              "max_attempts": 1, "active_lease_id": None}
+    try:
+        verify_ed25519_approval(approval, queued, public_keys)
+    except ApprovalVerificationError as exc:
+        raise AdmissionError("approval_rejected:" + str(exc)) from None
+    return {**queued, "approval": copy.deepcopy(approval)}
+
+def admit_one(*, task, approval, catalog, expected_base_sha, public_keys, store) -> str:
+    ref_sha, state = store.load()
+    queued = build_queued_task(task=task, approval=approval, catalog=catalog,
+        expected_base_sha=expected_base_sha, public_keys=public_keys, state=state)
+    updated = copy.deepcopy(state)
+    updated["tasks"].append(queued)
+    updated["revision"] += 1
+    validate_state(updated)
+    return store.commit(expected_ref_sha=ref_sha, new_state=updated)
+
+def _json_env(name):
+    try:
+        value = json.loads(os.environ.get(name, ""))
+    except (TypeError, ValueError):
+        raise AdmissionError(name.lower() + "_invalid_json") from None
+    if not isinstance(value, dict):
+        raise AdmissionError(name.lower() + "_must_be_object")
+    return value
+
+def main() -> int:
+    try:
+        task = _json_env("ORCA_MULTI_LEASE_ADMISSION_TASK_JSON")
+        approval = _json_env("ORCA_MULTI_LEASE_ADMISSION_APPROVAL_JSON")
+        public_keys = _json_env("ORCA_APPROVAL_PUBLIC_KEYS_JSON")
+        catalog_path = os.environ.get("AUTONOMOUS_LOOP_TASK_CATALOG",
+                                      ".github/autonomous-loop-task-catalog.json")
+        with open(catalog_path, encoding="utf-8") as handle:
+            catalog = json.load(handle)
+        token = os.environ.get("GITHUB_TOKEN", "").strip()
+        repository = os.environ.get("GITHUB_REPOSITORY", "").strip()
+        base_sha = os.environ.get("GITHUB_SHA", "").strip()
+        if not token or not repository:
+            raise AdmissionError("github_runtime_identity_missing")
+        if not _SHA40.fullmatch(base_sha):
+            raise AdmissionError("github_base_sha_invalid")
+        branch = os.environ.get("ORCA_STATE_BRANCH", "orca-state")
+        require_protected_branch(repository=repository, branch=branch, token=token)
+        store = GitHubMultiLeaseStateStore(token=token, repository=repository,
+            branch=branch, path=os.environ.get("ORCA_MULTI_LEASE_STATE_PATH",
+                                               "state/multi-lease-queue.json"))
+        commit_sha = admit_one(task=task, approval=approval, catalog=catalog,
+            expected_base_sha=base_sha, public_keys=public_keys, store=store)
+        print(json.dumps({"status":"ADMITTED","task_id":task["task_id"],
+            "approval_id":approval["approval_id"],"queue_commit_sha":commit_sha,
+            "workers_started":False,"execution_authorized":False,
+            "patch_authorized":False,"merge_deploy_authorized":False}, sort_keys=True))
+        return 0
+    except Exception as exc:
+        safe = (AdmissionError, ApprovalVerificationError, MultiLeaseError,
+                MultiLeaseStoreError, OrcaStateBranchGuardError)
+        reason = str(exc) if isinstance(exc, safe) else "multi_lease_admission_failed"
+        if not reason or len(reason) > 120 or not all(c.islower() or c.isdigit() or c == "_" for c in reason):
+            reason = "multi_lease_admission_blocked"
+        print(json.dumps({"status":"BLOCKED","reason_code":reason,
+            "workers_started":False,"queue_write_authorized":False,
+            "execution_authorized":False,"patch_authorized":False,
+            "merge_deploy_authorized":False}, sort_keys=True))
+        return 2
+
+if __name__ == "__main__":
+    raise SystemExit(main())
