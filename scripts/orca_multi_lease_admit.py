@@ -146,7 +146,7 @@ def main() -> int:
         # Preserve bounded GitHub API diagnostics. The previous character
         # whitelist erased HTTP status/message details and hid the write failure.
         match = re.fullmatch(
-            r"(github_api_[a-z_]+_http_(\\d{3}))(?:\\:(\\{.*\\}))?",
+            r"(github_api_[a-z_]+_http_([0-9]{3}))(?:\\:({.*}))?",
             raw_reason,
         )
         if match and isinstance(exc, MultiLeaseStoreError):
