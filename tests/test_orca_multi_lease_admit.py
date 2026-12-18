@@ -137,3 +137,52 @@ def test_replay_of_existing_approval_blocks_entire_batch():
     with pytest.raises(AdmissionError, match="replay_detected"):
         admit(store, tasks, approvals, keys, catalog)
     assert store.commits == 0
+
+
+def test_replaces_only_stale_unattempted_queued_trial_tasks_atomically():
+    tasks, approvals, keys, catalog = make_batch()
+    store = MemoryStore()
+    old_tasks = []
+    for index, task_id in enumerate(TASK_IDS):
+        old_tasks.append({
+            "task_id": task_id,
+            "base_sha": "f" * 40,
+            "allowed_paths": [f"tests/old_{index}.py"],
+            "instruction_sha256": "0" * 64,
+            "status": "queued",
+            "attempts": 0,
+            "max_attempts": 1,
+            "active_lease_id": None,
+            "approval": {"approval_id": "old-approval-" + task_id},
+        })
+    store.state["tasks"] = old_tasks
+    admit(store, tasks, approvals, keys, catalog)
+    assert store.commits == 1
+    assert store.state["revision"] == 1
+    assert len(store.state["tasks"]) == 3
+    assert {row["base_sha"] for row in store.state["tasks"]} == {BASE}
+    assert {row["task_id"] for row in store.state["tasks"]} == set(TASK_IDS)
+    assert all(row["approval"]["approval_id"].startswith("approval-")
+               for row in store.state["tasks"])
+
+
+@pytest.mark.parametrize("changes", [
+    {"status": "running", "active_lease_id": "lease-1"},
+    {"attempts": 1},
+    {"base_sha": BASE},
+])
+def test_does_not_replace_active_attempted_or_current_base_trial_task(changes):
+    tasks, approvals, keys, catalog = make_batch()
+    store = MemoryStore()
+    row = {
+        "task_id": TASK_IDS[0], "base_sha": "f" * 40,
+        "allowed_paths": ["tests/old.py"], "instruction_sha256": "0" * 64,
+        "status": "queued", "attempts": 0, "max_attempts": 1,
+        "active_lease_id": None, "approval": {"approval_id": "old-approval"},
+    }
+    row.update(changes)
+    store.state["tasks"] = [row]
+    with pytest.raises(AdmissionError, match="not_replaceable|already_exists"):
+        admit(store, tasks, approvals, keys, catalog)
+    assert store.commits == 0
+    assert store.state["tasks"] == [row]
