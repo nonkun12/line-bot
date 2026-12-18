@@ -165,6 +165,22 @@ class GoalRuntimeWorker:
         self.results_path.unlink(missing_ok=True)
         with tempfile.TemporaryDirectory(prefix="orca-goal-runtime-") as temp_dir:
             temp_root = Path(temp_dir)
+            lease = task.get("orca_lease")
+            if not isinstance(lease, dict) or not all(
+                isinstance(lease.get(key), str) and lease[key].strip()
+                for key in ("lease_id", "owner", "run_id")
+            ):
+                raise GoalRuntimeAdapterError("orca_lease_binding_missing")
+            expected_owner = "github-actions:" + os.environ.get("GITHUB_ACTOR", "").strip()
+            expected_run_id = os.environ.get("GITHUB_RUN_ID", "").strip()
+            if (
+                not expected_owner.endswith(os.environ.get("GITHUB_ACTOR", "").strip())
+                or not os.environ.get("GITHUB_ACTOR", "").strip()
+                or lease["owner"] != expected_owner
+                or not expected_run_id
+                or lease["run_id"] != expected_run_id
+            ):
+                raise GoalRuntimeAdapterError("orca_lease_workflow_identity_mismatch")
             proof_key, proof = create_worker_proof(task=task, instruction=instruction, allowed_paths=allowed_paths, catalog_bytes=self.catalog_path.read_bytes(), base_sha=base_sha)
             proof_path = temp_root / "worker-admission-proof.json"
             proof_path.write_text(json.dumps(proof, sort_keys=True) + chr(10), encoding="utf-8")
@@ -191,6 +207,9 @@ class GoalRuntimeWorker:
                 task_queue=queue_path,
                 orca_admission_proof_path=proof_path,
                 orca_admission_proof_key=proof_key,
+                orca_expected_lease_id=lease["lease_id"],
+                orca_expected_lease_owner=lease["owner"],
+                orca_expected_lease_run_id=lease["run_id"],
             )
             if self.runner is None:
                 from scripts.goal_runtime_bridge import run as goal_runtime_run
