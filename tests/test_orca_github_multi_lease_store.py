@@ -30,17 +30,9 @@ class FakeGitHub:
             return Response({"object": {"sha": self.ref}})
         if method == "GET" and "/contents/state/multi-lease-queue.json?" in url:
             raw = json.dumps(STATE).encode()
-            return Response({"encoding": "base64", "content": base64.b64encode(raw).decode()})
-        if method == "GET" and url.endswith("/git/commits/" + REF):
-            return Response({"tree": {"sha": "b" * 40}})
-        if method == "POST" and url.endswith("/git/blobs"):
-            return Response({"sha": "c" * 40})
-        if method == "POST" and url.endswith("/git/trees"):
-            return Response({"sha": "d" * 40})
-        if method == "POST" and url.endswith("/git/commits"):
-            return Response({"sha": "e" * 40})
-        if method == "PATCH" and url.endswith("/git/refs/heads/orca-state"):
-            return Response({"object": {"sha": "e" * 40}})
+            return Response({"encoding": "base64", "content": base64.b64encode(raw).decode(), "sha": "f" * 40})
+        if method == "PUT" and "/contents/state/multi-lease-queue.json" in url:
+            return Response({"commit": {"sha": "e" * 40}})
         raise AssertionError((method, url))
 
 
@@ -56,12 +48,12 @@ def test_load_and_snapshot_validate_multi_lease_schema():
     assert store.snapshot() == STATE
 
 
-def test_commit_uses_non_force_ref_update_and_sequential_revision():
+def test_commit_uses_contents_api_compare_and_swap_and_sequential_revision():
     gh = FakeGitHub()
     store = make(gh)
     changed = {**STATE, "revision": 1}
     assert store.commit(expected_ref_sha=REF, new_state=changed) == "e" * 40
-    assert gh.calls[-1] == "PATCH"
+    assert gh.calls[-1] == "PUT"
 
 
 def test_stale_ref_fails_before_any_write():
@@ -99,7 +91,7 @@ def test_http_403_preserves_bounded_github_permission_diagnostic():
     github = FakeGitHub()
 
     def denied(request, timeout=15):
-        if request.get_method() == "PATCH":
+        if request.get_method() == "PUT":
             body = json.dumps({
                 "message": "Resource not accessible by integration",
                 "documentation_url": "https://docs.github.com/rest",
@@ -115,7 +107,7 @@ def test_http_403_preserves_bounded_github_permission_diagnostic():
             expected_ref_sha=REF, new_state={**STATE, "revision": 1}
         )
     message = str(caught.value)
-    assert "github_api_git_ref_update_http_403" in message
+    assert "github_api_contents_write_http_403" in message
     assert "Resource not accessible by integration" in message
     assert "protected" in message
     assert "https://docs.github.com/rest" in message
