@@ -141,13 +141,52 @@ def main() -> int:
     except Exception as exc:
         safe = (AdmissionError, ApprovalVerificationError, MultiLeaseError,
                 MultiLeaseStoreError, OrcaStateBranchGuardError)
-        reason = str(exc) if isinstance(exc, safe) else "multi_lease_admission_failed"
-        if not reason or len(reason) > 120 or not all(c.islower() or c.isdigit() or c == "_" for c in reason):
-            reason = "multi_lease_admission_blocked"
-        print(json.dumps({"status":"BLOCKED","reason_code":reason,
+        raw_reason = str(exc) if isinstance(exc, safe) else "multi_lease_admission_failed"
+        diagnostic = None
+        # Preserve bounded GitHub API diagnostics. The previous character
+        # whitelist erased HTTP status/message details and hid the write failure.
+        match = re.fullmatch(
+            r"(github_api_[a-z_]+_http_([0-9]{3}))(?::({.*}))?",
+            raw_reason,
+        )
+        if match and isinstance(exc, MultiLeaseStoreError):
+            reason = match.group(1)
+            if match.group(3):
+                try:
+                    payload = json.loads(match.group(3))
+                except (TypeError, ValueError):
+                    payload = {}
+                if isinstance(payload, dict):
+                    diagnostic = {}
+                    message = payload.get("message")
+                    if isinstance(message, str):
+                        diagnostic["github_message"] = message[:240]
+                    docs = payload.get("documentation_url")
+                    if isinstance(docs, str) and docs.startswith("https://docs.github.com/"):
+                        diagnostic["documentation_url"] = docs[:300]
+                    errors = payload.get("errors")
+                    if isinstance(errors, list):
+                        safe_errors = []
+                        for item in errors[:3]:
+                            if isinstance(item, dict):
+                                row = {key: item[key][:160] for key in
+                                       ("resource", "field", "code", "message")
+                                       if isinstance(item.get(key), str)}
+                                if row:
+                                    safe_errors.append(row)
+                        if safe_errors:
+                            diagnostic["github_errors"] = safe_errors
+                    if not diagnostic:
+                        diagnostic = None
+        else:
+            reason = raw_reason if re.fullmatch(r"[a-z0-9_]{1,120}", raw_reason) else "multi_lease_admission_blocked"
+        output = {"status":"BLOCKED","reason_code":reason,
             "workers_started":False,"queue_write_authorized":False,
             "execution_authorized":False,"patch_authorized":False,
-            "merge_deploy_authorized":False}, sort_keys=True))
+            "merge_deploy_authorized":False}
+        if diagnostic:
+            output["diagnostic"] = diagnostic
+        print(json.dumps(output, sort_keys=True))
         return 2
 
 if __name__ == "__main__":
