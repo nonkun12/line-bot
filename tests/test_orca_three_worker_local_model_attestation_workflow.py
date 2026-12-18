@@ -23,22 +23,33 @@ def _verify_step() -> str:
     return workflow[start:end]
 
 
-def _github_env_value(step: str) -> str:
-    """Evaluate the step's GITHUB_ENV writes the way GitHub's env file parser sees them."""
+def _github_env_writes(step: str) -> str:
+    """Evaluate the step's GITHUB_ENV writes exactly as Python would emit them."""
     writes = re.findall(r'env\.write\((.+)\)', step)
     assert writes, "verification step must append an attestation to $GITHUB_ENV"
-    lines = []
+    emitted = []
     for expression in writes:
         # The expression is a Python string expression from a trusted workflow
         # file; only chr() is needed to build the terminating newline.
-        lines.append(eval(expression, {"__builtins__": {"chr": chr}}))  # noqa: S307
-    content = "".join(lines)
+        emitted.append(eval(expression, {"__builtins__": {"chr": chr}}))  # noqa: S307
+    return "".join(emitted)
+
+
+def _github_env_value(step: str) -> str:
+    """Parse the emitted content the way GitHub's env file parser sees it."""
     parsed = dict(
         line.split("=", 1)
-        for line in content.splitlines()
+        for line in _github_env_writes(step).splitlines()
         if "=" in line
     )
     return parsed.get("LOCAL_MODEL_INFERENCE_VERIFIED", "")
+
+
+def test_github_env_write_is_terminated_by_a_real_newline():
+    raw = _github_env_writes(_verify_step())
+    assert raw.endswith(chr(10))
+    assert "\\n" not in raw  # never the two characters backslash + "n"
+    assert raw == "LOCAL_MODEL_INFERENCE_VERIFIED=true" + chr(10)
 
 
 def test_verified_inference_is_exported_as_exact_true():
