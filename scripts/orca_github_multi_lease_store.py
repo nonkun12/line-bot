@@ -180,7 +180,7 @@ class GitHubMultiLeaseStateStore:
         current_blob = current_doc.get("sha")
         if not isinstance(current_blob, str) or len(current_blob) != 40:
             raise MultiLeaseStoreError("multi_lease_document_blob_sha_invalid")
-        encoded = json.dumps(new_state, ensure_ascii=False, sort_keys=True, indent=2) + "\\n"
+        encoded = json.dumps(new_state, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
         payload = {
             "message": f"orca: multi-lease queue revision {new_state['revision']}",
             "content": base64.b64encode(encoded.encode("utf-8")).decode("ascii"),
