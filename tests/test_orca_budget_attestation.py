@@ -90,6 +90,18 @@ def test_rejects_missing_real_inference():
         build(inference_verified="false")
 
 
+def test_rejects_literal_backslash_n_suffix():
+    # A malformed GITHUB_ENV write leaves the two characters "\" and "n",
+    # which .strip() cannot remove. The script must fail closed, not coerce it.
+    with pytest.raises(BudgetAttestationError, match="local_inference_not_verified"):
+        build(inference_verified="true\\n")
+
+
+def test_accepts_real_whitespace_from_env_file_line():
+    evidence = build(inference_verified="true\n")
+    assert evidence["local_inference_verified"] is True
+
+
 def test_rejects_nonstandard_runner():
     with pytest.raises(BudgetAttestationError, match="runner_not_in_free_standard_allowlist"):
         build(runner_label="ubuntu-24.04-8core")

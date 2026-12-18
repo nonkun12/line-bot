@@ -108,7 +108,7 @@ jobs:
           if result.get("done") is not True or not isinstance(result.get("response"), str) or not result["response"].strip():
               raise SystemExit("local_model_inference_not_verified")
           with open(os.environ["GITHUB_ENV"], "a") as env:
-              env.write("LOCAL_MODEL_INFERENCE_VERIFIED=true\\n")
+              env.write("LOCAL_MODEL_INFERENCE_VERIFIED=true" + chr(10))
           print("LOCAL_MODEL_INFERENCE_VERIFIED=true")
           PY
 
