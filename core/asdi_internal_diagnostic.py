@@ -50,7 +50,7 @@ def _utc_timestamp(value: object, field: str) -> str:
 def _validated_paths(value: object, field: str) -> list[str]:
     if not isinstance(value, list) or any(
         not isinstance(path, str) or not path or path.startswith("/")
-        or ".." in path.split("/") or "\\\\" in path
+        or ".." in path.split("/") or "\\" in path
         for path in value
     ):
         raise DiagnosticRecordError(f"{field}_invalid")
