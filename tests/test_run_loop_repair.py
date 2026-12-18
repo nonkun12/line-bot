@@ -27,7 +27,7 @@ def _catalog(tmp_path: Path, *, repair_approved=True):
 def test_recovery_repair_requires_separate_catalog_repair_approval(tmp_path, monkeypatch):
     monkeypatch.setattr(run_loop_repair, "ROOT", tmp_path)
     catalog = _catalog(tmp_path, repair_approved=False)
-    monkeypatch.setattr(run_loop_repair, "_git", lambda *_args: BASE)
+    monkeypatch.setattr(run_loop_repair, "_git", lambda *args: "" if args[0].startswith("status") else BASE)
     result = run_loop_repair.run(TASK_ID, tmp_path / "recovery.json", "token")
     assert result["status"] == "BLOCKED"
     assert result["reason_code"] == "catalog_repair_or_execution_approval_missing"
