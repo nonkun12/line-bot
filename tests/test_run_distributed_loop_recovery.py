@@ -179,7 +179,7 @@ def test_skips_malformed_repair_counter_and_non_test_scope(tmp_path):
     )
     result = run_recovery(results, state, catalog, repair_runner=lambda *a, **k: {})
     assert result["status"] == "SKIPPED"
-    assert result["reason_code"] == "separate_catalog_repair_approval_missing_or_scope_unsafe"
+    assert result["reason_code"] == "separate_catalog_repair_approval_or_verified_local_model_missing"
 
 
 def test_invalid_task_failure_stays_held_and_never_invokes_repair(tmp_path):
