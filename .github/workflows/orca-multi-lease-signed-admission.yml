@@ -1,19 +1,15 @@
-name: Orca Multi-Lease Signed Admission
-run-name: Orca multi-lease admission (${{ inputs.task_id }})
+name: Orca Multi-Lease Signed Batch Admission
+run-name: Orca three-worker atomic admission
 
 on:
   workflow_dispatch:
     inputs:
-      task_id:
-        description: Exact execution-approved task ID from the catalog
+      task_batch_json:
+        description: JSON array of exactly three task descriptors bound to this workflow's GITHUB_SHA
         required: true
         type: string
-      task_json:
-        description: JSON descriptor bound to this workflow's GITHUB_SHA
-        required: true
-        type: string
-      approval_json:
-        description: Complete Ed25519-signed approval JSON for this exact task and SHA
+      approval_batch_json:
+        description: JSON array of three task-bound Ed25519 approval objects in the same order
         required: true
         type: string
 
@@ -26,7 +22,7 @@ concurrency:
 
 jobs:
   admit:
-    name: Verify and append one signed task (no execution)
+    name: Verify and atomically append three signed tasks (no execution)
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -51,7 +47,7 @@ jobs:
           python-version: '3.13'
       - name: Install verifier dependencies
         run: python -m pip install -r requirements.txt
-      - name: Verify identity and admit one signed task only
+      - name: Verify and atomically admit the exact three-task trial batch
         run: |
           python - <<'PY'
           import json, os
@@ -60,13 +56,13 @@ jobs:
               event = json.load(handle)
           inputs = event.get("inputs", {})
           try:
-              task = json.loads(inputs.get("task_json", ""))
-              approval = json.loads(inputs.get("approval_json", ""))
+              tasks = json.loads(inputs.get("task_batch_json", ""))
+              approvals = json.loads(inputs.get("approval_batch_json", ""))
           except (TypeError, ValueError):
-              raise SystemExit("admission_input_json_invalid")
-          if task.get("task_id") != inputs.get("task_id"):
-              raise SystemExit("selected_task_id_mismatch")
-          os.environ["ORCA_MULTI_LEASE_ADMISSION_TASK_JSON"] = json.dumps(task)
-          os.environ["ORCA_MULTI_LEASE_ADMISSION_APPROVAL_JSON"] = json.dumps(approval)
+              raise SystemExit("admission_batch_input_json_invalid")
+          if not isinstance(tasks, list) or not isinstance(approvals, list):
+              raise SystemExit("admission_batch_inputs_must_be_arrays")
+          os.environ["ORCA_MULTI_LEASE_ADMISSION_TASKS_JSON"] = json.dumps(tasks)
+          os.environ["ORCA_MULTI_LEASE_ADMISSION_APPROVALS_JSON"] = json.dumps(approvals)
           raise SystemExit(main())
           PY

@@ -1,4 +1,4 @@
-"""Fail-closed admission of one signed task into the independent multi-lease queue."""
+"""Fail-closed atomic admission of the three signed trial tasks."""
 from __future__ import annotations
 import copy, json, os, re
 from typing import Any
@@ -8,7 +8,7 @@ from scripts.orca_multi_lease_queue import MultiLeaseError, validate_state
 from scripts.orca_state_branch_guard import OrcaStateBranchGuardError, require_protected_branch
 
 class AdmissionError(ValueError):
-    """A signed task cannot be safely admitted."""
+    """A signed task batch cannot be safely admitted."""
 
 _ALLOWED_TASK_FIELDS = {"task_id", "base_sha", "allowed_paths", "instruction_sha256"}
 _SHA40 = re.compile(r"^[0-9a-f]{40}$")
@@ -44,7 +44,7 @@ def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
     if not isinstance(paths, list) or not paths or task.get("allowed_paths") != paths:
         raise AdmissionError("admission_catalog_path_scope_mismatch")
     if any(not isinstance(p, str) or not p.startswith("tests/") or ".." in p.split("/")
-           or "*" in p or "\\" in p for p in paths):
+           or "*" in p or "\\\\" in p for p in paths):
         raise AdmissionError("admission_test_scope_only")
     import hashlib
     if task.get("instruction_sha256") != hashlib.sha256(instruction.encode()).hexdigest():
@@ -72,12 +72,29 @@ def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
         raise AdmissionError("approval_rejected:" + str(exc)) from None
     return {**queued, "approval": copy.deepcopy(approval)}
 
-def admit_one(*, task, approval, catalog, expected_base_sha, public_keys, store) -> str:
+def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, store) -> str:
+    """Validate exactly three task-bound approvals, then CAS-commit once."""
+    if not isinstance(tasks, list) or len(tasks) != 3:
+        raise AdmissionError("admission_batch_must_contain_exactly_three_tasks")
+    if not isinstance(approvals, list) or len(approvals) != 3:
+        raise AdmissionError("admission_batch_must_contain_exactly_three_approvals")
+    task_ids = [item.get("task_id") if isinstance(item, dict) else None for item in tasks]
+    if len(set(task_ids)) != 3 or set(task_ids) != _ALLOWED_TRIAL_TASK_IDS:
+        raise AdmissionError("admission_batch_task_set_mismatch")
+    approval_ids = [item.get("approval_id") if isinstance(item, dict) else None
+                    for item in approvals]
+    if any(not isinstance(value, str) or not value.strip() for value in approval_ids):
+        raise AdmissionError("approval_id_invalid")
+    if len(set(approval_ids)) != 3:
+        raise AdmissionError("admission_batch_duplicate_approval_id")
     ref_sha, state = store.load()
-    queued = build_queued_task(task=task, approval=approval, catalog=catalog,
-        expected_base_sha=expected_base_sha, public_keys=public_keys, state=state)
+    queued_by_id = {}
+    for task, approval in zip(tasks, approvals):
+        queued_by_id[task["task_id"]] = build_queued_task(
+            task=task, approval=approval, catalog=catalog,
+            expected_base_sha=expected_base_sha, public_keys=public_keys, state=state)
     updated = copy.deepcopy(state)
-    updated["tasks"].append(queued)
+    updated["tasks"].extend(queued_by_id[task_id] for task_id in task_ids)
     updated["revision"] += 1
     validate_state(updated)
     return store.commit(expected_ref_sha=ref_sha, new_state=updated)
@@ -93,9 +110,11 @@ def _json_env(name):
 
 def main() -> int:
     try:
-        task = _json_env("ORCA_MULTI_LEASE_ADMISSION_TASK_JSON")
-        approval = _json_env("ORCA_MULTI_LEASE_ADMISSION_APPROVAL_JSON")
+        tasks = json.loads(os.environ.get("ORCA_MULTI_LEASE_ADMISSION_TASKS_JSON", ""))
+        approvals = json.loads(os.environ.get("ORCA_MULTI_LEASE_ADMISSION_APPROVALS_JSON", ""))
         public_keys = _json_env("ORCA_APPROVAL_PUBLIC_KEYS_JSON")
+        if not isinstance(tasks, list) or not isinstance(approvals, list):
+            raise AdmissionError("admission_batch_inputs_must_be_arrays")
         catalog_path = os.environ.get("AUTONOMOUS_LOOP_TASK_CATALOG",
                                       ".github/autonomous-loop-task-catalog.json")
         with open(catalog_path, encoding="utf-8") as handle:
@@ -112,10 +131,10 @@ def main() -> int:
         store = GitHubMultiLeaseStateStore(token=token, repository=repository,
             branch=branch, path=os.environ.get("ORCA_MULTI_LEASE_STATE_PATH",
                                                "state/multi-lease-queue.json"))
-        commit_sha = admit_one(task=task, approval=approval, catalog=catalog,
+        commit_sha = admit_batch(tasks=tasks, approvals=approvals, catalog=catalog,
             expected_base_sha=base_sha, public_keys=public_keys, store=store)
-        print(json.dumps({"status":"ADMITTED","task_id":task["task_id"],
-            "approval_id":approval["approval_id"],"queue_commit_sha":commit_sha,
+        print(json.dumps({"status":"ADMITTED","task_ids":[t["task_id"] for t in tasks],
+            "queue_commit_sha":commit_sha,"atomic_batch_size":3,
             "workers_started":False,"execution_authorized":False,
             "patch_authorized":False,"merge_deploy_authorized":False}, sort_keys=True))
         return 0
