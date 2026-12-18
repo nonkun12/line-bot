@@ -1081,7 +1081,7 @@ jobs:
               echo "::error::Global HOLD issue could not be verified; Orca claim refused."
               exit 80
             fi
-            if ! PYTHONPATH=. python -m scripts.rea_finalization_guard \
+            if ! GH_TOKEN="$GITHUB_TOKEN" PYTHONPATH=. python -m scripts.rea_finalization_guard \
               --issue-file /tmp/orca-global-hold-control-issue.json \
               --repo "${GITHUB_REPOSITORY}" \
               --issue-number 1786; then
