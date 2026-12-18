@@ -2,15 +2,6 @@
   "emergency_stop": false,
   "global_hold": false,
   "leases": {
-    "0714acecae02cc18df5bc202ab54598c4f853d693b4df68ec2c457d94885d412": {
-      "attempt": 1,
-      "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
-      "expires_at": "2026-12-18T12:38:50.939134Z",
-      "lease_id": "0714acecae02cc18df5bc202ab54598c4f853d693b4df68ec2c457d94885d412",
-      "owner": "github-actions:nonkun12:worker-1",
-      "run_id": "50294363944:1",
-      "task_id": "ai-speaker-empty-transcript-no-brain-call"
-    },
     "c450b93bffbf1cee69c7a658277c8483bf3f0574eb79a30784edacacd5f9c73f": {
       "attempt": 1,
       "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
@@ -31,13 +22,23 @@
       "run_id": "50294363944:3",
       "status": "failed",
       "task_id": "router-regression-general-request-metadata"
+    },
+    {
+      "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
+      "evidence_sha256": "4637eee887345b27f833f3260f86c1239e348896e0c3787fc8c39aae4f5eee73",
+      "lease_id": "0714acecae02cc18df5bc202ab54598c4f853d693b4df68ec2c457d94885d412",
+      "owner": "github-actions:nonkun12:worker-1",
+      "recorded_at": "2026-12-18T12:23:55.401576Z",
+      "run_id": "50294363944:1",
+      "status": "failed",
+      "task_id": "ai-speaker-empty-transcript-no-brain-call"
     }
   ],
-  "revision": 5,
+  "revision": 6,
   "schema_version": 1,
   "tasks": [
     {
-      "active_lease_id": "0714acecae02cc18df5bc202ab54598c4f853d693b4df68ec2c457d94885d412",
+      "active_lease_id": null,
       "allowed_paths": [
         "tests/test_ai_speaker.py"
       ],
@@ -59,8 +60,9 @@
       "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
       "instruction_sha256": "c634b9fddf34f92992cf67e3a356b2ad741c2fff85cfd7e730f0316ca05212c2",
       "max_attempts": 1,
-      "status": "leased",
-      "task_id": "ai-speaker-empty-transcript-no-brain-call"
+      "status": "failed",
+      "task_id": "ai-speaker-empty-transcript-no-brain-call",
+      "updated_at": "2026-12-18T12:23:55.401576Z"
     },
     {
       "active_lease_id": "c450b93bffbf1cee69c7a658277c8483bf3f0574eb79a30784edacacd5f9c73f",
