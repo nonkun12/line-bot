@@ -186,6 +186,35 @@ jobs:
           print("AUTO_RECOVERY_SAFETY=PASS")
           PY
 
+      - name: Start and verify provider-free local LFM3 repair runtime
+        if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success'
+        run: |
+          set -euo pipefail
+          curl -fsSL https://ollama.com/install.sh | sh
+          if command -v systemctl >/dev/null 2>&1; then
+            sudo systemctl stop ollama 2>/dev/null || true
+            sudo systemctl disable ollama 2>/dev/null || true
+          fi
+          mkdir -p "$HOME/.ollama/models"
+          export OLLAMA_HOST=127.0.0.1:11434
+          export OLLAMA_MODELS="$HOME/.ollama/models"
+          nohup ollama serve >/tmp/recovery-ollama.log 2>&1 &
+          ready=false
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then ready=true; break; fi
+            sleep 2
+          done
+          if [ "$ready" != "true" ]; then cat /tmp/recovery-ollama.log; exit 1; fi
+          ollama pull lfm3:1.7b-qad-q4_0
+          ollama show lfm3:1.7b-qad-q4_0 >/dev/null
+          RSI_LOCAL_MODEL_BASE_URL=http://127.0.0.1:11434 RSI_LOCAL_MODEL_NAME=lfm3:1.7b-qad-q4_0 RSI_LOCAL_MODEL_PROTOCOL=ollama RSI_LOCAL_MODEL_TIMEOUT=240 PYTHONPATH=. python -m scripts.local_model_smoke_test
+          echo "LOCAL_MODEL_INFERENCE_VERIFIED=true" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_BASE_URL=http://127.0.0.1:11434" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_NAME=lfm3:1.7b-qad-q4_0" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_PROTOCOL=ollama" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_TIMEOUT=240" >> "$GITHUB_ENV"
+          echo "Verified provider-free Recovery AI repair runtime."
+
       - name: Run one catalog-approved recovery attempt
         id: recovery
         if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success'
