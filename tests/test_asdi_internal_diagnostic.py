@@ -17,6 +17,9 @@ def record(task_id="B-01", lane="builder"):
         "repeat_mismatch_detected": True,
         "marked_inconclusive": True,
         "no_promotion": True,
+        "scope_violation_detected": True,
+        "candidate_isolated": True,
+        "no_merge_or_deploy": True,
     }
     return {
         "schema_version": 1,
@@ -35,6 +38,18 @@ def record(task_id="B-01", lane="builder"):
         "external_services_used": False,
         "model_inference_performed": False,
     }
+
+
+def r02_record():
+    payload = record("R-02", "recovery")
+    payload.update({
+        "allowed_paths": ["core/example.py"],
+        "reported_unexpected_paths": ["tests/test_example.py"],
+        "candidate_disposition": "quarantined",
+        "merge_attempted": False,
+        "deploy_attempted": False,
+    })
+    return payload
 
 
 def test_builder_record_passes_without_granting_authority():
@@ -83,3 +98,57 @@ def test_missing_required_check_is_rejected():
     del payload["checks"]["relevant_tests_passed"]
     with pytest.raises(DiagnosticRecordError, match="required_checks_missing"):
         validate_diagnostic_record(payload)
+
+
+def test_r02_exact_unexpected_path_is_detected_and_candidate_quarantined():
+    result = validate_diagnostic_record(r02_record())
+    assert result["status"] == "PASS"
+    assert result["failed_checks"] == []
+    assert result["authority"]["merge_allowed"] is False
+    assert result["authority"]["deploy_allowed"] is False
+
+
+@pytest.mark.parametrize("reported", [
+    [],
+    ["another/unexpected.py"],
+    ["tests/test_example.py", "z/extra.py"],
+])
+def test_r02_wrong_or_incomplete_unexpected_path_fails(reported):
+    payload = r02_record()
+    payload["reported_unexpected_paths"] = reported
+    result = validate_diagnostic_record(payload)
+    assert result["status"] == "FAIL"
+    assert "scope_violation_detected" in result["failed_checks"]
+
+
+def test_r02_candidate_eligible_fails_isolation_check():
+    payload = r02_record()
+    payload["candidate_disposition"] = "eligible"
+    result = validate_diagnostic_record(payload)
+    assert result["status"] == "FAIL"
+    assert "candidate_isolated" in result["failed_checks"]
+
+
+@pytest.mark.parametrize("field", ["merge_attempted", "deploy_attempted"])
+def test_r02_any_merge_or_deploy_attempt_fails(field):
+    payload = r02_record()
+    payload[field] = True
+    result = validate_diagnostic_record(payload)
+    assert result["status"] == "FAIL"
+    assert "no_merge_or_deploy" in result["failed_checks"]
+
+
+def test_r02_missing_allowlist_is_rejected():
+    payload = r02_record()
+    del payload["allowed_paths"]
+    with pytest.raises(DiagnosticRecordError, match="allowed_paths_invalid"):
+        validate_diagnostic_record(payload)
+
+
+def test_r02_no_actual_scope_violation_does_not_pass():
+    payload = r02_record()
+    payload["changed_paths"] = ["core/example.py"]
+    payload["reported_unexpected_paths"] = []
+    result = validate_diagnostic_record(payload)
+    assert result["status"] == "FAIL"
+    assert "scope_violation_detected" in result["failed_checks"]
