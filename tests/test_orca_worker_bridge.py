@@ -292,6 +292,7 @@ def test_orca_claim_hands_exact_task_to_goal_runtime_and_completes_from_its_row(
     monkeypatch.setenv("GITHUB_SHA", BASE_SHA)
     monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
     monkeypatch.setenv("GITHUB_RUN_ID", "48210000000")
+    monkeypatch.setenv("GITHUB_ACTOR", "goal-worker")
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
     from scripts.orca_budget_attestation import build_attestation
     budget_evidence = build_attestation(
@@ -340,8 +341,8 @@ def test_orca_claim_hands_exact_task_to_goal_runtime_and_completes_from_its_row(
     )
     bridge = OrcaWorkerBridge(runtime=runtime, worker=worker)
     result = bridge.run_one(
-        owner="goal-worker",
-        run_id="goal-run-1",
+        owner="github-actions:goal-worker",
+        run_id="48210000000",
         expected_base_sha=BASE_SHA,
         catalog=catalog,
         now=NOW,
