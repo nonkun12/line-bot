@@ -1,0 +1,65 @@
+name: ASDI Offline Paired Benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline_sha:
+        description: "Full 40-character baseline commit SHA"
+        required: true
+        type: string
+      candidate_sha:
+        description: "Full 40-character candidate commit SHA"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asdi-offline-benchmark-${{ inputs.baseline_sha }}-${{ inputs.candidate_sha }}
+  cancel-in-progress: false
+
+jobs:
+  paired-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout trusted runner source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Validate immutable revision inputs
+        env:
+          BASELINE_SHA: ${{ inputs.baseline_sha }}
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$BASELINE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$BASELINE_SHA" != "$CANDIDATE_SHA"
+      - name: Run paired offline benchmark
+        env:
+          BASELINE_SHA: ${{ inputs.baseline_sha }}
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python scripts/run_asdi_offline_benchmark.py \
+            --baseline "$BASELINE_SHA" \
+            --candidate "$CANDIDATE_SHA" \
+            --source-run-id "$SOURCE_RUN_ID"
+      - name: Upload diagnostic report
+        if: always() && hashFiles('asdi-offline-benchmark-report.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: asdi-offline-benchmark-${{ github.run_id }}
+          path: asdi-offline-benchmark-report.json
+          retention-days: 30
