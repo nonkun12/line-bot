@@ -56,7 +56,7 @@ def test_goal_runtime_worker_passes_assigned_worktree_root_to_runner(
         task={
             "task_id": "task-root",
             "base_sha": base_sha,
-            "orca_lease": {"lease_id": "c" * 64, "owner": "test-worker", "run_id": "test-run"},
+            "orca_lease": {"lease_id": "c" * 64, "owner": "github-actions:test-worker:worker-1", "run_id": "test-run"},
             "approval": {"task_id": "task-root", "base_sha": base_sha, "signature": "mocked-upstream-verification"},
         },
         instruction="run bounded task",
