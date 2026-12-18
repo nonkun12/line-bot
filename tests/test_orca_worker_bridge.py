@@ -647,3 +647,17 @@ def test_verified_handoff_success_moves_exact_lease_to_review_pending():
     assert store.state["tasks"][0]["status"] == "review_pending"
     assert store.state["tasks"][0]["review_evidence"]["lease_id"] == lease["lease_id"]
     assert store.state["active_lease"] is None
+
+
+def test_workflow_worker_owner_uses_actor_namespace_and_distinct_worker_id():
+    from scripts.orca_goal_runtime_adapter import _workflow_worker_owner
+
+    assert _workflow_worker_owner({"GITHUB_ACTOR": "runner", "ORCA_WORKER_ID": "worker-b"}) == "github-actions:runner:worker-b"
+    assert _workflow_worker_owner({"GITHUB_ACTOR": "runner"}) == "github-actions:runner:worker-1"
+
+
+def test_workflow_worker_owner_rejects_ambiguous_worker_id():
+    from scripts.orca_goal_runtime_adapter import GoalRuntimeAdapterError, _workflow_worker_owner
+
+    with pytest.raises(GoalRuntimeAdapterError, match="github_worker_identity_invalid"):
+        _workflow_worker_owner({"GITHUB_ACTOR": "runner", "ORCA_WORKER_ID": "worker:a"})
