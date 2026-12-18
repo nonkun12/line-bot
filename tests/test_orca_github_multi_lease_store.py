@@ -96,15 +96,19 @@ def test_http_403_preserves_bounded_github_permission_diagnostic():
     import io
     import urllib.error
 
+    github = FakeGitHub()
+
     def denied(request, timeout=15):
-        body = json.dumps({
-            "message": "Resource not accessible by integration",
-            "documentation_url": "https://docs.github.com/rest",
-            "errors": [{"resource": "Reference", "field": "sha", "code": "protected"}],
-        }).encode()
-        raise urllib.error.HTTPError(
-            request.full_url, 403, "Forbidden", {}, io.BytesIO(body)
-        )
+        if request.get_method() == "PATCH":
+            body = json.dumps({
+                "message": "Resource not accessible by integration",
+                "documentation_url": "https://docs.github.com/rest",
+                "errors": [{"resource": "Reference", "field": "sha", "code": "protected"}],
+            }).encode()
+            raise urllib.error.HTTPError(
+                request.full_url, 403, "Forbidden", {}, io.BytesIO(body)
+            )
+        return github(request, timeout=timeout)
 
     with pytest.raises(MultiLeaseStoreError) as caught:
         make(denied).commit(
