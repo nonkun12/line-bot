@@ -81,7 +81,7 @@ def main() -> int:
         print(json.dumps(result, sort_keys=True))
         return 0
     except Exception as exc:
-        reason = str(exc) if isinstance(exc, RuntimeError) else "preflight_failed"
+        reason = str(exc)[:120] if isinstance(exc, (RuntimeError, ValueError)) else "preflight_failed"
         print(json.dumps({"status": "BLOCKED", "reason_code": reason[:120],
                           "workers_started": False, "leases_committed": False}, sort_keys=True))
         return 80
