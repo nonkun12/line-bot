@@ -34,7 +34,6 @@ jobs:
       GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
       GITHUB_ACTOR: ${{ github.actor }}
       GITHUB_WORKSPACE: ${{ github.workspace }}
-      RUNNER_TEMP: ${{ runner.temp }}
       RUNNER_LABEL: ubuntu-24.04
       ORCA_STATE_BRANCH: orca-state
       ORCA_MULTI_LEASE_STATE_PATH: state/multi-lease-queue.json
