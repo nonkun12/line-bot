@@ -1,0 +1,186 @@
+name: OpenCode Control Tower (read-only)
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: opencode-control-tower-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: >-
+      github.repository == 'nonkun12/line-bot' &&
+      github.event.comment.user.login == github.repository_owner &&
+      (github.event.comment.body == '/tower' || github.event.comment.body == '/opencode tower')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED || 'false' }}
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
+      REPOSITORY: ${{ github.repository }}
+    steps:
+      - name: Checkout trusted default branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Enforce free-only standard-runner billing guard
+        run: |
+          set -euo pipefail
+          test "$FREE_ONLY_BILLING_GUARD_CONFIRMED" = "true"
+          python - <<'PY'
+          import json, os, urllib.request
+          from scripts.github_actions_billing_guard import evaluate_actions_billing_guard
+          req = urllib.request.Request(
+              "https://api.github.com/repos/" + os.environ["REPOSITORY"],
+              headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                       "Accept": "application/vnd.github+json"}
+          )
+          with urllib.request.urlopen(req, timeout=15) as response:
+              metadata = json.loads(response.read(1_000_000).decode("utf-8"))
+          decision = evaluate_actions_billing_guard(
+              repository_private=metadata.get("private"),
+              runner_label="ubuntu-24.04",
+              owner_confirmed=os.environ["FREE_ONLY_BILLING_GUARD_CONFIRMED"],
+          )
+          if decision["dispatch"] != "true":
+              raise SystemExit("CONTROL_TOWER_BLOCKED=billing_guard")
+          PY
+
+      - name: Collect read-only repository state and publish report
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import base64, json, os, urllib.error, urllib.parse, urllib.request
+          from datetime import datetime, timezone
+
+          repo = os.environ["REPOSITORY"]
+          token = os.environ["GH_TOKEN"]
+          headers = {
+              "Authorization": "Bearer " + token,
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+          }
+
+          def get(path):
+              req = urllib.request.Request("https://api.github.com/repos/" + repo + "/" + path, headers=headers)
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as response:
+                      return json.loads(response.read(2_000_000).decode("utf-8"))
+              except urllib.error.HTTPError as exc:
+                  return {"_http_error": exc.code, "_path": path}
+
+          def run_summary(workflow):
+              data = get("actions/workflows/" + workflow + "/runs?per_page=3")
+              runs = data.get("workflow_runs", [])
+              if not runs:
+                  return ["- " + workflow + ": unavailable / no runs found"]
+              return [
+                  "- " + workflow + ": " + "; ".join(
+                      "#" + str(r.get("id")) + " " + str(r.get("status")) +
+                      ("/" + str(r.get("conclusion")) if r.get("conclusion") else "") +
+                      " (" + str(r.get("created_at", "")) + ")"
+                      for r in runs
+                  )
+              ]
+
+          lines = [
+              "## OpenCode Control Tower — read-only report",
+              "",
+              "- Generated: " + datetime.now(timezone.utc).isoformat(),
+              "- Scope: read-only inspection; no queue writes, dispatch, gate changes, patching, merge, or deployment.",
+              "",
+              "### PR #2282",
+          ]
+          pr = get("pulls/2282")
+          if pr.get("_http_error"):
+              lines.append("- Unable to read PR (#" + str(pr["_http_error"]) + ").")
+          else:
+              lines += [
+                  "- State: " + str(pr.get("state")) + "; draft=" + str(pr.get("draft")),
+                  "- Base/head: " + str(pr.get("base", {}).get("ref")) + " <- " + str(pr.get("head", {}).get("ref")),
+                  "- Head SHA: " + str(pr.get("head", {}).get("sha")),
+                  "- URL: " + str(pr.get("html_url")),
+              ]
+              checks = get("commits/" + pr.get("head", {}).get("sha", "") + "/check-runs?per_page=50")
+              check_runs = checks.get("check_runs", [])
+              if check_runs:
+                  lines.append("- Check runs: " + "; ".join(
+                      str(c.get("name")) + "=" + str(c.get("status")) +
+                      ("/" + str(c.get("conclusion")) if c.get("conclusion") else "")
+                      for c in check_runs
+                  ))
+              else:
+                  lines.append("- Check runs: none returned / unavailable.")
+
+          lines += ["", "### Three-worker and Recovery AI workflow history"]
+          lines += run_summary("orca-three-worker-goal-runtime.yml")
+          lines += run_summary("distributed-loop-auto-recovery.yml")
+
+          lines += ["", "### Queue snapshot (orca-state branch)"]
+          queue_response = get("contents/state/multi-lease-queue.json?ref=orca-state")
+          if queue_response.get("_http_error"):
+              lines.append("- Queue file unavailable (#" + str(queue_response["_http_error"]) + ").")
+          else:
+              try:
+                  raw = base64.b64decode(queue_response.get("content", "")).decode("utf-8")
+                  queue = json.loads(raw)
+                  tasks = queue.get("tasks", [])
+                  lines.append("- Revision: " + str(queue.get("revision", "unknown")))
+                  lines.append("- Task count: " + str(len(tasks)))
+                  for task in tasks[:10]:
+                      if not isinstance(task, dict):
+                          continue
+                      lines.append(
+                          "  - " + str(task.get("task_id", task.get("id", "unknown"))) +
+                          ": status=" + str(task.get("status", "unknown")) +
+                          ", attempts=" + str(task.get("attempts", "unknown")) +
+                          ", active_lease_id=" + str(task.get("active_lease_id"))
+                      )
+              except Exception as exc:
+                  lines.append("- Queue response could not be parsed (" + type(exc).__name__ + ").")
+
+          lines += ["", "### Execution-gate configuration"]
+          variables = get("actions/variables?per_page=100")
+          var_map = {v.get("name"): v.get("value") for v in variables.get("variables", [])}
+          required = [
+              "ORCA_MULTI_LEASE_ENABLED",
+              "ORCA_WORKER_ENABLED",
+              "AUTONOMOUS_LOOP_EXECUTION_ENABLED",
+              "AUTONOMOUS_TEST_ADMISSION_POLICY",
+              "FREE_ONLY_BILLING_GUARD_CONFIRMED",
+          ]
+          for name in required:
+              value = var_map.get(name)
+              lines.append("- " + name + ": " + (str(value) if value is not None else "unset (fail-closed)"))
+          lines += [
+              "- AUTO_APPLY_PATCH / AUTO_DEPLOY: intentionally not queried or changed; must remain false.",
+              "- Secrets: never read or displayed.",
+              "",
+              "### Next-step interpretation",
+              "- This report is observational only. A green inspection workflow is not authorization to execute workers.",
+              "- Any expired, missing, or mismatched signed approval must be renewed through the existing signed-admission process.",
+              "- Do not infer execution authorization from queued tasks or workflow success.",
+          ]
+          body = "\n".join(lines)
+          issue = urllib.parse.quote(os.environ["ISSUE_NUMBER"], safe="")
+          req = urllib.request.Request(
+              "https://api.github.com/repos/" + repo + "/issues/" + issue + "/comments",
+              data=json.dumps({"body": body}).encode("utf-8"),
+              headers={**headers, "Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=20) as response:
+              result = json.loads(response.read(1_000_000).decode("utf-8"))
+          print("CONTROL_TOWER_REPORT_PUBLISHED=" + str(result.get("html_url", "true")))
+          PY
