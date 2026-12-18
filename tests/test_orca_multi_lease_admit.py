@@ -120,6 +120,6 @@ def test_approval_replay_id_is_rejected_across_distinct_tasks():
     store.state["tasks"].append({**task, "task_id":"another-task",
         "status":"failed", "attempts":1, "max_attempts":1,
         "active_lease_id":None, "approval":approval})
-    with pytest.raises(AdmissionError, match="already_exists"):
+    with pytest.raises(AdmissionError, match="replay_detected"):
         admit(store, task, approval, keys)
     assert store.commits == 0
