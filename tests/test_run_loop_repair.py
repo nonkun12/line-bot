@@ -75,7 +75,7 @@ def test_recovery_repair_requires_pre_repair_rea_before_executor(tmp_path, monke
             }
 
     monkeypatch.setattr("scripts.recovery_ai.RecoveryStore", Store)
-    monkeypatch.setattr(run_loop_repair, "run_pre_repair_rea", lambda *_a, **_k: {
+    monkeypatch.setattr("scripts.loop_rea_runner.run_pre_repair_rea", lambda *_a, **_k: {
         "status": "BLOCKED", "base_sha": BASE, "independent": False,
     })
     calls = []
