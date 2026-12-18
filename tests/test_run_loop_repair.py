@@ -70,8 +70,8 @@ def test_recovery_repair_requires_recovery_ai_one_shot_decision(tmp_path, monkey
 
 def test_recovery_repair_requires_pre_repair_rea_before_executor(tmp_path, monkeypatch):
     monkeypatch.setattr(run_loop_repair, "ROOT", tmp_path)
-    _catalog(tmp_path)
-    monkeypatch.setattr(run_loop_repair, "_git", lambda *_args: BASE)
+    catalog = _catalog(tmp_path)
+    monkeypatch.setattr(run_loop_repair, "_git", _git_for_catalog(catalog))
 
     class Store:
         def __init__(self, _path):
@@ -102,7 +102,7 @@ def test_recovery_repair_requires_pre_repair_rea_before_executor(tmp_path, monke
 
 def test_recovery_repair_requires_persisted_repair_once_decision(tmp_path, monkeypatch):
     monkeypatch.setattr(run_loop_repair, "ROOT", tmp_path)
-    _catalog(tmp_path)
+    catalog = _catalog(tmp_path)
     monkeypatch.setattr(run_loop_repair, "_git", _git_for_catalog(catalog))
 
     class Store:
