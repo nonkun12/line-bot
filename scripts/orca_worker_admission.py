@@ -23,7 +23,7 @@ def create_worker_proof(*, task: dict[str, Any], instruction: str, allowed_paths
     key = os.urandom(32).hex()
     return key, {"payload":payload,"mac":hmac.new(bytes.fromhex(key),_canonical(payload),hashlib.sha256).hexdigest()}
 
-def verify_worker_proof(*, proof_path: str, key: str, evidence_sha: str, queued_tasks: list[dict[str, Any]], catalog_tasks: list[dict[str, Any]], catalog_bytes: bytes) -> dict[str, Any]:
+def verify_worker_proof(*, proof_path: str, key: str, evidence_sha: str, queued_tasks: list[dict[str, Any]], catalog_tasks: list[dict[str, Any]], catalog_bytes: bytes, expected_lease_id: str, expected_lease_owner: str, expected_lease_run_id: str) -> dict[str, Any]:
     try:
         proof=json.loads(Path(proof_path).read_text(encoding="utf-8")); payload,mac=proof["payload"],proof["mac"]
         expected=hmac.new(bytes.fromhex(key),_canonical(payload),hashlib.sha256).hexdigest()
@@ -55,6 +55,22 @@ def verify_worker_proof(*, proof_path: str, key: str, evidence_sha: str, queued_
             "allowed_paths":payload["allowed_paths"],"instruction_sha256":payload["instruction_sha256"]}, public_keys)
     except Exception:
         raise ValueError("orca_admission_ed25519_approval_invalid") from None
-    if not all(isinstance(payload.get(k),str) and payload[k] for k in ("lease_id","owner","run_id")):
-        raise ValueError("orca_admission_lease_binding_invalid")
+    actual_lease = (payload.get("lease_id"), payload.get("owner"), payload.get("run_id"))
+    expected_lease = (expected_lease_id, expected_lease_owner, expected_lease_run_id)
+    if (
+        not all(isinstance(value, str) and value.strip() for value in expected_lease)
+        or not all(isinstance(value, str) and value.strip() for value in actual_lease)
+        or actual_lease != expected_lease
+    ):
+        raise ValueError("orca_admission_lease_binding_mismatch")
+    workflow_run_id = os.environ.get("GITHUB_RUN_ID", "").strip()
+    workflow_actor = os.environ.get("GITHUB_ACTOR", "").strip()
+    workflow_owner = "github-actions:" + workflow_actor if workflow_actor else ""
+    if (
+        not workflow_run_id
+        or not workflow_owner
+        or payload.get("run_id") != workflow_run_id
+        or payload.get("owner") != workflow_owner
+    ):
+        raise ValueError("orca_admission_workflow_identity_mismatch")
     return matches[0]
