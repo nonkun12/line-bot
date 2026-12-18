@@ -89,3 +89,29 @@ def test_http_failure_reports_safe_operation_and_status_without_response_body():
 
     with pytest.raises(MultiLeaseStoreError, match="github_api_git_ref_read_http_403"):
         make(denied).load()
+
+
+
+def test_http_403_preserves_bounded_github_permission_diagnostic():
+    import io
+    import urllib.error
+
+    def denied(request, timeout=15):
+        body = json.dumps({
+            "message": "Resource not accessible by integration",
+            "documentation_url": "https://docs.github.com/rest",
+            "errors": [{"resource": "Reference", "field": "sha", "code": "protected"}],
+        }).encode()
+        raise urllib.error.HTTPError(
+            request.full_url, 403, "Forbidden", {}, io.BytesIO(body)
+        )
+
+    with pytest.raises(MultiLeaseStoreError) as caught:
+        make(denied).commit(
+            expected_ref_sha=REF, new_state={**STATE, "revision": 1}
+        )
+    message = str(caught.value)
+    assert "github_api_git_ref_update_http_403" in message
+    assert "Resource not accessible by integration" in message
+    assert "protected" in message
+    assert "https://docs.github.com/rest" in message
