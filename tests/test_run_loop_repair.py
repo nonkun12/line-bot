@@ -11,6 +11,18 @@ BASE = "a" * 40
 FINGERPRINT = "b" * 64
 
 
+def _git_for_catalog(catalog_path: Path):
+    def fake_git(*args):
+        if args[0] == "rev-parse":
+            return BASE
+        if args[0] == "status":
+            return ""
+        if args[0] == "show":
+            return catalog_path.read_text(encoding="utf-8")
+        raise AssertionError(f"unexpected git command: {args}")
+    return fake_git
+
+
 def _catalog(tmp_path: Path, *, repair_approved=True):
     path = tmp_path / ".github" / "autonomous-loop-task-catalog.json"
     path.parent.mkdir(parents=True)
@@ -27,7 +39,7 @@ def _catalog(tmp_path: Path, *, repair_approved=True):
 def test_recovery_repair_requires_separate_catalog_repair_approval(tmp_path, monkeypatch):
     monkeypatch.setattr(run_loop_repair, "ROOT", tmp_path)
     catalog = _catalog(tmp_path, repair_approved=False)
-    monkeypatch.setattr(run_loop_repair, "_git", lambda *args: "" if args[0].startswith("status") else BASE)
+    monkeypatch.setattr(run_loop_repair, "_git", _git_for_catalog(catalog))
     result = run_loop_repair.run(TASK_ID, tmp_path / "recovery.json", "token")
     assert result["status"] == "BLOCKED"
     assert result["reason_code"] == "catalog_repair_or_execution_approval_missing"
@@ -35,8 +47,8 @@ def test_recovery_repair_requires_separate_catalog_repair_approval(tmp_path, mon
 
 def test_recovery_repair_requires_recovery_ai_one_shot_decision(tmp_path, monkeypatch):
     monkeypatch.setattr(run_loop_repair, "ROOT", tmp_path)
-    _catalog(tmp_path)
-    monkeypatch.setattr(run_loop_repair, "_git", lambda *_args: BASE)
+    catalog = _catalog(tmp_path)
+    monkeypatch.setattr(run_loop_repair, "_git", _git_for_catalog(catalog))
 
     class Store:
         def __init__(self, _path):
@@ -91,7 +103,7 @@ def test_recovery_repair_requires_pre_repair_rea_before_executor(tmp_path, monke
 def test_recovery_repair_requires_persisted_repair_once_decision(tmp_path, monkeypatch):
     monkeypatch.setattr(run_loop_repair, "ROOT", tmp_path)
     _catalog(tmp_path)
-    monkeypatch.setattr(run_loop_repair, "_git", lambda *args: "" if args[0] == "status" else BASE)
+    monkeypatch.setattr(run_loop_repair, "_git", _git_for_catalog(catalog))
 
     class Store:
         def __init__(self, _path):
