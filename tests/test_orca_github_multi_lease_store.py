@@ -91,7 +91,7 @@ def test_http_403_preserves_bounded_github_permission_diagnostic():
     github = FakeGitHub()
 
     def denied(request, timeout=15):
-        if request.get_method() == "PATCH":
+        if request.get_method() == "PUT":
             body = json.dumps({
                 "message": "Resource not accessible by integration",
                 "documentation_url": "https://docs.github.com/rest",
@@ -107,7 +107,7 @@ def test_http_403_preserves_bounded_github_permission_diagnostic():
             expected_ref_sha=REF, new_state={**STATE, "revision": 1}
         )
     message = str(caught.value)
-    assert "github_api_git_ref_update_http_403" in message
+    assert "github_api_contents_write_http_403" in message
     assert "Resource not accessible by integration" in message
     assert "protected" in message
     assert "https://docs.github.com/rest" in message
