@@ -63,6 +63,8 @@ def test_three_goal_runtime_workers_use_independent_worktrees_and_task_queues(
     _git(repo, "commit", "-m", "goal runtime integration base")
     base_sha = _git(repo, "rev-parse", "HEAD")
     monkeypatch.setenv("GITHUB_SHA", base_sha)
+    monkeypatch.setenv("GITHUB_ACTOR", "goal-runtime-e2e")
+    monkeypatch.setenv("GITHUB_RUN_ID", "goal-runtime-e2e")
     monkeypatch.setattr(adapter, "validate_execution_environment", lambda: None)
     monkeypatch.setattr(
         bridge,
@@ -96,9 +98,9 @@ def test_three_goal_runtime_workers_use_independent_worktrees_and_task_queues(
         new_state(tasks=queue_tasks),
     )
     leases = _claim(store, [
-        {"owner": "goal-worker-a", "run_id": "goal-runtime-e2e"},
-        {"owner": "goal-worker-b", "run_id": "goal-runtime-e2e"},
-        {"owner": "goal-worker-c", "run_id": "goal-runtime-e2e"},
+        {"owner": "github-actions:goal-runtime-e2e:worker-a", "run_id": "goal-runtime-e2e"},
+        {"owner": "github-actions:goal-runtime-e2e:worker-b", "run_id": "goal-runtime-e2e"},
+        {"owner": "github-actions:goal-runtime-e2e:worker-c", "run_id": "goal-runtime-e2e"},
     ])
     lease_by_task = {lease["task_id"]: lease for lease in leases}
     assert set(lease_by_task) == set(task_ids)
@@ -145,6 +147,7 @@ def test_three_goal_runtime_workers_use_independent_worktrees_and_task_queues(
                         "task_id": task.task_id,
                         "base_sha": base_sha,
                         "orca_lease": lease_by_task[task.task_id],
+                        "approval": {"task_id": task.task_id, "base_sha": base_sha, "signature": "test-only"},
                     },
                     instruction=self.instruction,
                     allowed_paths=self.allowed,

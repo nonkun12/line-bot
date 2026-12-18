@@ -10,6 +10,8 @@ import json
 import os
 import subprocess
 import tempfile
+
+from scripts.orca_worker_admission import create_worker_proof
 from argparse import Namespace
 from pathlib import Path
 from typing import Any, Callable
@@ -63,6 +65,19 @@ def validate_execution_environment(env: dict[str, str] | None = None) -> None:
         if values.get(key, "false").strip().lower() != "false":
             raise GoalRuntimeAdapterError("execution_safety_flag_enabled:" + key.lower())
     _validate_budget_attestation(values)
+
+
+def _workflow_worker_owner(env: dict[str, str] | Any = os.environ) -> str:
+    """Build a lease owner in the authenticated workflow actor namespace."""
+    actor = env.get("GITHUB_ACTOR", "").strip()
+    worker_id = env.get("ORCA_WORKER_ID", "worker-1").strip()
+    if (
+        not actor
+        or not worker_id
+        or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-" for ch in worker_id)
+    ):
+        raise GoalRuntimeAdapterError("github_worker_identity_invalid")
+    return f"github-actions:{actor}:{worker_id}"
 
 
 def _read_result_rows(path: Path) -> list[dict[str, Any]]:
@@ -162,7 +177,32 @@ class GoalRuntimeWorker:
         self.results_path.parent.mkdir(parents=True, exist_ok=True)
         self.results_path.unlink(missing_ok=True)
         with tempfile.TemporaryDirectory(prefix="orca-goal-runtime-") as temp_dir:
-            queue_path = Path(temp_dir) / "queue.json"
+            temp_root = Path(temp_dir)
+            lease = task.get("orca_lease")
+            if not isinstance(lease, dict) or not all(
+                isinstance(lease.get(key), str) and lease[key].strip()
+                for key in ("lease_id", "owner", "run_id")
+            ):
+                raise GoalRuntimeAdapterError("orca_lease_binding_missing")
+            workflow_actor = os.environ.get("GITHUB_ACTOR", "").strip()
+            expected_owner_prefix = "github-actions:" + workflow_actor + ":"
+            expected_run_id = os.environ.get("GITHUB_RUN_ID", "").strip()
+            # Each worker needs a distinct owner suffix within the same workflow run.
+            # The durable lease binds the complete owner string; this boundary binds
+            # its namespace to the authenticated GitHub Actions actor.
+            if (
+                not workflow_actor
+                or not lease["owner"].startswith(expected_owner_prefix)
+                or not lease["owner"][len(expected_owner_prefix):].strip()
+                or not expected_run_id
+                or lease["run_id"] != expected_run_id
+            ):
+                raise GoalRuntimeAdapterError("orca_lease_workflow_identity_mismatch")
+            proof_key, proof = create_worker_proof(task=task, instruction=instruction, allowed_paths=allowed_paths, catalog_bytes=self.catalog_path.read_bytes(), base_sha=base_sha)
+            proof_path = temp_root / "worker-admission-proof.json"
+            proof_path.write_text(json.dumps(proof, sort_keys=True) + chr(10), encoding="utf-8")
+            proof_path.chmod(0o600)
+            queue_path = temp_root / "queue.json"
             queue_path.write_text(json.dumps({
                 "version": 1,
                 "max_tasks_per_run": 1,
@@ -182,6 +222,11 @@ class GoalRuntimeWorker:
                 max_tasks=1,
                 root=self.root,
                 task_queue=queue_path,
+                orca_admission_proof_path=proof_path,
+                orca_admission_proof_key=proof_key,
+                orca_expected_lease_id=lease["lease_id"],
+                orca_expected_lease_owner=lease["owner"],
+                orca_expected_lease_run_id=lease["run_id"],
             )
             if self.runner is None:
                 from scripts.goal_runtime_bridge import run as goal_runtime_run
@@ -315,7 +360,7 @@ def main() -> int:
             stop_file=args.stop_file,
             goal_state_output=args.goal_state_output,
             results_path=args.results,
-            owner="github-actions:" + os.environ.get("GITHUB_ACTOR", "unknown"),
+            owner=_workflow_worker_owner(),
             run_id=run_id,
             expected_base_sha=base_sha,
         )

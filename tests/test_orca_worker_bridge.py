@@ -292,6 +292,7 @@ def test_orca_claim_hands_exact_task_to_goal_runtime_and_completes_from_its_row(
     monkeypatch.setenv("GITHUB_SHA", BASE_SHA)
     monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
     monkeypatch.setenv("GITHUB_RUN_ID", "48210000000")
+    monkeypatch.setenv("GITHUB_ACTOR", "goal-worker")
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
     from scripts.orca_budget_attestation import build_attestation
     budget_evidence = build_attestation(
@@ -340,8 +341,8 @@ def test_orca_claim_hands_exact_task_to_goal_runtime_and_completes_from_its_row(
     )
     bridge = OrcaWorkerBridge(runtime=runtime, worker=worker)
     result = bridge.run_one(
-        owner="goal-worker",
-        run_id="goal-run-1",
+        owner="github-actions:goal-worker:worker-1",
+        run_id="48210000000",
         expected_base_sha=BASE_SHA,
         catalog=catalog,
         now=NOW,
@@ -646,3 +647,17 @@ def test_verified_handoff_success_moves_exact_lease_to_review_pending():
     assert store.state["tasks"][0]["status"] == "review_pending"
     assert store.state["tasks"][0]["review_evidence"]["lease_id"] == lease["lease_id"]
     assert store.state["active_lease"] is None
+
+
+def test_workflow_worker_owner_uses_actor_namespace_and_distinct_worker_id():
+    from scripts.orca_goal_runtime_adapter import _workflow_worker_owner
+
+    assert _workflow_worker_owner({"GITHUB_ACTOR": "runner", "ORCA_WORKER_ID": "worker-b"}) == "github-actions:runner:worker-b"
+    assert _workflow_worker_owner({"GITHUB_ACTOR": "runner"}) == "github-actions:runner:worker-1"
+
+
+def test_workflow_worker_owner_rejects_ambiguous_worker_id():
+    from scripts.orca_goal_runtime_adapter import GoalRuntimeAdapterError, _workflow_worker_owner
+
+    with pytest.raises(GoalRuntimeAdapterError, match="github_worker_identity_invalid"):
+        _workflow_worker_owner({"GITHUB_ACTOR": "runner", "ORCA_WORKER_ID": "worker:a"})

@@ -156,9 +156,14 @@ jobs:
               echo "::error::Expected SHA does not match the current PR head."
               exit 1
             fi
-            git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
+            # Fetch the immutable SHA already authenticated against the live PR API.
+            # The synthetic refs/pull/N/head ref can lag or differ on reruns.
+            git fetch --no-tags origin "$EXPECTED_SHA"
             actual="$(git rev-parse FETCH_HEAD)"
-            test "$actual" = "$EXPECTED_SHA"
+            if [ "$actual" != "$EXPECTED_SHA" ]; then
+              echo "::error::Fetched commit does not match the authenticated PR head SHA."
+              exit 1
+            fi
               base_sha="$(git merge-base "$base_sha" "$actual")"
           elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             if ! [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
