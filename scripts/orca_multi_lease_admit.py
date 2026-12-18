@@ -56,8 +56,6 @@ def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
         raise AdmissionError("multi_lease_global_hold_active")
     if state["emergency_stop"] is not False:
         raise AdmissionError("multi_lease_emergency_stop_active")
-    if any(row.get("task_id") == task["task_id"] for row in state["tasks"]):
-        raise AdmissionError("multi_lease_task_already_exists")
     approval_id = approval.get("approval_id") if isinstance(approval, dict) else None
     if not isinstance(approval_id, str) or not approval_id.strip():
         raise AdmissionError("approval_id_invalid")
@@ -88,12 +86,38 @@ def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, st
     if len(set(approval_ids)) != 3:
         raise AdmissionError("admission_batch_duplicate_approval_id")
     ref_sha, state = store.load()
+    # Re-admission may replace only the exact stale, never-attempted trial rows.
+    # Never overwrite active, leased, attempted, current-base, or unrelated work.
+    existing_by_id = {}
+    for row in state["tasks"]:
+        task_id = row.get("task_id")
+        if task_id in _ALLOWED_TRIAL_TASK_IDS:
+            existing_by_id.setdefault(task_id, []).append(row)
+    replace_ids = set()
+    for task_id in _ALLOWED_TRIAL_TASK_IDS:
+        matches = existing_by_id.get(task_id, [])
+        if len(matches) > 1:
+            raise AdmissionError("multi_lease_existing_trial_task_ambiguous")
+        if not matches:
+            continue
+        row = matches[0]
+        if row.get("base_sha") == expected_base_sha:
+            raise AdmissionError("multi_lease_task_already_exists")
+        if (row.get("status") != "queued" or row.get("attempts") != 0
+                or row.get("active_lease_id") is not None):
+            raise AdmissionError("multi_lease_existing_trial_task_not_replaceable")
+        replace_ids.add(task_id)
     queued_by_id = {}
     for task, approval in zip(tasks, approvals):
         queued_by_id[task["task_id"]] = build_queued_task(
             task=task, approval=approval, catalog=catalog,
             expected_base_sha=expected_base_sha, public_keys=public_keys, state=state)
     updated = copy.deepcopy(state)
+    if replace_ids:
+        updated["tasks"] = [
+            row for row in updated["tasks"]
+            if row.get("task_id") not in replace_ids
+        ]
     updated["tasks"].extend(queued_by_id[task_id] for task_id in task_ids)
     updated["revision"] += 1
     validate_state(updated)
