@@ -572,3 +572,30 @@ def test_independent_verification_rejects_corrupt_existing_record_without_mutati
         store.record_independent_verification_pending_review("task-rea", evidence=evidence)
 
     assert path.read_text(encoding="utf-8") == before
+
+
+def test_r01_injected_timeout_persists_one_shot_repair_then_holds_duplicate(tmp_path):
+    path = tmp_path / "r01-recovery-state.json"
+    task_id = "r01-isolated-timeout"
+    failing_tests = ["tests/test_r01_fixture.py::test_injected_timeout"]
+
+    first = RecoveryStore(path).record_failure(task_id, "timeout", failing_tests)
+    assert first.action == "REPAIR_ONCE"
+    assert first.requires_human is False
+
+    reloaded = RecoveryStore(path)
+    status = reloaded.task_status(task_id)
+    assert status["consecutive_failures"] == 1
+    assert status["last_category"] == "timeout"
+    assert status["same_fingerprint_attempts"] == 1
+    assert status["last_decision_action"] == "REPAIR_ONCE"
+    assert status["held"] is False
+
+    second = reloaded.record_failure(task_id, "timeout", failing_tests)
+    assert second.action == "HOLD"
+    assert second.reason == "repair_budget_exhausted"
+
+    final = RecoveryStore(path).task_status(task_id)
+    assert final["held"] is True
+    assert final["same_fingerprint_attempts"] == 2
+    assert final["last_decision_action"] == "HOLD"
