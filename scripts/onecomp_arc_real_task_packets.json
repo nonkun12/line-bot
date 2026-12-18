@@ -1,0 +1,35 @@
+{
+  "version": 2,
+  "packets": [
+    {
+      "label": "packet-01",
+      "target_file": "tests/test_recovery_rag_state.py",
+      "target_symbol": "main",
+      "diagnostic_class": "boundary-test"
+    },
+    {
+      "label": "packet-02",
+      "target_file": "tests/test_register_autonomous_task.py",
+      "target_symbol": "parse_candidate_issue",
+      "diagnostic_class": "boundary-test"
+    },
+    {
+      "label": "packet-03",
+      "target_file": "tests/test_line_development_worker_v2.py",
+      "target_symbol": "has_python_compile_failure",
+      "diagnostic_class": "boundary-test"
+    },
+    {
+      "label": "packet-04",
+      "target_file": "tests/test_line_development_worker_v2.py",
+      "target_symbol": "build_comment_test_plan",
+      "diagnostic_class": "boundary-test"
+    },
+    {
+      "label": "packet-05",
+      "target_file": "tests/test_line_development_worker_v2.py",
+      "target_symbol": "main",
+      "diagnostic_class": "boundary-test"
+    }
+  ]
+}
