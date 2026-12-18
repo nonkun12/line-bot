@@ -10,6 +10,8 @@ import json
 import os
 import subprocess
 import tempfile
+
+from scripts.orca_worker_admission import create_worker_proof
 from argparse import Namespace
 from pathlib import Path
 from typing import Any, Callable
@@ -162,7 +164,12 @@ class GoalRuntimeWorker:
         self.results_path.parent.mkdir(parents=True, exist_ok=True)
         self.results_path.unlink(missing_ok=True)
         with tempfile.TemporaryDirectory(prefix="orca-goal-runtime-") as temp_dir:
-            queue_path = Path(temp_dir) / "queue.json"
+            temp_root = Path(temp_dir)
+            proof_key, proof = create_worker_proof(task=task, instruction=instruction, allowed_paths=allowed_paths, catalog_bytes=self.catalog_path.read_bytes(), base_sha=base_sha)
+            proof_path = temp_root / "worker-admission-proof.json"
+            proof_path.write_text(json.dumps(proof, sort_keys=True) + chr(10), encoding="utf-8")
+            proof_path.chmod(0o600)
+            queue_path = temp_root / "queue.json"
             queue_path.write_text(json.dumps({
                 "version": 1,
                 "max_tasks_per_run": 1,
@@ -182,6 +189,8 @@ class GoalRuntimeWorker:
                 max_tasks=1,
                 root=self.root,
                 task_queue=queue_path,
+                orca_admission_proof_path=proof_path,
+                orca_admission_proof_key=proof_key,
             )
             if self.runner is None:
                 from scripts.goal_runtime_bridge import run as goal_runtime_run

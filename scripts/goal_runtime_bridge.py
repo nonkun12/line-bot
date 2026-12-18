@@ -542,6 +542,15 @@ def run(args: argparse.Namespace) -> int:
                 # Goal bridge tests and task selection.
                 env.pop("GOAL_RESUME_TASK_ID", None)
                 env["AUTONOMOUS_LOOP_TASK_QUEUE"] = str(child_queue)
+                admission_proof = getattr(args, "orca_admission_proof_path", None)
+                admission_key = getattr(args, "orca_admission_proof_key", None)
+                if admission_proof is not None or admission_key is not None:
+                    if not admission_proof or not admission_key:
+                        _append_blocked(results_path, selected["task_id"], "orca_worker_admission_handoff_incomplete")
+                        _reconcile_claimed_tasks(store, claimed_this_run, goal_output, selected["task_id"])
+                        return 80
+                    env["ORCA_WORKER_ADMISSION_PROOF_PATH"] = str(Path(admission_proof).resolve())
+                    env["ORCA_WORKER_ADMISSION_PROOF_KEY"] = str(admission_key)
                 before = len(results_path.read_text(encoding="utf-8").splitlines()) if results_path.exists() else 0
                 command = [sys.executable, "scripts/run_minimal_autonomous_loop.py",
                            "--max-tasks", "1", "--stop-file", str(stop_file),
