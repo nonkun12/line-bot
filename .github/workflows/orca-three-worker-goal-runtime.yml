@@ -132,7 +132,7 @@ jobs:
           test "$AUTO_DEPLOY" = false
           test "$CONTROL_TOWER_KILL_SWITCH" = false
           test "$MAX_TASKS" = 3
-          test -s "$ORCA_APPROVAL_PUBLIC_KEYS_JSON" || test -n "$ORCA_APPROVAL_PUBLIC_KEYS_JSON"
+          test -n "$ORCA_APPROVAL_PUBLIC_KEYS_JSON"
 
       - name: Claim and execute exactly three signed tasks in isolated workers
         id: execute
@@ -161,10 +161,10 @@ jobs:
           PY
 
       - name: Upload isolated worker evidence
-        if: always() && hashFiles('/tmp/orca-multi-lease-results.json') != ''
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: orca-three-worker-results-${{ github.run_id }}-${{ github.run_attempt }}
           path: /tmp/orca-multi-lease-results.json
-          if-no-files-found: error
+          if-no-files-found: ignore
           retention-days: 14
