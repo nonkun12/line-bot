@@ -171,11 +171,16 @@ class GoalRuntimeWorker:
                 for key in ("lease_id", "owner", "run_id")
             ):
                 raise GoalRuntimeAdapterError("orca_lease_binding_missing")
-            expected_owner = "github-actions:" + os.environ.get("GITHUB_ACTOR", "").strip()
+            workflow_actor = os.environ.get("GITHUB_ACTOR", "").strip()
+            expected_owner_prefix = "github-actions:" + workflow_actor + ":"
             expected_run_id = os.environ.get("GITHUB_RUN_ID", "").strip()
+            # Each worker needs a distinct owner suffix within the same workflow run.
+            # The durable lease binds the complete owner string; this boundary binds
+            # its namespace to the authenticated GitHub Actions actor.
             if (
-                not os.environ.get("GITHUB_ACTOR", "").strip()
-                or lease["owner"] != expected_owner
+                not workflow_actor
+                or not lease["owner"].startswith(expected_owner_prefix)
+                or not lease["owner"][len(expected_owner_prefix):].strip()
                 or not expected_run_id
                 or lease["run_id"] != expected_run_id
             ):
