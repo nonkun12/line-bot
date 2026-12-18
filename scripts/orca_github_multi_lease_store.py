@@ -96,6 +96,18 @@ class GitHubMultiLeaseStateStore:
             except (UnicodeError, json.JSONDecodeError, OSError):
                 pass
             suffix = ""
+            # Capture GitHub's permission hint and request ID without exposing credentials.
+            headers = exc.headers
+            if headers is not None:
+                accepted = headers.get("X-Accepted-GitHub-Permissions")
+                if isinstance(accepted, str) and accepted:
+                    detail["accepted_permissions"] = accepted[:240]
+                request_id = headers.get("X-GitHub-Request-Id")
+                if isinstance(request_id, str) and request_id:
+                    detail["github_request_id"] = request_id[:120]
+                resource = headers.get("X-OAuth-Scopes")
+                if isinstance(resource, str) and resource:
+                    detail["oauth_scopes"] = resource[:240]
             if detail:
                 suffix = ":" + json.dumps(detail, sort_keys=True, separators=(",", ":"))
             raise MultiLeaseStoreError(
