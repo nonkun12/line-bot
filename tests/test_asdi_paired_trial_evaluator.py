@@ -90,5 +90,13 @@ def test_r03_never_becomes_pass():
 
 
 def test_unexpected_task_is_rejected():
+    trials = pair("B-02")
+    for trial in trials:
+        trial["checks"]["contract_preserved"] = {
+            "passed": True, "log_sha256": "c" * 64
+        }
+        trial["checks"]["regression_tests_passed"] = {
+            "passed": True, "log_sha256": "c" * 64
+        }
     with pytest.raises(DiagnosticRecordError, match="task_coverage_mismatch"):
-        evaluate_paired_trials(pair("B-02"), ["B-01"])
+        evaluate_paired_trials(trials, ["B-01"])
