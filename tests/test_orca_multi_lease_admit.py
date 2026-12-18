@@ -6,38 +6,42 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.orca_approval_verifier import canonical_payload
-from scripts.orca_multi_lease_admit import AdmissionError, admit_one
+from scripts.orca_multi_lease_admit import AdmissionError, admit_batch
 from scripts.orca_multi_lease_queue import new_state, validate_state
 
 BASE = "a" * 40
-TASK_ID = "ai-speaker-empty-transcript-no-brain-call"
+TASK_IDS = [
+    "ai-speaker-empty-transcript-no-brain-call",
+    "recovery-ai-state-isolation",
+    "router-regression-general-request-metadata",
+]
 INSTRUCTION = "Add one scoped regression test"
-PATHS = ["tests/test_example.py"]
 
-def make_catalog(approved=True):
-    return {"tasks": [{"id": TASK_ID, "instruction": INSTRUCTION,
-        "allowed_paths": PATHS, "execution_approved": approved}]}
-
-def make_task(task_id=TASK_ID):
-    return {"task_id": task_id, "base_sha": BASE, "allowed_paths": PATHS,
-        "instruction_sha256": hashlib.sha256(INSTRUCTION.encode()).hexdigest()}
-
-def make_signature(task_id=TASK_ID):
+def make_batch():
+    tasks, approvals, keys, catalog_tasks = [], [], {}, []
     now = datetime.now(timezone.utc)
-    private = Ed25519PrivateKey.generate()
-    public = base64.b64encode(private.public_key().public_bytes(
-        encoding=serialization.Encoding.Raw,
-        format=serialization.PublicFormat.Raw)).decode("ascii")
-    task = make_task(task_id)
-    approval = {"schema_version": 1, "approval_id": "approval-" + task_id,
-        "task_id": task_id, "base_sha": BASE, "allowed_paths": PATHS,
-        "instruction_sha256": task["instruction_sha256"],
-        "issued_at": now.isoformat().replace("+00:00", "Z"),
-        "expires_at": (now + timedelta(minutes=10)).isoformat().replace("+00:00", "Z"),
-        "key_id": "test-key", "signature": ""}
-    approval["signature"] = base64.b64encode(
-        private.sign(canonical_payload(approval))).decode("ascii")
-    return task, approval, {"test-key": public}
+    for index, task_id in enumerate(TASK_IDS):
+        paths = [f"tests/test_trial_{index}.py"]
+        task = {"task_id": task_id, "base_sha": BASE, "allowed_paths": paths,
+                "instruction_sha256": hashlib.sha256(INSTRUCTION.encode()).hexdigest()}
+        private = Ed25519PrivateKey.generate()
+        public = base64.b64encode(private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw)).decode("ascii")
+        approval = {"schema_version": 1, "approval_id": "approval-" + task_id,
+            "task_id": task_id, "base_sha": BASE, "allowed_paths": paths,
+            "instruction_sha256": task["instruction_sha256"],
+            "issued_at": now.isoformat().replace("+00:00", "Z"),
+            "expires_at": (now + timedelta(minutes=10)).isoformat().replace("+00:00", "Z"),
+            "key_id": "key-" + str(index), "signature": ""}
+        approval["signature"] = base64.b64encode(
+            private.sign(canonical_payload(approval))).decode("ascii")
+        tasks.append(task)
+        approvals.append(approval)
+        keys[approval["key_id"]] = public
+        catalog_tasks.append({"id": task_id, "instruction": INSTRUCTION,
+            "allowed_paths": paths, "execution_approved": True})
+    return tasks, approvals, keys, {"tasks": catalog_tasks}
 
 class MemoryStore:
     def __init__(self):
@@ -55,80 +59,80 @@ class MemoryStore:
         self.commits += 1
         return self.ref
 
-def admit(store, task, approval, keys, catalog=None, base=BASE):
-    return admit_one(task=task, approval=approval,
-        catalog=catalog or make_catalog(), expected_base_sha=base,
-        public_keys=keys, store=store)
+def admit(store, tasks, approvals, keys, catalog, base=BASE):
+    return admit_batch(tasks=tasks, approvals=approvals, catalog=catalog,
+        expected_base_sha=base, public_keys=keys, store=store)
 
-def test_admission_appends_one_verified_task_without_claiming_it():
-    task, approval, keys = make_signature()
+def test_three_signed_tasks_are_admitted_with_exactly_one_atomic_commit():
+    tasks, approvals, keys, catalog = make_batch()
     store = MemoryStore()
-    commit = admit(store, task, approval, keys)
-    row = store.state["tasks"][0]
+    commit = admit(store, tasks, approvals, keys, catalog)
     assert commit and store.commits == 1
-    assert row["task_id"] == TASK_ID and row["status"] == "queued"
-    assert row["attempts"] == 0 and row["max_attempts"] == 1
-    assert row["approval"] == approval
     assert store.state["revision"] == 1
+    assert {row["task_id"] for row in store.state["tasks"]} == set(TASK_IDS)
+    assert all(row["status"] == "queued" and row["attempts"] == 0
+               and row["max_attempts"] == 1 for row in store.state["tasks"])
     assert store.state["leases"] == {} and store.state["results"] == []
 
-def test_invalid_signature_is_rejected_without_queue_write():
-    task, approval, keys = make_signature()
-    approval["signature"] = base64.b64encode(b"x" * 64).decode("ascii")
+def test_invalid_signature_in_any_member_rejects_entire_batch_without_write():
+    tasks, approvals, keys, catalog = make_batch()
+    approvals[1]["signature"] = base64.b64encode(b"x" * 64).decode("ascii")
     store = MemoryStore()
     with pytest.raises(AdmissionError, match="approval_rejected"):
-        admit(store, task, approval, keys)
+        admit(store, tasks, approvals, keys, catalog)
     assert store.commits == 0 and store.state["revision"] == 0
+    assert store.state["tasks"] == []
 
 @pytest.mark.parametrize("flag,reason", [
     ("global_hold", "global_hold"),
     ("emergency_stop", "emergency_stop"),
 ])
-def test_safety_holds_block_admission(flag, reason):
-    task, approval, keys = make_signature()
+def test_safety_holds_block_entire_batch(flag, reason):
+    tasks, approvals, keys, catalog = make_batch()
     store = MemoryStore()
     store.state[flag] = True
     with pytest.raises(AdmissionError, match=reason):
-        admit(store, task, approval, keys)
+        admit(store, tasks, approvals, keys, catalog)
     assert store.commits == 0
 
-def test_duplicate_task_and_replayed_approval_are_rejected():
-    task, approval, keys = make_signature()
+def test_batch_must_contain_exactly_the_three_allowlisted_task_ids():
+    tasks, approvals, keys, catalog = make_batch()
+    tasks[0]["task_id"] = "unapproved-task"
     store = MemoryStore()
-    admit(store, task, approval, keys)
-    with pytest.raises(AdmissionError, match="already_exists"):
-        admit(store, task, approval, keys)
-    assert store.commits == 1
-
-def test_catalog_must_explicitly_allow_execution():
-    task, approval, keys = make_signature()
-    store = MemoryStore()
-    with pytest.raises(AdmissionError, match="not_approved"):
-        admit(store, task, approval, keys, catalog=make_catalog(False))
+    with pytest.raises(AdmissionError, match="task_set_mismatch"):
+        admit(store, tasks, approvals, keys, catalog)
     assert store.commits == 0
 
-def test_base_sha_mismatch_blocks_admission():
-    task, approval, keys = make_signature()
+def test_duplicate_approval_ids_reject_batch_before_write():
+    tasks, approvals, keys, catalog = make_batch()
+    approvals[1]["approval_id"] = approvals[0]["approval_id"]
+    store = MemoryStore()
+    with pytest.raises(AdmissionError, match="duplicate_approval_id"):
+        admit(store, tasks, approvals, keys, catalog)
+    assert store.commits == 0
+
+def test_base_sha_mismatch_in_one_task_rejects_entire_batch():
+    tasks, approvals, keys, catalog = make_batch()
+    tasks[2]["base_sha"] = "b" * 40
     store = MemoryStore()
     with pytest.raises(AdmissionError, match="base_sha_mismatch"):
-        admit(store, task, approval, keys, base="b" * 40)
+        admit(store, tasks, approvals, keys, catalog)
     assert store.commits == 0
 
-def test_approval_replay_id_is_rejected_across_distinct_tasks():
-    task, approval, keys = make_signature()
+def test_catalog_must_approve_every_task():
+    tasks, approvals, keys, catalog = make_batch()
+    catalog["tasks"][2]["execution_approved"] = False
     store = MemoryStore()
-    store.state["tasks"].append({**task, "task_id":"another-task",
-        "status":"failed", "attempts":1, "max_attempts":1,
-        "active_lease_id":None, "approval":approval})
+    with pytest.raises(AdmissionError, match="not_approved"):
+        admit(store, tasks, approvals, keys, catalog)
+    assert store.commits == 0
+
+def test_replay_of_existing_approval_blocks_entire_batch():
+    tasks, approvals, keys, catalog = make_batch()
+    store = MemoryStore()
+    store.state["tasks"].append({"task_id": "old-task", "status": "failed",
+        "attempts": 1, "max_attempts": 1, "active_lease_id": None,
+        "approval": approvals[0]})
     with pytest.raises(AdmissionError, match="replay_detected"):
-        admit(store, task, approval, keys)
-    assert store.commits == 0
-
-def test_execution_approved_but_unselected_catalog_task_is_rejected():
-    task, approval, keys = make_signature("task-refill-cli-test-20261102")
-    store = MemoryStore()
-    other_catalog = {"tasks": [{"id": task["task_id"], "instruction": INSTRUCTION,
-        "allowed_paths": PATHS, "execution_approved": True}]}
-    with pytest.raises(AdmissionError, match="not_in_three_worker_trial"):
-        admit(store, task, approval, keys, catalog=other_catalog)
+        admit(store, tasks, approvals, keys, catalog)
     assert store.commits == 0
