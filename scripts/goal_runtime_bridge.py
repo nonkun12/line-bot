@@ -549,8 +549,20 @@ def run(args: argparse.Namespace) -> int:
                         _append_blocked(results_path, selected["task_id"], "orca_worker_admission_handoff_incomplete")
                         _reconcile_claimed_tasks(store, claimed_this_run, goal_output, selected["task_id"])
                         return 80
+                    expected_lease = (
+                        getattr(args, "orca_expected_lease_id", None),
+                        getattr(args, "orca_expected_lease_owner", None),
+                        getattr(args, "orca_expected_lease_run_id", None),
+                    )
+                    if not all(isinstance(value, str) and value.strip() for value in expected_lease):
+                        _append_blocked(results_path, selected["task_id"], "orca_worker_admission_lease_identity_missing")
+                        _reconcile_claimed_tasks(store, claimed_this_run, goal_output, selected["task_id"])
+                        return 80
                     env["ORCA_WORKER_ADMISSION_PROOF_PATH"] = str(Path(admission_proof).resolve())
                     env["ORCA_WORKER_ADMISSION_PROOF_KEY"] = str(admission_key)
+                    env["ORCA_EXPECTED_LEASE_ID"] = expected_lease[0]
+                    env["ORCA_EXPECTED_LEASE_OWNER"] = expected_lease[1]
+                    env["ORCA_EXPECTED_LEASE_RUN_ID"] = expected_lease[2]
                 before = len(results_path.read_text(encoding="utf-8").splitlines()) if results_path.exists() else 0
                 command = [sys.executable, "scripts/run_minimal_autonomous_loop.py",
                            "--max-tasks", "1", "--stop-file", str(stop_file),
