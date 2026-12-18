@@ -75,7 +75,10 @@ def candidates_from_history(records: object) -> list[dict[str, Any]]:
             "source_id": f"{category}:{source_id}" if source_id else category,
             "title": title,
             "rationale": rationale[:500],
-            "status": "proposed",
+            "status": "REVIEW_REQUIRED",
+            "requires_human_review": True,
+            "execution_authorized": False,
+            "queue_admission": "not_authorized",
         })
     return candidates[-200:]
 
@@ -86,6 +89,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
+        if args.state.is_file() and args.state.stat().st_size > 2_000_000:
+            raise ValueError("durable state exceeds the 2 MB review-input limit")
         if not args.state.is_file():
             raise ValueError("durable state file is missing; refusing to emit an empty candidate pool")
         state = json.loads(args.state.read_text(encoding="utf-8"))
