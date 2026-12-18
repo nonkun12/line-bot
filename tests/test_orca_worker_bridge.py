@@ -341,7 +341,7 @@ def test_orca_claim_hands_exact_task_to_goal_runtime_and_completes_from_its_row(
     )
     bridge = OrcaWorkerBridge(runtime=runtime, worker=worker)
     result = bridge.run_one(
-        owner="github-actions:goal-worker",
+        owner="github-actions:goal-worker:worker-1",
         run_id="48210000000",
         expected_base_sha=BASE_SHA,
         catalog=catalog,
