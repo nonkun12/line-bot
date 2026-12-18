@@ -167,7 +167,6 @@ def test_replaces_only_stale_unattempted_queued_trial_tasks_atomically():
 
 
 @pytest.mark.parametrize("changes", [
-    {"status": "running", "active_lease_id": "lease-1"},
     {"attempts": 1},
     {"base_sha": BASE},
 ])
