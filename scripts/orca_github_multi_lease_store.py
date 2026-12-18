@@ -67,7 +67,7 @@ class GitHubMultiLeaseStateStore:
             with self.opener(request, timeout=15) as response:
                 value = json.loads(response.read(1_000_000).decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            if method == "PATCH" and exc.code in (409, 422):
+            if method in ("PATCH", "PUT") and exc.code in (409, 422):
                 raise MultiLeaseStateConflict("multi_lease_ref_conflict") from None
             # Preserve only bounded, non-secret GitHub diagnostics so permission
             # failures can be distinguished from policy/ruleset failures.
