@@ -42,6 +42,17 @@ class GitHubMultiLeaseStateStore:
 
     def _request(self, method: str, route: str, payload: dict | None = None) -> dict:
         body = None if payload is None else json.dumps(payload, sort_keys=True).encode()
+        path = urllib.parse.urlsplit(route).path
+        operation = (
+            "git_ref_read" if method == "GET" and path.endswith("/git/ref/heads/" + self.branch)
+            else "contents_read" if method == "GET" and "/contents/" in path
+            else "git_blob_create" if method == "POST" and path.endswith("/git/blobs")
+            else "git_commit_read" if method == "GET" and "/git/commits/" in path
+            else "git_tree_create" if method == "POST" and path.endswith("/git/trees")
+            else "git_commit_create" if method == "POST" and path.endswith("/git/commits")
+            else "git_ref_update" if method == "PATCH" and path.endswith("/git/refs/heads/" + self.branch)
+            else "unknown"
+        )
         request = urllib.request.Request(
             "https://api.github.com" + route, data=body,
             headers={
@@ -58,11 +69,9 @@ class GitHubMultiLeaseStateStore:
         except urllib.error.HTTPError as exc:
             if method == "PATCH" and exc.code in (409, 422):
                 raise MultiLeaseStateConflict("multi_lease_ref_conflict") from None
-            if exc.code == 404:
-                raise MultiLeaseStoreError("multi_lease_resource_not_found") from None
-            raise MultiLeaseStoreError("github_api_read_or_write_rejected") from None
+            raise MultiLeaseStoreError(f"github_api_{operation}_http_{exc.code}") from None
         except (urllib.error.URLError, TimeoutError, UnicodeError, json.JSONDecodeError):
-            raise MultiLeaseStoreError("github_api_unavailable_or_invalid") from None
+            raise MultiLeaseStoreError(f"github_api_{operation}_unavailable_or_invalid") from None
         if not isinstance(value, dict):
             raise MultiLeaseStoreError("github_api_response_invalid")
         return value
