@@ -12,6 +12,11 @@ class AdmissionError(ValueError):
 
 _ALLOWED_TASK_FIELDS = {"task_id", "base_sha", "allowed_paths", "instruction_sha256"}
 _SHA40 = re.compile(r"^[0-9a-f]{40}$")
+_ALLOWED_TRIAL_TASK_IDS = frozenset({
+    "ai-speaker-empty-transcript-no-brain-call",
+    "recovery-ai-state-isolation",
+    "router-regression-general-request-metadata",
+})
 
 def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
                       catalog: dict[str, Any], expected_base_sha: str,
@@ -24,6 +29,8 @@ def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
         raise AdmissionError("admission_expected_base_sha_invalid")
     if task.get("base_sha") != expected_base_sha:
         raise AdmissionError("admission_base_sha_mismatch")
+    if task.get("task_id") not in _ALLOWED_TRIAL_TASK_IDS:
+        raise AdmissionError("admission_task_not_in_three_worker_trial")
     matches = [item for item in catalog["tasks"]
                if isinstance(item, dict) and item.get("id") == task.get("task_id")]
     if len(matches) != 1:
