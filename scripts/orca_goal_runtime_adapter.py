@@ -174,8 +174,7 @@ class GoalRuntimeWorker:
             expected_owner = "github-actions:" + os.environ.get("GITHUB_ACTOR", "").strip()
             expected_run_id = os.environ.get("GITHUB_RUN_ID", "").strip()
             if (
-                not expected_owner.endswith(os.environ.get("GITHUB_ACTOR", "").strip())
-                or not os.environ.get("GITHUB_ACTOR", "").strip()
+                not os.environ.get("GITHUB_ACTOR", "").strip()
                 or lease["owner"] != expected_owner
                 or not expected_run_id
                 or lease["run_id"] != expected_run_id
