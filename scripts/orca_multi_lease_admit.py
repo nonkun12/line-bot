@@ -1,6 +1,6 @@
 """Fail-closed atomic admission of the three signed trial tasks."""
 from __future__ import annotations
-import copy, hashlib, json, os, re
+import base64, copy, hashlib, json, os, re, urllib.parse, urllib.request
 from datetime import datetime, timezone
 from typing import Any
 from scripts.orca_approval_verifier import ApprovalVerificationError, verify_ed25519_approval
@@ -15,6 +15,38 @@ from scripts.recovery_ai import RecoveryStore, RecoveryStateError
 
 class AdmissionError(ValueError):
     """A signed task batch cannot be safely admitted."""
+
+
+def _verify_canonical_recovery_snapshot(store, expected_recovery: dict[str, Any]) -> None:
+    """Re-read the canonical branch immediately before the Orca queue commit."""
+    token = getattr(store, "token", None)
+    repository = getattr(store, "repository", None)
+    if not isinstance(token, str) or not token.strip() or not isinstance(repository, str):
+        raise AdmissionError("recovery_ai_remote_snapshot_credentials_missing")
+    route = (
+        "https://api.github.com/repos/"
+        + urllib.parse.quote(repository, safe="/")
+        + "/contents/.autonomous-loop-state.json?ref=autonomous-loop-state"
+    )
+    request = urllib.request.Request(route, headers={
+        "Authorization": "Bearer " + token,
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "orca-recovery-ai-snapshot-guard",
+    })
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            document = json.loads(response.read(1_000_000).decode("utf-8"))
+        if document.get("encoding") != "base64" or not isinstance(document.get("content"), str):
+            raise ValueError("canonical ledger encoding invalid")
+        raw = base64.b64decode("".join(document["content"].split()), validate=True)
+        durable = json.loads(raw.decode("utf-8"))
+        current_recovery = durable.get("recovery_ai") if isinstance(durable, dict) else None
+    except Exception:
+        raise AdmissionError("recovery_ai_remote_snapshot_unavailable") from None
+    if not isinstance(current_recovery, dict) or current_recovery != expected_recovery:
+        raise AdmissionError("recovery_ai_snapshot_changed")
+
 
 _ALLOWED_TASK_FIELDS = {"task_id", "base_sha", "allowed_paths", "instruction_sha256"}
 _SHA40 = re.compile(r"^[0-9a-f]{40}$")
@@ -339,6 +371,18 @@ def readmit_failed_batch(
         )
     except MultiLeaseError as exc:
         raise AdmissionError(str(exc)) from None
+    # Re-check every authorization and the canonical remote Recovery AI
+    # ledger after queue preflight, immediately before the queue CAS commit.
+    for item in tasks:
+        latest = recovery_store.issue_retry_authorization(
+            item["logical_task_id"],
+            failing_tests=item.get("failing_tests", ()),
+            require_source_evidence=True,
+        )
+        if latest.authorized is not True or latest.authorization_id != item.get("retry_authorization_id"):
+            raise AdmissionError("retry_authorization_changed_before_commit")
+    if isinstance(store, GitHubMultiLeaseStateStore):
+        _verify_canonical_recovery_snapshot(store, local_recovery)
     try:
         return store.commit(expected_ref_sha=ref_sha, new_state=updated)
     except MultiLeaseStateConflict:
