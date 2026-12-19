@@ -211,3 +211,29 @@ def test_distributed_loop_uses_pinned_opencode_cli_version():
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "@opencode/cli@2.5.1" in text
     assert "@opencode/cli@latest" not in text
+
+def test_orca_preexecution_safety_blocks_are_recorded_without_fake_task_failures():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    runner_start = text.index("- name: Run one bounded autonomous task")
+    runner_end = text.index("- name: Diagnose held tasks with REA", runner_start)
+    runner = text[runner_start:runner_end]
+    assert "pre_execution_block()" in runner
+    assert "touch /tmp/autonomous-loop-not-run /tmp/autonomous-loop-pre-execution-blocked" in runner
+    assert 'pre_execution_block "global_hold_or_emergency_stop_active_or_unverified"' in runner
+    assert 'pre_execution_block "free_only_billing_guard_blocked"' in runner
+    assert "exit 80" not in runner
+    rag_start = text.index("- name: Export sanitized Recovery RAG history")
+    rag_end = text.index("- name: Verify policy-admitted test change", rag_start)
+    assert "autonomous-loop-not-run" in text[rag_start:rag_end]
+    hold_start = text.index("- name: Persist failed task Recovery AI HOLD only")
+    hold_end = text.index("- name: Advisory Creator-Critic review", hold_start)
+    hold = text[hold_start:hold_end]
+    assert "steps.run_task.conclusion == 'failure'" in hold
+    assert "Failed-task result evidence is missing" in hold
+    final_start = text.index("- name: Build final distributed loop report")
+    final_end = text.index("- name: Wake Render before LINE final report", final_start)
+    final = text[final_start:final_end]
+    assert "autonomous-loop-pre-execution-blocked" in final
+    assert 'result="BLOCKED"' in final
+    assert 'result_reason="$(cat /tmp/autonomous-loop-blocked-reason)"' in final
+
