@@ -138,7 +138,7 @@ def run_parallel(
     lease_seconds: int = 900,
     now=None,
     receipt_validator: Callable = validate_worker_receipt,
-    recovery_hold_validator: Callable,
+    recovery_hold_validator: Callable | None = None,
 ) -> dict[str, Any]:
     """Claim up to three tasks atomically, then execute them concurrently.
 
