@@ -178,6 +178,24 @@ def test_accepts_legacy_recovery_record_with_category_matching_failure_code(tmp_
     assert persist_failure_hold(durable, local, results, verify_only=True) == "task-failed"
 
 
+def test_rejects_missing_or_mismatched_orca_receipt_before_persistence(tmp_path):
+    durable, local, results, _, row = _fixture(tmp_path)
+    lease_id = "f" * 64
+    row["orca_lease"] = {"lease_id": lease_id, "run_id": "987654321"}
+    results.write_text(json.dumps(row) + "\\n", encoding="utf-8")
+    queue_path = tmp_path / "orca-queue.json"
+    queue_path.write_text(json.dumps({"results": [{
+        "task_id": "task-failed", "status": "failed",
+        "lease_id": "e" * 64, "run_id": "987654321",
+        "base_sha": "a" * 40, "evidence_sha256": "e" * 64,
+    }]}), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Orca source failure receipt"):
+        persist_failure_hold(durable, local, results, orca_queue_path=queue_path)
+    saved = json.loads(durable.read_text(encoding="utf-8"))
+    assert saved["recovery_ai"]["tasks"] == {}
+
+
 def test_persists_source_failure_binding_only_for_matching_orca_receipt(tmp_path):
     durable, local, results, _, row = _fixture(tmp_path)
     lease_id = "f" * 64
