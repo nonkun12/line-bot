@@ -212,12 +212,25 @@ class GoalRuntimeWorker:
             json.dumps(result, ensure_ascii=False, sort_keys=True) + "\n",
             encoding="utf-8",
         )
+        recovery_state_path = self.state_path.parent / "recovery-ai-state.json"
+        recovery_state = None
+        if recovery_state_path.is_file():
+            try:
+                recovery_state = json.loads(recovery_state_path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, ValueError):
+                raise GoalRuntimeAdapterError("worker_recovery_ai_state_invalid") from None
+            if not isinstance(recovery_state, dict) or not isinstance(recovery_state.get("tasks"), dict):
+                raise GoalRuntimeAdapterError("worker_recovery_ai_state_invalid")
+        if result.get("status") in {"FAIL", "TIMEOUT"}:
+            if recovery_state is None or not isinstance(recovery_state.get("tasks", {}).get(task_id), dict):
+                raise GoalRuntimeAdapterError("worker_recovery_ai_state_missing")
         return {
             "task_id": task_id,
             "base_sha": base_sha,
             "instruction_sha256": task.get("instruction_sha256"),
             "allowed_paths": list(allowed_paths),
             "result": result,
+            **({"recovery_ai_state": recovery_state} if recovery_state is not None else {}),
         }
 
 
