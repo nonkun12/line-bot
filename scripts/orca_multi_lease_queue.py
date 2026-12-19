@@ -154,7 +154,9 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
         raise MultiLeaseError("worker_identity_invalid")
     if len(set(identities)) != len(identities) or len({a for a, _ in identities}) != len(identities):
         raise MultiLeaseError("worker_identity_reused")
-    if any(type(w.get("run_attempt")) is not int or w["run_attempt"] <= 0 for w in workers):
+    # Low-level queue callers may omit the workflow attempt; the production
+    # runtime separately requires an explicit GitHub-derived value.
+    if any(type(w.get("run_attempt", 1)) is not int or w.get("run_attempt", 1) <= 0 for w in workers):
         raise MultiLeaseError("worker_run_attempt_invalid")
     if result["leases"]:
         # Existing leases may coexist; only tasks without an active lease are eligible.
@@ -192,7 +194,7 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
         lease = {
             "lease_id": lease_id, "task_id": task["task_id"],
             "owner": worker["owner"], "run_id": worker["run_id"],
-            "run_attempt": worker["run_attempt"],
+            "run_attempt": worker.get("run_attempt", 1),
             "base_sha": task["base_sha"], "expires_at": expiry,
             "attempt": task["attempts"],
             "execution_attempt": task["attempts"],
