@@ -20,7 +20,7 @@ def task(i, *, attempts=0, maximum=2):
 
 
 def workers(n=3):
-    return [{"owner": f"worker-{i}", "run_id": f"run-{i}"} for i in range(n)]
+    return [{"owner": f"worker-{i}", "run_id": f"run-{i}", "run_attempt": 2} for i in range(n)]
 
 
 def claim(state, n=3, seconds=300):
@@ -41,6 +41,7 @@ class MultiLeaseQueueTests(unittest.TestCase):
         self.assertEqual(len({x["run_nonce"] for x in leases}), 3)
         self.assertTrue(all(len(x["run_nonce"]) == 32 for x in leases))
         self.assertEqual({x["execution_attempt"] for x in leases}, {1})
+        self.assertEqual({x["run_attempt"] for x in leases}, {2})
         validate_state(state)
 
     def test_lease_nonce_and_attempt_are_required_and_bound_to_task(self):
