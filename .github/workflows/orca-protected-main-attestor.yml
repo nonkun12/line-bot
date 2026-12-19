@@ -2,7 +2,7 @@ name: Orca Protected-Main Receipt Attestor
 
 on:
   workflow_run:
-    workflows: ["Orca Isolated Worker (no credentials)"]
+    workflows: ["Orca Isolated Worker (no token)"]
     types: [completed]
 
 permissions: {}
