@@ -149,8 +149,13 @@ def _provisional_result(task: dict[str, Any], receipt: Any) -> dict[str, Any] | 
     nonce = result.get("run_nonce")
     if not isinstance(produced_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", produced_sha):
         raise MultiLeaseRuntimeError("provisional_candidate_sha_invalid")
-    if not isinstance(nonce, str) or not re.fullmatch(r"[0-9a-f]{32}", nonce):
-        raise MultiLeaseRuntimeError("provisional_run_nonce_invalid")
+    lease_binding = task.get("orca_lease")
+    if (
+        not isinstance(nonce, str) or not re.fullmatch(r"[0-9a-f]{32}", nonce)
+        or not isinstance(lease_binding, dict)
+        or nonce != lease_binding.get("run_nonce")
+    ):
+        raise MultiLeaseRuntimeError("provisional_run_nonce_mismatch")
     return {"produced_sha": produced_sha, "run_nonce": nonce}
 
 
@@ -235,6 +240,8 @@ def run_parallel(
                     "orca_lease": {
                         "lease_id": lease["lease_id"], "owner": lease["owner"],
                         "run_id": lease["run_id"], "expires_at": lease["expires_at"],
+                        "run_nonce": lease["run_nonce"],
+                        "execution_attempt": lease["execution_attempt"],
                     }
                 }, receipt)
                 patch = _patch_envelope(receipt, resolved[task_id][1])
@@ -258,6 +265,8 @@ def run_parallel(
                 task_for_verification["orca_lease"] = {
                     "lease_id": lease["lease_id"], "owner": lease["owner"],
                     "run_id": lease["run_id"], "expires_at": lease["expires_at"],
+                    "run_nonce": lease["run_nonce"],
+                    "execution_attempt": lease["execution_attempt"],
                 }
                 try:
                     attested = completion_attestation_verifier(
