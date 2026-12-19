@@ -583,7 +583,6 @@ jobs:
 
       - name: Load all existing issues for candidate deduplication
         if: success() && env.TRIGGER_MODE == 'normal' && env.WORK_FINDER_ENABLED == 'true'
-        env:
         run: |
           set -euo pipefail
           # Include closed issues too: candidate IDs are immutable and must not be re-issued.
