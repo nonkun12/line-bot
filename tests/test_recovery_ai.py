@@ -658,3 +658,45 @@ def test_record_failure_persists_only_normalized_failing_test_identifiers(tmp_pa
         "tests/test_retry.py::test_a",
         "tests/test_retry.py::test_b",
     ]
+
+
+def test_task_hold_status_can_require_fresh_task_bound_record(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    store = RecoveryStore(tmp_path / "state.json")
+    store.record_failure("task-fresh", "timeout")
+    now = datetime.now(timezone.utc)
+    assert store.task_hold_status(
+        "task-fresh", require_task_record=True, max_age_seconds=1800, now=now,
+    )["state"] == "CLEAR"
+    with pytest.raises(RecoveryStateError, match="task record missing"):
+        store.task_hold_status(
+            "task-missing", require_task_record=True, max_age_seconds=1800, now=now,
+        )
+    data = store._read()
+    data["state_updated_at"] = (now - timedelta(hours=2)).isoformat()
+    store._write(data)
+    with pytest.raises(RecoveryStateError, match="stale or future-dated"):
+        store.task_hold_status(
+            "task-fresh", require_task_record=True, max_age_seconds=1800, now=now,
+        )
+
+
+def test_task_hold_status_rejects_stale_or_future_task_record(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    store = RecoveryStore(tmp_path / "state.json")
+    store.record_failure("task-fresh", "timeout")
+    now = datetime.now(timezone.utc)
+    data = store._read()
+    data["tasks"]["task-fresh"]["updated_at"] = (now - timedelta(hours=2)).isoformat()
+    store._write(data)
+    with pytest.raises(RecoveryStateError, match="stale or future-dated"):
+        store.task_hold_status(
+            "task-fresh", require_task_record=True, max_age_seconds=1800, now=now,
+        )
+    data = store._read()
+    data["tasks"]["task-fresh"]["updated_at"] = (now + timedelta(hours=2)).isoformat()
+    store._write(data)
+    with pytest.raises(RecoveryStateError, match="stale or future-dated"):
+        store.task_hold_status(
+            "task-fresh", require_task_record=True, max_age_seconds=1800, now=now,
+        )
