@@ -23,6 +23,8 @@ SCHEMA_VERSION = 1
 HOLD_AFTER_FAILURES = 3
 MAX_TRANSIENT_RETRIES = 2
 MAX_REPAIR_ATTEMPTS_PER_FINGERPRINT = 1
+MAX_RECOVERY_STATE_AGE_SECONDS = 3600
+MAX_RECOVERY_STATE_FUTURE_SKEW_SECONDS = 300
 
 TRANSIENT_CATEGORIES = frozenset({"network_transient", "service_unavailable", "rate_limited"})
 # Unknown runtime failures are held immediately; only explicitly classified failures may be retried or repaired.
@@ -225,6 +227,7 @@ class RecoveryStore:
             "last_transient_attempt": transient_attempt,
             **({"last_failure_code": failure_code} if failure_code is not None else {}),
             "last_fingerprint": fingerprint,
+            "last_failing_tests": tests,
             "fingerprints": (history + [fingerprint])[-20:],
             "same_fingerprint_attempts": same_count + 1,
             "held": was_held,
@@ -280,7 +283,14 @@ class RecoveryStore:
         """
         task_id = _safe_id(task_id)
         tests = _normalized_tests(failing_tests)
-        record = self._read()["tasks"].get(task_id)
+        if not tests:
+            raise RecoveryStateError("retry failing test evidence missing")
+        data = self._read()
+        self._require_fresh_state(data)
+        global_hold = self.task_hold_status(task_id)
+        if global_hold["state"] != "CLEAR":
+            raise RecoveryStateError("recovery global or task HOLD active")
+        record = data["tasks"].get(task_id)
         if not isinstance(record, dict):
             raise RecoveryStateError("task recovery record missing")
         if "held" not in record or type(record.get("held")) is not bool:
@@ -307,7 +317,10 @@ class RecoveryStore:
                 task_id, False, "HOLD", reason, fingerprint, count, category,
             )
 
-        if tests and failure_fingerprint(task_id, category, tests) != fingerprint:
+        stored_tests = record.get("last_failing_tests")
+        if (not isinstance(stored_tests, list) or not stored_tests
+                or tests != _normalized_tests(stored_tests)
+                or failure_fingerprint(task_id, category, tests) != fingerprint):
             return denied("fingerprint_mismatch")
         if record["held"] is True:
             return denied("hold_requires_explicit_resume")
@@ -552,6 +565,25 @@ class RecoveryStore:
             "state_updated_at": data.get("state_updated_at"),
         }
 
+    @staticmethod
+    def _require_fresh_state(data: dict, *, now: datetime | None = None) -> datetime:
+        value = data.get("state_updated_at")
+        try:
+            updated = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            if updated.tzinfo is None:
+                raise ValueError("timezone missing")
+        except (TypeError, ValueError):
+            raise RecoveryStateError("recovery state freshness marker invalid") from None
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None:
+            raise RecoveryStateError("recovery state verification clock timezone missing")
+        age = (current.astimezone(timezone.utc) - updated.astimezone(timezone.utc)).total_seconds()
+        if age < -MAX_RECOVERY_STATE_FUTURE_SKEW_SECONDS:
+            raise RecoveryStateError("recovery state timestamp is in the future")
+        if age > MAX_RECOVERY_STATE_AGE_SECONDS:
+            raise RecoveryStateError("recovery state timestamp is stale")
+        return updated.astimezone(timezone.utc)
+
     def task_hold_status(self, task_id: str) -> dict:
         """Return a task-scoped HOLD while preserving global security stops.
 
@@ -561,8 +593,7 @@ class RecoveryStore:
         task_id = _safe_id(task_id)
         data = self._read()
         updated_at = data.get("state_updated_at")
-        if not isinstance(updated_at, str) or not updated_at.strip():
-            raise RecoveryStateError("recovery state freshness marker missing")
+        self._require_fresh_state(data)
 
         tasks = data["tasks"]
         blocked_task_ids = []
