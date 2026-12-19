@@ -224,7 +224,7 @@ def run_parallel(
         instruction, paths = resolved[task["task_id"]]
         task["orca_lease"] = {
             "lease_id": lease["lease_id"], "owner": lease["owner"],
-            "run_id": lease["run_id"], "expires_at": lease["expires_at"],
+            "run_id": lease["run_id"], "run_attempt": lease["run_attempt"], "expires_at": lease["expires_at"],
             "run_nonce": lease["run_nonce"],
             "execution_attempt": lease["execution_attempt"],
         }
@@ -305,7 +305,7 @@ def run_parallel(
                     expected.update({
                         "source_sha": task_for_verification.get("base_sha"),
                         "run_id": int(lease["run_id"]),
-                        "run_attempt": int(lease["execution_attempt"]),
+                        "run_attempt": lease["run_attempt"],
                         "task_id": task_id,
                         "lease_id": lease["lease_id"],
                         "owner": lease["owner"],
@@ -328,6 +328,7 @@ def run_parallel(
                     or attested.get("owner") != lease["owner"]
                     or attested.get("base_sha") != task_for_verification.get("base_sha")
                     or attested.get("run_id") != int(lease["run_id"])
+                    or attested.get("run_attempt") != lease["run_attempt"]
                 ):
                     raise MultiLeaseRuntimeError("completion_attestation_identity_mismatch")
                 digest = _digest(receipt)
