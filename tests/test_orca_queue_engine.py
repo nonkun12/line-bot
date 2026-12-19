@@ -278,10 +278,11 @@ class OrcaQueueEngineTests(unittest.TestCase):
             complete_review_pending(done, task_id="task-1", attestation=proof,
                                     completion_attestation_verifier=lambda *_: True,
                                     now=NOW + timedelta(minutes=1))
+        shape_pending = self._pending_for_completion()
+        shape_proof = {**self._completion_attestation(shape_pending), "untrusted_extra": "ignored"}
         with self.assertRaisesRegex(QueueTransitionError, "completion_attestation_shape_mismatch"):
             complete_review_pending(
-                self._pending_for_completion(), task_id="task-1",
-                attestation={**self._completion_attestation(self._pending_for_completion()), "untrusted_extra": "ignored"},
+                shape_pending, task_id="task-1", attestation=shape_proof,
                 completion_attestation_verifier=lambda *_: True,
                 now=NOW + timedelta(minutes=1),
             )
