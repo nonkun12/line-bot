@@ -1,13 +1,13 @@
 from datetime import datetime, timezone
-
+import json
 import pytest
-
 from scripts.trusted_receipt_attestation import parse_envelope, TrustedAttestationError
 from scripts.trusted_receipt_supervisor import create_supervisor_envelope, new_supervisor_nonce
 
-
 NOW = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
-
+NONCE = "b" * 32
+RESULT = json.dumps({"task_id": "task-1", "run_nonce": NONCE, "status": "PASS"}, separators=(",", ":")).encode()
+RECEIPT = json.dumps({"task_id": "task-1", "result": json.loads(RESULT)}, separators=(",", ":")).encode()
 
 def kwargs():
     return {
@@ -21,17 +21,16 @@ def kwargs():
         "logical_task_id": "logical-1",
         "lease_id": "lease-1",
         "owner": "supervisor",
-        "run_nonce": "b" * 32,
+        "run_nonce": NONCE,
         "worker_exit_code": 0,
         "worker_timed_out": False,
-        "worker_result_bytes": b'{"status":"PASS"}',
-        "worker_receipt_bytes": b'{"receipt":"exact"}',
+        "worker_result_bytes": RESULT,
+        "worker_receipt_bytes": RECEIPT,
         "rea_evidence_bytes": b'{"rea":"PASS"}',
         "recovery_decision_bytes": b'{"action":"ALLOW"}',
         "approval_bytes": b'{"approval":"task-bound"}',
         "now": NOW,
     }
-
 
 def test_supervisor_binds_exact_observed_bytes_and_run_identity():
     raw = create_supervisor_envelope(**kwargs())
@@ -43,7 +42,6 @@ def test_supervisor_binds_exact_observed_bytes_and_run_identity():
     assert envelope["expires_at"] == "2026-12-19T12:10:00Z"
     assert len(envelope["result_sha256"]) == 64
     assert len(envelope["receipt_sha256"]) == 64
-
 
 @pytest.mark.parametrize("change,reason", [
     ({"workflow_ref": "refs/heads/feature"}, "supervisor_source_not_protected_main"),
@@ -60,6 +58,21 @@ def test_supervisor_refuses_untrusted_or_incomplete_observations(change, reason)
     with pytest.raises(TrustedAttestationError, match=reason):
         create_supervisor_envelope(**values)
 
+def test_supervisor_rejects_worker_nonce_or_receipt_substitution():
+    values = kwargs()
+    values["worker_result_bytes"] = b'{"task_id":"task-1","run_nonce":"cccccccccccccccccccccccccccccccc"}'
+    with pytest.raises(TrustedAttestationError, match="supervisor_worker_result_identity_mismatch"):
+        create_supervisor_envelope(**values)
+    values = kwargs()
+    values["worker_receipt_bytes"] = b'{"task_id":"other","result":{}}'
+    with pytest.raises(TrustedAttestationError, match="supervisor_worker_receipt_identity_mismatch"):
+        create_supervisor_envelope(**values)
+
+def test_supervisor_rejects_duplicate_json_keys():
+    values = kwargs()
+    values["worker_result_bytes"] = b'{"task_id":"task-1","task_id":"other","run_nonce":"' + NONCE.encode() + b'"}'
+    with pytest.raises(TrustedAttestationError, match="supervisor_duplicate_json_key"):
+        create_supervisor_envelope(**values)
 
 def test_nonce_is_128_bit_hex_and_fresh():
     first = new_supervisor_nonce()
