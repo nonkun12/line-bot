@@ -144,7 +144,7 @@ def _validated_failures(results_path: Path, recovery: dict[str, Any]) -> list[tu
             or record["fingerprints"][-1] != decision.get("fingerprint")
         ):
             raise ValueError("local Recovery AI HOLD does not match exact task result")
-            validated.append((task_id, record))
+        validated.append((task_id, record))
     return validated
 
 
