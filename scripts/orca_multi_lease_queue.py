@@ -65,7 +65,7 @@ def validate_state(state):
         if not isinstance(tid, str) or not tid.strip() or tid in task_ids:
             raise MultiLeaseError("task_identity_invalid")
         task_ids.add(tid)
-        if task.get("status") not in {"queued", "leased", "review_pending", "done", "failed"}:
+        if task.get("status") not in {"queued", "leased", "quarantined", "review_pending", "done", "failed"}:
             raise MultiLeaseError("task_status_invalid")
         sha = task.get("base_sha")
         if not isinstance(sha, str) or len(sha) != 40 or any(c not in "0123456789abcdef" for c in sha):
@@ -75,12 +75,18 @@ def validate_state(state):
         if type(task.get("max_attempts")) is not int or not 1 <= task["max_attempts"] <= 3:
             raise MultiLeaseError("task_max_attempts_invalid")
         lease_id = task.get("active_lease_id")
-        if task["status"] == "leased":
+        if task["status"] in {"leased", "quarantined"}:
             if not isinstance(lease_id, str) or lease_id not in state["leases"] or lease_id in active:
                 raise MultiLeaseError("task_lease_binding_invalid")
             active.add(lease_id)
         elif lease_id is not None:
             raise MultiLeaseError("inactive_task_has_lease")
+        if task["status"] == "quarantined":
+            reason = task.get("quarantine_reason")
+            if not isinstance(reason, str) or not reason.strip() or len(reason) > 120:
+                raise MultiLeaseError("quarantine_reason_invalid")
+        elif "quarantine_reason" in task:
+            raise MultiLeaseError("unexpected_quarantine_reason")
     if active != set(state["leases"]):
         raise MultiLeaseError("orphan_or_duplicate_lease")
     for lease_id, lease in state["leases"].items():
@@ -198,7 +204,28 @@ def _bound_lease(state, lease_id, *, owner, run_id, base_sha, current):
     task = next(t for t in state["tasks"] if t["task_id"] == lease["task_id"])
     if task.get("active_lease_id") != lease_id or task.get("base_sha") != base_sha:
         raise MultiLeaseError("task_lease_or_base_mismatch")
+    if task.get("status") != "leased":
+        raise MultiLeaseError("task_not_in_leased_state")
     return lease, task
+
+
+def quarantine_lease(state, *, expected_revision, lease_id, owner, run_id,
+                     base_sha, reason, now=None):
+    """Freeze an uncertain execution while retaining its lease; no expiry/reclaim."""
+    current = _time(now)
+    result = _cas(state, expected_revision)
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > 120:
+        raise MultiLeaseError("quarantine_reason_invalid")
+    lease, task = _bound_lease(
+        result, lease_id, owner=owner, run_id=run_id,
+        base_sha=base_sha, current=current,
+    )
+    task["status"] = "quarantined"
+    task["quarantine_reason"] = reason
+    task["updated_at"] = _iso(current)
+    result["revision"] += 1
+    validate_state(result)
+    return result
 
 
 def _finish(state, *, expected_revision, lease_id, owner, run_id, base_sha,
@@ -248,6 +275,11 @@ def expire_leases(state, *, expected_revision, now=None):
     expired = [lease for lease in result["leases"].values() if _parse(lease["expires_at"]) <= current]
     if not expired:
         raise MultiLeaseError("no_expired_leases")
+    if any(
+        next(t for t in result["tasks"] if t["task_id"] == lease["task_id"]).get("status") == "quarantined"
+        for lease in expired
+    ):
+        raise MultiLeaseError("quarantined_lease_requires_manual_recovery")
     for lease in expired:
         lease_id = lease["lease_id"]
         task = next(t for t in result["tasks"] if t["task_id"] == lease["task_id"])
