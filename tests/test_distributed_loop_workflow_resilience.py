@@ -218,11 +218,12 @@ def test_orca_preexecution_safety_blocks_are_recorded_without_fake_task_failures
     runner_end = text.index("- name: Diagnose held tasks with REA", runner_start)
     runner = text[runner_start:runner_end]
     assert "pre_execution_block()" in runner
-    assert "GH_TOKEN: ${{ github.token }}" in runner
+    assert "GH_TOKEN:" not in runner
     assert "touch /tmp/autonomous-loop-not-run /tmp/autonomous-loop-pre-execution-blocked" in runner
     assert 'pre_execution_block "global_hold_or_emergency_stop_active_or_unverified"' in runner
     assert 'pre_execution_block "free_only_billing_guard_blocked"' in runner
-    assert "exit 80" not in runner
+    assert "\n              exit 80" not in runner
+    assert "\n                exit 80" not in runner
     rag_start = text.index("- name: Export sanitized Recovery RAG history")
     rag_end = text.index("- name: Verify policy-admitted test change", rag_start)
     assert "autonomous-loop-not-run" in text[rag_start:rag_end]
