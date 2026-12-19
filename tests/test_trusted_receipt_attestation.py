@@ -64,6 +64,18 @@ def test_missing_or_untrusted_dependencies_fail_closed(sig, replay, reason):
     with pytest.raises(TrustedAttestationError, match=reason):
         verify(raw, signer=sig, replay=replay)
 
+def test_accepts_runtime_completion_identity_with_base_sha_alias():
+    raw = canonical_json_bytes(envelope())
+    expected = {**envelope(), "base_sha": "a" * 40}
+    result = verify(raw, expected=expected)
+    assert result["base_sha"] == "a" * 40
+
+def test_rejects_runtime_completion_base_sha_mismatch():
+    raw = canonical_json_bytes(envelope())
+    expected = {**envelope(), "base_sha": "9" * 40}
+    with pytest.raises(TrustedAttestationError, match="expected_identity_mismatch:base_sha"):
+        verify(raw, expected=expected)
+
 def test_rejects_task_substitution():
     raw = canonical_json_bytes(envelope())
     expected = {**envelope(), "task_id": "other"}
