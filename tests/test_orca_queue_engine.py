@@ -274,10 +274,17 @@ class OrcaQueueEngineTests(unittest.TestCase):
         altered["consumed_completion_nonces"] = []
         with self.assertRaisesRegex(QueueTransitionError, "done_completion_nonce_not_consumed"):
             validate_state(altered)
-        with self.assertRaisesRegex(QueueTransitionError, "task_not_review_pending"):
+        with self.assertRaisesRegex(QueueTransitionError, "completion_nonce_replay_rejected"):
             complete_review_pending(done, task_id="task-1", attestation=proof,
                                     completion_attestation_verifier=lambda *_: True,
                                     now=NOW + timedelta(minutes=1))
+        with self.assertRaisesRegex(QueueTransitionError, "completion_attestation_shape_mismatch"):
+            complete_review_pending(
+                self._pending_for_completion(), task_id="task-1",
+                attestation={**self._completion_attestation(self._pending_for_completion()), "untrusted_extra": "ignored"},
+                completion_attestation_verifier=lambda *_: True,
+                now=NOW + timedelta(minutes=1),
+            )
 
     def test_review_pending_completion_rejects_binding_mismatch_verifier_failure_and_replay(self):
         from scripts.orca_queue_engine import complete_review_pending
