@@ -226,10 +226,10 @@ def test_retry_limit_blocks_second_re_admission_of_same_failure(tmp_path):
     approvals, keys = _signed_approvals(ATTEMPT_IDS)
     store = MemoryStore(_state_with_failed_three())
     _admit(store, recovery, approvals, keys)
-    assert recovery.issue_retry_authorization(LOGICAL_IDS[0]).authorized is True
+    assert recovery.issue_retry_authorization(LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"]).authorized is True
     # A new failure for the same fingerprint exhausts the one-repair budget.
     recovery.record_failure(LOGICAL_IDS[0], "test_regression", ["tests/test_retry.py::test_x"])
-    assert recovery.issue_retry_authorization(LOGICAL_IDS[0]).authorized is False
+    assert recovery.issue_retry_authorization(LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"]).authorized is False
     new_ids = [attempt + ".again" for attempt in ATTEMPT_IDS]
     new_approvals, new_keys = _signed_approvals(new_ids)
     tasks = [
@@ -246,7 +246,7 @@ def test_unknown_failure_is_not_authorized(tmp_path):
     recovery = RecoveryStore(tmp_path / "unknown.json")
     recovery.ensure_initialized()
     assert recovery.record_failure(LOGICAL_IDS[0], "unknown").action == "HOLD"
-    assert recovery.issue_retry_authorization(LOGICAL_IDS[0]).authorized is False
+    assert recovery.issue_retry_authorization(LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"]).authorized is False
 
 
 def test_cas_conflict_fails_closed_without_retry(tmp_path):
@@ -328,3 +328,34 @@ def test_retry_rebases_to_fixed_main_sha_without_mutating_failed_source(tmp_path
         assert retry["base_sha"] == fixed_sha
         assert retry["approval"]["base_sha"] == fixed_sha
         assert retry["retry_of"] in LOGICAL_IDS
+
+
+
+def test_retry_authorization_rejects_empty_failure_tests(tmp_path):
+    recovery = _recovery_store(tmp_path)
+    with pytest.raises(Exception, match="retry failing test evidence missing"):
+        recovery.issue_retry_authorization(LOGICAL_IDS[0])
+
+
+def test_retry_authorization_obeys_global_security_hold(tmp_path):
+    recovery = _recovery_store(tmp_path)
+    recovery.record_failure("unrelated-security-task", "security_violation", ["tests/security.py::test_guard"])
+    with pytest.raises(Exception, match="global or task HOLD"):
+        recovery.issue_retry_authorization(
+            LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"]
+        )
+
+
+@pytest.mark.parametrize("timestamp,error", [
+    ("2020-01-01T00:00:00+00:00", "stale"),
+    ("2035-01-01T00:00:00+00:00", "future"),
+])
+def test_retry_authorization_rejects_stale_or_future_recovery_state(tmp_path, timestamp, error):
+    recovery = _recovery_store(tmp_path)
+    data = json.loads(recovery.path.read_text(encoding="utf-8"))
+    data["state_updated_at"] = timestamp
+    recovery.path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(Exception, match=error):
+        recovery.issue_retry_authorization(
+            LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"]
+        )
