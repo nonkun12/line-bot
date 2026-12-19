@@ -282,3 +282,50 @@ def test_runtime_review_pending_completion_requires_verifier_and_preserves_state
     else:
         raise AssertionError("completion must fail closed without verifier")
     assert store.state["revision"] == 1
+
+
+def test_runtime_completion_cas_conflict_does_not_persist_nonce_or_done_state():
+    from datetime import timedelta
+
+    class ConflictStore(MemoryStore):
+        def commit(self, *, expected_ref_sha, new_state):
+            raise RuntimeError("queue_state_ref_conflict")
+
+    store = MemoryStore()
+    setup = OrcaQueueRuntime(store=store, approval_verifier=lambda *_: True)
+    task = {"task_id":"cas-task","base_sha":"b"*40,
+            "allowed_paths":["tests/test_orca_queue_engine.py"],
+            "instruction_sha256":"c"*64}
+    approval = {"approval_id":"cas-approval","task_id":"cas-task","base_sha":"b"*40,
+                "allowed_paths":task["allowed_paths"],"instruction_sha256":"c"*64,
+                "expires_at":"2026-12-08T13:00:00Z"}
+    setup.admit(task, approval, now=NOW)
+    setup.claim(owner="worker", run_id="source-run", now=NOW)
+    evidence = {"produced_sha":"d"*40,"run_nonce":"e"*32,"source_run_id":123,
+                "source_run_attempt":1,"verification_run_id":456,
+                "verification_run_attempt":1,"candidate_branch":"rea-candidate/123",
+                "candidate_evidence_sha256":"f"*64,"receipt_sha256":"a"*64}
+    setup.mark_review_pending(task_id="cas-task", owner="worker", run_id="source-run",
+                              evidence=evidence, now=NOW)
+    pending = store.state["tasks"][0]
+    ev = pending["review_evidence"]
+    proof = {"task_id":"cas-task","logical_task_id":"cas-task","source_sha":"b"*40,
+             "produced_sha":"d"*40,"run_nonce":"e"*32,"lease_id":ev["lease_id"],
+             "lease_owner":"worker","lease_run_id":"source-run","source_run_id":123,
+             "source_run_attempt":1,"verification_run_id":456,"verification_run_attempt":1,
+             "candidate_evidence_sha256":"f"*64,"receipt_sha256":"a"*64,
+             "envelope_sha256":"9"*64}
+    conflict = ConflictStore()
+    conflict.sha = store.sha
+    conflict.state = store.state
+    runtime = OrcaQueueRuntime(store=conflict, approval_verifier=lambda *_: True,
+                               completion_attestation_verifier=lambda *_: True)
+    try:
+        runtime.complete_review_pending(task_id="cas-task", attestation=proof,
+                                        now=NOW + timedelta(minutes=1))
+    except RuntimeError as exc:
+        assert "queue_state_ref_conflict" in str(exc)
+    else:
+        raise AssertionError("CAS conflict must propagate")
+    assert conflict.state["tasks"][0]["status"] == "review_pending"
+    assert conflict.state.get("consumed_completion_nonces", []) == []
