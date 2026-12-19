@@ -109,6 +109,7 @@ class OrcaQueueEngineTests(unittest.TestCase):
         invalid_variants = [
             {**valid, "base_sha": "g" + BASE[1:]},
             {**valid, "lease_id": "z" + lease_id[1:]},
+            {**valid, "run_nonce": "e" * 32},
             {**valid, "envelope_sha256": "z" + ("d" * 63)},
             {**valid, "unexpected": "must-not-be-accepted"},
         ]
