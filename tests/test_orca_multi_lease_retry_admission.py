@@ -15,7 +15,7 @@ from scripts.orca_approval_verifier import canonical_payload
 from scripts.orca_multi_lease_admit import AdmissionError, readmit_failed_batch
 from scripts.orca_multi_lease_queue import new_state, validate_state
 from scripts.orca_worker_bridge import resolve_claimed_instruction
-from scripts.recovery_ai import RecoveryStore
+from scripts.recovery_ai import RecoveryStateError, RecoveryStore
 
 BASE = "a" * 40
 NOW = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
@@ -264,7 +264,7 @@ def test_retry_limit_blocks_second_re_admission_of_same_failure(tmp_path):
     assert recovery.issue_retry_authorization(LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"], require_source_evidence=True).authorized is True
     # A new failure for the same fingerprint exhausts the one-repair budget.
     recovery.record_failure(LOGICAL_IDS[0], "test_regression", ["tests/test_retry.py::test_x"])
-    with pytest.raises(Exception, match="source failure REA/Control Tower evidence missing"):
+    with pytest.raises(RecoveryStateError, match="source failure REA/Control Tower evidence missing"):
         recovery.issue_retry_authorization(
             LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"],
             require_source_evidence=True,
@@ -368,3 +368,17 @@ def test_retry_rebases_to_fixed_main_sha_without_mutating_failed_source(tmp_path
         assert retry["base_sha"] == fixed_sha
         assert retry["approval"]["base_sha"] == fixed_sha
         assert retry["retry_of"] in LOGICAL_IDS
+
+
+def test_retry_rejects_source_receipt_evidence_digest_mismatch(tmp_path):
+    state = _state_with_failed_three()
+    store = MemoryStore(state)
+    recovery = _recovery_store(tmp_path)
+    approvals, keys = _signed_approvals(ATTEMPT_IDS)
+    tasks = _tasks()
+    tasks[0]["failing_tests"] = ["tests/test_retry.py::test_x"]
+    store.state["results"][0]["evidence_sha256"] = "f" * 64
+    with pytest.raises(AdmissionError, match="retry_source_rea_control_evidence_mismatch"):
+        _admit(store, recovery, approvals, keys, tasks=tasks)
+    assert store.commits == 0
+    assert len(store.state["tasks"]) == 3
