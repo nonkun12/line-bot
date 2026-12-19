@@ -424,7 +424,7 @@ def test_retry_workflow_is_explicitly_gated_and_serialized_with_ledger_writer():
     admission = Path(".github/workflows/orca-multi-lease-signed-admission.yml").read_text()
     loop = Path(".github/workflows/distributed-autonomous-loop.yml").read_text()
     assert "ORCA_MULTI_LEASE_ADMISSION_MODE: ${{ inputs.mode }}" in admission
-    assert 'if mode == "retry":' in admission
+    assert 'if os.environ["ORCA_MULTI_LEASE_ADMISSION_MODE"] == "retry":' in admission
     assert "readmit_failed_batch(" in Path("scripts/orca_multi_lease_admit.py").read_text()
     shared_group = "group: recovery-ai-ledger-and-orca-admission"
     assert shared_group in admission
