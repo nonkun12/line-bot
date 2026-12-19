@@ -182,6 +182,46 @@ def main() -> int:
             json.dumps(result, ensure_ascii=False, sort_keys=True) + "\n",
             encoding="utf-8",
         )
+        failed_workers = {
+            task_id: row for task_id, row in result.get("workers", {}).items()
+            if isinstance(row, dict) and row.get("status") == "FAILED"
+        }
+        if failed_workers:
+            result_rows = []
+            merged_recovery = None
+            for task_id, worker_row in sorted(failed_workers.items()):
+                task_result = worker_row.get("task_result")
+                recovery_state = worker_row.get("recovery_ai_state")
+                lease_binding = worker_row.get("orca_lease")
+                if not isinstance(task_result, dict) or not isinstance(recovery_state, dict):
+                    raise MultiLeaseAdapterError("failed_worker_persistence_evidence_missing")
+                if task_result.get("task_id") != task_id or not isinstance(lease_binding, dict):
+                    raise MultiLeaseAdapterError("failed_worker_persistence_identity_mismatch")
+                if merged_recovery is None:
+                    merged_recovery = dict(recovery_state)
+                    merged_recovery["tasks"] = dict(recovery_state.get("tasks", {}))
+                elif (
+                    recovery_state.get("schema_version") != merged_recovery.get("schema_version")
+                    or recovery_state.get("checkpoint") != merged_recovery.get("checkpoint")
+                ):
+                    raise MultiLeaseAdapterError("worker_recovery_ai_state_conflict")
+                record = recovery_state.get("tasks", {}).get(task_id)
+                if not isinstance(record, dict):
+                    raise MultiLeaseAdapterError("worker_recovery_ai_task_record_missing")
+                merged_recovery["tasks"][task_id] = record
+                row = dict(task_result)
+                row["orca_lease"] = lease_binding
+                result_rows.append(row)
+            Path("/tmp/minimal-autonomous-loop.jsonl").write_text(
+                "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in result_rows),
+                encoding="utf-8",
+            )
+            if not isinstance(merged_recovery, dict):
+                raise MultiLeaseAdapterError("worker_recovery_ai_state_merge_missing")
+            Path("/tmp/recovery-ai-state.json").write_text(
+                json.dumps(merged_recovery, ensure_ascii=False, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
         safe_workers = {}
         for task_id, row in result.get("workers", {}).items():
             safe_workers[task_id] = {
@@ -192,11 +232,12 @@ def main() -> int:
             "claimed": result.get("claimed"),
             "workers": safe_workers,
             "results_path": str(output_path),
+            "failed_workers": len(failed_workers),
             "execution_authorized": False,
             "patch_authorized": False,
             "merge_deploy_authorized": False,
         }, ensure_ascii=False, sort_keys=True))
-        return 0
+        return 1 if failed_workers else 0
     except Exception as exc:
         reason = str(exc) if isinstance(exc, MultiLeaseAdapterError) else "multi_lease_adapter_failed"
         print(json.dumps({
