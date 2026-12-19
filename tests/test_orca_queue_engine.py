@@ -74,6 +74,9 @@ class OrcaQueueEngineTests(unittest.TestCase):
         queued = admitted()
         claimed, task = claim(queued, owner="worker", run_id="run-1", approval_verifier=lambda *_: True, now=NOW)
         self.assertEqual(task["attempts"], 1)
+        self.assertRegex(claimed["active_lease"]["run_nonce"], r"^[0-9a-f]{32}$")
+        self.assertEqual(claimed["active_lease"]["execution_attempt"], 1)
+        self.assertEqual(task["attempts"], claimed["active_lease"]["execution_attempt"])
         with self.assertRaisesRegex(QueueTransitionError, "active_lease_exists"):
             claim(claimed, owner="other", run_id="run-2", now=NOW)
         lease_id = claimed["active_lease"]["lease_id"]
