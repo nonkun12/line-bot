@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone, timedelta
 
 from scripts.orca_queue_engine import (
-    QueueTransitionError, claim, complete, enqueue, expire_lease, fail, mark_review_pending, validate_state,
+    QueueTransitionError, claim, complete, enqueue, expire_lease, fail, mark_review_pending, quarantine, validate_state,
 )
 
 
