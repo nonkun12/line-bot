@@ -56,6 +56,7 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     from scripts.orca_github_multi_lease_store import GitHubMultiLeaseStateStore
     from scripts.orca_multi_lease_runtime import run_parallel
     from scripts.orca_parallel_goal_runtime import isolated_goal_runtime_worker_factory
+    from scripts.recovery_ai import RecoveryStore
 
     token = values.get("GITHUB_TOKEN", "").strip()
     repository = values.get("GITHUB_REPOSITORY", "").strip()
@@ -97,6 +98,19 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
         branch=branch,
         path=values.get("ORCA_MULTI_LEASE_STATE_PATH", "state/multi-lease-queue.json"),
     )
+    recovery_state_path = Path(values.get(
+        "ORCA_RECOVERY_AI_STATE_PATH", "/tmp/recovery-ai-state.json"
+    ))
+    if not recovery_state_path.is_file():
+        raise MultiLeaseAdapterError("canonical_recovery_ai_state_missing")
+    recovery_store = RecoveryStore(recovery_state_path)
+
+    def recovery_hold_clear(task):
+        logical_id = task.get("logical_task_id", task.get("task_id"))
+        if not isinstance(logical_id, str) or not logical_id.strip():
+            return False
+        return recovery_store.task_hold_status(logical_id).get("state") == "CLEAR"
+
     # load() is intentionally not replaced with a seed/init fallback. A missing
     # state file, empty queue, or invalid schema blocks before any worker starts.
     _, state = store.load()
@@ -136,6 +150,7 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
         worker_factory=factory,
         max_workers=3,
         lease_seconds=900,
+        recovery_hold_validator=recovery_hold_clear,
     )
     return result
 
