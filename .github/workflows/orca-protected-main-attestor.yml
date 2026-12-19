@@ -1,4 +1,4 @@
-name: Orca Protected-Main Receipt Attestor
+name: Orca Protected-Main Test Receipt Validator
 
 on:
   workflow_run:
@@ -8,7 +8,7 @@ on:
 permissions: {}
 
 jobs:
-  attest:
+  validate-test-receipt:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'workflow_dispatch' &&
@@ -20,8 +20,6 @@ jobs:
     permissions:
       actions: read
       contents: read
-      id-token: write
-      attestations: write
     steps:
       - name: Download source-run artifact as untrusted data
         uses: actions/download-artifact@v4
@@ -32,6 +30,9 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           path: worker-artifact
 
+      # This is validation of a TEST_ONLY receipt, not task-completion authority.
+      # Do not sign it: production signing requires a Supervisor envelope that
+      # binds trusted REA, Recovery AI, approval, lease, and nonce evidence.
       - name: Validate receipt against trusted workflow_run metadata
         env:
           EXPECTED_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -79,9 +80,3 @@ jobs:
                   raise SystemExit("receipt_identity_mismatch:" + key)
           print("PROTECTED_MAIN_RECEIPT_VALIDATION=PASS")
           PY
-
-      - name: Create GitHub provenance attestation for validated receipt
-        uses: actions/attest-build-provenance@v2
-        with:
-          subject-path: worker-artifact/receipt.json
-          subject-name: orca-isolated-worker-receipt
