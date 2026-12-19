@@ -10,15 +10,17 @@ from scripts.trusted_receipt_attestation import TrustedAttestationError, envelop
 REPO = "nonkun12/line-bot"
 PATH = ".github/workflows/recovery-ai-trusted-attestor.yml"
 REF = "refs/heads/main"
-SHA = "a" * 40
-RUN_ID = 123456
-ATTEMPT = 1
+ATTESTOR_SHA = "a" * 40
+ATTESTOR_RUN_ID = 654321
+ATTESTOR_ATTEMPT = 2
+WORKER_RUN_ID = 123456
+WORKER_ATTEMPT = 1
 PREDICATE = "https://line-bot.nonkun12.dev/attestation/trusted-receipt/v1"
 RAW = b'{"test":"envelope"}'
 
 
-def output_for(raw=RAW, *, workflow=PATH, ref=REF, sha=SHA, run_id=RUN_ID,
-               attempt=ATTEMPT, issuer="https://token.actions.githubusercontent.com",
+def output_for(raw=RAW, *, workflow=PATH, ref=REF, sha=ATTESTOR_SHA, run_id=ATTESTOR_RUN_ID,
+               attempt=ATTESTOR_ATTEMPT, issuer="https://token.actions.githubusercontent.com",
                subject=True):
     identity = f"https://github.com/{REPO}/{workflow}@{ref}"
     cert = {
@@ -54,7 +56,8 @@ def runner_for(output, version="gh version 2.102.0"):
 def verifier(run):
     return GitHubCLIAtestationVerifier(
         repository=REPO, workflow_path=PATH, workflow_ref=REF,
-        source_sha=SHA, run_id=RUN_ID, run_attempt=ATTEMPT,
+        attestor_workflow_sha=ATTESTOR_SHA,
+        attestor_run_id=ATTESTOR_RUN_ID, attestor_run_attempt=ATTESTOR_ATTEMPT,
         predicate_type=PREDICATE, run=run,
     )
 
@@ -75,8 +78,8 @@ def test_gh_cli_verifies_exact_workflow_certificate_and_envelope_subject():
     {"workflow": ".github/workflows/untrusted.yml"},
     {"ref": "refs/heads/feature"},
     {"sha": "b" * 40},
-    {"run_id": RUN_ID + 1},
-    {"attempt": ATTEMPT + 1},
+    {"run_id": ATTESTOR_RUN_ID + 1},
+    {"attempt": ATTESTOR_ATTEMPT + 1},
     {"issuer": "https://attacker.invalid"},
     {"subject": False},
 ])
@@ -108,5 +111,7 @@ def test_attestor_must_be_on_protected_main():
     with pytest.raises(ValueError, match="attestor_must_run_on_protected_main"):
         GitHubCLIAtestationVerifier(
             repository=REPO, workflow_path=PATH, workflow_ref="refs/heads/feature",
-            source_sha=SHA, run_id=RUN_ID, run_attempt=ATTEMPT, run=lambda *_a, **_k: None,
+            attestor_workflow_sha=ATTESTOR_SHA,
+            attestor_run_id=ATTESTOR_RUN_ID,
+            attestor_run_attempt=ATTESTOR_ATTEMPT, run=lambda *_a, **_k: None,
         )
