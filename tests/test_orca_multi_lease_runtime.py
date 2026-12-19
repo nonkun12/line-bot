@@ -74,6 +74,7 @@ def test_three_workers_claim_and_execute_concurrently_with_independent_results()
         receipt_validator=lambda task, receipt: {
             "status": "PASS", "produced_sha": BASE,
         },
+        recovery_hold_validator=lambda task: True,
     )
     assert result["claimed"] == 3
     assert len(created) == 3
@@ -95,6 +96,7 @@ def test_one_worker_failure_isolated_and_not_retried():
         expected_base_sha=BASE, approval_verifier=lambda approval, task: True,
         worker_factory=factory, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
         receipt_validator=lambda task, receipt: {"status": "PASS", "produced_sha": BASE},
+        recovery_hold_validator=lambda task: True,
     )
     statuses = {key: value["status"] for key, value in result["workers"].items()}
     assert statuses == {"task-a": "REVIEW_PENDING", "task-b": "FAILED", "task-c": "REVIEW_PENDING"}
@@ -173,6 +175,7 @@ def test_provisional_rea_receipts_keep_lease_active_and_preserve_patch():
         expected_base_sha=BASE, approval_verifier=lambda approval, task: True,
         worker_factory=lambda *args: ProvisionalWorker(), now=datetime(2026, 12, 16, tzinfo=timezone.utc),
         receipt_validator=lambda *_: pytest.fail("provisional receipt must bypass final receipt validator"),
+        recovery_hold_validator=lambda task: True,
     )
     assert {row["status"] for row in result["workers"].values()} == {"PROVISIONAL_PENDING_REA"}
     assert all(row["rea_verification_required"] is True for row in result["workers"].values())
@@ -245,6 +248,7 @@ def test_three_worker_claims_use_real_ed25519_signatures_before_any_worker_start
                 catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
                 expected_base_sha=BASE, approval_verifier=verifier,
                 worker_factory=factory, now=now,
+                recovery_hold_validator=lambda task: True,
             )
         assert started == []
         assert store.state["revision"] == 0
@@ -258,6 +262,7 @@ def test_three_worker_claims_use_real_ed25519_signatures_before_any_worker_start
             receipt_validator=lambda task, receipt: {
                 "status": "PASS", "produced_sha": BASE,
             },
+            recovery_hold_validator=lambda task: True,
         )
         assert result["claimed"] == 3
         assert len(started) == 3
@@ -265,3 +270,19 @@ def test_three_worker_claims_use_real_ed25519_signatures_before_any_worker_start
         assert all(row["status"] == "REVIEW_PENDING" for row in result["workers"].values())
         assert result["patch_authorized"] is False
         assert result["merge_deploy_authorized"] is False
+
+
+def test_missing_recovery_ai_validator_rejected_before_state_load_or_worker_start():
+    store = MemoryStore()
+    started = []
+    with pytest.raises(MultiLeaseRuntimeError, match="recovery_ai_hold_validator_required"):
+        run_parallel(
+            store=store, workers=workers(),
+            catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+            expected_base_sha=BASE,
+            approval_verifier=lambda *_: True,
+            worker_factory=lambda *args: started.append(args),
+        )
+    assert started == []
+    assert store.state["revision"] == 0
+    assert all(task["status"] == "queued" for task in store.state["tasks"])
