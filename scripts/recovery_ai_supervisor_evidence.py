@@ -41,12 +41,12 @@ def build_recovery_decision_evidence(
     if not isinstance(source_sha, str) or not _SHA40.fullmatch(source_sha):
         raise RecoveryStateError("recovery_supervisor_source_sha_invalid")
 
-    # This check also validates the durable timestamp and global security holds.
-    hold = store.task_hold_status(task_id)
-    if hold.get("state") != "CLEAR":
+    # One atomic read prevents a global security HOLD from racing between
+    # separate task/global status reads.
+    snapshot = store.supervisor_task_snapshot(task_id)
+    if snapshot.get("blocked") is not False:
         raise RecoveryStateError("recovery_supervisor_hold_active")
-
-    record = store.task_status(task_id)
+    record = snapshot["task"]
     if record.get("held") is not False:
         raise RecoveryStateError("recovery_supervisor_hold_ambiguous")
     if record.get("resume_requires_review", False) is not False:
@@ -79,5 +79,5 @@ def build_recovery_decision_evidence(
         "resume_requires_review": False,
         "success_evidence": dict(success),
         "last_success_at": record["last_success_at"],
-        "recovery_state_updated_at": hold["state_updated_at"],
+        "recovery_state_updated_at": snapshot["state_updated_at"],
     }
