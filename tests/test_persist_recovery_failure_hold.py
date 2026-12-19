@@ -196,6 +196,52 @@ def test_rejects_missing_or_mismatched_orca_receipt_before_persistence(tmp_path)
     assert saved["recovery_ai"]["tasks"] == {}
 
 
+def test_retryable_transient_failure_is_persisted_and_authorized_without_fake_test_ids(tmp_path):
+    from scripts.recovery_ai_loop_adapter import record_loop_outcome
+
+    durable, _, results, _, row = _fixture(tmp_path)
+    local = tmp_path / "adapter-recovery.json"
+    outcome = record_loop_outcome(local, {
+        "task_id": "task-failed",
+        "status": "FAIL",
+        "exit_code": 1,
+        "failure_reason": "provider_network_transient",
+        "failure_code": "provider_network_transient",
+        "base_sha": "a" * 40,
+        "produced_sha": "a" * 40,
+        "run_nonce": "b" * 32,
+    })
+    decision = outcome["decision"]
+    assert decision["action"] == "RETRY"
+    row["failure_code"] = "provider_network_transient"
+    row["recovery_ai"] = {
+        "recorded": True, "status": "FAIL", "decision": decision,
+    }
+    lease_id = "f" * 64
+    run_id = "987654321"
+    row["orca_lease"] = {"lease_id": lease_id, "run_id": run_id}
+    results.write_text(json.dumps(row) + "\\n", encoding="utf-8")
+    queue_path = tmp_path / "orca-queue.json"
+    queue_path.write_text(json.dumps({"results": [{
+        "task_id": "task-failed", "status": "failed",
+        "lease_id": lease_id, "run_id": run_id,
+        "base_sha": "a" * 40, "evidence_sha256": "e" * 64,
+    }]}), encoding="utf-8")
+
+    assert persist_failure_hold(
+        durable, local, results, orca_queue_path=queue_path,
+    ) == "task-failed"
+    durable_state = json.loads(durable.read_text(encoding="utf-8"))
+    recovery_path = tmp_path / "durable-recovery.json"
+    recovery_path.write_text(json.dumps(durable_state["recovery_ai"]), encoding="utf-8")
+    retry = RecoveryStore(recovery_path).issue_retry_authorization(
+        "task-failed", failing_tests=[], require_source_evidence=True,
+    )
+    assert retry.authorized is True
+    assert retry.category == "network_transient"
+    assert durable_state["recovery_ai"]["tasks"]["task-failed"]["held"] is False
+
+
 def test_persists_source_failure_binding_only_for_matching_orca_receipt(tmp_path):
     durable, local, results, _, row = _fixture(tmp_path)
     lease_id = "f" * 64
