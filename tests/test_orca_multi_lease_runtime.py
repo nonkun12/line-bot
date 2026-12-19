@@ -52,7 +52,9 @@ class Worker:
         self.barrier.wait(timeout=5)
         if self.fail:
             raise RuntimeError("injected_worker_failure")
-        return {"task_id": task["task_id"], "result": {"ok": True}}
+        return {"task_id": task["task_id"], "result": {
+            "ok": True, "run_nonce": task["orca_lease"]["run_nonce"],
+        }}
 
 
 def workers():
@@ -132,6 +134,33 @@ def test_unverified_completion_is_durably_quarantined_and_cannot_expire_into_rec
         )
 
 
+
+
+def test_worker_result_with_foreign_lease_nonce_is_quarantined():
+    store = MemoryStore()
+    barrier = Barrier(3)
+
+    class WrongNonceWorker(Worker):
+        def run_claimed_task(self, *, task, instruction, allowed_paths):
+            barrier.wait(timeout=5)
+            return {
+                "task_id": task["task_id"],
+                "result": {"run_nonce": "0" * 32},
+            }
+
+    result = run_parallel(
+        store=store, workers=workers(),
+        catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+        expected_base_sha=BASE, approval_verifier=lambda *_: True,
+        worker_factory=lambda task, lease, instruction, paths: WrongNonceWorker(task, barrier),
+        now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        completion_attestation_verifier=lambda *_: True,
+        receipt_validator=lambda *_: {"status": "PASS", "produced_sha": BASE},
+    )
+    assert {row["status"] for row in result["workers"].values()} == {"QUARANTINED"}
+    assert all(task["status"] == "quarantined" for task in store.state["tasks"])
+    assert len(store.state["leases"]) == 3
+    assert store.state["results"] == []
 
 
 def test_expired_unresolved_multi_lease_is_quarantined_not_reclaimed():
