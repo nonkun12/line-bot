@@ -57,6 +57,7 @@ def test_rejects_success_from_different_source_or_nonce(tmp_path, overrides):
 
 def test_rejects_missing_verified_success(tmp_path):
     store = RecoveryStore(tmp_path / "recovery.json")
+    store.ensure_initialized()
     with pytest.raises(RecoveryStateError, match="verified_success_missing"):
         build_recovery_decision_evidence(store, **identity())
 
@@ -91,6 +92,7 @@ def test_rejects_pending_post_resume_review(tmp_path):
 def test_rejects_invalid_supervisor_identity(tmp_path, overrides):
     with pytest.raises(RecoveryStateError):
         build_recovery_decision_evidence(verified_store(tmp_path), **identity(**overrides))
+
 
 def test_global_security_hold_blocks_otherwise_verified_task(tmp_path):
     store = verified_store(tmp_path)
