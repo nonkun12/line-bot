@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -22,6 +23,24 @@ def sha256_bytes(value: bytes) -> str:
     if not isinstance(value, bytes) or not value:
         raise TrustedAttestationError("supervisor_observed_bytes_missing")
     return hashlib.sha256(value).hexdigest()
+
+def _strict_json_object(value: bytes, label: str) -> dict[str, Any]:
+    def reject_duplicates(pairs):
+        result = {}
+        for key, item in pairs:
+            if key in result:
+                raise TrustedAttestationError("supervisor_duplicate_json_key:" + label)
+            result[key] = item
+        return result
+    try:
+        parsed = json.loads(value.decode("utf-8"), object_pairs_hook=reject_duplicates)
+    except TrustedAttestationError:
+        raise
+    except (UnicodeError, json.JSONDecodeError):
+        raise TrustedAttestationError("supervisor_observation_json_invalid:" + label) from None
+    if not isinstance(parsed, dict):
+        raise TrustedAttestationError("supervisor_observation_not_object:" + label)
+    return parsed
 
 
 def create_supervisor_envelope(
@@ -80,6 +99,12 @@ def create_supervisor_envelope(
         raise TrustedAttestationError("supervisor_worker_timed_out")
     if type(worker_exit_code) is not int or worker_exit_code != 0:
         raise TrustedAttestationError("supervisor_worker_exit_not_zero")
+    observed_result = _strict_json_object(worker_result_bytes, "worker_result")
+    observed_receipt = _strict_json_object(worker_receipt_bytes, "worker_receipt")
+    if observed_result.get("task_id") != task_id or observed_result.get("run_nonce") != run_nonce:
+        raise TrustedAttestationError("supervisor_worker_result_identity_mismatch")
+    if observed_receipt.get("task_id") != task_id or observed_receipt.get("result") != observed_result:
+        raise TrustedAttestationError("supervisor_worker_receipt_identity_mismatch")
 
     instant = now or datetime.now(timezone.utc)
     if instant.tzinfo is None:
