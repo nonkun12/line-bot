@@ -30,6 +30,7 @@ def test_runtime_connects_verified_admission_claim_and_completion_to_store():
         completion_attestation_identity=lambda task, lease, owner, run_id: {
             "task_id": task["task_id"], "base_sha": task["base_sha"],
             "lease_id": lease["lease_id"], "owner": owner, "run_id": run_id,
+            "run_nonce": lease["run_nonce"],
         },
         completion_attestation_verifier=lambda raw, *, expected: {
             "status": "VERIFIED", **expected, "envelope_sha256": "d" * 64,
