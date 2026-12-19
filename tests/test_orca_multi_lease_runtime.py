@@ -300,7 +300,7 @@ def test_one_worker_failure_isolated_and_not_retried():
         catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
         expected_base_sha=BASE, approval_verifier=lambda approval, task: True,
         worker_factory=factory, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
-        **attestation_hooks(now),
+        **attestation_hooks(datetime(2026, 12, 16, tzinfo=timezone.utc)),
         receipt_validator=lambda task, receipt: {"status": "PASS", "produced_sha": BASE},
     )
     statuses = {key: value["status"] for key, value in result["workers"].items()}
