@@ -60,7 +60,7 @@ def test_rejects_duplicate_json_keys():
     raw = canonical_json_bytes(envelope()).replace(b'"task_id":"task-1"',
         b'"task_id":"task-1","task_id":"other"')
     with pytest.raises(TrustedAttestationError, match="duplicate_json_key"):
-        verify_trusted_receipt_attestation(raw, expected={"task_id": "task-1"},
+        verify_trusted_receipt_attestation(raw, expected=envelope(),
             signature_verifier=lambda _: {}, replay_guard=lambda *_: True, now=NOW)
 
 def test_rejects_noncanonical_json():
