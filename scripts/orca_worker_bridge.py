@@ -113,6 +113,10 @@ def validate_worker_receipt(
     nonce = result.get("run_nonce")
     if not isinstance(nonce, str) or not re.fullmatch(r"[0-9a-f]{32}", nonce):
         raise OrcaWorkerBridgeError("worker_result_nonce_invalid")
+    lease_binding = task.get("orca_lease")
+    expected_nonce = lease_binding.get("run_nonce") if isinstance(lease_binding, dict) else None
+    if expected_nonce is not None and nonce != expected_nonce:
+        raise OrcaWorkerBridgeError("worker_result_nonce_mismatch")
 
     recovery = result.get("recovery_ai")
     tower = result.get("control_tower")
