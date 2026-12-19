@@ -25,7 +25,16 @@ class MemoryStore:
 
 def test_runtime_connects_verified_admission_claim_and_completion_to_store():
     store = MemoryStore()
-    runtime = OrcaQueueRuntime(store=store, approval_verifier=lambda *_: True)
+    runtime = OrcaQueueRuntime(
+        store=store, approval_verifier=lambda *_: True,
+        completion_attestation_identity=lambda task, lease, owner, run_id: {
+            "task_id": task["task_id"], "base_sha": task["base_sha"],
+            "lease_id": lease["lease_id"], "owner": owner, "run_id": run_id,
+        },
+        completion_attestation_verifier=lambda raw, *, expected: {
+            "status": "VERIFIED", **expected, "envelope_sha256": "d" * 64,
+        } if raw == b"test-attestation" else {"status": "REJECTED"},
+    )
     task = {
         "task_id": "task-1", "base_sha": "b" * 40,
         "allowed_paths": ["tests/test_orca_queue_engine.py"],
@@ -44,7 +53,7 @@ def test_runtime_connects_verified_admission_claim_and_completion_to_store():
     assert claimed["task_id"] == "task-1"
     assert store.state["active_lease"]["owner"] == "worker"
 
-    runtime.complete(task_id="task-1", owner="worker", run_id="run-1", now=NOW)
+    runtime.complete(task_id="task-1", owner="worker", run_id="run-1", attestation_bytes=b"test-attestation", now=NOW)
     assert store.state["tasks"][0]["status"] == "done"
     assert store.state["active_lease"] is None
 
