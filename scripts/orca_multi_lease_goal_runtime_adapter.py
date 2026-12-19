@@ -7,8 +7,10 @@ Ollama/LFM3 inference path. It never seeds approvals or applies/merges changes.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 from pathlib import Path
 
 
@@ -45,6 +47,102 @@ def validate_environment(env: dict[str, str] | None = None) -> None:
     if values.get("MAX_TASKS") != "3":
         raise MultiLeaseAdapterError("three_worker_dispatch_requires_max_tasks_3")
 
+
+
+def build_completion_attestation_verifier(env: dict[str, str]):
+    """Build the real fail-closed verifier before queue claims are attempted.
+
+    Each task must have a supervisor-produced, signed envelope at
+    ORCA_SUPERVISOR_ENVELOPE_DIR/<task_id>.json. The verifier checks the
+    envelope against the live task/lease/receipt, verifies GitHub Sigstore
+    claims, and atomically consumes its nonce in a durable Git ref.
+    """
+    from scripts.github_cli_attestation_verifier import GitHubCLIAtestationVerifier
+    from scripts.github_ref_replay_guard import GitHubRefReplayGuard
+    from scripts.trusted_receipt_attestation import (
+        TrustedAttestationError, canonical_json_bytes, parse_envelope,
+        verify_trusted_receipt_attestation,
+    )
+
+    repository = env.get("GITHUB_REPOSITORY", "").strip()
+    workflow_path = env.get(
+        "ORCA_ATTESTOR_WORKFLOW_PATH",
+        ".github/workflows/trusted-receipt-supervisor.yml",
+    ).strip()
+    workflow_sha = env.get("ORCA_ATTESTOR_WORKFLOW_SHA", "").strip()
+    attestor_run_id = env.get("ORCA_ATTESTOR_RUN_ID", "").strip()
+    attestor_attempt = env.get("ORCA_ATTESTOR_RUN_ATTEMPT", "").strip()
+    token = env.get("ORCA_REPLAY_GUARD_TOKEN", "").strip()
+    anchor_sha = env.get("ORCA_REPLAY_GUARD_ANCHOR_SHA", "").strip()
+    envelope_dir = Path(env.get("ORCA_SUPERVISOR_ENVELOPE_DIR", ""))
+    if not repository or not workflow_sha or not re.fullmatch(r"[0-9a-f]{40}", workflow_sha):
+        raise MultiLeaseAdapterError("trusted_attestor_identity_missing")
+    if not attestor_run_id.isdigit() or not attestor_attempt.isdigit():
+        raise MultiLeaseAdapterError("trusted_attestor_run_identity_missing")
+    if not token or not re.fullmatch(r"[0-9a-f]{40}", anchor_sha):
+        raise MultiLeaseAdapterError("durable_replay_guard_configuration_missing")
+    if not env.get("ORCA_SUPERVISOR_ENVELOPE_DIR", "").strip():
+        raise MultiLeaseAdapterError("supervisor_envelope_directory_missing")
+
+    signature_verifier = GitHubCLIAtestationVerifier(
+        repository=repository,
+        workflow_path=workflow_path,
+        workflow_ref="refs/heads/main",
+        attestor_workflow_sha=workflow_sha,
+        attestor_run_id=int(attestor_run_id),
+        attestor_run_attempt=int(attestor_attempt),
+    )
+    replay_guard = GitHubRefReplayGuard(
+        token=token, repository=repository, anchor_sha=anchor_sha,
+    )
+
+    def verify(task: dict, lease: dict, receipt: dict) -> bool:
+        task_id = task.get("task_id")
+        if not isinstance(task_id, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,160}", task_id):
+            raise TrustedAttestationError("runtime_task_id_invalid")
+        if not isinstance(receipt, dict) or not isinstance(receipt.get("result"), dict):
+            raise TrustedAttestationError("runtime_worker_receipt_invalid")
+        result_bytes = canonical_json_bytes(receipt["result"])
+        receipt_bytes = canonical_json_bytes(receipt)
+        result_nonce = receipt["result"].get("run_nonce")
+        envelope_path = envelope_dir / (task_id + ".json")
+        try:
+            envelope_bytes = envelope_path.read_bytes()
+        except OSError:
+            raise TrustedAttestationError("supervisor_envelope_unavailable") from None
+        envelope = parse_envelope(envelope_bytes)
+        if hashlib.sha256(result_bytes).hexdigest() != envelope["result_sha256"]:
+            raise TrustedAttestationError("supervisor_result_digest_mismatch")
+        if hashlib.sha256(receipt_bytes).hexdigest() != envelope["receipt_sha256"]:
+            raise TrustedAttestationError("supervisor_receipt_digest_mismatch")
+        identity = {
+            "repository": repository,
+            "workflow_path": workflow_path,
+            "workflow_ref": "refs/heads/main",
+            "source_sha": task.get("base_sha"),
+            "run_id": int(attestor_run_id),
+            "run_attempt": int(attestor_attempt),
+            "task_id": task_id,
+            "logical_task_id": task.get("logical_task_id"),
+            "lease_id": lease.get("lease_id"),
+            "owner": lease.get("owner"),
+            "run_nonce": result_nonce,
+        }
+        if any(value is None for value in identity.values()):
+            raise TrustedAttestationError("runtime_expected_identity_incomplete")
+        # Digest/time fields are taken from the signed envelope only after its
+        # strict schema/canonical encoding has been validated. All authority
+        # and task/lease identity fields above come from trusted runtime state.
+        expected = dict(envelope)
+        expected.update(identity)
+        verified = verify_trusted_receipt_attestation(
+            envelope_bytes, expected=expected,
+            signature_verifier=signature_verifier,
+            replay_guard=replay_guard,
+        )
+        return verified.get("status") == "VERIFIED"
+
+    return verify
 
 def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     values = os.environ if env is None else env
@@ -127,6 +225,9 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
         repo_root=Path(values.get("GITHUB_WORKSPACE", ".")).resolve(),
         scratch_root=Path(values.get("RUNNER_TEMP", "/tmp")) / "orca-three-worker",
     )
+    # Construct the production cryptographic verifier and durable replay
+    # guard before run_parallel can claim any lease or start any worker.
+    completion_verifier = build_completion_attestation_verifier(values)
     result = run_parallel(
         store=store,
         workers=workers,
@@ -136,6 +237,7 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
         worker_factory=factory,
         max_workers=3,
         lease_seconds=900,
+        completion_attestation_verifier=completion_verifier,
     )
     return result
 
