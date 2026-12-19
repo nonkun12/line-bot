@@ -4,7 +4,9 @@ from __future__ import annotations
 import base64
 import copy
 import hashlib
+import json
 import threading
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -12,7 +14,9 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from scripts.orca_approval_verifier import canonical_payload
-from scripts.orca_multi_lease_admit import AdmissionError, readmit_failed_batch
+from scripts.orca_multi_lease_admit import (
+    AdmissionError, _verify_canonical_recovery_snapshot, readmit_failed_batch,
+)
 from scripts.orca_multi_lease_queue import new_state, validate_state
 from scripts.orca_worker_bridge import resolve_claimed_instruction
 from scripts.recovery_ai import RecoveryStateError, RecoveryStore
@@ -382,3 +386,44 @@ def test_retry_rejects_source_receipt_evidence_digest_mismatch(tmp_path):
         _admit(store, recovery, approvals, keys, tasks=tasks)
     assert store.commits == 0
     assert len(store.state["tasks"]) == 3
+
+
+def test_remote_recovery_snapshot_must_match_before_queue_commit(monkeypatch):
+    expected = {"schema_version": 1, "tasks": {}, "checkpoint": None}
+    remote_document = {"recovery_ai": expected}
+    encoded = base64.b64encode(json.dumps(remote_document).encode()).decode()
+    payload = json.dumps({"encoding": "base64", "content": encoded}).encode()
+
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, size):
+            return payload
+
+    monkeypatch.setattr(
+        "scripts.orca_multi_lease_admit.urllib.request.urlopen",
+        lambda request, timeout: Response(),
+    )
+
+    class Store:
+        token = "test-token"
+        repository = "owner/repo"
+
+    _verify_canonical_recovery_snapshot(Store(), expected)
+    with pytest.raises(AdmissionError, match="recovery_ai_snapshot_changed"):
+        _verify_canonical_recovery_snapshot(
+            Store(), {"schema_version": 1, "tasks": {"new": {}}, "checkpoint": None},
+        )
+
+
+def test_retry_workflow_is_explicitly_gated_and_serialized_with_ledger_writer():
+    admission = Path(".github/workflows/orca-multi-lease-signed-admission.yml").read_text()
+    loop = Path(".github/workflows/distributed-autonomous-loop.yml").read_text()
+    assert "ORCA_MULTI_LEASE_ADMISSION_MODE: ${{ inputs.mode }}" in admission
+    assert 'if mode == "retry":' in admission
+    assert "readmit_failed_batch(" in Path("scripts/orca_multi_lease_admit.py").read_text()
+    shared_group = "group: recovery-ai-ledger-and-orca-admission"
+    assert shared_group in admission
+    assert shared_group in loop
