@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import re
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
@@ -300,11 +301,16 @@ def claim(
             str(task["attempts"]), task["base_sha"],
         )).encode("utf-8")
     ).hexdigest()
+    # The trusted queue transition creates the nonce before dispatch and
+    # persists it in the same CAS revision as the lease. Workers never choose it.
+    run_nonce = secrets.token_hex(16)
     lease = {
         "lease_id": lease_id,
         "task_id": task["task_id"],
         "owner": owner,
         "run_id": run_id,
+        "run_nonce": run_nonce,
+        "execution_attempt": task["attempts"],
         "expires_at": expires_at,
     }
     result["active_lease"] = lease
