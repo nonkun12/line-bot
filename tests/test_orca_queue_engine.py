@@ -1,3 +1,4 @@
+import copy
 import unittest
 from datetime import datetime, timezone, timedelta
 
@@ -261,15 +262,18 @@ class OrcaQueueEngineTests(unittest.TestCase):
         # A completed review-pending task must retain a valid digest/timestamp and
         # its nonce must remain present in the durable replay ledger.
         validate_state(done)
-        for mutate in (
-            lambda task: task.update(completion_attestation_sha256="bad"),
-            lambda task: task.update(completed_at="not-a-timestamp"),
-            lambda task: done["consumed_completion_nonces"].clear(),
-        ):
-            altered = copy.deepcopy(done)
-            mutate(altered["tasks"][0])
-            with self.assertRaises(QueueTransitionError):
-                validate_state(altered)
+        altered = copy.deepcopy(done)
+        altered["tasks"][0]["completion_attestation_sha256"] = "bad"
+        with self.assertRaisesRegex(QueueTransitionError, "done_completion_attestation_digest_invalid"):
+            validate_state(altered)
+        altered = copy.deepcopy(done)
+        altered["tasks"][0]["completed_at"] = "not-a-timestamp"
+        with self.assertRaisesRegex(QueueTransitionError, "completion_timestamp_invalid"):
+            validate_state(altered)
+        altered = copy.deepcopy(done)
+        altered["consumed_completion_nonces"] = []
+        with self.assertRaisesRegex(QueueTransitionError, "done_completion_nonce_not_consumed"):
+            validate_state(altered)
         with self.assertRaisesRegex(QueueTransitionError, "task_not_review_pending"):
             complete_review_pending(done, task_id="task-1", attestation=proof,
                                     completion_attestation_verifier=lambda *_: True,
