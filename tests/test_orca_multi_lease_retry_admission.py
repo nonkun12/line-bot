@@ -196,6 +196,22 @@ def _admit(store, recovery, approvals, keys, *, catalog=None, tasks=None, now=NO
     )
 
 
+@pytest.mark.parametrize("updated_at", [
+    "2020-01-01T00:00:00+00:00",
+    "2099-01-01T00:00:00+00:00",
+])
+def test_retry_rejects_stale_or_future_task_record(tmp_path, updated_at):
+    recovery = _recovery_store(tmp_path)
+    data = recovery._read()
+    data["tasks"][LOGICAL_IDS[0]]["updated_at"] = updated_at
+    recovery._write(data)
+    store = MemoryStore(_state_with_failed_three())
+    approvals, keys = _signed_approvals(ATTEMPT_IDS)
+    with pytest.raises(AdmissionError, match="retry_source_failure_record_stale_or_out_of_order"):
+        _admit(store, recovery, approvals, keys)
+    assert store.commits == 0
+
+
 def test_retry_preserves_failed_history_and_uses_unique_attempt_identity(tmp_path):
     original = _state_with_failed_three()
     store = MemoryStore(original)
