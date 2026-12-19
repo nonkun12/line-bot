@@ -24,14 +24,18 @@ class OrcaQueueRuntime:
     """
 
     def __init__(self, *, store, approval_verifier: Callable[[dict, dict], bool],
-                 completion_attestation_verifier: Callable[..., dict] | None = None):
+                 completion_attestation_verifier: Callable[..., dict] | None = None,
+                 completion_attestation_identity: Callable[[dict, dict, str, str], dict] | None = None):
         if not callable(approval_verifier):
             raise ValueError("approval_verifier_required")
         if completion_attestation_verifier is not None and not callable(completion_attestation_verifier):
             raise ValueError("completion_attestation_verifier_invalid")
+        if completion_attestation_identity is not None and not callable(completion_attestation_identity):
+            raise ValueError("completion_attestation_identity_invalid")
         self.store = store
         self.approval_verifier = approval_verifier
         self.completion_attestation_verifier = completion_attestation_verifier
+        self.completion_attestation_identity = completion_attestation_identity
 
     def admit(self, task: dict, approval: dict, *, now: datetime | None = None) -> str:
         ref, state = self.store.load()
@@ -69,7 +73,6 @@ class OrcaQueueRuntime:
 
     def complete(self, *, task_id: str, owner: str, run_id: str,
                  attestation_bytes: bytes | None = None,
-                 expected_attestation_identity: dict | None = None,
                  now: datetime | None = None) -> str:
         """Complete only after an injected cryptographic verifier accepts the exact task/lease."""
         verifier = self.completion_attestation_verifier
@@ -77,14 +80,21 @@ class OrcaQueueRuntime:
             raise RuntimeError("completion_attestation_verifier_unavailable")
         if not isinstance(attestation_bytes, bytes) or not attestation_bytes:
             raise RuntimeError("completion_attestation_bytes_missing")
-        if not isinstance(expected_attestation_identity, dict):
-            raise RuntimeError("completion_attestation_identity_missing")
+        identity_factory = self.completion_attestation_identity
+        if not callable(identity_factory):
+            raise RuntimeError("completion_attestation_identity_factory_unavailable")
         ref, state = self.store.load()
         lease = state.get("active_lease")
         task = next((item for item in state.get("tasks", [])
                      if isinstance(item, dict) and item.get("task_id") == task_id), None)
         if not isinstance(lease, dict) or not isinstance(task, dict):
             raise RuntimeError("completion_lease_or_task_missing")
+        try:
+            expected_attestation_identity = identity_factory(task, lease, owner, run_id)
+        except Exception:
+            raise RuntimeError("completion_attestation_identity_derivation_failed") from None
+        if not isinstance(expected_attestation_identity, dict):
+            raise RuntimeError("completion_attestation_identity_invalid")
         expected = {
             "task_id": task_id,
             "base_sha": task.get("base_sha"),
