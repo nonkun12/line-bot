@@ -195,6 +195,14 @@ def run_parallel(
             "lease_id": lease["lease_id"], "owner": lease["owner"],
             "run_id": lease["run_id"], "expires_at": lease["expires_at"],
         }
+        # Revalidate after the queue claim and immediately before constructing
+        # a worker, so a newly written HOLD cannot use a stale preflight result.
+        try:
+            still_allowed = recovery_hold_validator(dict(task))
+        except Exception:
+            still_allowed = False
+        if still_allowed is not True:
+            raise MultiLeaseRuntimeError("recovery_ai_hold_changed_before_worker_start")
         worker = worker_factory(task, lease, instruction, paths)
         callback = getattr(worker, "run_claimed_task", None)
         if not callable(callback):
