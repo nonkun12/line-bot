@@ -455,6 +455,7 @@ def test_replayed_approval_rejects_batch(tmp_path):
     replay_tasks = [
         {"logical_task_id": logical_id, "source_task_id": logical_id, "attempt_id": attempt,
          "retry_authorization_id": _retry_authorization_id(logical_id),
+         "source_evidence_sha256": _source_evidence_digest(logical_id),
          "base_sha": BASE, "failing_tests": ["tests/test_retry.py::test_x"]}
         for logical_id, attempt in zip(LOGICAL_IDS, replay_ids)
     ]
