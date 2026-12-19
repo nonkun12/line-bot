@@ -261,10 +261,10 @@ def test_retry_limit_blocks_second_re_admission_of_same_failure(tmp_path):
     approvals, keys = _signed_approvals(ATTEMPT_IDS)
     store = MemoryStore(_state_with_failed_three())
     _admit(store, recovery, approvals, keys)
-    assert recovery.issue_retry_authorization(LOGICAL_IDS[0]).authorized is True
+    assert recovery.issue_retry_authorization(LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"], require_source_evidence=True).authorized is True
     # A new failure for the same fingerprint exhausts the one-repair budget.
     recovery.record_failure(LOGICAL_IDS[0], "test_regression", ["tests/test_retry.py::test_x"])
-    assert recovery.issue_retry_authorization(LOGICAL_IDS[0]).authorized is False
+    assert recovery.issue_retry_authorization(LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"], require_source_evidence=True).authorized is False
     new_ids = [attempt + ".again" for attempt in ATTEMPT_IDS]
     new_approvals, new_keys = _signed_approvals(new_ids)
     tasks = [
@@ -282,7 +282,7 @@ def test_unknown_failure_is_not_authorized(tmp_path):
     recovery = RecoveryStore(tmp_path / "unknown.json")
     recovery.ensure_initialized()
     assert recovery.record_failure(LOGICAL_IDS[0], "unknown").action == "HOLD"
-    assert recovery.issue_retry_authorization(LOGICAL_IDS[0]).authorized is False
+    assert recovery.issue_retry_authorization(LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"], require_source_evidence=True).authorized is False
 
 
 def test_cas_conflict_fails_closed_without_retry(tmp_path):
