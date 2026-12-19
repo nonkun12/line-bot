@@ -204,3 +204,64 @@ def test_review_pending_requires_valid_evidence_and_exact_lease():
             owner="attacker", run_id=lease["run_id"], base_sha=BASE,
             evidence=evidence(), now=NOW,
         )
+
+
+def test_completion_nonce_is_globally_one_time_across_tasks():
+    tasks = [
+        {
+            "task_id": f"task-{index}",
+            "logical_task_id": f"logical-{index}",
+            "status": "queued",
+            "base_sha": BASE,
+            "attempts": 0,
+            "max_attempts": 2,
+            "active_lease_id": None,
+            "approval": {"task_id": f"task-{index}", "base_sha": BASE},
+        }
+        for index in (1, 2)
+    ]
+    state, leases = claim_batch(
+        new_state(tasks=tasks),
+        expected_revision=0,
+        workers=[
+            {"owner": "worker-1", "run_id": "run-1"},
+            {"owner": "worker-2", "run_id": "run-2"},
+        ],
+        approval_verifier=lambda *_: True,
+        task_validator=lambda *_: True,
+        now=NOW,
+    )
+    for index, lease in enumerate(leases, start=1):
+        state = record_review_pending(
+            state, expected_revision=state["revision"],
+            lease_id=lease["lease_id"], owner=lease["owner"],
+            run_id=lease["run_id"], base_sha=BASE,
+            evidence={**evidence(), "logical_task_id": f"logical-{index}"},
+            now=NOW,
+        )
+    first = attestation(leases[0])
+    first["review_evidence_sha256"] = next(
+        row["evidence_sha256"] for row in state["results"] if row["task_id"] == "task-1"
+    )
+    state = complete_review_pending(
+        state, expected_revision=state["revision"],
+        repository="nonkun12/line-bot", task_id="task-1",
+        lease_id=leases[0]["lease_id"], attestation=first,
+        attestation_verifier=lambda *_: True, now=NOW,
+    )
+    second = attestation(leases[1])
+    second["task_id"] = "task-2"
+    second["logical_task_id"] = "logical-2"
+    second["owner"] = leases[1]["owner"]
+    second["run_id"] = leases[1]["run_id"]
+    second["lease_id"] = leases[1]["lease_id"]
+    second["review_evidence_sha256"] = next(
+        row["evidence_sha256"] for row in state["results"] if row["task_id"] == "task-2"
+    )
+    with pytest.raises(MultiLeaseError, match="completion_nonce_replayed"):
+        complete_review_pending(
+            state, expected_revision=state["revision"],
+            repository="nonkun12/line-bot", task_id="task-2",
+            lease_id=leases[1]["lease_id"], attestation=second,
+            attestation_verifier=lambda *_: True, now=NOW,
+        )
