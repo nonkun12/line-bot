@@ -7,6 +7,7 @@ clear a hold, authorize execution, or copy arbitrary run-local state.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -144,7 +145,38 @@ def _validated_failures(results_path: Path, recovery: dict[str, Any]) -> list[tu
             or record["fingerprints"][-1] != decision.get("fingerprint")
         ):
             raise ValueError("local Recovery AI HOLD does not match exact task result")
-        validated.append((task_id, record))
+        incoming_record = dict(record)
+        lease_id = row.get("lease_id")
+        run_id = row.get("run_id")
+        queue_evidence_sha256 = row.get("evidence_sha256")
+        if (
+            isinstance(lease_id, str) and re.fullmatch(r"[0-9a-f]{64}", lease_id)
+            and isinstance(run_id, str) and run_id.strip()
+            and isinstance(queue_evidence_sha256, str)
+            and re.fullmatch(r"[0-9a-f]{64}", queue_evidence_sha256)
+        ):
+            evidence_bundle = {
+                "task_id": task_id,
+                "base_sha": row["base_sha"],
+                "run_nonce": row["run_nonce"],
+                "execution_approval": approval,
+                "rea": rea,
+                "control_tower": control,
+                "recovery_ai": recovery_result,
+            }
+            evidence_bundle_sha256 = hashlib.sha256(json.dumps(
+                evidence_bundle, ensure_ascii=False, sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")).hexdigest()
+            incoming_record["source_failure_evidence"] = {
+                "task_id": task_id,
+                "base_sha": row["base_sha"],
+                "lease_id": lease_id,
+                "run_id": run_id,
+                "queue_evidence_sha256": queue_evidence_sha256,
+                "evidence_bundle_sha256": evidence_bundle_sha256,
+            }
+        validated.append((task_id, incoming_record))
     return validated
 
 
