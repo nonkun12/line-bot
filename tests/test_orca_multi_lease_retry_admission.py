@@ -238,6 +238,104 @@ def test_retry_rejects_stale_or_future_task_record(tmp_path, updated_at):
     assert store.commits == 0
 
 
+def test_end_to_end_adapter_persistence_and_three_task_readmission(tmp_path):
+    from scripts.persist_recovery_failure_hold import persist_failure_hold
+    from scripts.recovery_ai_loop_adapter import record_loop_outcome
+
+    local_path = tmp_path / "local-recovery.json"
+    durable_path = tmp_path / "durable-state.json"
+    durable_path.write_text(json.dumps({
+        "version": 1,
+        "completed": [],
+        "recovery_ai": {"schema_version": 1, "tasks": {}, "checkpoint": None},
+    }), encoding="utf-8")
+    rows = []
+    for index, logical_id in enumerate(LOGICAL_IDS):
+        outcome = record_loop_outcome(local_path, {
+            "task_id": logical_id,
+            "status": "FAIL",
+            "exit_code": 1,
+            "failure_reason": "provider_network_transient",
+            "failure_code": "provider_network_transient",
+            "base_sha": BASE,
+            "produced_sha": BASE,
+            "run_nonce": format(index + 1, "032x"),
+        })
+        assert outcome["decision"]["action"] == "RETRY"
+        lease_id = format(index + 1, "064x")
+        run_id = "run-" + str(index)
+        rows.append({
+            "task_id": logical_id,
+            "status": "FAIL",
+            "exit_code": 1,
+            "base_sha": BASE,
+            "produced_sha": BASE,
+            "run_nonce": format(index + 1, "032x"),
+            "failure_reason": "provider_network_transient",
+            "failure_code": "provider_network_transient",
+            "execution_approval": {
+                "gate": "PASS", "execution_authorized": True,
+                "task_id": logical_id, "base_sha": BASE,
+            },
+            "rea": {
+                "gate": "PASS", "mode": "OBSERVE_ONLY", "target_sha": BASE,
+                "execution_authorized": False, "patch_authorized": False,
+                "hold_clear_authorized": False, "merge_deploy_authorized": False,
+            },
+            "control_tower": {
+                "recorded": True,
+                "orchestration": {
+                    "phase": "HOLD", "next_action": "HOLD_FOR_REVIEW",
+                    "allow_continue": False, "task_id": logical_id,
+                    "repair_executed": False,
+                },
+            },
+            "recovery_ai": {
+                "recorded": True, "status": "FAIL",
+                "decision": outcome["decision"],
+            },
+            "orca_lease": {"lease_id": lease_id, "run_id": run_id},
+        })
+    results_path = tmp_path / "results.jsonl"
+    results_path.write_text(
+        "".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8",
+    )
+    receipt_time = datetime.now(timezone.utc).isoformat()
+    queue_state = _state_with_failed_three()
+    for receipt in queue_state["results"]:
+        receipt["recorded_at"] = receipt_time
+    queue_path = tmp_path / "orca-queue.json"
+    queue_path.write_text(json.dumps(queue_state), encoding="utf-8")
+
+    persist_failure_hold(
+        durable_path, local_path, results_path, orca_queue_path=queue_path,
+    )
+    durable = json.loads(durable_path.read_text(encoding="utf-8"))
+    recovery_path = tmp_path / "durable-recovery.json"
+    recovery_path.write_text(json.dumps(durable["recovery_ai"]), encoding="utf-8")
+    recovery = RecoveryStore(recovery_path)
+    now = datetime.now(timezone.utc)
+    authorizations = [
+        recovery.issue_retry_authorization(
+            logical_id, failing_tests=[], now=now, require_source_evidence=True,
+        )
+        for logical_id in LOGICAL_IDS
+    ]
+    assert all(item.authorized is True for item in authorizations)
+    authorization_ids = [item.authorization_id for item in authorizations]
+    approvals, keys = _signed_approvals(
+        ATTEMPT_IDS, now=now, retry_authorization_ids=authorization_ids,
+    )
+    store = MemoryStore(queue_state)
+    _admit(
+        store, recovery, approvals, keys, now=now,
+        tasks=_tasks(retry_authorization_ids=authorization_ids, failing_tests=[]),
+    )
+    assert store.commits == 1
+    assert len(store.state["tasks"]) == 6
+    assert len(store.state["results"]) == 3
+
+
 def test_retry_preserves_failed_history_and_uses_unique_attempt_identity(tmp_path):
     original = _state_with_failed_three()
     store = MemoryStore(original)
