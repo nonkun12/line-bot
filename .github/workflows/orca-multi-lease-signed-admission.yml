@@ -131,6 +131,7 @@ jobs:
                   digest = hashlib.sha256(instruction.encode("utf-8")).hexdigest()
                   task = {
                       "logical_task_id": logical_id,
+                      "source_task_id": source["task_id"],
                       "attempt_id": attempt_id,
                       "base_sha": base_sha,
                       "failing_tests": [],
