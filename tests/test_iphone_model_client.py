@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import ssl
 import unittest
 from unittest.mock import patch
@@ -11,6 +12,7 @@ from core.iphone_model_client import (
     IPhoneOnDeviceClient,
     _PinnedHTTPSConnection,
     _validate_endpoint,
+    create_iphone_model_client_from_env,
 )
 
 
@@ -56,16 +58,21 @@ class _FakeSocket:
 
 
 class IPhoneEndpointTests(unittest.TestCase):
-    def test_only_exact_https_endpoint_is_allowed(self):
+    def test_only_https_ipv4_link_local_endpoint_on_fixed_port_is_allowed(self):
         self.assertEqual(_validate_endpoint(IPHONE_ONDEVICE_URL), IPHONE_ONDEVICE_URL)
+        self.assertEqual(
+            _validate_endpoint("https://169.254.42.216:11434/"),
+            "https://169.254.42.216:11434",
+        )
         for endpoint in (
-            "http://169.254.62.41:11434",
+            "http://169.254.42.215:11434",
             "https://127.0.0.1:11434",
-            "https://169.254.62.42:11434",
-            "https://169.254.62.41:11435",
-            "https://user:pass@169.254.62.41:11434",
-            "https://169.254.62.41:11434/path",
-            "https://169.254.62.41:11434/?token=x",
+            "https://192.168.0.10:11434",
+            "https://example.com:11434",
+            "https://169.254.42.215:11435",
+            "https://user:pass@169.254.42.215:11434",
+            "https://169.254.42.215:11434/path",
+            "https://169.254.42.215:11434/?token=x",
         ):
             with self.subTest(endpoint=endpoint):
                 with self.assertRaises(IPhoneModelError):
@@ -114,7 +121,7 @@ class IPhoneEndpointTests(unittest.TestCase):
         cert = b"observed certificate bytes"
         fake_socket = _FakeSocket(cert)
         connection = _PinnedHTTPSConnection(
-            "169.254.62.41",
+            "169.254.42.215",
             expected_fingerprint=hashlib.sha256(cert).hexdigest(),
         )
         with patch("http.client.HTTPSConnection.connect", autospec=True) as connect:
@@ -125,7 +132,7 @@ class IPhoneEndpointTests(unittest.TestCase):
     def test_certificate_pin_mismatch_fails_closed(self):
         fake_socket = _FakeSocket(b"untrusted certificate")
         connection = _PinnedHTTPSConnection(
-            "169.254.62.41",
+            "169.254.42.215",
             expected_fingerprint=IPHONE_ONDEVICE_CERT_SHA256,
         )
         with patch("http.client.HTTPSConnection.connect", autospec=True) as connect:
@@ -152,6 +159,26 @@ class IPhoneEndpointTests(unittest.TestCase):
         with self.assertRaises(IPhoneModelError) as raised:
             client.chat.completions.create(model="qwen3-4b", messages=[{"role": "user", "content": "x"}])
         self.assertNotIn("secret-token", str(raised.exception))
+
+    @patch("core.iphone_model_client.ssl.create_default_context")
+    @patch("core.iphone_model_client.request.build_opener")
+    def test_environment_endpoint_is_used_and_validated(self, build_opener, ssl_context):
+        ssl_context.return_value.verify_mode = ssl.CERT_REQUIRED
+        build_opener.return_value = _Opener(_Response({"message": {"content": "ok"}}))
+        with patch.dict(os.environ, {
+            "RSI_IPHONE_API_KEY": "key",
+            "RSI_IPHONE_BASE_URL": "https://169.254.42.215:11434",
+        }, clear=True):
+            client = create_iphone_model_client_from_env()
+        self.assertEqual(client.base_url, "https://169.254.42.215:11434")
+
+    def test_environment_endpoint_rejects_non_link_local_hosts(self):
+        with patch.dict(os.environ, {
+            "RSI_IPHONE_API_KEY": "key",
+            "RSI_IPHONE_BASE_URL": "https://127.0.0.1:11434",
+        }, clear=True):
+            with self.assertRaisesRegex(IPhoneModelError, "endpoint_not_allowed"):
+                create_iphone_model_client_from_env()
 
 
 if __name__ == "__main__":
