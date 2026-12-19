@@ -17,8 +17,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: orca-multi-lease-admission
+  group: recovery-ai-ledger-and-orca-admission
   cancel-in-progress: false
+  queue: max
 
 jobs:
   admit:
