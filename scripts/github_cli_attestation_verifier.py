@@ -119,11 +119,11 @@ class GitHubCLIAtestationVerifier:
             san = cert.get("subjectAlternativeName", {})
             invocation = cert.get("runInvocationURI", "")
             subjects = statement.get("subject", [])
-            subject_matches = any(
+            subject_matches = isinstance(subjects, list) and any(
                 isinstance(subject, dict)
                 and isinstance(subject.get("digest"), dict)
                 and subject["digest"].get("sha256") == digest
-                for subject in subjects if isinstance(subjects, list)
+                for subject in subjects
             )
             expected_invocation = (
                 f"https://github.com/{self.repository}/actions/runs/"
