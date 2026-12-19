@@ -52,7 +52,8 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip install --disable-pip-version-check pytest
-          cd source\n          python -m pytest -q tests/test_orca_worker_bridge.py tests/test_orca_isolated_worker_receipt.py
+          cd source
+          python -m pytest -q tests/test_orca_worker_bridge.py tests/test_orca_isolated_worker_receipt.py
 
       - name: Produce untrusted worker receipt
         if: success()
