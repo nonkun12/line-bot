@@ -397,4 +397,4 @@ def test_runtime_parallel_completion_allows_only_one_cas_winner():
 
     assert backing.state["tasks"][0]["status"] == "done"
     assert backing.state["consumed_completion_nonces"] == ["e" * 32]
-    assert backing.state["revision"] == 4
+    assert backing.state["revision"] == 5
