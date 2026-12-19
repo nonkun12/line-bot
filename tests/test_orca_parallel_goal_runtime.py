@@ -147,7 +147,7 @@ def test_isolated_worker_rejects_missing_or_invalid_recovery_ai_snapshot(tmp_pat
     make_repo(repo)
     scratch = tmp_path / "scratch"
     missing = tmp_path / "missing.json"
-    with pytest.raises((FileNotFoundError, IsolatedGoalRuntimeError)):
+    with pytest.raises(IsolatedGoalRuntimeError, match="canonical_recovery_ai_state_unreadable"):
         isolated_goal_runtime_worker_factory(
             repo_root=repo, scratch_root=scratch, recovery_ai_state_path=missing,
         )
