@@ -32,23 +32,28 @@ jobs:
 
       - name: Validate receipt against trusted workflow_run metadata
         env:
-          EXPECTED_REPOSITORY: ${{ github.repository }}
           EXPECTED_SHA: ${{ github.event.workflow_run.head_sha }}
           EXPECTED_REF: refs/heads/main
           EXPECTED_RUN_ID: ${{ github.event.workflow_run.id }}
           EXPECTED_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-          EXPECTED_WORKFLOW_PATH: .github/workflows/orca-isolated-worker.yml
         shell: bash
         run: |
           set -euo pipefail
           python - <<'PY'
-          import json, os
+          import json, os, re
           from pathlib import Path
+          def reject_duplicates(pairs):
+              result = {}
+              for key, item in pairs:
+                  if key in result:
+                      raise ValueError("duplicate_json_key")
+                  result[key] = item
+              return result
           p = Path("worker-artifact/receipt.json")
           raw = p.read_bytes()
           if len(raw) > 65536:
               raise SystemExit("receipt_too_large")
-          value = json.loads(raw.decode("utf-8"))
+          value = json.loads(raw.decode("utf-8"), object_pairs_hook=reject_duplicates, parse_constant=lambda _: (_ for _ in ()).throw(ValueError("non_finite_json_number")))
           expected = {
               "schema_version": 1,
               "kind": "TEST_ONLY_WORKER_PROOF",
@@ -63,8 +68,10 @@ jobs:
           }
           if not isinstance(value, dict) or set(value) != set(expected) | {"task_id"}:
               raise SystemExit("receipt_schema_mismatch")
-          if value.get("task_id") is None or not isinstance(value["task_id"], str):
+          if not isinstance(value.get("task_id"), str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", value["task_id"]):
               raise SystemExit("receipt_task_id_invalid")
+          if not re.fullmatch(r"[0-9a-f]{40}", value["source_sha"]):
+              raise SystemExit("receipt_source_sha_invalid")
           for key, expected_value in expected.items():
               if value.get(key) != expected_value:
                   raise SystemExit("receipt_identity_mismatch:" + key)
