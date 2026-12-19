@@ -386,7 +386,7 @@ def test_worktree_opencode_client_factory_rejects_symlink_root(tmp_path):
         "null",
         "true",
         "false",
-        ' ```json\\n{"a":1}\\n``` ',
+        ' ```json\n{"a":1}\n``` ',
         '{"a":1} trailing text',
         "NaN",
         "Infinity",
