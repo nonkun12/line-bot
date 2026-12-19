@@ -113,7 +113,16 @@ def _validated_failures(
             or type(decision.get("consecutive_failures")) is not int
             or decision["consecutive_failures"] < 1
         ):
-            raise ValueError("Recovery AI failure/HOLD evidence is missing")
+            raise ValueError("Recovery AI failure decision evidence is missing")
+        expected_control = {
+            "HOLD": ("HOLD", "HOLD_FOR_REVIEW"),
+            "RETRY": ("RECOVER", "SCHEDULE_BOUNDED_RETRY"),
+            "REPAIR_ONCE": ("DIAGNOSE", "PREPARE_BOUNDED_REPAIR_REVIEW"),
+        }[decision["action"]]
+        if (orchestration.get("phase"), orchestration.get("next_action")) != expected_control:
+            raise ValueError("Control Tower phase does not match Recovery AI action")
+        if decision["action"] == "RETRY" and orchestration.get("retry_executed") is not False:
+            raise ValueError("Control Tower retry evidence must remain non-executing")
 
         if recovery.get("schema_version") != 1 or not isinstance(recovery.get("tasks"), dict) or "checkpoint" not in recovery:
             raise ValueError("local Recovery AI state schema is invalid")
