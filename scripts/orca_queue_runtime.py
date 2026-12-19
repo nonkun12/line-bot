@@ -7,6 +7,7 @@ from typing import Any, Callable
 from scripts.orca_queue_engine import (
     QueueTransitionError,
     claim as transition_claim,
+    complete_review_pending as transition_complete_review_pending,
     complete as transition_complete,
     enqueue as transition_enqueue,
     expire_lease as transition_expire_lease,
@@ -23,11 +24,12 @@ class OrcaQueueRuntime:
     one for durable recovery, then one for the new claim.
     """
 
-    def __init__(self, *, store, approval_verifier: Callable[[dict, dict], bool]):
+    def __init__(self, *, store, approval_verifier: Callable[[dict, dict], bool],\n                 completion_attestation_verifier: Callable[[dict, dict], bool] | None = None):
         if not callable(approval_verifier):
             raise ValueError("approval_verifier_required")
         self.store = store
         self.approval_verifier = approval_verifier
+        self.completion_attestation_verifier = completion_attestation_verifier
 
     def admit(self, task: dict, approval: dict, *, now: datetime | None = None) -> str:
         ref, state = self.store.load()
@@ -80,6 +82,24 @@ class OrcaQueueRuntime:
         changed = transition_mark_review_pending(
             state, task_id=task_id, owner=owner, run_id=run_id,
             evidence=evidence, now=now,
+        )
+        return self.store.commit(expected_ref_sha=ref, new_state=changed)
+
+    def complete_review_pending(
+        self, *, task_id: str, attestation: dict, now: datetime | None = None,
+    ) -> str:
+        """Complete a review-pending task only with a trusted injected attestation verifier.
+
+        The queue state and its consumed completion nonce are persisted together
+        in one CAS commit. No separate replay-marker write is performed.
+        """
+        if not callable(self.completion_attestation_verifier):
+            raise QueueTransitionError("completion_attestation_verifier_required")
+        ref, state = self.store.load()
+        changed = transition_complete_review_pending(
+            state, task_id=task_id, attestation=attestation,
+            completion_attestation_verifier=self.completion_attestation_verifier,
+            now=now,
         )
         return self.store.commit(expected_ref_sha=ref, new_state=changed)
 
