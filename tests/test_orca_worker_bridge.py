@@ -176,6 +176,7 @@ def test_bridge_passes_exact_supervisor_attestation_to_runtime():
             "lease_id": lease["lease_id"],
             "owner": owner,
             "run_id": run_id,
+            "run_nonce": lease["run_nonce"],
         }
     )
     runtime.completion_attestation_verifier = (
@@ -190,6 +191,7 @@ def test_bridge_passes_exact_supervisor_attestation_to_runtime():
     def provide_attestation(task, lease, receipt):
         observed["task_id"] = task["task_id"]
         observed["lease_id"] = lease["lease_id"]
+        observed["run_nonce"] = lease["run_nonce"]
         observed["receipt_task_id"] = receipt["task_id"]
         return b"trusted-supervisor-envelope"
 
@@ -207,6 +209,7 @@ def test_bridge_passes_exact_supervisor_attestation_to_runtime():
     assert observed == {
         "task_id": "catalog-task-001",
         "lease_id": store.state["tasks"][0]["completion_evidence"]["lease_id"],
+        "run_nonce": store.state["tasks"][0]["completion_evidence"]["run_nonce"],
         "receipt_task_id": "catalog-task-001",
     }
     evidence = store.state["tasks"][0]["completion_evidence"]

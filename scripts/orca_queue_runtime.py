@@ -101,7 +101,12 @@ class OrcaQueueRuntime:
             "lease_id": lease.get("lease_id"),
             "owner": owner,
             "run_id": int(run_id) if isinstance(run_id, str) and run_id.isdigit() else run_id,
+            "run_nonce": lease.get("run_nonce"),
         }
+        if (not isinstance(expected["run_nonce"], str)
+                or len(expected["run_nonce"]) != 32
+                or any(ch not in "0123456789abcdef" for ch in expected["run_nonce"])):
+            raise RuntimeError("completion_attestation_run_nonce_missing_or_invalid")
         for key, value in expected.items():
             if expected_attestation_identity.get(key) != value:
                 raise RuntimeError("completion_attestation_identity_mismatch:" + key)

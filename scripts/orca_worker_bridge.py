@@ -188,10 +188,18 @@ class OrcaWorkerBridge:
             raise OrcaWorkerBridgeError("source_run_attempt_invalid") from None
         if source_attempt <= 0:
             raise OrcaWorkerBridgeError("source_run_attempt_invalid")
+        run_nonce = lease.get("run_nonce")
+        execution_attempt = lease.get("execution_attempt")
+        if not isinstance(run_nonce, str) or not re.fullmatch(r"[0-9a-f]{32}", run_nonce):
+            raise OrcaWorkerBridgeError("claimed_run_nonce_missing_or_invalid")
+        if type(execution_attempt) is not int or execution_attempt != task.get("attempts"):
+            raise OrcaWorkerBridgeError("claimed_execution_attempt_mismatch")
         task["orca_lease"] = {
             "lease_id": lease.get("lease_id"),
             "owner": owner,
             "run_id": run_id,
+            "run_nonce": run_nonce,
+            "execution_attempt": execution_attempt,
             "expires_at": lease.get("expires_at"),
             "source_run_attempt": source_attempt,
         }

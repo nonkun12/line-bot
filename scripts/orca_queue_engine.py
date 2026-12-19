@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import re
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
@@ -300,11 +301,16 @@ def claim(
             str(task["attempts"]), task["base_sha"],
         )).encode("utf-8")
     ).hexdigest()
+    # The trusted queue transition creates the nonce before dispatch and
+    # persists it in the same CAS revision as the lease. Workers never choose it.
+    run_nonce = secrets.token_hex(16)
     lease = {
         "lease_id": lease_id,
         "task_id": task["task_id"],
         "owner": owner,
         "run_id": run_id,
+        "run_nonce": run_nonce,
+        "execution_attempt": task["attempts"],
         "expires_at": expires_at,
     }
     result["active_lease"] = lease
@@ -332,7 +338,7 @@ def complete(state: dict, *, task_id: str, owner: str, run_id: str,
     digest = completion_evidence.get("envelope_sha256")
     expected_keys = {
         "schema_version", "status", "envelope_sha256", "task_id",
-        "base_sha", "lease_id", "owner", "run_id",
+        "base_sha", "lease_id", "owner", "run_id", "run_nonce",
     }
     base_sha = completion_evidence.get("base_sha")
     lease_id = completion_evidence.get("lease_id")
@@ -346,6 +352,8 @@ def complete(state: dict, *, task_id: str, owner: str, run_id: str,
         or completion_evidence.get("owner") != owner
         or completion_evidence.get("run_id") != (int(run_id) if isinstance(run_id, str) and run_id.isdigit() else run_id)
         or not isinstance(lease_id, str) or not re.fullmatch(r"[0-9a-f]{64}", lease_id)
+        or not isinstance(completion_evidence.get("run_nonce"), str)
+        or not re.fullmatch(r"[0-9a-f]{32}", completion_evidence["run_nonce"])
     ):
         raise QueueTransitionError("completion_attestation_evidence_invalid")
     result = copy.deepcopy(state)
@@ -353,6 +361,7 @@ def complete(state: dict, *, task_id: str, owner: str, run_id: str,
     if (
         completion_evidence.get("base_sha") != task.get("base_sha")
         or completion_evidence.get("lease_id") != result["active_lease"].get("lease_id")
+        or completion_evidence.get("run_nonce") != result["active_lease"].get("run_nonce")
     ):
         raise QueueTransitionError("completion_attestation_lease_binding_mismatch")
     task["completion_evidence"] = copy.deepcopy(completion_evidence)

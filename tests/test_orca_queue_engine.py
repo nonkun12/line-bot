@@ -74,6 +74,9 @@ class OrcaQueueEngineTests(unittest.TestCase):
         queued = admitted()
         claimed, task = claim(queued, owner="worker", run_id="run-1", approval_verifier=lambda *_: True, now=NOW)
         self.assertEqual(task["attempts"], 1)
+        self.assertRegex(claimed["active_lease"]["run_nonce"], r"^[0-9a-f]{32}$")
+        self.assertEqual(claimed["active_lease"]["execution_attempt"], 1)
+        self.assertEqual(task["attempts"], claimed["active_lease"]["execution_attempt"])
         with self.assertRaisesRegex(QueueTransitionError, "active_lease_exists"):
             claim(claimed, owner="other", run_id="run-2", now=NOW)
         lease_id = claimed["active_lease"]["lease_id"]
@@ -81,6 +84,7 @@ class OrcaQueueEngineTests(unittest.TestCase):
             "schema_version": 1, "status": "VERIFIED", "envelope_sha256": "a" * 64,
             "task_id": "task-1", "base_sha": claimed["tasks"][0]["base_sha"],
             "lease_id": lease_id, "owner": "other", "run_id": "run-1",
+            "run_nonce": claimed["active_lease"]["run_nonce"],
         }
         with self.assertRaisesRegex(QueueTransitionError, "lease_owner_mismatch"):
             complete(claimed, task_id="task-1", owner="other", run_id="run-1",
@@ -100,10 +104,12 @@ class OrcaQueueEngineTests(unittest.TestCase):
             "schema_version": 1, "status": "VERIFIED", "envelope_sha256": "d" * 64,
             "task_id": "task-1", "base_sha": BASE, "lease_id": lease_id,
             "owner": "worker", "run_id": "run-1",
+            "run_nonce": claimed["active_lease"]["run_nonce"],
         }
         invalid_variants = [
             {**valid, "base_sha": "g" + BASE[1:]},
             {**valid, "lease_id": "z" + lease_id[1:]},
+            {**valid, "run_nonce": "e" * 31 + "z"},
             {**valid, "envelope_sha256": "z" + ("d" * 63)},
             {**valid, "unexpected": "must-not-be-accepted"},
         ]
@@ -214,6 +220,7 @@ class OrcaQueueEngineTests(unittest.TestCase):
             "schema_version": 1, "status": "VERIFIED", "envelope_sha256": "a" * 64,
             "task_id": "task-1", "base_sha": claimed["tasks"][0]["base_sha"],
             "lease_id": review_lease_id, "owner": "worker", "run_id": "run-1",
+            "run_nonce": claimed["active_lease"]["run_nonce"],
         }
         with self.assertRaisesRegex(QueueTransitionError, "lease_owner_mismatch"):
             complete(pending, task_id="task-1", owner="worker", run_id="run-1",
