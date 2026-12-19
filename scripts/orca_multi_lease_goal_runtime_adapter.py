@@ -55,6 +55,7 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     from scripts.orca_approval_verifier import build_ed25519_verifier
     from scripts.orca_github_multi_lease_store import GitHubMultiLeaseStateStore
     from scripts.orca_multi_lease_runtime import run_parallel
+    from scripts.orca_multi_lease_admit import _verify_canonical_recovery_snapshot
     from scripts.orca_parallel_goal_runtime import isolated_goal_runtime_worker_factory
     from scripts.recovery_ai import RecoveryStore
 
@@ -104,12 +105,27 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     if not recovery_state_path.is_file():
         raise MultiLeaseAdapterError("canonical_recovery_ai_state_missing")
     recovery_store = RecoveryStore(recovery_state_path)
+    try:
+        expected_recovery_snapshot = json.loads(recovery_state_path.read_text(encoding="utf-8"))
+        if not isinstance(expected_recovery_snapshot, dict):
+            raise ValueError("Recovery AI snapshot root invalid")
+    except (OSError, UnicodeError, ValueError):
+        raise MultiLeaseAdapterError("canonical_recovery_ai_state_invalid") from None
 
     def recovery_hold_clear(task):
         logical_id = task.get("logical_task_id", task.get("task_id"))
         if not isinstance(logical_id, str) or not logical_id.strip():
             return False
-        return recovery_store.task_hold_status(logical_id).get("state") == "CLEAR"
+        try:
+            # Re-fetch the canonical branch at claim time; a run-start snapshot
+            # is not authoritative if a HOLD was written after checkout.
+            _verify_canonical_recovery_snapshot(store, expected_recovery_snapshot)
+            status = recovery_store.task_hold_status(
+                logical_id, require_task_record=True, max_age_seconds=1800,
+            )
+            return status.get("state") == "CLEAR"
+        except Exception:
+            return False
 
     # load() is intentionally not replaced with a seed/init fallback. A missing
     # state file, empty queue, or invalid schema blocks before any worker starts.
