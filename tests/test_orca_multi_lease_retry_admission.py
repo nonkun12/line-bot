@@ -122,7 +122,7 @@ def _signed_approvals(attempt_ids, *, now=NOW, ttl_seconds=600, approval_ids=Non
             "schema_version": 1,
             "approval_id": approval_ids[index] if approval_ids else "retry-approval-" + str(index),
             "task_id": attempt_id,
-            "base_sha": BASE,
+            "base_sha": base_sha,
             "allowed_paths": [f"tests/test_retry_{index}.py"],
             "instruction_sha256": hashlib.sha256(INSTRUCTION.encode()).hexdigest(),
             "issued_at": now.isoformat().replace("+00:00", "Z"),
@@ -141,7 +141,7 @@ def _signed_approvals(attempt_ids, *, now=NOW, ttl_seconds=600, approval_ids=Non
 def _tasks(base_sha=BASE):
     return [
         {"logical_task_id": logical_id, "attempt_id": attempt_id,
-         "failing_tests": ["tests/test_retry.py::test_x"]}
+         "base_sha": base_sha, "failing_tests": ["tests/test_retry.py::test_x"]}
         for logical_id, attempt_id in zip(LOGICAL_IDS, ATTEMPT_IDS)
     ]
 
