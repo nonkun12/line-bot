@@ -310,7 +310,7 @@ class OrcaQueueEngineTests(unittest.TestCase):
             "source_sha": "2" * 40, "produced_sha": "1" * 40,
             "run_nonce": "3" * 32, "lease_id": "0" * 64,
             "lease_owner": "other-owner", "lease_run_id": "other-run",
-            "source_run_id": 999, "source_run_attempt": 2,
+            "source_run_id": 999, "source_run_attempt": 3,
             "verification_run_id": 998, "verification_run_attempt": 2,
             "candidate_evidence_sha256": "4" * 64, "receipt_sha256": "5" * 64,
         }
