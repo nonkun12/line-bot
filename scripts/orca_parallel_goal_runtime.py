@@ -142,8 +142,8 @@ def isolated_goal_runtime_worker_factory(
     """Return a worker factory with an isolated copy of the canonical Recovery AI state."""
     root = Path(repo_root).resolve(strict=True)
     scratch = Path(scratch_root).resolve()
-    recovery_source = Path(recovery_ai_state_path).resolve(strict=True)
     try:
+        recovery_source = Path(recovery_ai_state_path).resolve(strict=True)
         recovery_snapshot = json.loads(recovery_source.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, ValueError):
         raise IsolatedGoalRuntimeError("canonical_recovery_ai_state_unreadable") from None
