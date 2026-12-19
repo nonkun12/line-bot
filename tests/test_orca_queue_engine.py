@@ -287,6 +287,34 @@ class OrcaQueueEngineTests(unittest.TestCase):
                                     completion_attestation_verifier=lambda *_: True,
                                     now=NOW + timedelta(minutes=1))
 
+
+    def test_review_pending_completion_explicitly_rejects_replayed_nonce(self):
+        from scripts.orca_queue_engine import complete_review_pending
+        pending = self._pending_for_completion()
+        proof = self._completion_attestation(pending)
+        done = complete_review_pending(
+            pending, task_id="task-1", attestation=proof,
+            completion_attestation_verifier=lambda *_: True,
+            now=NOW + timedelta(minutes=1),
+        )
+        self.assertEqual(done["consumed_completion_nonces"], ["d" * 32])
+        with self.assertRaisesRegex(QueueTransitionError, "task_not_review_pending"):
+            complete_review_pending(
+                done, task_id="task-1", attestation=proof,
+                completion_attestation_verifier=lambda *_: True,
+                now=NOW + timedelta(minutes=2),
+            )
+        # Also exercise the nonce guard for a still-pending snapshot carrying
+        # a previously persisted replay marker (defense in depth).
+        replay_snapshot = {**pending, "consumed_completion_nonces": ["d" * 32]}
+        with self.assertRaisesRegex(QueueTransitionError, "completion_nonce_replay_rejected"):
+            complete_review_pending(
+                replay_snapshot, task_id="task-1", attestation=proof,
+                completion_attestation_verifier=lambda *_: True,
+                now=NOW + timedelta(minutes=2),
+            )
+
+
     def test_review_pending_completion_blocks_holds_and_expired_lease(self):
         from scripts.orca_queue_engine import complete_review_pending
         pending = self._pending_for_completion()
