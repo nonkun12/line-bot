@@ -155,6 +155,16 @@ def complete_review_pending(
     if receipt is None or not isinstance(receipt.get("review_evidence"), dict):
         raise MultiLeaseError("review_evidence_not_persisted")
     evidence = receipt["review_evidence"]
+    if _canonical_digest(evidence) != receipt.get("evidence_sha256"):
+        raise MultiLeaseError("review_evidence_content_digest_mismatch")
+    if (
+        evidence.get("task_id") != task_id
+        or evidence.get("lease_id") != lease_id
+        or evidence.get("owner") != receipt.get("owner")
+        or evidence.get("run_id") != receipt.get("run_id")
+        or evidence.get("source_sha") != receipt.get("base_sha")
+    ):
+        raise MultiLeaseError("review_evidence_receipt_binding_mismatch")
     expected = {
         "repository": repository,
         "task_id": task_id,
