@@ -668,3 +668,18 @@ def test_retry_workflow_is_explicitly_gated_and_serialized_with_ledger_writer():
         ".github/workflows/distributed-loop-auto-recovery.yml",
     ):
         assert shared_group in Path(writer).read_text()
+
+
+
+def test_retry_rejects_tampered_source_failure_evidence_bundle(tmp_path):
+    recovery = _recovery_store(tmp_path)
+    data = recovery._read()
+    binding = data["tasks"][LOGICAL_IDS[0]]["source_failure_evidence"]
+    binding["evidence_bundle"]["control_tower"]["orchestration"]["phase"] = "HOLD"
+    recovery._write(data)
+    store = MemoryStore(_state_with_failed_three())
+    approvals, keys = _signed_approvals(ATTEMPT_IDS)
+    with pytest.raises(AdmissionError, match="retry_source_evidence_digest_mismatch"):
+        _admit(store, recovery, approvals, keys)
+    assert store.commits == 0
+    assert len(store.state["tasks"]) == 3
