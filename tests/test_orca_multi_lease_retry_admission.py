@@ -115,7 +115,16 @@ def _source_evidence(logical_id, record):
         "control_tower": {
             "recorded": True,
             "orchestration": {
-                "phase": "HOLD", "next_action": "HOLD_FOR_REVIEW",
+                "phase": {
+                    "HOLD": "HOLD", "RETRY": "RECOVER",
+                    "REPAIR_ONCE": "DIAGNOSE", "STOP_FAIL_CLOSED": "HOLD",
+                }[action],
+                "next_action": {
+                    "HOLD": "HOLD_FOR_REVIEW",
+                    "RETRY": "SCHEDULE_BOUNDED_RETRY",
+                    "REPAIR_ONCE": "PREPARE_BOUNDED_REPAIR_REVIEW",
+                    "STOP_FAIL_CLOSED": "HOLD_FOR_REVIEW",
+                }[action],
                 "allow_continue": False, "task_id": logical_id,
                 "repair_executed": False,
             },
@@ -310,7 +319,7 @@ def test_end_to_end_adapter_persistence_and_three_task_readmission(tmp_path):
             "control_tower": {
                 "recorded": True,
                 "orchestration": {
-                    "phase": "HOLD", "next_action": "HOLD_FOR_REVIEW",
+                    "phase": "RECOVER", "next_action": "SCHEDULE_BOUNDED_RETRY",
                     "allow_continue": False, "task_id": logical_id,
                     "repair_executed": False,
                 },
