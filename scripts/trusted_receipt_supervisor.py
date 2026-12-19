@@ -129,9 +129,21 @@ def create_supervisor_envelope(
         if any(value.get(key) != expected for key, expected in identity.items()):
             raise TrustedAttestationError("supervisor_" + label + "_identity_mismatch")
 
-    if observed_result.get("task_id") != task_id or observed_result.get("run_nonce") != run_nonce:
+    observed_lease = observed_result.get("orca_lease")
+    if (
+        observed_result.get("task_id") != task_id
+        or observed_result.get("run_nonce") != run_nonce
+        or observed_result.get("base_sha") != source_sha
+        or not isinstance(observed_lease, dict)
+        or observed_lease.get("lease_id") != lease_id
+        or observed_lease.get("owner") != owner
+    ):
         raise TrustedAttestationError("supervisor_worker_result_identity_mismatch")
-    if observed_receipt.get("task_id") != task_id or observed_receipt.get("result") != observed_result:
+    if (
+        observed_receipt.get("task_id") != task_id
+        or observed_receipt.get("base_sha") != source_sha
+        or observed_receipt.get("result") != observed_result
+    ):
         raise TrustedAttestationError("supervisor_worker_receipt_identity_mismatch")
 
     # Hashing opaque JSON is not validation. Every authority-bearing input must
