@@ -209,7 +209,10 @@ class IPhoneEndpointTests(unittest.TestCase):
         ssl_context.return_value.verify_mode = ssl.CERT_REQUIRED
         client = IPhoneOnDeviceClient("key")
         handlers = client.opener.handlers
-        # urllib omits ProxyHandler({}) from opener.handlers because it has no\n        # proxy_open method; assert no effective proxy handler is installed.\n        self.assertFalse(any(callable(getattr(h, "proxy_open", None)) for h in handlers))\n        self.assertTrue(any(isinstance(h, request.HTTPRedirectHandler) for h in handlers))
+        # urllib omits ProxyHandler({}) from opener.handlers because it has no
+        # proxy_open method; assert no effective proxy handler is installed.
+        self.assertFalse(any(callable(getattr(h, "proxy_open", None)) for h in handlers))
+        self.assertTrue(any(isinstance(h, request.HTTPRedirectHandler) for h in handlers))
         self.assertTrue(any(isinstance(h, __import__("core.iphone_model_client", fromlist=["_PinnedHTTPSHandler"])._PinnedHTTPSHandler) for h in handlers))
 
     def test_environment_endpoint_rejects_non_link_local_hosts(self):
