@@ -103,6 +103,8 @@ class OrcaCompletionAttestationVerifier:
             for key in ("lease_id", "owner", "run_id", "run_nonce", "expires_at")
         ):
             raise TrustedAttestationError("completion_task_lease_binding_mismatch")
+        if not isinstance(nonce, str) or not re.fullmatch(r"[0-9a-f]{32}", nonce):
+            raise TrustedAttestationError("completion_run_nonce_missing_or_invalid")
         task_dir = (self.root / task_id).resolve(strict=True)
         if task_dir.parent != self.root or not task_dir.is_dir():
             raise TrustedAttestationError("completion_evidence_directory_missing")
