@@ -59,6 +59,51 @@ def workers():
     return [{"owner": f"worker-{i}", "run_id": f"run-{i}"} for i in range(3)]
 
 
+
+def test_missing_completion_attestation_verifier_fails_before_claim_or_worker_start():
+    store = MemoryStore()
+    started = []
+    with pytest.raises(MultiLeaseRuntimeError, match="completion_attestation_verifier_required"):
+        run_parallel(
+            store=store, workers=workers(),
+            catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+            expected_base_sha=BASE, approval_verifier=lambda *_: True,
+            worker_factory=lambda *args: started.append(args),
+        )
+    assert started == []
+    assert store.state["revision"] == 0
+    assert all(task["status"] == "queued" for task in store.state["tasks"])
+
+
+@pytest.mark.parametrize("verifier_mode", ["reject", "raise"])
+def test_unverified_completion_is_quarantined_without_terminal_queue_transition(verifier_mode):
+    store = MemoryStore()
+    barrier = Barrier(3)
+
+    def verifier(task, lease, receipt):
+        assert task["task_id"] == lease["task_id"]
+        assert task["orca_lease"]["lease_id"] == lease["lease_id"]
+        assert task["orca_lease"]["owner"] == lease["owner"]
+        assert task["orca_lease"]["run_id"] == lease["run_id"]
+        if verifier_mode == "raise":
+            raise RuntimeError("attestor_unavailable")
+        return False
+
+    result = run_parallel(
+        store=store, workers=workers(),
+        catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+        expected_base_sha=BASE, approval_verifier=lambda *_: True,
+        worker_factory=lambda task, lease, instruction, paths: Worker(task, barrier),
+        now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        completion_attestation_verifier=verifier,
+        receipt_validator=lambda task, receipt: {"status": "PASS", "produced_sha": BASE},
+    )
+    assert {row["status"] for row in result["workers"].values()} == {"QUARANTINED"}
+    assert all(task["status"] == "leased" for task in store.state["tasks"])
+    assert store.state["results"] == []
+    assert len(store.state["leases"]) == 3
+
+
 def test_three_workers_claim_and_execute_concurrently_with_independent_results():
     store = MemoryStore()
     barrier = Barrier(3)
@@ -70,7 +115,7 @@ def test_three_workers_claim_and_execute_concurrently_with_independent_results()
         store=store, workers=workers(),
         catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
         expected_base_sha=BASE, approval_verifier=lambda approval, task: True,
-        worker_factory=factory, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        worker_factory=factory, completion_attestation_verifier=lambda *_: True, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
         receipt_validator=lambda task, receipt: {
             "status": "PASS", "produced_sha": BASE,
         },
@@ -93,7 +138,7 @@ def test_one_worker_failure_isolated_and_not_retried():
         store=store, workers=workers(),
         catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
         expected_base_sha=BASE, approval_verifier=lambda approval, task: True,
-        worker_factory=factory, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        worker_factory=factory, completion_attestation_verifier=lambda *_: True, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
         receipt_validator=lambda task, receipt: {"status": "PASS", "produced_sha": BASE},
     )
     statuses = {key: value["status"] for key, value in result["workers"].items()}
@@ -109,7 +154,7 @@ def test_invalid_worker_count_rejected_before_claim():
         run_parallel(
             store=store, workers=workers()[:2], catalog={"tasks": []},
             expected_base_sha=BASE, approval_verifier=lambda *_: True,
-            worker_factory=lambda *_: None, max_workers=3,
+            worker_factory=lambda *_: None, completion_attestation_verifier=lambda *_: True, max_workers=3,
         )
     assert store.state["revision"] == 0
 
@@ -150,7 +195,7 @@ def test_provisional_rea_receipts_keep_lease_active_and_preserve_patch():
         store=store, workers=workers(),
         catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
         expected_base_sha=BASE, approval_verifier=lambda approval, task: True,
-        worker_factory=lambda *args: ProvisionalWorker(), now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        worker_factory=lambda *args: ProvisionalWorker(), completion_attestation_verifier=lambda *_: pytest.fail("provisional receipt must remain pending REA"), now=datetime(2026, 12, 16, tzinfo=timezone.utc),
         receipt_validator=lambda *_: pytest.fail("provisional receipt must bypass final receipt validator"),
     )
     assert {row["status"] for row in result["workers"].values()} == {"PROVISIONAL_PENDING_REA"}
@@ -223,7 +268,7 @@ def test_three_worker_claims_use_real_ed25519_signatures_before_any_worker_start
                 store=store, workers=workers(),
                 catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
                 expected_base_sha=BASE, approval_verifier=verifier,
-                worker_factory=factory, now=now,
+                worker_factory=factory, completion_attestation_verifier=lambda *_: True, now=now,
             )
         assert started == []
         assert store.state["revision"] == 0
@@ -233,7 +278,7 @@ def test_three_worker_claims_use_real_ed25519_signatures_before_any_worker_start
             store=store, workers=workers(),
             catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
             expected_base_sha=BASE, approval_verifier=verifier,
-            worker_factory=factory, now=now,
+            worker_factory=factory, completion_attestation_verifier=lambda *_: True, now=now,
             receipt_validator=lambda task, receipt: {
                 "status": "PASS", "produced_sha": BASE,
             },
