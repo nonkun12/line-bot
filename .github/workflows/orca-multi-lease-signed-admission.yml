@@ -140,6 +140,40 @@ jobs:
                   if source.get("active_lease_id") is not None:
                       raise SystemExit("retry_source_lease_active:" + logical_id)
                   recovery_record = recovery["tasks"].get(logical_id)
+                  evidence_binding = (
+                      recovery_record.get("source_failure_evidence")
+                      if isinstance(recovery_record, dict) else None
+                  )
+                  evidence_bundle = (
+                      evidence_binding.get("evidence_bundle")
+                      if isinstance(evidence_binding, dict) else None
+                  )
+                  evidence_digest = (
+                      evidence_binding.get("evidence_bundle_sha256")
+                      if isinstance(evidence_binding, dict) else None
+                  )
+                  if (not isinstance(evidence_bundle, dict)
+                          or not isinstance(evidence_digest, str)
+                          or len(evidence_digest) != 64
+                          or any(char not in "0123456789abcdef" for char in evidence_digest)
+                          or hashlib.sha256(json.dumps(
+                              evidence_bundle, ensure_ascii=False, sort_keys=True,
+                              separators=(",", ":"),
+                          ).encode("utf-8")).hexdigest() != evidence_digest
+                          or evidence_bundle.get("task_id") != logical_id):
+                      raise SystemExit("retry_source_evidence_digest_invalid:" + logical_id)
+                  source_receipts = [
+                      receipt for receipt in durable.get("results", [])
+                      if isinstance(receipt, dict)
+                      and receipt.get("task_id") == source["task_id"]
+                      and receipt.get("status") == "failed"
+                  ]
+                  if (len(source_receipts) != 1
+                          or evidence_binding.get("lease_id") != source_receipts[0].get("lease_id")
+                          or evidence_binding.get("run_id") != source_receipts[0].get("run_id")
+                          or evidence_binding.get("queue_evidence_sha256") != source_receipts[0].get("evidence_sha256")
+                          or evidence_bundle.get("base_sha") != source.get("base_sha")):
+                      raise SystemExit("retry_source_receipt_binding_mismatch:" + logical_id)
                   failing_tests = (
                       recovery_record.get("last_failing_tests")
                       if isinstance(recovery_record, dict) else None
@@ -170,6 +204,7 @@ jobs:
                       "source_task_id": source["task_id"],
                       "attempt_id": attempt_id,
                       "retry_authorization_id": retry_decision.authorization_id,
+                      "source_evidence_sha256": evidence_digest,
                       "base_sha": base_sha,
                       "failing_tests": failing_tests,
                       "allowed_paths": paths,
@@ -180,6 +215,7 @@ jobs:
                       "logical_task_id": logical_id,
                       "source_task_id": source["task_id"],
                       "retry_authorization_id": retry_decision.authorization_id,
+                      "source_evidence_sha256": evidence_digest,
                       "base_sha": base_sha,
                       "allowed_paths": paths,
                       "instruction_sha256": digest,
