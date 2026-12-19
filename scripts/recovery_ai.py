@@ -321,10 +321,11 @@ class RecoveryStore:
                 raise RecoveryStateError("source failure REA/Control Tower evidence missing")
             required_source_fields = {
                 "task_id", "base_sha", "lease_id", "run_id",
-                "queue_evidence_sha256", "evidence_bundle_sha256",
+                "queue_evidence_sha256", "evidence_bundle_sha256", "evidence_bundle",
             }
             if set(source_evidence) != required_source_fields:
                 raise RecoveryStateError("source failure evidence schema invalid")
+            bundle = source_evidence.get("evidence_bundle")
             if (
                 source_evidence.get("task_id") != task_id
                 or not isinstance(source_evidence.get("base_sha"), str)
@@ -338,8 +339,22 @@ class RecoveryStore:
                     or not re.fullmatch(r"[0-9a-f]{64}", source_evidence[key])
                     for key in ("queue_evidence_sha256", "evidence_bundle_sha256")
                 )
+                or not isinstance(bundle, dict)
+                or bundle.get("task_id") != task_id
+                or bundle.get("base_sha") != source_evidence.get("base_sha")
+                or not isinstance(bundle.get("run_nonce"), str)
+                or not re.fullmatch(r"[0-9a-f]{32}", bundle["run_nonce"])
+                or not isinstance(bundle.get("execution_approval"), dict)
+                or not isinstance(bundle.get("rea"), dict)
+                or not isinstance(bundle.get("control_tower"), dict)
+                or not isinstance(bundle.get("recovery_ai"), dict)
             ):
                 raise RecoveryStateError("source failure evidence invalid")
+            bundle_digest = hashlib.sha256(json.dumps(
+                bundle, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+            ).encode("utf-8")).hexdigest()
+            if bundle_digest != source_evidence.get("evidence_bundle_sha256"):
+                raise RecoveryStateError("source failure evidence digest mismatch")
         if "held" not in record or type(record.get("held")) is not bool:
             raise RecoveryStateError("recovery hold state ambiguous")
         for counter in ("consecutive_failures", "same_fingerprint_attempts"):
