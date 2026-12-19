@@ -22,7 +22,7 @@ from scripts.orca_worker_bridge import resolve_claimed_instruction
 from scripts.recovery_ai import RecoveryStateError, RecoveryStore
 
 BASE = "a" * 40
-NOW = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+NOW = datetime.now(timezone.utc)
 LOGICAL_IDS = ["trial-one", "trial-two", "trial-three"]
 INSTRUCTION = "Add one scoped regression test"
 ATTEMPT_IDS = [f"{name}.retry-1" for name in LOGICAL_IDS]
@@ -111,6 +111,7 @@ def _retry_authorization_id(logical_id):
         store = RecoveryStore(__import__("pathlib").Path(directory) / "recovery.json")
         store.record_failure(logical_id, "test_regression", ["tests/test_retry.py::test_x"])
         data = store._read()
+        data["tasks"][logical_id]["updated_at"] = (NOW - timedelta(seconds=1)).isoformat()
         data["tasks"][logical_id]["source_failure_evidence"] = _source_evidence(logical_id)
         store._write(data)
         return store.issue_retry_authorization(
