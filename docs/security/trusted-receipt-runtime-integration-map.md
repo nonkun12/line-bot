@@ -76,3 +76,86 @@ The same verifier and expected-identity builder must be used at all of these bou
 ## Non-authorizations
 
 This document grants no execution approval, queue-claim permission, retry permission, HOLD-clear authority, patch authority, merge authority, or deploy authority. Keep `AUTO_APPLY_PATCH=false`, `AUTO_DEPLOY=false`, free-only billing gates, and all execution gates closed until separately authorized.
+
+
+## Workflow-level extraction findings (verified against main)
+
+The current workflow is not safely separable by moving only the
+`Run one bounded autonomous task` step:
+
+- The `minimal-loop` job has one job-wide permission set:
+  `actions: write`, `contents: write`, `pull-requests: write`,
+  and `issues: write`.
+- The task step receives `GITHUB_TOKEN` and
+  `ORCA_APPROVAL_PUBLIC_KEYS_JSON`; it also performs the Orca claim and
+  Goal Runtime invocation in the same shell process.
+- The step relies on job-local files created by earlier steps:
+  `/tmp/autonomous-loop-state.json`, the billing/budget attestation,
+  emergency-stop and Global-HOLD observations, and the task catalog.
+- Later steps in that same job consume mutable local files including
+  `/tmp/minimal-autonomous-loop.jsonl`, the provisional marker, the
+  REA evidence, and Recovery AI state. They publish a candidate branch,
+  dispatch REA verification, reconcile evidence, and persist completion
+  and Recovery AI state.
+- The three-worker path is a separate branch inside the same privileged
+  task step; it is not a separately permissioned worker job.
+
+### Required job graph (do not implement as a permissions-only edit)
+
+1. `prepare_and_claim` — protected workflow code; validates emergency STOP,
+   Global HOLD, billing, signed approval, task/catalog identity and base SHA;
+   performs the single durable claim; exports a minimal, signed, task-bound
+   launch manifest. This job retains queue-write authority and never executes
+   model-generated or task-provided code.
+2. `untrusted_worker` — a separate ephemeral hosted job with read-only
+   repository permissions only. It receives only the manifest and bounded
+   task inputs; no GitHub queue token, approval public-key secret, signing
+   capability, OIDC permission, attestation permission, or publication token.
+   It emits bounded raw result/receipt/REA/Recovery AI evidence as an artifact.
+3. `trusted_attestor` — runs only from the protected default-branch workflow
+   definition. It independently queries the source run and exact attempt,
+   checks worker job conclusion and exact artifact identity, downloads the
+   artifact as data only, and rejects missing/ambiguous/oversized files.
+   It re-derives the lease, owner, approval and task binding from trusted
+   state; it must not trust worker-supplied identity fields. Only this job
+   receives `id-token: write` and `attestations: write`. It creates and
+   verifies the canonical envelope.
+4. `finalize` — separate privileged job that consumes only the attestor's
+   verified output. It rechecks STOP/HOLD and current queue revision, verifies
+   the attestation again, commits the exact completion-evidence binding with
+   CAS, reloads the state, and compares the persisted evidence byte-for-byte.
+   Recovery AI PASS/readmission must use the same verified binding.
+5. `report` — read-only reporting job. LINE/Render notifications must not
+   inherit queue, repository, PR, or attestation write permissions.
+
+### Data contracts and failure behavior
+
+- The launch manifest must bind repository, source workflow path/ref/SHA,
+  source run ID/attempt, task ID, logical task ID, lease ID, owner, nonce,
+  approval ID/digest, instruction digest, allowed-path digest, and expiry.
+- The worker artifact is untrusted data. It cannot set its own trusted run,
+  lease, approval, supervisor outcome, or attestor identity.
+- Artifact transfer must preserve exact bytes; do not parse and re-serialize
+  before hashing. Reject duplicate JSON keys when parsing.
+- A failed, cancelled, timed-out, skipped, retried, or ambiguous worker run
+  cannot produce a success attestation. A rerun must use a fresh attempt-bound
+  manifest and nonce; old artifacts are not reusable.
+- If attestation, finalization, CAS, or readback fails, the task must not enter
+  `done`, Recovery AI must not record PASS, and no retry/readmission is
+  authorized. Preserve a fail-closed held/failed state with explicit evidence.
+- No job may use `needs.*.outputs` as a substitute for cryptographic
+  verification. Job outputs are routing hints only; the finalizer must verify
+  the attestation and all expected identities itself.
+
+### Explicit implementation blocker
+
+The current `GoalRuntimeWorker.run_claimed_task` API combines worker execution
+with receipt construction from a local result file. Before adding the jobs,
+refactor this into separate interfaces: a trusted launch-manifest/claim
+producer, an untrusted worker entrypoint that has no queue runtime dependency,
+and a trusted finalizer that consumes raw artifact bytes. Do not expose
+`GitHubQueueStateStore` or `OrcaQueueRuntime` to the worker job.
+
+This is a verified design contract, not an implemented workflow. Keep all
+execution, retry, HOLD-clear, patch, merge, deploy, and three-worker gates
+closed until the complete job graph and negative tests exist.
