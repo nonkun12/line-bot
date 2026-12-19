@@ -152,6 +152,15 @@ def _source_evidence(logical_id, record):
     }
 
 
+def _source_evidence_digest(logical_id):
+    import tempfile
+    with tempfile.TemporaryDirectory() as directory:
+        store = RecoveryStore(Path(directory) / "recovery.json")
+        store.record_failure(logical_id, "test_regression", ["tests/test_retry.py::test_x"])
+        record = store._read()["tasks"][logical_id]
+        return _source_evidence(logical_id, record)["evidence_bundle_sha256"]
+
+
 def _retry_authorization_id(logical_id):
     import tempfile
     with tempfile.TemporaryDirectory() as directory:
@@ -196,6 +205,7 @@ def _catalog():
 def _signed_approvals(
     attempt_ids, *, now=NOW, ttl_seconds=600, approval_ids=None,
     base_sha=BASE, retry_authorization_ids=None,
+    source_evidence_sha256s=None,
 ):
     approvals, keys = [], {}
     for index, attempt_id in enumerate(attempt_ids):
@@ -214,6 +224,10 @@ def _signed_approvals(
                 retry_authorization_ids[index] if retry_authorization_ids
                 else _retry_authorization_id(attempt_id.split(".retry-")[0])
             ),
+            "source_evidence_sha256": (
+                source_evidence_sha256s[index] if source_evidence_sha256s
+                else _source_evidence_digest(attempt_id.split(".retry-")[0])
+            ),
             "base_sha": base_sha,
             "allowed_paths": [f"tests/test_retry_{index}.py"],
             "instruction_sha256": hashlib.sha256(INSTRUCTION.encode()).hexdigest(),
@@ -230,12 +244,17 @@ def _signed_approvals(
     return approvals, keys
 
 
-def _tasks(base_sha=BASE, retry_authorization_ids=None, failing_tests=None):
+def _tasks(base_sha=BASE, retry_authorization_ids=None, failing_tests=None,
+           source_evidence_sha256s=None):
     return [
         {"logical_task_id": logical_id, "source_task_id": logical_id, "attempt_id": attempt_id,
          "retry_authorization_id": (
              retry_authorization_ids[index] if retry_authorization_ids
              else _retry_authorization_id(logical_id)
+         ),
+         "source_evidence_sha256": (
+             source_evidence_sha256s[index] if source_evidence_sha256s
+             else _source_evidence_digest(logical_id)
          ),
          "base_sha": base_sha,
          "failing_tests": (
@@ -357,13 +376,21 @@ def test_end_to_end_adapter_persistence_and_three_task_readmission(tmp_path):
     ]
     assert all(item.authorized is True for item in authorizations)
     authorization_ids = [item.authorization_id for item in authorizations]
+    evidence_digests = [
+        recovery.task_status(logical_id)["source_failure_evidence"]["evidence_bundle_sha256"]
+        for logical_id in LOGICAL_IDS
+    ]
     approvals, keys = _signed_approvals(
         ATTEMPT_IDS, now=now, retry_authorization_ids=authorization_ids,
+        source_evidence_sha256s=evidence_digests,
     )
     store = MemoryStore(queue_state)
     _admit(
         store, recovery, approvals, keys, now=now,
-        tasks=_tasks(retry_authorization_ids=authorization_ids, failing_tests=[]),
+        tasks=_tasks(
+            retry_authorization_ids=authorization_ids, failing_tests=[],
+            source_evidence_sha256s=evidence_digests,
+        ),
     )
     assert store.commits == 1
     assert len(store.state["tasks"]) == 6
