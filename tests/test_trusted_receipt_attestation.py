@@ -30,11 +30,14 @@ def verifier_for(raw):
         "cryptographically_verified": True,
     }
 
-def verify(raw, expected=None, signer=None, replay=None):
+_DEFAULT = object()
+
+def verify(raw, expected=None, signer=_DEFAULT, replay=_DEFAULT):
     return verify_trusted_receipt_attestation(
-        raw, expected=expected or envelope(),
-        signature_verifier=signer or verifier_for(raw),
-        replay_guard=replay or (lambda *_: True), now=NOW,
+        raw, expected=expected if expected is not None else envelope(),
+        signature_verifier=verifier_for(raw) if signer is _DEFAULT else signer,
+        replay_guard=(lambda *_: True) if replay is _DEFAULT else replay,
+        now=NOW,
     )
 
 def test_accepts_exact_signed_identity_with_atomic_replay_guard():
