@@ -158,13 +158,17 @@ def validate_worker_receipt(
             raise OrcaWorkerBridgeError("worker_failure_recovery_decision_invalid")
         if decision.get("action") == "RETRY" and orchestration.get("retry_executed") is not False:
             raise OrcaWorkerBridgeError("worker_failure_control_tower_evidence_invalid")
-    try:
-        from scripts.rea_control_tower_adapter import publish_row_has_valid_gates
-        gates_valid = publish_row_has_valid_gates(result, expected_sha=base_sha)
-    except Exception:
-        gates_valid = False
-    if gates_valid is not True:
-        raise OrcaWorkerBridgeError("worker_publish_gates_invalid")
+    # Publication gates are terminal-success checks. Failure receipts have
+    # already passed the task-bound read-only REA and Recovery AI/Control Tower
+    # checks above; applying the PASS-only predicate would reject every FAIL.
+    if status in {"PASS", "NO_CHANGE"}:
+        try:
+            from scripts.rea_control_tower_adapter import publish_row_has_valid_gates
+            gates_valid = publish_row_has_valid_gates(result, expected_sha=base_sha)
+        except Exception:
+            gates_valid = False
+        if gates_valid is not True:
+            raise OrcaWorkerBridgeError("worker_publish_gates_invalid")
     return result
 
 
