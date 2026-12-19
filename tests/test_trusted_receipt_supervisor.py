@@ -6,8 +6,15 @@ from scripts.trusted_receipt_supervisor import create_supervisor_envelope, new_s
 
 NOW = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
 NONCE = "b" * 32
-RESULT = json.dumps({"task_id": "task-1", "run_nonce": NONCE, "status": "PASS"}, separators=(",", ":")).encode()
-RECEIPT = json.dumps({"task_id": "task-1", "result": json.loads(RESULT)}, separators=(",", ":")).encode()
+RESULT = json.dumps({
+    "task_id": "task-1", "base_sha": "a" * 40, "run_nonce": NONCE,
+    "status": "PASS", "orca_lease": {
+        "lease_id": "lease-1", "owner": "supervisor", "run_id": "123456:1",
+    },
+}, separators=(",", ":")).encode()
+RECEIPT = json.dumps({
+    "task_id": "task-1", "base_sha": "a" * 40, "result": json.loads(RESULT),
+}, separators=(",", ":")).encode()
 
 def _json_bytes(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
@@ -150,4 +157,29 @@ def test_supervisor_rejects_opaque_placeholder_json(field):
     values = kwargs()
     values[field] = b'{"ok":true}'
     with pytest.raises(TrustedAttestationError):
+        create_supervisor_envelope(**values)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("lease_id", "other-lease"),
+    ("owner", "other-owner"),
+])
+def test_supervisor_rejects_worker_result_from_another_lease(field, value):
+    values = kwargs()
+    result = json.loads(values["worker_result_bytes"])
+    result["orca_lease"][field] = value
+    values["worker_result_bytes"] = _json_bytes(result)
+    values["worker_receipt_bytes"] = _json_bytes({
+        "task_id": "task-1", "base_sha": "a" * 40, "result": result,
+    })
+    with pytest.raises(TrustedAttestationError, match="supervisor_worker_result_identity_mismatch"):
+        create_supervisor_envelope(**values)
+
+
+def test_supervisor_rejects_worker_receipt_from_another_source_sha():
+    values = kwargs()
+    receipt = json.loads(values["worker_receipt_bytes"])
+    receipt["base_sha"] = "c" * 40
+    values["worker_receipt_bytes"] = _json_bytes(receipt)
+    with pytest.raises(TrustedAttestationError, match="supervisor_worker_receipt_identity_mismatch"):
         create_supervisor_envelope(**values)
