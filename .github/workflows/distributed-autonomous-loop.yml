@@ -2190,13 +2190,16 @@ jobs:
           fi
           state_branch="autonomous-loop-state"
           auth_url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          git fetch --quiet origin orca-state
+          git show "origin/orca-state:state/multi-lease-queue.json" > /tmp/orca-multi-lease-queue.json
           git fetch --quiet origin "$state_branch"
           rm -rf /tmp/recovery-ai-failure-state-worktree
           git worktree add --detach /tmp/recovery-ai-failure-state-worktree "origin/$state_branch"
           python -m scripts.persist_recovery_failure_hold \
             --durable-state /tmp/recovery-ai-failure-state-worktree/.autonomous-loop-state.json \
             --local-recovery-state /tmp/recovery-ai-state.json \
-            --results /tmp/minimal-autonomous-loop.jsonl
+            --results /tmp/minimal-autonomous-loop.jsonl \
+            --orca-queue-state /tmp/orca-multi-lease-queue.json
           git -C /tmp/recovery-ai-failure-state-worktree config user.name "github-actions[bot]"
           git -C /tmp/recovery-ai-failure-state-worktree config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C /tmp/recovery-ai-failure-state-worktree add .autonomous-loop-state.json
@@ -2210,6 +2213,7 @@ jobs:
             --durable-state /tmp/recovery-ai-failure-readback.json \
             --local-recovery-state /tmp/recovery-ai-state.json \
             --results /tmp/minimal-autonomous-loop.jsonl \
+            --orca-queue-state /tmp/orca-multi-lease-queue.json \
             --verify-only
           # Candidate discovery reads this canonical path only after the failure
           # record has passed its independent durable-state read-back.
