@@ -71,6 +71,7 @@ def test_three_workers_claim_and_execute_concurrently_with_independent_results()
         catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
         expected_base_sha=BASE, approval_verifier=lambda approval, task: True,
         worker_factory=factory, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        completion_attestation_verifier=lambda task, lease, receipt: True,
         receipt_validator=lambda task, receipt: {
             "status": "PASS", "produced_sha": BASE,
         },
@@ -110,6 +111,7 @@ def test_invalid_worker_count_rejected_before_claim():
             store=store, workers=workers()[:2], catalog={"tasks": []},
             expected_base_sha=BASE, approval_verifier=lambda *_: True,
             worker_factory=lambda *_: None, max_workers=3,
+            completion_attestation_verifier=lambda *_: True,
         )
     assert store.state["revision"] == 0
 
@@ -151,6 +153,7 @@ def test_provisional_rea_receipts_keep_lease_active_and_preserve_patch():
         catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
         expected_base_sha=BASE, approval_verifier=lambda approval, task: True,
         worker_factory=lambda *args: ProvisionalWorker(), now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        completion_attestation_verifier=lambda *_: pytest.fail("provisional receipt must remain pending REA"),
         receipt_validator=lambda *_: pytest.fail("provisional receipt must bypass final receipt validator"),
     )
     assert {row["status"] for row in result["workers"].values()} == {"PROVISIONAL_PENDING_REA"}
@@ -224,6 +227,7 @@ def test_three_worker_claims_use_real_ed25519_signatures_before_any_worker_start
                 catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
                 expected_base_sha=BASE, approval_verifier=verifier,
                 worker_factory=factory, now=now,
+                completion_attestation_verifier=lambda *_: True,
             )
         assert started == []
         assert store.state["revision"] == 0
