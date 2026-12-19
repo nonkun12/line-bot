@@ -683,7 +683,9 @@ jobs:
           from pathlib import Path
           code = int(sys.argv[1])
           stderr = Path("/tmp/work-finder-stderr.txt").read_bytes() if Path("/tmp/work-finder-stderr.txt").is_file() else b""
-          match = re.search(rb"WORK_FINDER_BLOCKED:\s*([A-Za-z_][A-Za-z0-9_]*):\s*([^\r\n]*)", stderr)
+          stdout = Path("/tmp/catalog-exhaustion-summary.json").read_bytes() if Path("/tmp/catalog-exhaustion-summary.json").is_file() else b""
+          diagnostic_output = stderr + b"\\n" + stdout
+          match = re.search(rb"WORK_FINDER_BLOCKED:\\s*([A-Za-z_][A-Za-z0-9_]*):\\s*([^\\r\\n]*)", diagnostic_output)
           error_type = match.group(1).decode("ascii") if match else "unknown"
           # Work Finder emits fixed exception messages and repository-relative
           # filenames only. Keep a short sanitized reason for the next repair
@@ -700,7 +702,7 @@ jobs:
               "failure_class": "deterministic_input_or_analysis_error" if code == 2 else "unknown",
               "error_type": error_type,
               "error_message": error_message,
-              "stderr_sha256": hashlib.sha256(stderr).hexdigest(),
+              "stderr_sha256": hashlib.sha256(diagnostic_output).hexdigest(),
               "retryable": False,
               "repair_authorized": False,
               "execution_authorized": False,
