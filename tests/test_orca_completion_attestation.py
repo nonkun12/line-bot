@@ -27,8 +27,10 @@ def test_verifier_rejects_missing_persisted_nonce_before_reading_evidence(tmp_pa
         "logical_task_id": "logical-a",
         "base_sha": "a" * 40,
     }
-    lease = {"task_id": "task-a", "lease_id": "lease-a", "owner": "worker-a"}
-    task["orca_lease"] = {"lease_id": "lease-a", "owner": "worker-a"}
+    lease = {"task_id": "task-a", "lease_id": "lease-a", "owner": "worker-a",
+             "run_id": "run-a", "expires_at": "later"}
+    task["orca_lease"] = {"lease_id": "lease-a", "owner": "worker-a",
+                          "run_id": "run-a", "expires_at": "later"}
 
     with pytest.raises(TrustedAttestationError, match="run_nonce_missing_or_invalid"):
         verifier(task, lease, {"status": "completed"})
