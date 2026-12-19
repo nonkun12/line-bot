@@ -183,7 +183,7 @@ def test_persists_source_failure_binding_only_for_matching_orca_receipt(tmp_path
     lease_id = "f" * 64
     run_id = "987654321"
     row["orca_lease"] = {"lease_id": lease_id, "run_id": run_id}
-    results.write_text(json.dumps(row) + "\\n", encoding="utf-8")
+    results.write_text(json.dumps(row) + "\n", encoding="utf-8")
     queue_path = tmp_path / "orca-queue.json"
     queue_path.write_text(json.dumps({
         "results": [{
