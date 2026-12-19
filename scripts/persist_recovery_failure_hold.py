@@ -105,8 +105,10 @@ def _validated_failures(
         if (
             not isinstance(recovery_result, dict) or recovery_result.get("recorded") is not True
             or recovery_result.get("status") != "FAIL" or not isinstance(decision, dict)
-            or decision.get("action") != "HOLD" or decision.get("task_id") != task_id
-            or decision.get("requires_human") is not True
+            or decision.get("action") not in {"HOLD", "RETRY", "REPAIR_ONCE"}
+            or decision.get("task_id") != task_id
+            or type(decision.get("requires_human")) is not bool
+            or decision.get("requires_human") != (decision.get("action") == "HOLD")
             or not isinstance(decision.get("fingerprint"), str)
             or not _FINGERPRINT.fullmatch(decision["fingerprint"])
             or type(decision.get("consecutive_failures")) is not int
@@ -134,19 +136,20 @@ def _validated_failures(
             # Legacy records may omit the code only when their stored category
             # agrees with the canonical category of the result's safe code.
             failure_code_matches = record.get("last_category") == failure_code_category(failure_code)
+        expected_held = decision.get("action") == "HOLD"
         if (
-            record.get("held") is not True
-            or record.get("last_decision_action") != "HOLD"
+            record.get("held") is not expected_held
+            or record.get("last_decision_action") != decision.get("action")
             or record.get("last_decision_reason") != decision.get("reason")
             or record.get("last_fingerprint") != decision.get("fingerprint")
             or not failure_code_matches
             or record.get("consecutive_failures") != decision.get("consecutive_failures")
-            or record.get("hold_reason") != decision.get("reason")
+            or (expected_held and record.get("hold_reason") != decision.get("reason"))
             or not isinstance(record.get("fingerprints"), list)
             or not record["fingerprints"]
             or record["fingerprints"][-1] != decision.get("fingerprint")
         ):
-            raise ValueError("local Recovery AI HOLD does not match exact task result")
+            raise ValueError("local Recovery AI failure does not match exact task result")
         incoming_record = dict(record)
         lease_binding = row.get("orca_lease")
         lease_id = lease_binding.get("lease_id") if isinstance(lease_binding, dict) else None
@@ -195,6 +198,7 @@ def _validated_failures(
                 "run_id": run_id,
                 "queue_evidence_sha256": receipts[0]["evidence_sha256"],
                 "evidence_bundle_sha256": evidence_bundle_sha256,
+                "evidence_bundle": evidence_bundle,
             }
         validated.append((task_id, incoming_record))
     return validated
