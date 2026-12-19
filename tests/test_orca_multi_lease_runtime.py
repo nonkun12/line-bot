@@ -3,7 +3,7 @@ from threading import Barrier, Lock
 
 import pytest
 
-from scripts.orca_multi_lease_queue import new_state, validate_state, expire_leases, MultiLeaseError
+from scripts.orca_multi_lease_queue import new_state, validate_state, expire_leases, claim_batch, complete_lease, MultiLeaseError
 from scripts.orca_github_multi_lease_store import MultiLeaseStateConflict
 from scripts.orca_multi_lease_runtime import run_parallel, MultiLeaseRuntimeError
 
@@ -112,6 +112,22 @@ def test_unverified_completion_is_durably_quarantined_and_cannot_expire_into_rec
         )
     assert all(task["status"] == "quarantined" for task in store.state["tasks"])
     assert len(store.state["leases"]) == 3
+    with pytest.raises(MultiLeaseError, match="queue_empty"):
+        claim_batch(
+            store.state, expected_revision=store.state["revision"],
+            workers=[{"owner": "replacement", "run_id": "replacement-run"}],
+            approval_verifier=lambda *_: True, task_validator=lambda *_: True,
+            now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        )
+    frozen_lease = next(iter(store.state["leases"].values()))
+    with pytest.raises(MultiLeaseError, match="task_not_in_leased_state"):
+        complete_lease(
+            store.state, expected_revision=store.state["revision"],
+            lease_id=frozen_lease["lease_id"], owner=frozen_lease["owner"],
+            run_id=frozen_lease["run_id"], base_sha=frozen_lease["base_sha"],
+            evidence_sha256="a" * 64,
+            now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        )
 
 
 def test_three_workers_claim_and_execute_concurrently_with_independent_results():
