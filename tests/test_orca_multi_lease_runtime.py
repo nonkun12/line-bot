@@ -3,7 +3,7 @@ from threading import Barrier, Lock
 
 import pytest
 
-from scripts.orca_multi_lease_queue import new_state, validate_state, expire_leases, claim_batch, complete_lease, MultiLeaseError
+from scripts.orca_multi_lease_queue import new_state, validate_state, expire_leases, claim_batch, complete_lease, quarantine_lease, MultiLeaseError
 from scripts.orca_github_multi_lease_store import MultiLeaseStateConflict
 from scripts.orca_multi_lease_runtime import run_parallel, MultiLeaseRuntimeError
 
@@ -129,6 +129,54 @@ def test_unverified_completion_is_durably_quarantined_and_cannot_expire_into_rec
             now=datetime(2026, 12, 16, tzinfo=timezone.utc),
         )
 
+
+
+
+def test_expired_unresolved_multi_lease_is_quarantined_not_reclaimed():
+    store = MemoryStore()
+    claimed, leases = claim_batch(
+        store.state, expected_revision=store.state["revision"],
+        workers=workers(), approval_verifier=lambda *_: True,
+        task_validator=lambda *_: True,
+        now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+    )
+    frozen = expire_leases(
+        claimed, expected_revision=claimed["revision"],
+        now=datetime(2026, 12, 16, tzinfo=timezone.utc) + timedelta(minutes=16),
+    )
+    assert all(task["status"] == "quarantined" for task in frozen["tasks"])
+    assert all(task["quarantine_reason"] == "lease_expired_unresolved" for task in frozen["tasks"])
+    assert len(frozen["leases"]) == 3
+    with pytest.raises(MultiLeaseError, match="queue_empty"):
+        claim_batch(
+            frozen, expected_revision=frozen["revision"],
+            workers=[{"owner": "replacement", "run_id": "replacement-run"}],
+            approval_verifier=lambda *_: True, task_validator=lambda *_: True,
+            now=datetime(2026, 12, 16, tzinfo=timezone.utc) + timedelta(minutes=17),
+        )
+
+
+def test_attestation_failure_can_quarantine_multi_lease_after_expiry():
+    store = MemoryStore()
+    claimed, leases = claim_batch(
+        store.state, expected_revision=store.state["revision"],
+        workers=workers(), approval_verifier=lambda *_: True,
+        task_validator=lambda *_: True,
+        now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+    )
+    lease = leases[0]
+    frozen = quarantine_lease(
+        claimed, expected_revision=claimed["revision"],
+        lease_id=lease["lease_id"], owner=lease["owner"],
+        run_id=lease["run_id"], base_sha=lease["base_sha"],
+        reason="completion_attestation_not_verified",
+        now=datetime(2026, 12, 16, tzinfo=timezone.utc) + timedelta(minutes=16),
+    )
+    task = next(row for row in frozen["tasks"] if row["task_id"] == lease["task_id"])
+    assert task["status"] == "quarantined"
+    assert task["quarantine_reason"] == "completion_attestation_not_verified"
+    assert task["active_lease_id"] == lease["lease_id"]
+    assert lease["lease_id"] in frozen["leases"]
 
 def test_three_workers_claim_and_execute_concurrently_with_independent_results():
     store = MemoryStore()
