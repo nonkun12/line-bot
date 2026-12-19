@@ -132,9 +132,8 @@ def test_runtime_rejects_tampered_signed_approval_at_claim_time():
     assert store.state["tasks"][0]["status"] == "queued"
     assert store.state["active_lease"] is None
 
-def test_runtime_claim_recovers_expired_lease_before_reclaim():
+def test_runtime_claim_quarantines_expired_lease_instead_of_reclaiming():
     from datetime import timedelta
-    from scripts.orca_queue_engine import enqueue, claim
 
     store = MemoryStore()
     runtime = OrcaQueueRuntime(store=store, approval_verifier=lambda *_: True)
@@ -148,15 +147,21 @@ def test_runtime_claim_recovers_expired_lease_before_reclaim():
     runtime.admit(task, approval, now=NOW)
     runtime.claim(owner="stalled-worker", run_id="run-old", lease_seconds=30, now=NOW)
     previous_revision = store.state["revision"]
-    _, reclaimed = runtime.claim(owner="worker-2", run_id="run-new",
-                                 now=NOW + timedelta(seconds=31))
-    assert reclaimed["task_id"] == "lease-task"
-    assert reclaimed["attempts"] == 2
-    assert store.state["active_lease"]["owner"] == "worker-2"
-    assert store.state["revision"] == previous_revision + 2
+
+    try:
+        runtime.claim(owner="worker-2", run_id="run-new", now=NOW + timedelta(seconds=31))
+    except ValueError as exc:
+        assert "quarantined_lease_requires_manual_recovery" in str(exc)
+    else:
+        raise AssertionError("expired lease must not be reclaimed")
+
+    assert store.state["tasks"][0]["status"] == "quarantined"
+    assert store.state["tasks"][0]["quarantine_reason"] == "lease_expired_unresolved"
+    assert store.state["active_lease"]["owner"] == "stalled-worker"
+    assert store.state["revision"] == previous_revision + 1
 
 
-def test_runtime_persists_expired_terminal_lease_when_queue_is_empty():
+def test_runtime_persists_expired_terminal_lease_as_quarantined():
     from datetime import timedelta
 
     store = MemoryStore()
@@ -175,12 +180,13 @@ def test_runtime_persists_expired_terminal_lease_when_queue_is_empty():
     try:
         runtime.claim(owner="worker-2", run_id="run-new", now=NOW + timedelta(seconds=31))
     except ValueError as exc:
-        assert "queue_empty" in str(exc)
+        assert "quarantined_lease_requires_manual_recovery" in str(exc)
     else:
-        raise AssertionError("terminal expired task must not be reclaimed")
+        raise AssertionError("terminal expired lease must remain quarantined")
 
-    assert store.state["tasks"][0]["status"] == "failed"
-    assert store.state["active_lease"] is None
+    assert store.state["tasks"][0]["status"] == "quarantined"
+    assert store.state["tasks"][0]["quarantine_reason"] == "lease_expired_unresolved"
+    assert store.state["active_lease"]["owner"] == "stalled-worker"
     assert store.state["revision"] == previous_revision + 1
 
 
