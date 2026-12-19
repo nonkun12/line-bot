@@ -687,7 +687,10 @@ class RecoveryStore:
             "state_updated_at": data.get("state_updated_at"),
         }
 
-    def task_hold_status(self, task_id: str) -> dict:
+    def task_hold_status(
+        self, task_id: str, *, require_task_record: bool = False,
+        max_age_seconds: int | None = None, now: datetime | None = None,
+    ) -> dict:
         """Return a task-scoped HOLD while preserving global security stops.
 
         Every persisted task record is structurally validated. Ordinary task
@@ -700,6 +703,31 @@ class RecoveryStore:
             raise RecoveryStateError("recovery state freshness marker missing")
 
         tasks = data["tasks"]
+        if type(require_task_record) is not bool:
+            raise RecoveryStateError("task record requirement invalid")
+        if max_age_seconds is not None:
+            if type(max_age_seconds) is not int or max_age_seconds <= 0:
+                raise RecoveryStateError("recovery freshness limit invalid")
+            record = tasks.get(task_id)
+            if require_task_record and not isinstance(record, dict):
+                raise RecoveryStateError("recovery task record missing")
+            if not isinstance(record, dict):
+                raise RecoveryStateError("recovery task record invalid")
+            current = now or datetime.now(timezone.utc)
+            if current.tzinfo is None:
+                raise RecoveryStateError("recovery freshness clock must be timezone-aware")
+            for label, value in (("document", updated_at), ("task", record.get("updated_at"))):
+                if not isinstance(value, str) or not value.strip():
+                    raise RecoveryStateError("recovery " + label + " freshness marker missing")
+                try:
+                    parsed = datetime.fromisoformat(value)
+                except ValueError:
+                    raise RecoveryStateError("recovery " + label + " freshness timestamp invalid") from None
+                if parsed.tzinfo is None:
+                    raise RecoveryStateError("recovery " + label + " freshness timestamp invalid")
+                age = (current - parsed).total_seconds()
+                if age > max_age_seconds or age < -MAX_RETRY_FUTURE_SKEW_SECONDS:
+                    raise RecoveryStateError("recovery " + label + " state stale or future-dated")
         blocked_task_ids = []
         for stored_task_id, record in tasks.items():
             if not isinstance(stored_task_id, str) or not stored_task_id.strip():
