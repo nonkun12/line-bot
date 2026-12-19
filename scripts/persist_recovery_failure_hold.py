@@ -47,8 +47,8 @@ def _validated_failures(
             row = json.loads(line)
         except json.JSONDecodeError as exc:
             raise ValueError("task result JSON is invalid") from exc
-        if not isinstance(row, dict) or row.get("status") != "FAIL":
-            raise ValueError("every task result must be an exact FAIL record")
+        if not isinstance(row, dict) or row.get("status") not in {"FAIL", "TIMEOUT"}:
+            raise ValueError("every task result must be an exact FAIL or TIMEOUT record")
         rows.append(row)
     task_ids = [row.get("task_id") for row in rows]
     if len(task_ids) != len(set(task_ids)):
@@ -103,7 +103,7 @@ def _validated_failures(
         decision = recovery_result.get("decision") if isinstance(recovery_result, dict) else None
         if (
             not isinstance(recovery_result, dict) or recovery_result.get("recorded") is not True
-            or recovery_result.get("status") != "FAIL" or not isinstance(decision, dict)
+            or recovery_result.get("status") != row.get("status") or not isinstance(decision, dict)
             or decision.get("action") not in {"HOLD", "RETRY", "REPAIR_ONCE"}
             or decision.get("task_id") != task_id
             or type(decision.get("requires_human")) is not bool
