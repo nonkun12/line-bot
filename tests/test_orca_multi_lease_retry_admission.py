@@ -95,13 +95,26 @@ def _state_with_failed_three():
 
 def _source_evidence(logical_id):
     index = LOGICAL_IDS.index(logical_id)
+    bundle = {
+        "task_id": logical_id,
+        "base_sha": BASE,
+        "run_nonce": "b" * 32,
+        "execution_approval": {"gate": "PASS", "task_id": logical_id},
+        "rea": {"gate": "PASS", "mode": "OBSERVE_ONLY"},
+        "control_tower": {"recorded": True, "orchestration": {"phase": "HOLD"}},
+        "recovery_ai": {"recorded": True, "status": "FAIL"},
+    }
+    digest = hashlib.sha256(json.dumps(
+        bundle, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    ).encode()).hexdigest()
     return {
         "task_id": logical_id,
         "base_sha": BASE,
         "lease_id": format(index + 1, "064x"),
         "run_id": "run-" + str(index),
         "queue_evidence_sha256": format(index + 0x100, "064x"),
-        "evidence_bundle_sha256": hashlib.sha256(("bundle-" + logical_id).encode()).hexdigest(),
+        "evidence_bundle_sha256": digest,
+        "evidence_bundle": bundle,
     }
 
 
