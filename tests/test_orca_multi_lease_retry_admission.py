@@ -212,7 +212,8 @@ def test_replayed_approval_rejects_batch(tmp_path):
     original_ids = [approval["approval_id"] for approval in approvals]
     replay_approvals, replay_keys = _signed_approvals(replay_ids, approval_ids=original_ids)
     replay_tasks = [
-        {"logical_task_id": logical_id, "attempt_id": attempt}
+        {"logical_task_id": logical_id, "source_task_id": logical_id, "attempt_id": attempt,
+         "base_sha": BASE}
         for logical_id, attempt in zip(LOGICAL_IDS, replay_ids)
     ]
     with pytest.raises(AdmissionError, match="approval_reused"):
@@ -232,8 +233,8 @@ def test_retry_limit_blocks_second_re_admission_of_same_failure(tmp_path):
     new_ids = [attempt + ".again" for attempt in ATTEMPT_IDS]
     new_approvals, new_keys = _signed_approvals(new_ids)
     tasks = [
-        {"logical_task_id": logical_id, "attempt_id": attempt,
-         "failing_tests": ["tests/test_retry.py::test_x"]}
+        {"logical_task_id": logical_id, "source_task_id": logical_id, "attempt_id": attempt,
+         "base_sha": BASE, "failing_tests": ["tests/test_retry.py::test_x"]}
         for logical_id, attempt in zip(LOGICAL_IDS, new_ids)
     ]
     with pytest.raises(AdmissionError, match="retry_not_authorized"):
