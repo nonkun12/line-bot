@@ -90,6 +90,8 @@ def build_rea_human_review_receipt(
         or not isinstance(candidate_sha, str) or not _SHA.fullmatch(candidate_sha)
         or not isinstance(nonce, str) or not _NONCE.fullmatch(nonce)
         or handoff.get("produced_sha") != candidate_sha
+        or not isinstance(handoff.get("source_run_id"), int)
+        or handoff.get("candidate_branch") != "rea-candidate/" + str(handoff.get("source_run_id"))
         or type(handoff.get("source_run_id")) is not int or handoff["source_run_id"] <= 0
         or type(handoff.get("source_run_attempt")) is not int or handoff["source_run_attempt"] <= 0
         or type(handoff.get("verification_run_id")) is not int or handoff["verification_run_id"] <= 0
@@ -131,6 +133,7 @@ def build_rea_human_review_receipt(
         or (base.get("repo") or {}).get("full_name") != repository
         or (head.get("repo") or {}).get("full_name") != repository
         or head.get("sha") != candidate_sha
+        or head.get("ref") != handoff.get("candidate_branch")
         or not isinstance(review_pr.get("number"), int)
         or review_pr["number"] <= 0
     ):
@@ -169,6 +172,7 @@ def build_rea_human_review_receipt(
         "task_id": task_id,
         "base_sha": base_sha,
         "candidate_sha": candidate_sha,
+        "candidate_branch": handoff["candidate_branch"],
         "run_nonce": nonce,
         "source_run_id": handoff["source_run_id"],
         "source_run_attempt": handoff["source_run_attempt"],
