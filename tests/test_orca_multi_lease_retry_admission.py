@@ -108,7 +108,7 @@ def _source_evidence(logical_id):
 def _retry_authorization_id(logical_id):
     import tempfile
     with tempfile.TemporaryDirectory() as directory:
-        store = RecoveryStore(__import__("pathlib").Path(directory) / "recovery.json")
+        store = RecoveryStore(Path(directory) / "recovery.json")
         store.record_failure(logical_id, "test_regression", ["tests/test_retry.py::test_x"])
         data = store._read()
         data["tasks"][logical_id]["updated_at"] = (NOW - timedelta(seconds=1)).isoformat()
@@ -128,6 +128,7 @@ def _recovery_store(tmp_path):
         decision = store.record_failure(logical_id, "test_regression", ["tests/test_retry.py::test_x"])
         assert decision.action == "REPAIR_ONCE"
         data = store._read()
+        data["tasks"][logical_id]["updated_at"] = (NOW - timedelta(seconds=1)).isoformat()
         data["tasks"][logical_id]["source_failure_evidence"] = _source_evidence(logical_id)
         store._write(data)
     return store
