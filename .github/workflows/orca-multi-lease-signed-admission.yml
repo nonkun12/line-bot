@@ -47,12 +47,19 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Checkout durable queue and Recovery AI state
+      - name: Checkout durable Orca queue
         if: inputs.mode == 'retry'
         uses: actions/checkout@v4
         with:
           ref: orca-state
           path: orca-state
+          persist-credentials: false
+      - name: Checkout canonical Recovery AI ledger
+        if: inputs.mode == 'retry'
+        uses: actions/checkout@v4
+        with:
+          ref: autonomous-loop-state
+          path: autonomous-loop-state
           persist-credentials: false
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -94,15 +101,24 @@ jobs:
               if not queue_path.is_file():
                   raise SystemExit("durable_multi_lease_state_missing")
               durable = json.loads(queue_path.read_text(encoding="utf-8"))
-              recovery = durable.get("recovery_ai")
-              if (not isinstance(recovery, dict) or recovery.get("schema_version") != 1
+              # Read Recovery AI only from its canonical durable ledger. The
+              # Orca queue branch intentionally contains no duplicate snapshot.
+              canonical_path = Path("autonomous-loop-state/.autonomous-loop-state.json")
+              if not canonical_path.is_file():
+                  raise SystemExit("canonical_recovery_ai_ledger_missing")
+              canonical = json.loads(canonical_path.read_text(encoding="utf-8"))
+              recovery = canonical.get("recovery_ai") if isinstance(canonical, dict) else None
+              if (not isinstance(recovery, dict) or type(recovery.get("schema_version")) is not int
+                      or recovery.get("schema_version") != 1
                       or not isinstance(recovery.get("tasks"), dict)
-                      or "checkpoint" not in recovery):
-                  raise SystemExit("durable_recovery_ai_state_missing_or_invalid")
+                      or "checkpoint" not in recovery
+                      or not isinstance(recovery.get("state_updated_at"), str)
+                      or not recovery.get("state_updated_at")):
+                  raise SystemExit("canonical_recovery_ai_state_missing_or_invalid")
               recovery_path = Path("recovery-ai-state.json")
               recovery_path.write_text(json.dumps(recovery, sort_keys=True), encoding="utf-8")
               with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-                  env.write("ORCA_RECOVERY_AI_STATE_PATH=" + str(recovery_path.resolve()) + "\n")
+                  env.write("ORCA_RECOVERY_AI_STATE_PATH=" + str(recovery_path.resolve()) + "\\n")
 
               queue_tasks = durable.get("tasks")
               if not isinstance(queue_tasks, list):
