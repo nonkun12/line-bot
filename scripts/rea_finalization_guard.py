@@ -54,7 +54,7 @@ def main() -> int:
     parser.add_argument("--issue-number", type=int, default=1786)
     args = parser.parse_args()
     try:
-        token = os.environ.get("GH_TOKEN", "").strip()
+        token = (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or "").strip()
         if not token or not args.repo:
             raise RuntimeError("STOP state credentials or repository identity missing")
         payload = json.loads(Path(args.issue_file).read_text(encoding="utf-8"))

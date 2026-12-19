@@ -583,8 +583,6 @@ jobs:
 
       - name: Load all existing issues for candidate deduplication
         if: success() && env.TRIGGER_MODE == 'normal' && env.WORK_FINDER_ENABLED == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           # Include closed issues too: candidate IDs are immutable and must not be re-issued.
@@ -1031,6 +1029,14 @@ jobs:
           REA_PROVISIONAL_MARKER_PATH: /tmp/rea-provisional-finalization.json
         run: |
           set -euo pipefail
+          pre_execution_block() {
+            local reason="$1"
+            touch /tmp/autonomous-loop-not-run /tmp/autonomous-loop-pre-execution-blocked
+            printf '%s\n' "$reason" > /tmp/autonomous-loop-blocked-reason
+            echo "::warning::Pre-execution BLOCKED: ${reason}; no task was run."
+            exit 0
+          }
+
           rm -f /tmp/rea-provisional-finalization.json
           : > /tmp/minimal-autonomous-loop.jsonl
           STOP_FILE=/tmp/line-bot-autonomous-loop.stop
@@ -1038,7 +1044,7 @@ jobs:
           python -c 'from core.emergency_stop import get_status; import os; raise SystemExit(1 if get_status(os.environ.get("AI_REPORT_GITHUB_REPO", "nonkun12/line-bot"), os.environ["GITHUB_TOKEN"]) else 0)' || {
             touch "$STOP_FILE"
             echo "EMERGENCY_STOP=ACTIVE_OR_UNVERIFIABLE; refusing to start task runner."
-            exit 1
+            pre_execution_block "emergency_stop_active_or_unverifiable"
           }
 
           (
@@ -1079,14 +1085,14 @@ jobs:
             # Re-check the authoritative emergency STOP / Global HOLD before claim.
             if ! gh api "repos/${GITHUB_REPOSITORY}/issues/1786" > /tmp/orca-global-hold-control-issue.json; then
               echo "::error::Global HOLD issue could not be verified; Orca claim refused."
-              exit 80
+              pre_execution_block "global_hold_control_unavailable"
             fi
             if ! PYTHONPATH=. python -m scripts.rea_finalization_guard \
               --issue-file /tmp/orca-global-hold-control-issue.json \
               --repo "${GITHUB_REPOSITORY}" \
               --issue-number 1786; then
               echo "::error::Global HOLD or emergency STOP is active/unverified; Orca claim refused."
-              exit 80
+              pre_execution_block "global_hold_or_emergency_stop_active_or_unverified"
             fi
             # Independently re-evaluate the repository/runner billing gate before claim.
             if ! python - <<'PY'
@@ -1121,7 +1127,7 @@ jobs:
           PY
             then
               echo "::error::Free-only billing guard failed; Orca claim refused."
-              exit 80
+              pre_execution_block "free_only_billing_guard_blocked"
             fi
             # Produce a run/attempt/SHA-bound local Ollama budget attestation.
             PYTHONPATH=. python scripts/orca_budget_attestation.py
@@ -1132,7 +1138,7 @@ jobs:
               rm -f /tmp/orca-multi-lease-results.json /tmp/orca-three-worker-candidate-plan.json
               if [ "${MAX_TASKS}" != "3" ]; then
                 echo "::error::Three-worker trial requires max_tasks=3."
-                exit 80
+                pre_execution_block "three_worker_task_limit_mismatch"
               fi
               PYTHONPATH=. python -m scripts.orca_multi_lease_goal_runtime_adapter
               PYTHONPATH=. python - <<'PY'
@@ -2649,6 +2655,10 @@ jobs:
                 result_reason="$blocked_reason"
                 ;;
             esac
+          fi
+          if [ -f /tmp/autonomous-loop-pre-execution-blocked ]; then
+            result="BLOCKED"
+            result_reason="$(cat /tmp/autonomous-loop-blocked-reason)"
           fi
           produced_sha="$(git rev-parse HEAD 2>/dev/null || echo "${GITHUB_SHA}")"
           {

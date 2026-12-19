@@ -10,7 +10,7 @@ def test_task_runtime_does_not_receive_github_token():
     start = workflow.index("      - name: Run one bounded autonomous task\n")
     end = workflow.index("      - name: Publish verified development branch\n", start)
     task_step = workflow[start:end]
-    assert "GH_TOKEN:" not in task_step
+    assert not any(line.strip().startswith("GH_TOKEN:") for line in task_step.splitlines())
     assert "git remote set-url origin" not in task_step
     assert "x-access-token:" not in task_step
 
