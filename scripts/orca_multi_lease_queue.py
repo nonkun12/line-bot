@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
@@ -98,6 +99,13 @@ def validate_state(state):
             isinstance(lease.get(k), str) and lease[k] for k in ("owner", "run_id", "expires_at", "base_sha")
         ):
             raise MultiLeaseError("lease_binding_invalid")
+        nonce = lease.get("run_nonce")
+        attempt = lease.get("execution_attempt")
+        task = next(row for row in state["tasks"] if row["task_id"] == lease["task_id"])
+        if not isinstance(nonce, str) or len(nonce) != 32 or any(c not in "0123456789abcdef" for c in nonce):
+            raise MultiLeaseError("lease_run_nonce_invalid")
+        if type(attempt) is not int or attempt <= 0 or attempt != lease.get("attempt") or attempt != task["attempts"]:
+            raise MultiLeaseError("lease_execution_attempt_invalid")
         _parse(lease["expires_at"])
     # Results are immutable records; no task can have two terminal records for one lease.
     seen = set()
@@ -182,6 +190,8 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
             "owner": worker["owner"], "run_id": worker["run_id"],
             "base_sha": task["base_sha"], "expires_at": expiry,
             "attempt": task["attempts"],
+            "execution_attempt": task["attempts"],
+            "run_nonce": secrets.token_hex(16),
         }
         task["active_lease_id"] = lease_id
         result["leases"][lease_id] = lease
