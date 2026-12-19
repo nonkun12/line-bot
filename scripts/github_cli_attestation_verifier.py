@@ -40,9 +40,9 @@ class GitHubCLIAtestationVerifier:
         repository: str,
         workflow_path: str,
         workflow_ref: str,
-        source_sha: str,
-        run_id: int,
-        run_attempt: int,
+        attestor_workflow_sha: str,
+        attestor_run_id: int,
+        attestor_run_attempt: int,
         predicate_type: str = "https://line-bot.nonkun12.dev/attestation/trusted-receipt/v1",
         gh_executable: str = "gh",
         run=subprocess.run,
@@ -53,18 +53,21 @@ class GitHubCLIAtestationVerifier:
             raise ValueError("workflow_path_invalid")
         if workflow_ref != "refs/heads/main":
             raise ValueError("attestor_must_run_on_protected_main")
-        if not re.fullmatch(r"[0-9a-f]{40}", source_sha):
-            raise ValueError("source_sha_invalid")
-        if type(run_id) is not int or run_id <= 0 or type(run_attempt) is not int or run_attempt <= 0:
-            raise ValueError("run_identity_invalid")
+        if not re.fullmatch(r"[0-9a-f]{40}", attestor_workflow_sha):
+            raise ValueError("attestor_workflow_sha_invalid")
+        if (type(attestor_run_id) is not int or attestor_run_id <= 0
+                or type(attestor_run_attempt) is not int or attestor_run_attempt <= 0):
+            raise ValueError("attestor_run_identity_invalid")
         if not predicate_type.startswith("https://"):
             raise ValueError("predicate_type_invalid")
         self.repository = repository
         self.workflow_path = workflow_path
         self.workflow_ref = workflow_ref
-        self.source_sha = source_sha
-        self.run_id = run_id
-        self.run_attempt = run_attempt
+        # These identify the workflow that signed the envelope, not the
+        # worker run/source commit recorded inside the envelope itself.
+        self.attestor_workflow_sha = attestor_workflow_sha
+        self.attestor_run_id = attestor_run_id
+        self.attestor_run_attempt = attestor_run_attempt
         self.predicate_type = predicate_type
         self.gh_executable = gh_executable
         self.run = run
@@ -127,7 +130,7 @@ class GitHubCLIAtestationVerifier:
             )
             expected_invocation = (
                 f"https://github.com/{self.repository}/actions/runs/"
-                f"{self.run_id}/attempts/{self.run_attempt}"
+                f"{self.attestor_run_id}/attempts/{self.attestor_run_attempt}"
             )
             if (
                 cert.get("issuer") != _OIDC_ISSUER
@@ -135,10 +138,10 @@ class GitHubCLIAtestationVerifier:
                 or san.get("value") != cert_identity
                 or cert.get("githubWorkflowRepository") != self.repository
                 or cert.get("githubWorkflowRef") != self.workflow_ref
-                or cert.get("githubWorkflowSHA") != self.source_sha
+                or cert.get("githubWorkflowSHA") != self.attestor_workflow_sha
                 or cert.get("sourceRepositoryURI") != f"https://github.com/{self.repository}"
                 or cert.get("sourceRepositoryRef") != self.workflow_ref
-                or cert.get("sourceRepositoryDigest") != self.source_sha
+                or cert.get("sourceRepositoryDigest") != self.attestor_workflow_sha
                 or invocation != expected_invocation
                 or statement.get("predicateType") != self.predicate_type
                 or not subject_matches
