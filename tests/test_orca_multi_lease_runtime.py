@@ -84,6 +84,8 @@ def test_unverified_completion_is_durably_quarantined_and_cannot_expire_into_rec
         assert task["orca_lease"]["lease_id"] == lease["lease_id"]
         assert task["orca_lease"]["owner"] == lease["owner"]
         assert task["orca_lease"]["run_id"] == lease["run_id"]
+        assert task["orca_lease"]["run_nonce"] == lease["run_nonce"]
+        assert task["orca_lease"]["execution_attempt"] == lease["execution_attempt"]
         if verifier_mode == "raise":
             raise RuntimeError("attestor_unavailable")
         return False
@@ -260,7 +262,7 @@ def test_provisional_rea_receipts_keep_lease_active_and_preserve_patch():
                     "finalization_state": "PROVISIONAL",
                     "failure_reason": "rea_artifact_hold",
                     "produced_sha": BASE,
-                    "run_nonce": "b" * 32,
+                    "run_nonce": task["orca_lease"]["run_nonce"],
                     "orca_lease": task["orca_lease"],
                 },
                 "patch_base64": encoded,
