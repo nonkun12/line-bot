@@ -329,18 +329,22 @@ def complete(state: dict, *, task_id: str, owner: str, run_id: str,
     if not isinstance(completion_evidence, dict):
         raise QueueTransitionError("completion_attestation_evidence_missing")
     digest = completion_evidence.get("envelope_sha256")
+    expected_keys = {
+        "schema_version", "status", "envelope_sha256", "task_id",
+        "base_sha", "lease_id", "owner", "run_id",
+    }
+    base_sha = completion_evidence.get("base_sha")
+    lease_id = completion_evidence.get("lease_id")
     if (
-        completion_evidence.get("schema_version") != 1
+        set(completion_evidence) != expected_keys
+        or completion_evidence.get("schema_version") != 1
         or completion_evidence.get("status") != "VERIFIED"
-        or not isinstance(digest, str) or len(digest) != 64
-        or any(char not in "0123456789abcdef" for char in digest)
+        or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
         or completion_evidence.get("task_id") != task_id
-        or not isinstance(completion_evidence.get("base_sha"), str)
-        or len(completion_evidence["base_sha"]) != 40
+        or not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha)
         or completion_evidence.get("owner") != owner
         or completion_evidence.get("run_id") != (int(run_id) if isinstance(run_id, str) and run_id.isdigit() else run_id)
-        or not isinstance(completion_evidence.get("lease_id"), str)
-        or len(completion_evidence["lease_id"]) != 64
+        or not isinstance(lease_id, str) or not re.fullmatch(r"[0-9a-f]{64}", lease_id)
     ):
         raise QueueTransitionError("completion_attestation_evidence_invalid")
     result = copy.deepcopy(state)
