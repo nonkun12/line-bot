@@ -41,7 +41,7 @@ def test_emits_allow_completion_only_from_exact_verified_success(tmp_path):
     assert evidence["status"] == "CLEAR"
     assert evidence["held"] is False
     assert evidence["resume_requires_review"] is False
-    assert evidence["produced_sha"] if "produced_sha" in evidence else evidence["success_evidence"]["produced_sha"] == PRODUCED
+    assert evidence["success_evidence"]["produced_sha"] == PRODUCED
     assert evidence["lease_id"] == "d" * 64
     assert evidence["run_nonce"] == NONCE
 
@@ -73,7 +73,6 @@ def test_rejects_pending_post_resume_review(tmp_path):
     store.record_failure(TASK, "security_violation")
     store.resume_held_task(TASK, cause_fixed=True)
     store.confirm_resume_review(TASK, reviewed=True)
-    # A subsequent explicit review request reintroduces a blocking barrier.
     store.request_resume_review_for_goal_hold(TASK, cause_fixed=True)
     store.record_success(TASK, verified=True, evidence={
         "task_id": TASK, "base_sha": BASE, "produced_sha": PRODUCED, "run_nonce": NONCE,
