@@ -9,6 +9,8 @@ import hashlib
 import re
 from typing import Any, Callable
 
+from scripts.orca_multi_lease_queue import logical_task_id
+
 
 class OrcaWorkerBridgeError(RuntimeError):
     """A claimed Orca task cannot safely be handed to the worker."""
@@ -35,12 +37,15 @@ def resolve_claimed_instruction(
     task_id = task.get("task_id")
     if not isinstance(task_id, str) or not task_id:
         raise OrcaWorkerBridgeError("task_id_invalid")
+    # Retries carry a unique attempt identity; catalog binding always uses the
+    # stable logical task id so worker validation cannot be redirected.
+    catalog_task_id = logical_task_id(task)
     entries = catalog.get("tasks")
     if not isinstance(entries, list):
         raise OrcaWorkerBridgeError("catalog_tasks_invalid")
     matches = [
         item for item in entries
-        if isinstance(item, dict) and item.get("id") == task_id
+        if isinstance(item, dict) and item.get("id") == catalog_task_id
     ]
     if len(matches) != 1:
         raise OrcaWorkerBridgeError("catalog_task_missing_or_ambiguous")

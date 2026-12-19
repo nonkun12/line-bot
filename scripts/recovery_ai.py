@@ -82,6 +82,25 @@ class RecoveryDecision:
     requires_human: bool = False
 
 
+@dataclass(frozen=True)
+class RetryAuthorization:
+    """Read-only, single-use permission to re-inject one failed logical task.
+
+    The identifier is derived from the persisted failure record. The queue
+    consumes it atomically with the three-task re-admission, so the same
+    failure cannot authorize unlimited retries.
+    """
+
+    task_id: str
+    authorized: bool
+    action: str
+    reason: str
+    fingerprint: str
+    consecutive_failures: int
+    category: str
+    authorization_id: str = ""
+
+
 class RecoveryStore:
     """Small JSON state store with atomic replacement and fail-closed reads/writes."""
 
@@ -203,6 +222,7 @@ class RecoveryStore:
         data["tasks"][task_id] = {
             "consecutive_failures": count,
             "last_category": category,
+            "last_transient_attempt": transient_attempt,
             **({"last_failure_code": failure_code} if failure_code is not None else {}),
             "last_fingerprint": fingerprint,
             "fingerprints": (history + [fingerprint])[-20:],
@@ -248,6 +268,75 @@ class RecoveryStore:
         record["last_decision_reason"] = reason
         self._write(data)
         return RecoveryDecision(action, reason, task_id, fingerprint, count, delay, human)
+
+    def issue_retry_authorization(
+        self, task_id: str, *, failing_tests: Iterable[str] = ()
+    ) -> RetryAuthorization:
+        """Classify an existing failure and grant one bounded retry authorization.
+
+        Read-only by design. The returned authorization is a deterministic claim
+        over the current Recovery AI record; the queue consumes it once, together
+        with a fresh Ed25519 approval for a new attempt identity.
+        """
+        task_id = _safe_id(task_id)
+        tests = _normalized_tests(failing_tests)
+        record = self._read()["tasks"].get(task_id)
+        if not isinstance(record, dict):
+            raise RecoveryStateError("task recovery record missing")
+        if "held" not in record or type(record.get("held")) is not bool:
+            raise RecoveryStateError("recovery hold state ambiguous")
+        for counter in ("consecutive_failures", "same_fingerprint_attempts"):
+            value = record.get(counter, 0)
+            if type(value) is not int or value < 0:
+                raise RecoveryStateError(f"{counter.replace('_', ' ')} invalid")
+        fingerprint = record.get("last_fingerprint")
+        if not isinstance(fingerprint, str) or not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
+            raise RecoveryStateError("last failure fingerprint invalid")
+        category = record.get("last_category")
+        if category not in FAILURE_CATEGORIES:
+            raise RecoveryStateError("failure category invalid")
+        action = record.get("last_decision_action")
+        count = record["consecutive_failures"]
+        same_count = record["same_fingerprint_attempts"]
+        transient_attempt = record.get("last_transient_attempt", 1)
+        if type(transient_attempt) is not int or transient_attempt < 1:
+            raise RecoveryStateError("transient attempt invalid")
+
+        def denied(reason: str) -> RetryAuthorization:
+            return RetryAuthorization(
+                task_id, False, "HOLD", reason, fingerprint, count, category,
+            )
+
+        if tests and failure_fingerprint(task_id, category, tests) != fingerprint:
+            return denied("fingerprint_mismatch")
+        if record["held"] is True:
+            return denied("hold_requires_explicit_resume")
+        if record.get("resume_requires_review", False) is not False:
+            return denied("resume_review_required")
+        if count >= HOLD_AFTER_FAILURES:
+            return denied("failure_threshold_reached")
+        if action == "RETRY":
+            if category not in TRANSIENT_CATEGORIES or transient_attempt > MAX_TRANSIENT_RETRIES:
+                return denied("transient_retry_budget_exhausted")
+        elif action == "REPAIR_ONCE":
+            if category not in REPAIRABLE_CATEGORIES or same_count > MAX_REPAIR_ATTEMPTS_PER_FINGERPRINT:
+                return denied("repair_budget_exhausted")
+        else:
+            return denied("failure_not_retryable")
+
+        material = json.dumps({
+            "task_id": task_id,
+            "fingerprint": fingerprint,
+            "category": category,
+            "last_decision_action": action,
+            "consecutive_failures": count,
+            "same_fingerprint_attempts": same_count,
+            "last_transient_attempt": transient_attempt,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return RetryAuthorization(
+            task_id, True, "RETRY_AUTHORIZED", "bounded_retry_authorized",
+            fingerprint, count, category, hashlib.sha256(material).hexdigest(),
+        )
 
     def record_success(
         self, task_id: str, *, verified: bool, evidence: dict | None = None

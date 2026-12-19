@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 from datetime import datetime, timedelta, timezone
-from typing import Callable
+from typing import Any, Callable
 
 
 class MultiLeaseError(ValueError):
@@ -43,7 +44,22 @@ def new_state(*, tasks=None, global_hold=False, emergency_stop=False):
         "schema_version": 1, "revision": 0,
         "global_hold": global_hold, "emergency_stop": emergency_stop,
         "tasks": copy.deepcopy(tasks or []), "leases": {}, "results": [],
+        # Append-only ledgers. A Recovery AI retry consumes each approval and
+        # authorization exactly once; prior failures are never edited in place.
+        "consumed_approval_ids": [], "consumed_retry_authorizations": [],
     }
+
+
+def logical_task_id(task: dict[str, Any]) -> str:
+    """Return the catalog-bound task id for a task or a retry attempt record."""
+    if not isinstance(task, dict):
+        raise MultiLeaseError("task_invalid")
+    value = task.get("logical_task_id")
+    if not isinstance(value, str) or not value.strip():
+        value = task.get("task_id")
+    if not isinstance(value, str) or not value.strip():
+        raise MultiLeaseError("task_identity_invalid")
+    return value
 
 
 def validate_state(state):
@@ -57,6 +73,14 @@ def validate_state(state):
         raise MultiLeaseError("queue_collections_invalid")
     if not isinstance(state.get("results"), list):
         raise MultiLeaseError("append_only_results_invalid")
+    for ledger in ("consumed_approval_ids", "consumed_retry_authorizations"):
+        values = state.get(ledger, [])
+        if (
+            not isinstance(values, list)
+            or len(values) != len(set(values))
+            or any(not isinstance(value, str) or not value.strip() for value in values)
+        ):
+            raise MultiLeaseError("consumption_ledger_invalid")
     task_ids, active = set(), set()
     for task in state["tasks"]:
         if not isinstance(task, dict):
@@ -117,7 +141,11 @@ def _cas(state, expected_revision):
         raise MultiLeaseError("global_hold_active")
     if state["emergency_stop"]:
         raise MultiLeaseError("emergency_stop_active")
-    return copy.deepcopy(state)
+    candidate = copy.deepcopy(state)
+    # Legacy states predate the ledgers; they start empty on first transition.
+    candidate.setdefault("consumed_approval_ids", [])
+    candidate.setdefault("consumed_retry_authorizations", [])
+    return candidate
 
 
 def claim_batch(state, *, expected_revision, workers, approval_verifier,
@@ -183,6 +211,140 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
     result["revision"] += 1
     validate_state(result)
     return result, claims
+
+
+def _prior_evidence_digest(state, source_task_id):
+    """Fingerprint immutable prior receipts without copying or editing them."""
+    digests = sorted(
+        row["evidence_sha256"] for row in state["results"]
+        if row.get("task_id") == source_task_id
+    )
+    return hashlib.sha256(json.dumps(
+        digests, sort_keys=True, separators=(",", ":"),
+    ).encode()).hexdigest()
+
+
+def readmit_failed_tasks(state, *, expected_revision, readmissions,
+                         approval_verifier, recovery_authorizer, now=None):
+    """Atomically append three new retry attempts for three failed tasks.
+
+    Failed tasks, their leases, results and REA evidence are never modified.
+    Each retry has a unique ``task_id``/``attempt_id`` while ``logical_task_id``
+    stays bound to the catalog entry used by worker validation. Every preflight
+    runs before any mutation, so a partial three-task registration is impossible.
+    """
+    current = _time(now)
+    result = _cas(state, expected_revision)
+    if not isinstance(readmissions, list) or len(readmissions) != 3:
+        raise MultiLeaseError("exactly_three_readmissions_required")
+    if not callable(approval_verifier) or not callable(recovery_authorizer):
+        raise MultiLeaseError("readmission_verifiers_required")
+    tasks_by_id = {task["task_id"]: task for task in result["tasks"]}
+    existing_ids = set(tasks_by_id)
+    existing_approvals = {
+        row["approval"].get("approval_id") for row in result["tasks"]
+        if isinstance(row.get("approval"), dict)
+    }
+    approval_ids = set(result["consumed_approval_ids"]) | existing_approvals
+    authorization_ids = set(result["consumed_retry_authorizations"])
+    prepared = []
+    for item in readmissions:
+        if not isinstance(item, dict):
+            raise MultiLeaseError("readmission_invalid")
+        source_id = item.get("source_task_id")
+        retry_id = item.get("retry_task_id")
+        attempt_id = item.get("attempt_id")
+        logical_id = item.get("logical_task_id")
+        approval = item.get("approval")
+        authorization = item.get("authorization")
+        for value in (source_id, retry_id, attempt_id, logical_id):
+            if not isinstance(value, str) or not value.strip():
+                raise MultiLeaseError("readmission_identity_invalid")
+        if retry_id in existing_ids or attempt_id in existing_ids:
+            raise MultiLeaseError("retry_identity_collision")
+        if retry_id != attempt_id:
+            raise MultiLeaseError("retry_attempt_identity_mismatch")
+        if any(row[0]["task_id"] in (retry_id, attempt_id) for row in prepared):
+            raise MultiLeaseError("retry_identity_reused")
+        source = tasks_by_id.get(source_id)
+        if not isinstance(source, dict) or source.get("status") != "failed":
+            raise MultiLeaseError("readmission_source_not_failed")
+        if source.get("active_lease_id") is not None:
+            raise MultiLeaseError("readmission_source_lease_active")
+        if logical_task_id(source) != logical_id:
+            raise MultiLeaseError("retry_logical_task_mismatch")
+        if (
+            not isinstance(approval, dict)
+            or approval.get("task_id") != retry_id
+            or approval.get("base_sha") != source.get("base_sha")
+        ):
+            raise MultiLeaseError("readmission_approval_scope_mismatch")
+        approval_id = approval.get("approval_id")
+        if not isinstance(approval_id, str) or not approval_id.strip() or approval_id in approval_ids:
+            raise MultiLeaseError("approval_reused")
+        if _parse(approval.get("expires_at")) <= current:
+            raise MultiLeaseError("approval_expired")
+        if not isinstance(authorization, dict) or authorization.get("action") != "RETRY_AUTHORIZED":
+            raise MultiLeaseError("retry_not_authorized")
+        authorization_id = authorization.get("authorization_id")
+        if (
+            not isinstance(authorization_id, str) or not authorization_id.strip()
+            or authorization_id in authorization_ids
+        ):
+            raise MultiLeaseError("retry_authorization_reused")
+        if authorization.get("task_id") != logical_id:
+            raise MultiLeaseError("retry_authorization_scope_mismatch")
+        retry_task = {
+            "task_id": retry_id,
+            "attempt_id": attempt_id,
+            "logical_task_id": logical_id,
+            "base_sha": source["base_sha"],
+            "status": "queued",
+            "attempts": 0,
+            "max_attempts": 1,
+            "active_lease_id": None,
+            "approval": copy.deepcopy(approval),
+            "retry_of": source_id,
+            "source_attempt_id": source.get("attempt_id", source_id),
+            "retry_authorization_id": authorization_id,
+            "retry_decision": {
+                "action": "RETRY_AUTHORIZED",
+                "reason": authorization.get("reason", ""),
+                "fingerprint": authorization.get("fingerprint", ""),
+                "consecutive_failures": authorization.get("consecutive_failures", 0),
+            },
+            "prior_evidence_sha256": _prior_evidence_digest(result, source_id),
+            "created_at": _iso(current),
+        }
+        # Scope fields must be exactly the ones the approval was signed over;
+        # catalog-approved values travel with the readmission, with a legacy
+        # source fallback only for callers that predate that binding.
+        for key in ("allowed_paths", "instruction_sha256"):
+            value = item.get(key, source.get(key))
+            if key in item or key in source:
+                retry_task[key] = copy.deepcopy(value)
+        if logical_id != source_id:
+            retry_task["retry_source_task_id"] = source_id
+        try:
+            if recovery_authorizer(
+                copy.deepcopy(item), copy.deepcopy(source), copy.deepcopy(authorization),
+            ) is not True:
+                raise MultiLeaseError("recovery_authorization_rejected")
+            if approval_verifier(copy.deepcopy(approval), copy.deepcopy(retry_task)) is not True:
+                raise MultiLeaseError("readmission_approval_verification_failed")
+        except MultiLeaseError:
+            raise
+        except Exception:
+            raise MultiLeaseError("readmission_preflight_exception") from None
+        prepared.append((retry_task, approval_id, authorization_id))
+
+    for retry_task, approval_id, authorization_id in prepared:
+        result["tasks"].append(retry_task)
+        result["consumed_approval_ids"].append(approval_id)
+        result["consumed_retry_authorizations"].append(authorization_id)
+    result["revision"] += 1
+    validate_state(result)
+    return result
 
 
 def _bound_lease(state, lease_id, *, owner, run_id, base_sha, current):
