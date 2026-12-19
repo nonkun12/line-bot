@@ -6,7 +6,7 @@ WORKFLOW = Path(".github/workflows/distributed-autonomous-loop.yml")
 
 def _persist_step():
     workflow = WORKFLOW.read_text(encoding="utf-8")
-    start = workflow.index("      - name: Persist failed task Recovery AI HOLD only")
+    start = workflow.index("      - name: Persist failed task Recovery AI evidence with Orca receipt")
     end = workflow.index("      - name: Advisory Creator-Critic review", start)
     return workflow, workflow[start:end]
 
