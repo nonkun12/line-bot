@@ -58,13 +58,68 @@ class Worker:
 
 
 def workers():
-    return [{"owner": f"worker-{i}", "run_id": f"run-{i}"} for i in range(3)]
+    return [{"owner": f"worker-{i}", "run_id": str(123456 + i)} for i in range(3)]
 
 
-def test_missing_completion_attestation_verifier_fails_before_claim_or_worker_start():
+
+
+def attestation_hooks(now=None, *, fail=False):
+    import hashlib
+    from scripts.trusted_receipt_attestation import canonical_json_bytes, envelope_sha256
+    instant = now or datetime(2026, 12, 16, tzinfo=timezone.utc)
+    issued = instant.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    expires = (instant + timedelta(minutes=10)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+    def identity(task, lease, receipt):
+        return {
+            "schema_version": 1,
+            "repository": "nonkun12/line-bot",
+            "workflow_path": ".github/workflows/recovery-ai-trusted-attestor.yml",
+            "workflow_ref": "refs/heads/main",
+            "source_sha": task["base_sha"],
+            "run_id": int(lease["run_id"]),
+            "run_attempt": int(lease["execution_attempt"]),
+            "task_id": task["task_id"],
+            "logical_task_id": task["task_id"],
+            "lease_id": lease["lease_id"],
+            "owner": lease["owner"],
+            "run_nonce": lease["run_nonce"],
+            "result_sha256": hashlib.sha256(b"worker-result").hexdigest(),
+            "receipt_sha256": hashlib.sha256(b"worker-receipt").hexdigest(),
+            "rea_sha256": hashlib.sha256(b"rea-evidence").hexdigest(),
+            "recovery_decision_sha256": hashlib.sha256(b"recovery-decision").hexdigest(),
+            "approval_sha256": hashlib.sha256(b"approval").hexdigest(),
+            "issued_at": issued,
+            "expires_at": expires,
+        }
+
+    def envelope(task, lease, receipt):
+        return canonical_json_bytes(identity(task, lease, receipt))
+
+    def signature(raw):
+        if fail:
+            raise RuntimeError("attestor_unavailable")
+        return {
+            "cryptographically_verified": True,
+            "repository": "nonkun12/line-bot",
+            "workflow_path": ".github/workflows/recovery-ai-trusted-attestor.yml",
+            "workflow_ref": "refs/heads/main",
+            "issuer": "https://token.actions.githubusercontent.com",
+            "subject_sha256": envelope_sha256(raw),
+        }
+
+    return {
+        "completion_attestation_envelope_provider": envelope,
+        "completion_attestation_identity_provider": identity,
+        "completion_attestation_signature_verifier": signature,
+        "completion_attestation_replay_guard": lambda _repo, _nonce: not fail,
+    }
+
+
+def test_missing_completion_attestation_dependencies_fail_before_claim_or_worker_start():
     store = MemoryStore()
     started = []
-    with pytest.raises(MultiLeaseRuntimeError, match="completion_attestation_verifier_required"):
+    with pytest.raises(MultiLeaseRuntimeError, match="completion_attestation_dependencies_required"):
         run_parallel(
             store=store, workers=workers(),
             catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
@@ -98,7 +153,7 @@ def test_unverified_completion_is_durably_quarantined_and_cannot_expire_into_rec
         expected_base_sha=BASE, approval_verifier=lambda *_: True,
         worker_factory=lambda task, lease, instruction, paths: Worker(task, barrier),
         now=datetime(2026, 12, 16, tzinfo=timezone.utc),
-        completion_attestation_verifier=verifier,
+        **attestation_hooks(datetime(2026, 12, 16, tzinfo=timezone.utc), fail=True),
         receipt_validator=lambda task, receipt: {"status": "PASS", "produced_sha": BASE},
     )
     assert {row["status"] for row in result["workers"].values()} == {"QUARANTINED"}
@@ -154,7 +209,7 @@ def test_worker_result_with_foreign_lease_nonce_is_quarantined():
         expected_base_sha=BASE, approval_verifier=lambda *_: True,
         worker_factory=lambda task, lease, instruction, paths: WrongNonceWorker(task, barrier),
         now=datetime(2026, 12, 16, tzinfo=timezone.utc),
-        completion_attestation_verifier=lambda *_: True,
+        **attestation_hooks(datetime(2026, 12, 16, tzinfo=timezone.utc)),
         receipt_validator=lambda *_: {"status": "PASS", "produced_sha": BASE},
     )
     assert {row["status"] for row in result["workers"].values()} == {"QUARANTINED"}
@@ -221,7 +276,7 @@ def test_three_workers_claim_and_execute_concurrently_with_independent_results()
         catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
         expected_base_sha=BASE, approval_verifier=lambda approval, task: True,
         worker_factory=factory, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
-        completion_attestation_verifier=lambda task, lease, receipt: True,
+        **attestation_hooks(datetime(2026, 12, 16, tzinfo=timezone.utc)),
         receipt_validator=lambda task, receipt: {
             "status": "PASS", "produced_sha": BASE,
         },
@@ -245,7 +300,7 @@ def test_one_worker_failure_isolated_and_not_retried():
         catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
         expected_base_sha=BASE, approval_verifier=lambda approval, task: True,
         worker_factory=factory, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
-        completion_attestation_verifier=lambda task, lease, receipt: True,
+        **attestation_hooks(now),
         receipt_validator=lambda task, receipt: {"status": "PASS", "produced_sha": BASE},
     )
     statuses = {key: value["status"] for key, value in result["workers"].items()}
@@ -262,7 +317,7 @@ def test_invalid_worker_count_rejected_before_claim():
             store=store, workers=workers()[:2], catalog={"tasks": []},
             expected_base_sha=BASE, approval_verifier=lambda *_: True,
             worker_factory=lambda *_: None, max_workers=3,
-            completion_attestation_verifier=lambda *_: True,
+            **attestation_hooks(datetime(2026, 12, 16, tzinfo=timezone.utc)),
         )
     assert store.state["revision"] == 0
 
@@ -304,7 +359,7 @@ def test_provisional_rea_receipts_keep_lease_active_and_preserve_patch():
         catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
         expected_base_sha=BASE, approval_verifier=lambda approval, task: True,
         worker_factory=lambda *args: ProvisionalWorker(), now=datetime(2026, 12, 16, tzinfo=timezone.utc),
-        completion_attestation_verifier=lambda *_: pytest.fail("provisional receipt must remain pending REA"),
+        **attestation_hooks(datetime(2026, 12, 16, tzinfo=timezone.utc)),
         receipt_validator=lambda *_: pytest.fail("provisional receipt must bypass final receipt validator"),
     )
     assert {row["status"] for row in result["workers"].values()} == {"PROVISIONAL_PENDING_REA"}
@@ -378,7 +433,7 @@ def test_three_worker_claims_use_real_ed25519_signatures_before_any_worker_start
                 catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
                 expected_base_sha=BASE, approval_verifier=verifier,
                 worker_factory=factory, now=now,
-                completion_attestation_verifier=lambda *_: True,
+                **attestation_hooks(now),
             )
         assert started == []
         assert store.state["revision"] == 0
@@ -389,7 +444,7 @@ def test_three_worker_claims_use_real_ed25519_signatures_before_any_worker_start
             catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
             expected_base_sha=BASE, approval_verifier=verifier,
             worker_factory=factory, now=now,
-            completion_attestation_verifier=lambda task, lease, receipt: True,
+            **attestation_hooks(now),
             receipt_validator=lambda task, receipt: {
                 "status": "PASS", "produced_sha": BASE,
             },
