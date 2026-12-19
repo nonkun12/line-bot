@@ -141,10 +141,13 @@ jobs:
                       recovery_record.get("last_failing_tests")
                       if isinstance(recovery_record, dict) else None
                   )
-                  if (not isinstance(failing_tests, list) or not failing_tests
+                  if (not isinstance(failing_tests, list)
                           or any(not isinstance(test, str) or not test.strip()
                                  for test in failing_tests)):
-                      raise SystemExit("retry_failing_test_evidence_missing:" + logical_id)
+                      raise SystemExit("retry_failure_evidence_schema_invalid:" + logical_id)
+                  # RecoveryStore decides whether this failure requires real
+                  # pytest node IDs or can be fingerprinted by a safe transient
+                  # failure code. Never manufacture test identifiers here.
                   retry_decision = RecoveryStore(recovery_path).issue_retry_authorization(
                       logical_id, failing_tests=failing_tests, require_source_evidence=True)
                   if retry_decision.authorized is not True:
