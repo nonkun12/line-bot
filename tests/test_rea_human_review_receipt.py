@@ -1,5 +1,5 @@
-import copy
 import pytest
+from datetime import datetime, timezone
 
 from scripts.rea_human_review_receipt import build_rea_human_review_receipt
 
@@ -47,6 +47,12 @@ def evidence():
             "submitted_at": "2026-12-19T12:01:00Z",
         },
         "reviewer_permission": "write",
+        "review_history": [{
+            "id": 300, "state": "APPROVED", "commit_id": candidate,
+            "user": {"id": 20, "login": "maintainer"},
+            "submitted_at": "2026-12-19T12:01:00Z",
+        }],
+        "now": datetime(2026, 12, 19, 12, 2, tzinfo=timezone.utc),
     }
 
 
@@ -93,6 +99,17 @@ def test_rejects_insufficient_reviewer_permission(permission):
     data = evidence()
     data["reviewer_permission"] = permission
     with pytest.raises(ValueError):
+        build_rea_human_review_receipt(**data)
+
+
+def test_rejects_approval_superseded_by_later_review():
+    data = evidence()
+    data["review_history"].append({
+        "id": 301, "state": "CHANGES_REQUESTED", "commit_id": "a" * 40,
+        "user": {"id": 30, "login": "another-reviewer"},
+        "submitted_at": "2026-12-19T12:03:00Z",
+    })
+    with pytest.raises(ValueError, match="approved_review_not_latest_pr_decision"):
         build_rea_human_review_receipt(**data)
 
 
