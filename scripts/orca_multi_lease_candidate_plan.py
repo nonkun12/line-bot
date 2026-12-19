@@ -62,6 +62,11 @@ def build_three_worker_candidate_plan(
         row = worker_results[task_id]
         if not isinstance(row, dict) or row.get("status") != "PROVISIONAL_PENDING_REA":
             raise CandidatePlanError("worker_not_provisional_pending_rea")
+        # A retry has a unique attempt identity; the catalog binding stays on
+        # the logical task id. Legacy receipts without that field use task_id.
+        logical_id = row.get("logical_task_id", task_id)
+        if not isinstance(logical_id, str) or not _TASK_ID.fullmatch(logical_id):
+            raise CandidatePlanError("logical_task_id_invalid")
         lease_id = row.get("lease_id")
         produced_sha = row.get("produced_sha")
         patch_sha = row.get("patch_sha256")
@@ -83,7 +88,7 @@ def build_three_worker_candidate_plan(
         if not patch or len(patch) > 1_000_000 or hashlib.sha256(patch).hexdigest() != patch_sha:
             raise CandidatePlanError("patch_digest_or_size_invalid")
 
-        task = task_catalog.get(task_id)
+        task = task_catalog.get(logical_id)
         allowed = task.get("allowed_paths") if isinstance(task, dict) else None
         if not isinstance(allowed, list) or not allowed or not all(_safe_scope(p) for p in allowed):
             raise CandidatePlanError("task_allowlist_invalid")

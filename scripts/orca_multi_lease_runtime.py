@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable
 
 from scripts.orca_multi_lease_queue import (
-    MultiLeaseError, claim_batch, complete_lease, fail_lease,
+    MultiLeaseError, claim_batch, complete_lease, fail_lease, logical_task_id,
 )
 from scripts.orca_worker_bridge import resolve_claimed_instruction, validate_worker_receipt
 from scripts.orca_github_multi_lease_store import MultiLeaseStateConflict
@@ -213,6 +213,7 @@ def run_parallel(
                     output[task_id] = {
                         "status": "PROVISIONAL_PENDING_REA",
                         "lease_id": lease["lease_id"],
+                        "logical_task_id": logical_task_id(task_by_id[task_id]),
                         **provisional,
                         **patch,
                         "rea_verification_required": True,
@@ -225,6 +226,7 @@ def run_parallel(
                 _transition(store, lease, digest, success=True, now=now)
                 output[task_id] = {
                     "status": "REVIEW_PENDING", "lease_id": lease["lease_id"],
+                    "logical_task_id": logical_task_id(task_by_id[task_id]),
                     "result_status": result["status"], "produced_sha": result["produced_sha"],
                     "evidence_sha256": digest,
                     **(patch or {}),
