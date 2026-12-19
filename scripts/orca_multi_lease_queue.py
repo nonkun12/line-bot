@@ -47,6 +47,7 @@ def new_state(*, tasks=None, global_hold=False, emergency_stop=False):
         # Append-only ledgers. A Recovery AI retry consumes each approval and
         # authorization exactly once; prior failures are never edited in place.
         "consumed_approval_ids": [], "consumed_retry_authorizations": [],
+        "lease_releases": [],
     }
 
 
@@ -117,6 +118,23 @@ def validate_state(state):
         ):
             raise MultiLeaseError("lease_binding_invalid")
         _parse(lease["expires_at"])
+    releases = state.get("lease_releases", [])
+    if not isinstance(releases, list):
+        raise MultiLeaseError("lease_release_ledger_invalid")
+    released_ids = set()
+    for release in releases:
+        if (
+            not isinstance(release, dict)
+            or not isinstance(release.get("lease_id"), str)
+            or len(release["lease_id"]) != 64
+            or release["lease_id"] in released_ids
+            or not isinstance(release.get("task_id"), str)
+            or not isinstance(release.get("reason"), str)
+            or not release["reason"]
+            or not isinstance(release.get("released_at"), str)
+        ):
+            raise MultiLeaseError("lease_release_record_invalid")
+        released_ids.add(release["lease_id"])
     # Results are immutable records; no task can have two terminal records for one lease.
     seen = set()
     for result in state["results"]:
@@ -145,6 +163,7 @@ def _cas(state, expected_revision):
     # Legacy states predate the ledgers; they start empty on first transition.
     candidate.setdefault("consumed_approval_ids", [])
     candidate.setdefault("consumed_retry_authorizations", [])
+    candidate.setdefault("lease_releases", [])
     return candidate
 
 
@@ -407,6 +426,44 @@ def fail_lease(state, *, expected_revision, lease_id, owner, run_id,
                    owner=owner, run_id=run_id, base_sha=base_sha,
                    status="failed", evidence_sha256=evidence_sha256,
                    retryable=retryable, now=now)
+
+
+def release_claimed_lease(
+    state, *, expected_revision, lease_id, owner, run_id, base_sha,
+    reason, now=None,
+):
+    """Roll back a claim rejected by a fresh safety gate before worker start.
+
+    The lease is removed, the queue task is returned to queued, and the attempt
+    counter is restored because no worker was constructed or executed.
+    """
+    current = _time(now)
+    result = _cas(state, expected_revision)
+    if not isinstance(reason, str) or not reason.strip():
+        raise MultiLeaseError("lease_release_reason_invalid")
+    lease, task = _bound_lease(
+        result, lease_id, owner=owner, run_id=run_id,
+        base_sha=base_sha, current=current,
+    )
+    if task["attempts"] < 1:
+        raise MultiLeaseError("lease_attempt_counter_invalid")
+    del result["leases"][lease_id]
+    task["active_lease_id"] = None
+    task["attempts"] -= 1
+    task["status"] = "queued"
+    task["updated_at"] = _iso(current)
+    result["lease_releases"].append({
+        "lease_id": lease_id,
+        "task_id": task["task_id"],
+        "owner": owner,
+        "run_id": run_id,
+        "base_sha": base_sha,
+        "reason": reason,
+        "released_at": _iso(current),
+    })
+    result["revision"] += 1
+    validate_state(result)
+    return result
 
 
 def expire_leases(state, *, expected_revision, now=None):
