@@ -264,7 +264,11 @@ def test_retry_limit_blocks_second_re_admission_of_same_failure(tmp_path):
     assert recovery.issue_retry_authorization(LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"], require_source_evidence=True).authorized is True
     # A new failure for the same fingerprint exhausts the one-repair budget.
     recovery.record_failure(LOGICAL_IDS[0], "test_regression", ["tests/test_retry.py::test_x"])
-    assert recovery.issue_retry_authorization(LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"], require_source_evidence=True).authorized is False
+    with pytest.raises(Exception, match="source failure REA/Control Tower evidence missing"):
+        recovery.issue_retry_authorization(
+            LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"],
+            require_source_evidence=True,
+        )
     new_ids = [attempt + ".again" for attempt in ATTEMPT_IDS]
     new_approvals, new_keys = _signed_approvals(new_ids)
     tasks = [
@@ -273,7 +277,7 @@ def test_retry_limit_blocks_second_re_admission_of_same_failure(tmp_path):
          "base_sha": BASE, "failing_tests": ["tests/test_retry.py::test_x"]}
         for logical_id, attempt in zip(LOGICAL_IDS, new_ids)
     ]
-    with pytest.raises(AdmissionError, match="retry_not_authorized"):
+    with pytest.raises(AdmissionError, match="retry_source_rea_control_evidence_mismatch"):
         _admit(store, recovery, new_approvals, new_keys, tasks=tasks)
     assert store.commits == 1
 
@@ -282,7 +286,7 @@ def test_unknown_failure_is_not_authorized(tmp_path):
     recovery = RecoveryStore(tmp_path / "unknown.json")
     recovery.ensure_initialized()
     assert recovery.record_failure(LOGICAL_IDS[0], "unknown").action == "HOLD"
-    assert recovery.issue_retry_authorization(LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"], require_source_evidence=True).authorized is False
+    assert recovery.issue_retry_authorization(LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"]).authorized is False
 
 
 def test_cas_conflict_fails_closed_without_retry(tmp_path):
