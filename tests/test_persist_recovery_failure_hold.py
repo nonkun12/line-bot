@@ -278,3 +278,73 @@ def test_persists_source_failure_binding_only_for_matching_orca_receipt(tmp_path
     assert binding["run_id"] == run_id
     assert binding["queue_evidence_sha256"] == "e" * 64
     assert len(binding["evidence_bundle_sha256"]) == 64
+
+
+
+def test_persists_and_reads_back_three_task_failure_batch_atomically(tmp_path):
+    import copy
+
+    durable, local, results, _, template = _fixture(tmp_path)
+    store = RecoveryStore(local)
+    rows = []
+    receipts = []
+    task_ids = ["task-failed", "task-failed-two", "task-failed-three"]
+    for index, task_id in enumerate(task_ids):
+        if index == 0:
+            decision_data = template["recovery_ai"]["decision"]
+        else:
+            decision = store.record_failure(
+                task_id, "invalid_task", failure_code="invalid_change_count"
+            )
+            decision_data = {
+                "action": decision.action,
+                "reason": decision.reason,
+                "task_id": decision.task_id,
+                "fingerprint": decision.fingerprint,
+                "consecutive_failures": decision.consecutive_failures,
+                "requires_human": decision.requires_human,
+            }
+        row = copy.deepcopy(template)
+        row["task_id"] = task_id
+        row["execution_approval"]["task_id"] = task_id
+        row["control_tower"]["orchestration"]["task_id"] = task_id
+        row["recovery_ai"]["decision"] = decision_data
+        lease_id = f"{index + 1:064x}"
+        run_id = f"three-worker-run-{index + 1}"
+        row["orca_lease"] = {"lease_id": lease_id, "run_id": run_id}
+        rows.append(row)
+        receipts.append({
+            "task_id": task_id,
+            "status": "failed",
+            "lease_id": lease_id,
+            "run_id": run_id,
+            "base_sha": "a" * 40,
+            "evidence_sha256": f"{index + 10:064x}",
+        })
+
+    results.write_text(
+        "".join(json.dumps(row, sort_keys=True) + "\\n" for row in rows),
+        encoding="utf-8",
+    )
+    queue_path = tmp_path / "three-worker-orca-queue.json"
+    queue_path.write_text(json.dumps({"results": receipts}), encoding="utf-8")
+
+    expected = ",".join(task_ids)
+    assert persist_failure_hold(
+        durable, local, results, orca_queue_path=queue_path,
+    ) == expected
+
+    saved = json.loads(durable.read_text(encoding="utf-8"))
+    assert set(saved["recovery_ai"]["tasks"]) == set(task_ids)
+    for task_id in task_ids:
+        record = saved["recovery_ai"]["tasks"][task_id]
+        assert record["held"] is True
+        binding = record["source_failure_evidence"]
+        assert binding["task_id"] == task_id
+        assert binding["lease_id"] in {receipt["lease_id"] for receipt in receipts}
+
+    assert persist_failure_hold(
+        durable, local, results, orca_queue_path=queue_path, verify_only=True,
+    ) == expected
+    reread = json.loads(durable.read_text(encoding="utf-8"))
+    assert reread["recovery_ai"]["tasks"] == saved["recovery_ai"]["tasks"]
