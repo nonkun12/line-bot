@@ -244,12 +244,16 @@ def test_bridge_rejects_receipt_identity_substitution():
 def test_bridge_rejects_invalid_real_rea_publication_evidence(mutate, value):
     receipt = valid_receipt()
     rea = receipt["result"]["rea"]
-    if mutate == "extra_field":
-        rea[mutate] = value
-    else:
-        rea[mutate] = value
+    rea[mutate] = value
+    expected_error = (
+        "worker_read_only_rea_evidence_missing"
+        if mutate in {"gate", "target_sha"}
+        else "worker_read_only_rea_authority_invalid"
+        if mutate in {"execution_authorized", "patch_authorized", "hold_clear_authorized", "merge_deploy_authorized"}
+        else "worker_publish_gates_invalid"
+    )
     store, _, bridge, catalog = setup_bridge(lambda *_: receipt)
-    with pytest.raises(OrcaWorkerBridgeError, match="worker_publish_gates_invalid"):
+    with pytest.raises(OrcaWorkerBridgeError, match=expected_error):
         bridge.run_one(
             owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
             catalog=catalog, now=NOW,
