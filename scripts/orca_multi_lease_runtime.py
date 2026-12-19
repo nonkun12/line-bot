@@ -16,6 +16,7 @@ from typing import Any, Callable
 
 from scripts.orca_multi_lease_queue import (
     MultiLeaseError, claim_batch, complete_lease, fail_lease,
+    release_claimed_lease, logical_task_id,
 )
 from scripts.orca_worker_bridge import resolve_claimed_instruction, validate_worker_receipt
 from scripts.orca_github_multi_lease_store import MultiLeaseStateConflict
@@ -23,6 +24,10 @@ from scripts.orca_github_multi_lease_store import MultiLeaseStateConflict
 
 class MultiLeaseRuntimeError(RuntimeError):
     """The parallel queue could not safely claim or finalize work."""
+
+
+class RecoveryHoldChanged(MultiLeaseRuntimeError):
+    """A fresh Recovery AI check rejected a claimed task before worker start."""
 
 
 def _digest(value: Any) -> str:
@@ -69,6 +74,36 @@ def _transition(store, lease: dict, evidence_sha256: str, *, success: bool,
                 raise
             # Safe: only the idempotent queue transition is retried, never the worker.
     raise MultiLeaseRuntimeError("lease_transition_cas_exhausted")
+
+
+def _release_claim(store, lease: dict[str, Any], *, reason: str, now=None,
+                   max_cas_attempts: int = 3) -> None:
+    """Release a pre-worker claim without consuming an execution attempt."""
+    for attempt in range(max_cas_attempts):
+        ref_sha, state = store.load()
+        try:
+            updated = release_claimed_lease(
+                state, expected_revision=state["revision"],
+                lease_id=lease["lease_id"], owner=lease["owner"],
+                run_id=lease["run_id"], base_sha=lease["base_sha"],
+                reason=reason, now=now,
+            )
+        except MultiLeaseError:
+            released = any(
+                row.get("lease_id") == lease["lease_id"]
+                for row in state.get("lease_releases", [])
+                if isinstance(row, dict)
+            )
+            if released:
+                return
+            raise
+        try:
+            store.commit(expected_ref_sha=ref_sha, new_state=updated)
+            return
+        except MultiLeaseStateConflict:
+            if attempt + 1 == max_cas_attempts:
+                raise
+    raise MultiLeaseRuntimeError("lease_release_cas_exhausted")
 
 
 def _patch_envelope(receipt: dict[str, Any], allowed_paths: list[str]) -> dict[str, Any] | None:
@@ -138,6 +173,7 @@ def run_parallel(
     lease_seconds: int = 900,
     now=None,
     receipt_validator: Callable = validate_worker_receipt,
+    recovery_hold_validator: Callable | None = None,
 ) -> dict[str, Any]:
     """Claim up to three tasks atomically, then execute them concurrently.
 
@@ -149,11 +185,23 @@ def run_parallel(
         raise MultiLeaseRuntimeError("exact_worker_count_required")
     if len({(w.get("owner"), w.get("run_id")) for w in workers}) != len(workers):
         raise MultiLeaseRuntimeError("worker_identity_reused")
+    # Recovery AI is a mandatory claim-layer gate. Optional callbacks allowed
+    # direct callers to bypass the same HOLD protection used by the adapter.
+    if not callable(recovery_hold_validator):
+        raise MultiLeaseRuntimeError("recovery_ai_hold_validator_required")
 
     ref_sha, state = store.load()
     resolved: dict[str, tuple[str, list[str]]] = {}
 
     def validate_task(task):
+        # Recheck the canonical Recovery AI snapshot as part of the atomic
+        # claim preflight; a HOLD must block before any worker is constructed.
+        try:
+            allowed = recovery_hold_validator(dict(task))
+        except Exception:
+            allowed = False
+        if allowed is not True:
+            raise MultiLeaseRuntimeError("recovery_ai_hold_or_state_unavailable")
         instruction, paths = resolve_claimed_instruction(
             task, catalog, expected_base_sha=expected_base_sha,
         )
@@ -182,6 +230,14 @@ def run_parallel(
             "lease_id": lease["lease_id"], "owner": lease["owner"],
             "run_id": lease["run_id"], "expires_at": lease["expires_at"],
         }
+        # Revalidate after the queue claim and immediately before constructing
+        # a worker, so a newly written HOLD cannot use a stale preflight result.
+        try:
+            still_allowed = recovery_hold_validator(dict(task))
+        except Exception:
+            still_allowed = False
+        if still_allowed is not True:
+            raise RecoveryHoldChanged("recovery_ai_hold_changed_before_worker_start")
         worker = worker_factory(task, lease, instruction, paths)
         callback = getattr(worker, "run_claimed_task", None)
         if not callable(callback):
@@ -213,6 +269,7 @@ def run_parallel(
                     output[task_id] = {
                         "status": "PROVISIONAL_PENDING_REA",
                         "lease_id": lease["lease_id"],
+                        "logical_task_id": logical_task_id(task_by_id[task_id]),
                         **provisional,
                         **patch,
                         "rea_verification_required": True,
@@ -222,14 +279,47 @@ def run_parallel(
                     }
                     continue
                 digest = _digest(receipt)
-                _transition(store, lease, digest, success=True, now=now)
+                is_task_failure = result.get("status") in {"FAIL", "TIMEOUT"}
+                _transition(store, lease, digest, success=not is_task_failure, now=now)
+                lease_binding = {
+                    "lease_id": lease["lease_id"], "owner": lease["owner"],
+                    "run_id": lease["run_id"], "expires_at": lease["expires_at"],
+                }
                 output[task_id] = {
-                    "status": "REVIEW_PENDING", "lease_id": lease["lease_id"],
+                    "status": "FAILED" if is_task_failure else "REVIEW_PENDING",
+                    "lease_id": lease["lease_id"],
+                    "run_id": lease["run_id"],
+                    "logical_task_id": logical_task_id(task_by_id[task_id]),
                     "result_status": result["status"], "produced_sha": result["produced_sha"],
                     "evidence_sha256": digest,
+                    **({
+                        "orca_lease": lease_binding,
+                        "task_result": result,
+                        "recovery_ai_state": receipt.get("recovery_ai_state"),
+                    } if is_task_failure else {}),
                     **(patch or {}),
                 }
             except Exception as exc:
+                if isinstance(exc, RecoveryHoldChanged):
+                    try:
+                        _release_claim(
+                            store, lease, reason="recovery_ai_hold_changed_before_worker_start",
+                            now=now,
+                        )
+                        output[task_id] = {
+                            "status": "BLOCKED_HOLD",
+                            "lease_id": lease["lease_id"],
+                            "failure_type": type(exc).__name__,
+                            "attempt_consumed": False,
+                        }
+                    except Exception as release_exc:
+                        output[task_id] = {
+                            "status": "QUARANTINED",
+                            "lease_id": lease["lease_id"],
+                            "failure_type": type(exc).__name__,
+                            "finalization_failure": type(release_exc).__name__,
+                        }
+                    continue
                 # Failure evidence is deterministic and contains no raw model output.
                 failure = _digest({
                     "lease_id": lease["lease_id"], "task_id": task_id,

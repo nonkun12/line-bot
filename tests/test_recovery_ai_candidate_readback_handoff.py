@@ -6,7 +6,7 @@ WORKFLOW = Path(".github/workflows/distributed-autonomous-loop.yml")
 
 def test_failed_hold_readback_is_promoted_only_after_verification():
     workflow = WORKFLOW.read_text(encoding="utf-8")
-    persist_start = workflow.index("      - name: Persist failed task Recovery AI HOLD only")
+    persist_start = workflow.index("      - name: Persist failed task Recovery AI evidence with Orca receipt")
     persist_end = workflow.index("      - name: Advisory Creator-Critic review", persist_start)
     persist_step = workflow[persist_start:persist_end]
 

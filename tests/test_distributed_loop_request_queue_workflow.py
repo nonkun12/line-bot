@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 
-def test_distributed_loop_uses_github_native_pending_run_queue():
+def test_distributed_loop_serializes_runs_without_unsupported_queue_key():
     workflow = (
         Path(__file__).resolve().parents[1]
         / ".github"
@@ -12,9 +12,9 @@ def test_distributed_loop_uses_github_native_pending_run_queue():
     ).read_text(encoding="utf-8")
 
     concurrency = workflow.split("concurrency:", 1)[1].split("\njobs:", 1)[0]
-    assert "group: distributed-loop-dispatch-control" in concurrency
+    assert "group: recovery-ai-ledger-and-orca-admission" in concurrency
     assert "cancel-in-progress: false" in concurrency
-    assert "queue: max" in concurrency
+    assert "queue:" not in concurrency
 
 
 def test_line_request_correlation_id_is_optional_and_validated():
@@ -44,7 +44,7 @@ def test_queue_does_not_change_safety_limits_or_auto_deploy():
     assert "HERMES_ADVISOR_ENABLED: 'false'" in workflow
     assert "SELF_IMPROVEMENT_CREATOR_CRITIC: 'false'" in workflow
 
-def test_actionlint_compatibility_ignore_is_scoped_to_this_workflow():
+def test_actionlint_config_does_not_ignore_unsupported_concurrency_queue():
     config = (
         Path(__file__).resolve().parents[1]
         / ".github"
