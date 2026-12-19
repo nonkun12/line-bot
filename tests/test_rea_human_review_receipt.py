@@ -8,12 +8,13 @@ def evidence():
     candidate = "a" * 40
     return {
         "repository": "nonkun12/line-bot",
+        "default_branch": "main",
         "handoff_run": {
             "id": 101, "run_attempt": 1,
             "repository": {"full_name": "nonkun12/line-bot"},
             "path": ".github/workflows/rea-verification-handoff.yml",
             "event": "workflow_run", "status": "completed", "conclusion": "success",
-            "head_branch": "rea-candidate/99", "head_sha": candidate,
+            "head_branch": "main", "head_sha": "9" * 40,
             "updated_at": "2026-12-19T12:00:00Z",
         },
         "handoff": {
