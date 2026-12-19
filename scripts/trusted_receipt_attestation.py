@@ -105,8 +105,8 @@ def verify_trusted_receipt_attestation(envelope_bytes: bytes, *,
         raise TrustedAttestationError("cryptographic_verifier_unavailable")
     if not callable(replay_guard):
         raise TrustedAttestationError("replay_guard_unavailable")
-    if not isinstance(expected, dict) or not expected:
-        raise TrustedAttestationError("expected_identity_missing")
+    if not isinstance(expected, dict) or set(expected) != _REQUIRED:
+        raise TrustedAttestationError("complete_expected_identity_required")
     envelope = parse_envelope(envelope_bytes)
     for key, value in expected.items():
         if key not in _REQUIRED or envelope.get(key) != value:
@@ -125,7 +125,7 @@ def verify_trusted_receipt_attestation(envelope_bytes: bytes, *,
         signer = signature_verifier(envelope_bytes)
     except Exception:
         raise TrustedAttestationError("cryptographic_verification_failed") from None
-    if not isinstance(signer, dict):
+    if not isinstance(signer, dict) or signer.get("cryptographically_verified") is not True:
         raise TrustedAttestationError("verified_signer_metadata_missing")
     required = {
         "repository": envelope["repository"],
@@ -137,7 +137,11 @@ def verify_trusted_receipt_attestation(envelope_bytes: bytes, *,
     for key, value in required.items():
         if signer.get(key) != value:
             raise TrustedAttestationError("signer_identity_mismatch:" + key)
-    if replay_guard(envelope["repository"], envelope["run_nonce"]) is not True:
+    try:
+        fresh = replay_guard(envelope["repository"], envelope["run_nonce"])
+    except Exception:
+        raise TrustedAttestationError("replay_guard_unavailable") from None
+    if fresh is not True:
         raise TrustedAttestationError("attestation_replayed")
     return {"status": "VERIFIED", "envelope_sha256": envelope_sha256(envelope_bytes),
         "repository": envelope["repository"], "workflow_path": envelope["workflow_path"],
