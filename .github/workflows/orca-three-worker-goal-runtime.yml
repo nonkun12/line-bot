@@ -90,9 +90,9 @@ jobs:
                   or not recovery.get("state_updated_at")):
               raise SystemExit("canonical_recovery_ai_state_missing_or_invalid")
           target = Path("/tmp/recovery-ai-state.json")
-          target.write_text(json.dumps(recovery, ensure_ascii=False, sort_keys=True) + "\\n", encoding="utf-8")
+          target.write_text(json.dumps(recovery, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-              env.write("ORCA_RECOVERY_AI_STATE_PATH=" + str(target) + "\\n")
+              env.write("ORCA_RECOVERY_AI_STATE_PATH=" + str(target) + "\n")
           print("CANONICAL_RECOVERY_AI_STATE_VERIFIED=true")
           PY
 
