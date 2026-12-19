@@ -161,8 +161,9 @@ def test_bridge_fails_closed_until_cryptographic_completion_attestation_is_wired
             catalog=catalog, now=NOW,
         )
     assert seen == [(INSTRUCTION, ["tests/test_example.py"])]
-    assert store.state["tasks"][0]["status"] == "failed"
-    assert store.state["active_lease"] is None
+    assert store.state["tasks"][0]["status"] == "quarantined"
+    assert store.state["tasks"][0]["quarantine_reason"] == "completion_attestation_provider_unavailable"
+    assert store.state["active_lease"]["task_id"] == "catalog-task-001"
 
 
 def test_bridge_passes_exact_supervisor_attestation_to_runtime():
@@ -231,8 +232,8 @@ def test_bridge_rejects_non_bytes_attestation_provider_output():
             owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
             catalog=catalog, now=NOW,
         )
-    assert store.state["tasks"][0]["status"] == "failed"
-    assert store.state["active_lease"] is None
+    assert store.state["tasks"][0]["status"] == "quarantined"
+    assert store.state["active_lease"]["task_id"] == "catalog-task-001"
 
 
 def test_bridge_rejects_boolean_success_without_receipt(monkeypatch):
