@@ -1,9 +1,9 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from threading import Barrier, Lock
 
 import pytest
 
-from scripts.orca_multi_lease_queue import new_state, validate_state
+from scripts.orca_multi_lease_queue import new_state, validate_state, expire_leases, MultiLeaseError
 from scripts.orca_github_multi_lease_store import MultiLeaseStateConflict
 from scripts.orca_multi_lease_runtime import run_parallel, MultiLeaseRuntimeError
 
@@ -75,7 +75,7 @@ def test_missing_completion_attestation_verifier_fails_before_claim_or_worker_st
 
 
 @pytest.mark.parametrize("verifier_mode", ["reject", "raise"])
-def test_unverified_completion_is_quarantined_without_terminal_queue_transition(verifier_mode):
+def test_unverified_completion_is_durably_quarantined_and_cannot_expire_into_reclaim(verifier_mode):
     store = MemoryStore()
     barrier = Barrier(3)
 
@@ -98,8 +98,19 @@ def test_unverified_completion_is_quarantined_without_terminal_queue_transition(
         receipt_validator=lambda task, receipt: {"status": "PASS", "produced_sha": BASE},
     )
     assert {row["status"] for row in result["workers"].values()} == {"QUARANTINED"}
-    assert all(task["status"] == "leased" for task in store.state["tasks"])
+    assert all(task["status"] == "quarantined" for task in store.state["tasks"])
+    assert all(task["quarantine_reason"] in {
+        "completion_attestation_verification_failed",
+        "completion_attestation_not_verified",
+    } for task in store.state["tasks"])
     assert store.state["results"] == []
+    assert len(store.state["leases"]) == 3
+    with pytest.raises(MultiLeaseError, match="quarantined_lease_requires_manual_recovery"):
+        expire_leases(
+            store.state, expected_revision=store.state["revision"],
+            now=datetime(2026, 12, 16, tzinfo=timezone.utc) + timedelta(minutes=16),
+        )
+    assert all(task["status"] == "quarantined" for task in store.state["tasks"])
     assert len(store.state["leases"]) == 3
 
 
