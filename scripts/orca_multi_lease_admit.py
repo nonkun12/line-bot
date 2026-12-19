@@ -194,13 +194,20 @@ def readmit_failed_batch(
         raise AdmissionError("retry_batch_identity_invalid")
     ref_sha, state = store.load()
     validate_state(state)
-    durable_recovery = state.get("recovery_ai")
+    # Recovery AI has one canonical durable source: autonomous-loop-state/
+    # .autonomous-loop-state.json. The Orca queue branch stores lease/task
+    # history only; it must not carry a second, potentially stale copy.
     try:
         local_recovery = recovery_store._read()
     except RecoveryStateError:
         raise AdmissionError("recovery_ai_state_unreadable") from None
-    if not isinstance(durable_recovery, dict) or durable_recovery != local_recovery:
-        raise AdmissionError("recovery_ai_state_stale_or_missing")
+    if (
+        not isinstance(local_recovery, dict)
+        or local_recovery.get("schema_version") != 1
+        or not isinstance(local_recovery.get("tasks"), dict)
+        or "checkpoint" not in local_recovery
+    ):
+        raise AdmissionError("recovery_ai_state_invalid")
     if state["global_hold"] is not False:
         raise AdmissionError("multi_lease_global_hold_active")
     if state["emergency_stop"] is not False:
