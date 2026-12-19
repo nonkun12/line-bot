@@ -645,3 +645,16 @@ def test_retry_authorization_rejects_global_security_hold(tmp_path):
             "retry-task",
             failing_tests=["tests/test_retry.py::test_case"],
         )
+
+
+def test_record_failure_persists_only_normalized_failing_test_identifiers(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    store.record_failure(
+        "task-tests", "timeout",
+        ["tests/test_retry.py::test_b", "tests/test_retry.py::test_a",
+         "tests/test_retry.py::test_b"],
+    )
+    assert store.task_status("task-tests")["last_failing_tests"] == [
+        "tests/test_retry.py::test_a",
+        "tests/test_retry.py::test_b",
+    ]
