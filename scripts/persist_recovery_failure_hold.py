@@ -34,7 +34,9 @@ def _read_json(path: Path) -> dict[str, Any]:
     return value
 
 
-def _validated_failures(results_path: Path, recovery: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+def _validated_failures(
+    results_path: Path, recovery: dict[str, Any], orca_queue: dict[str, Any] | None = None,
+) -> list[tuple[str, dict[str, Any]]]:
     lines = [line for line in results_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     if not lines or len(lines) > 4:
         raise ValueError("failure HOLD persistence requires 1–4 task results")
@@ -146,14 +148,24 @@ def _validated_failures(results_path: Path, recovery: dict[str, Any]) -> list[tu
         ):
             raise ValueError("local Recovery AI HOLD does not match exact task result")
         incoming_record = dict(record)
-        lease_id = row.get("lease_id")
-        run_id = row.get("run_id")
-        queue_evidence_sha256 = row.get("evidence_sha256")
+        lease_binding = row.get("orca_lease")
+        lease_id = lease_binding.get("lease_id") if isinstance(lease_binding, dict) else None
+        run_id = lease_binding.get("run_id") if isinstance(lease_binding, dict) else None
+        receipts = [
+            receipt for receipt in (orca_queue or {}).get("results", [])
+            if isinstance(receipt, dict)
+            and receipt.get("task_id") == task_id
+            and receipt.get("status") == "failed"
+            and receipt.get("lease_id") == lease_id
+            and receipt.get("run_id") == run_id
+            and receipt.get("base_sha") == row["base_sha"]
+        ]
         if (
             isinstance(lease_id, str) and re.fullmatch(r"[0-9a-f]{64}", lease_id)
             and isinstance(run_id, str) and run_id.strip()
-            and isinstance(queue_evidence_sha256, str)
-            and re.fullmatch(r"[0-9a-f]{64}", queue_evidence_sha256)
+            and len(receipts) == 1
+            and isinstance(receipts[0].get("evidence_sha256"), str)
+            and re.fullmatch(r"[0-9a-f]{64}", receipts[0]["evidence_sha256"])
         ):
             evidence_bundle = {
                 "task_id": task_id,
@@ -173,17 +185,21 @@ def _validated_failures(results_path: Path, recovery: dict[str, Any]) -> list[tu
                 "base_sha": row["base_sha"],
                 "lease_id": lease_id,
                 "run_id": run_id,
-                "queue_evidence_sha256": queue_evidence_sha256,
+                "queue_evidence_sha256": receipts[0]["evidence_sha256"],
                 "evidence_bundle_sha256": evidence_bundle_sha256,
             }
         validated.append((task_id, incoming_record))
     return validated
 
 
-def persist_failure_hold(durable_path: Path, recovery_path: Path, results_path: Path, *, verify_only: bool = False) -> str:
+def persist_failure_hold(
+    durable_path: Path, recovery_path: Path, results_path: Path, *,
+    orca_queue_path: Path | None = None, verify_only: bool = False,
+) -> str:
     durable = _read_json(durable_path)
     recovery = _read_json(recovery_path)
-    incoming_records = _validated_failures(results_path, recovery)
+    orca_queue = _read_json(orca_queue_path) if orca_queue_path is not None else None
+    incoming_records = _validated_failures(results_path, recovery, orca_queue)
     durable_recovery = durable.get("recovery_ai")
     if (
         not isinstance(durable_recovery, dict)
@@ -253,10 +269,12 @@ def main() -> int:
     parser.add_argument("--durable-state", type=Path, required=True)
     parser.add_argument("--local-recovery-state", type=Path, required=True)
     parser.add_argument("--results", type=Path, required=True)
+    parser.add_argument("--orca-queue-state", type=Path)
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
     task_ids = persist_failure_hold(
-        args.durable_state, args.local_recovery_state, args.results, verify_only=args.verify_only
+        args.durable_state, args.local_recovery_state, args.results,
+        orca_queue_path=args.orca_queue_state, verify_only=args.verify_only
     )
     print(f"RECOVERY_AI_FAILURE_HOLD_{'VERIFIED' if args.verify_only else 'PERSISTED'}={task_ids}")
     return 0
