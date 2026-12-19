@@ -12,6 +12,7 @@ def test_issue_discovery_retries_and_validates_paginated_api_responses():
     step = text[start:end]
     assert 'while [ "$attempt" -le 3 ]' in step
     assert 'gh api --paginate "$endpoint"' in step
+    assert "GH_TOKEN: ${{ github.token }}" in step
     assert "jq -es" in step
     assert 'sleep "$((attempt * 2))"' in step
     assert "GitHub pagination blocked after" in step
