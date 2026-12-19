@@ -21,18 +21,26 @@ def envelope():
 
 def verifier_for(raw):
     digest = hashlib.sha256(raw).hexdigest()
-    return lambda _: {"repository": "nonkun12/line-bot",
+    return lambda _: {
+        "repository": "nonkun12/line-bot",
         "workflow_path": ".github/workflows/recovery-ai-trusted-attestor.yml",
         "workflow_ref": "refs/heads/main",
-        "issuer": "https://token.actions.githubusercontent.com", "subject_sha256": digest, "cryptographically_verified": True}
+        "issuer": "https://token.actions.githubusercontent.com",
+        "subject_sha256": digest,
+        "cryptographically_verified": True,
+    }
+
+def verify(raw, expected=None, signer=None, replay=None):
+    return verify_trusted_receipt_attestation(
+        raw, expected=expected or envelope(),
+        signature_verifier=signer or verifier_for(raw),
+        replay_guard=replay or (lambda *_: True), now=NOW,
+    )
 
 def test_accepts_exact_signed_identity_with_atomic_replay_guard():
     raw = canonical_json_bytes(envelope())
-    result = verify_trusted_receipt_attestation(raw,
-        expected=envelope(),
-        signature_verifier=verifier_for(raw),
-        replay_guard=lambda repo, nonce: repo == "nonkun12/line-bot" and nonce == "b" * 32,
-        now=NOW)
+    result = verify(raw, replay=lambda repo, nonce:
+        repo == "nonkun12/line-bot" and nonce == "b" * 32)
     assert result["status"] == "VERIFIED"
     assert result["task_id"] == "task-1"
 
@@ -41,53 +49,62 @@ def test_accepts_exact_signed_identity_with_atomic_replay_guard():
     (lambda _: {}, None, "replay_guard_unavailable"),
     (lambda _: (_ for _ in ()).throw(RuntimeError()), lambda *_: True,
      "cryptographic_verification_failed"),
-    (lambda _: {"repository": "attacker", "cryptographically_verified": True}, lambda *_: True,
-     "signer_identity_mismatch:repository"),
+    (lambda _: {"repository": "attacker", "cryptographically_verified": True},
+     lambda *_: True, "signer_identity_mismatch:repository"),
 ])
 def test_missing_or_untrusted_dependencies_fail_closed(sig, replay, reason):
     raw = canonical_json_bytes(envelope())
     with pytest.raises(TrustedAttestationError, match=reason):
-        verify_trusted_receipt_attestation(raw, expected=envelope(),
-            signature_verifier=sig, replay_guard=replay, now=NOW)
+        verify(raw, signer=sig, replay=replay)
 
 def test_rejects_task_substitution():
     raw = canonical_json_bytes(envelope())
+    expected = {**envelope(), "task_id": "other"}
     with pytest.raises(TrustedAttestationError, match="expected_identity_mismatch"):
-        verify_trusted_receipt_attestation(raw, expected={**envelope(), "task_id": "other"},
-            signature_verifier=verifier_for(raw), replay_guard=lambda *_: True, now=NOW)
+        verify(raw, expected=expected)
 
 def test_rejects_duplicate_json_keys():
-    raw = canonical_json_bytes(envelope()).replace(b'"task_id":"task-1"',
-        b'"task_id":"task-1","task_id":"other"')
+    raw = canonical_json_bytes(envelope()).replace(
+        b'"task_id":"task-1"', b'"task_id":"task-1","task_id":"other"')
     with pytest.raises(TrustedAttestationError, match="duplicate_json_key"):
-        verify_trusted_receipt_attestation(raw, expected=envelope(),
-            signature_verifier=lambda _: {}, replay_guard=lambda *_: True, now=NOW)
+        verify(raw)
 
 def test_rejects_noncanonical_json():
     raw = b'{ "schema_version": 1 }'
     with pytest.raises(TrustedAttestationError, match="envelope_schema_mismatch"):
-        verify_trusted_receipt_attestation(raw, expected={"task_id": "task-1"},
-            signature_verifier=lambda _: {}, replay_guard=lambda *_: True, now=NOW)
+        verify(raw)
 
 def test_rejects_expired_and_overlong_envelopes():
-    expired = envelope(); expired["expires_at"] = "2026-12-19T11:59:59Z"
+    expired = envelope()
+    expired["expires_at"] = "2026-12-19T11:59:59Z"
     raw = canonical_json_bytes(expired)
     with pytest.raises(TrustedAttestationError, match="attestation_expired"):
-        verify_trusted_receipt_attestation(raw, expected={"task_id": "task-1"},
-            signature_verifier=verifier_for(raw), replay_guard=lambda *_: True, now=NOW)
-    long = envelope(); long["expires_at"] = "2026-12-19T13:00:00Z"
-    raw = canonical_json_bytes(long)
+        verify(raw, expected=expired)
+    too_long = envelope()
+    too_long["expires_at"] = "2026-12-19T13:00:00Z"
+    raw = canonical_json_bytes(too_long)
     with pytest.raises(TrustedAttestationError, match="attestation_lifetime_invalid"):
-        verify_trusted_receipt_attestation(raw, expected={"task_id": "task-1"},
-            signature_verifier=verifier_for(raw), replay_guard=lambda *_: True, now=NOW)
+        verify(raw, expected=too_long)
 
 def test_replay_and_workflow_substitution_are_rejected():
     raw = canonical_json_bytes(envelope())
     with pytest.raises(TrustedAttestationError, match="attestation_replayed"):
-        verify_trusted_receipt_attestation(raw, expected={"task_id": "task-1"},
-            signature_verifier=verifier_for(raw), replay_guard=lambda *_: False, now=NOW)
+        verify(raw, replay=lambda *_: False)
     def wrong(_):
-        value = verifier_for(raw)(raw); value["workflow_path"] = "untrusted.yml"; return value
+        value = verifier_for(raw)(raw)
+        value["workflow_path"] = "untrusted.yml"
+        return value
     with pytest.raises(TrustedAttestationError, match="signer_identity_mismatch:workflow_path"):
-        verify_trusted_receipt_attestation(raw, expected={"task_id": "task-1"},
-            signature_verifier=wrong, replay_guard=lambda *_: True, now=NOW)
+        verify(raw, signer=wrong)
+
+def test_replay_store_errors_fail_closed():
+    raw = canonical_json_bytes(envelope())
+    def broken(*_):
+        raise RuntimeError("store unavailable")
+    with pytest.raises(TrustedAttestationError, match="replay_guard_unavailable"):
+        verify(raw, replay=broken)
+
+def test_partial_expected_identity_is_rejected():
+    raw = canonical_json_bytes(envelope())
+    with pytest.raises(TrustedAttestationError, match="complete_expected_identity_required"):
+        verify(raw, expected={"task_id": "task-1"})
