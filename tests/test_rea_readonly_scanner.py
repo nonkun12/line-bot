@@ -194,12 +194,16 @@ class ReadonlyScannerTests(unittest.TestCase):
         self.assertEqual(finding["evidence"]["path"], "app.py")
         self.assertEqual(finding["severity"], "CRITICAL")
 
-    def test_commit_diff_allows_only_exact_trusted_attestation_design_document(self) -> None:
+    def test_commit_diff_allows_only_exact_trusted_attestation_documents(self) -> None:
         base = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
         ).strip()
-        allowed_path = "docs/security/recovery-ai-trusted-attestation-design.md"
-        self._write(allowed_path, "# Trusted attestation design\\n")
+        allowed_paths = [
+            "docs/security/recovery-ai-trusted-attestation-design.md",
+            "docs/security/trusted-receipt-runtime-integration-map.md",
+        ]
+        for allowed_path in allowed_paths:
+            self._write(allowed_path, "# Trusted attestation design\\n")
         self._commit()
         target = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
@@ -208,7 +212,7 @@ class ReadonlyScannerTests(unittest.TestCase):
         allowed = scan_commit_diff(self.root, base_sha=base, target_sha=target)
         self.assertEqual(allowed["status"], "PASS")
         self.assertEqual(allowed["findings_count"], 0)
-        self.assertEqual(allowed["changed_paths"], [allowed_path])
+        self.assertEqual(allowed["changed_paths"], allowed_paths)
 
         base = target
         self._write("docs/security/unreviewed-policy.md", "# Unreviewed policy\\n")
