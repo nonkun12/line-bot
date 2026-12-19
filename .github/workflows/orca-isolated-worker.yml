@@ -1,0 +1,90 @@
+name: Orca Isolated Worker (no credentials)
+run-name: Orca isolated worker proof / ${{ inputs.task_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      task_id:
+        description: Opaque task correlation ID (not an instruction)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: orca-isolated-worker-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      TASK_ID: ${{ inputs.task_id }}
+      SOURCE_SHA: ${{ github.sha }}
+      SOURCE_RUN_ID: ${{ github.run_id }}
+      SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
+      SOURCE_REF: ${{ github.ref }}
+    steps:
+      - name: Validate dispatch identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TASK_ID" =~ ^[A-Za-z0-9._:-]{1,128}$ ]]
+          [[ "$SOURCE_REF" == "refs/heads/main" ]] || {
+            echo "Worker proof must be dispatched from main" >&2
+            exit 1
+          }
+
+      - name: Checkout exact source without persisted credentials
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Run bounded, test-only worker proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check pytest
+          python -m pytest -q tests/test_orca_worker_bridge.py
+
+      - name: Produce untrusted worker receipt
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p worker-output
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          receipt = {
+              "schema_version": 1,
+              "kind": "TEST_ONLY_WORKER_PROOF",
+              "task_id": os.environ["TASK_ID"],
+              "source_sha": os.environ["SOURCE_SHA"],
+              "source_ref": os.environ["SOURCE_REF"],
+              "source_run_id": int(os.environ["SOURCE_RUN_ID"]),
+              "source_run_attempt": int(os.environ["SOURCE_RUN_ATTEMPT"]),
+              "worker_outcome": "SUCCESS",
+              "execution_authorized": False,
+              "patch_authorized": False,
+              "queue_completion_authorized": False,
+          }
+          Path("worker-output/receipt.json").write_text(
+              json.dumps(receipt, sort_keys=True, separators=(",", ":")) + "\\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Upload untrusted receipt
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: orca-isolated-worker-receipt
+          path: worker-output/receipt.json
+          if-no-files-found: error
+          retention-days: 7
