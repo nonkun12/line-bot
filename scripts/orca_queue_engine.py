@@ -63,7 +63,7 @@ def validate_state(state: Any) -> dict:
         if not isinstance(task_id, str) or not task_id.strip() or task_id in ids:
             raise QueueTransitionError("queue_task_identity_invalid")
         ids.add(task_id)
-        if task.get("status") not in {"queued", "claimed", "review_pending", "done", "failed"}:
+        if task.get("status") not in {"queued", "claimed", "quarantined", "review_pending", "done", "failed"}:
             raise QueueTransitionError("queue_task_status_invalid")
         if task.get("status") == "review_pending":
             evidence = task.get("review_evidence")
@@ -126,8 +126,12 @@ def validate_state(state: Any) -> dict:
         if (not isinstance(instruction_sha256, str) or len(instruction_sha256) != 64
                 or any(char not in "0123456789abcdef" for char in instruction_sha256)):
             raise QueueTransitionError("queue_task_instruction_digest_invalid")
-        if task["status"] == "claimed":
+        if task["status"] in {"claimed", "quarantined"}:
             claimed.append(task_id)
+        if task["status"] == "quarantined":
+            reason = task.get("quarantine_reason")
+            if not isinstance(reason, str) or not reason or len(reason) > 120:
+                raise QueueTransitionError("quarantine_reason_invalid")
     lease = state["active_lease"]
     if len(claimed) > 1 or ((lease is None) != (len(claimed) == 0)):
         raise QueueTransitionError("active_lease_mismatch")
@@ -255,6 +259,8 @@ def claim(
         if _parse_time(lease["expires_at"], "lease_expiry") > current:
             raise QueueTransitionError("active_lease_exists")
         expired_task = next(item for item in result["tasks"] if item["task_id"] == lease["task_id"])
+        if expired_task.get("status") == "quarantined":
+            raise QueueTransitionError("quarantined_lease_requires_manual_recovery")
         retry_allowed = (
             expired_task["attempts"] < expired_task["max_attempts"]
             and not result["global_hold"]
@@ -411,6 +417,22 @@ def mark_review_pending(
     return result
 
 
+def quarantine(state: dict, *, task_id: str, owner: str, run_id: str, reason: str, now: datetime | None = None) -> dict:
+    """Freeze an uncertain execution without releasing its lease or permitting retry."""
+    current = _now(now)
+    validate_state(state)
+    if not isinstance(reason, str) or not reason or len(reason) > 120:
+        raise QueueTransitionError("quarantine_reason_invalid")
+    result = copy.deepcopy(state)
+    task = _leased_task(result, task_id, owner, run_id, current)
+    task["status"] = "quarantined"
+    task["quarantine_reason"] = reason
+    task["updated_at"] = _iso(current)
+    result["revision"] += 1
+    validate_state(result)
+    return result
+
+
 def fail(state: dict, *, task_id: str, owner: str, run_id: str, retryable: bool, now: datetime | None = None) -> dict:
     current = _now(now)
     validate_state(state)
@@ -435,6 +457,8 @@ def expire_lease(state: dict, *, now: datetime | None = None) -> dict:
     if _parse_time(lease["expires_at"], "lease_expiry") > current:
         raise QueueTransitionError("lease_not_expired")
     task = next(item for item in result["tasks"] if item["task_id"] == lease["task_id"])
+    if task.get("status") == "quarantined":
+        raise QueueTransitionError("quarantined_lease_requires_manual_recovery")
     retry_allowed = task["attempts"] < task["max_attempts"] and not result["global_hold"] and not result["emergency_stop"]
     task["status"] = "queued" if retry_allowed else "failed"
     task["updated_at"] = _iso(current)
