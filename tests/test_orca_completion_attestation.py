@@ -28,6 +28,7 @@ def test_verifier_rejects_missing_persisted_nonce_before_reading_evidence(tmp_pa
         "base_sha": "a" * 40,
     }
     lease = {"task_id": "task-a", "lease_id": "lease-a", "owner": "worker-a"}
+    task["orca_lease"] = {"lease_id": "lease-a", "owner": "worker-a"}
 
     with pytest.raises(TrustedAttestationError, match="run_nonce_missing_or_invalid"):
         verifier(task, lease, {"status": "completed"})
@@ -45,7 +46,9 @@ def test_verifier_rejects_cross_task_lease_identity(tmp_path: Path):
         "run_nonce": "b" * 32,
         "base_sha": "a" * 40,
     }
-    lease = {"task_id": "task-b", "lease_id": "lease-a", "owner": "worker-a"}
+    lease = {"task_id": "task-b", "lease_id": "lease-a", "owner": "worker-a", "run_nonce": "b" * 32}
+    task["orca_lease"] = {"lease_id": "lease-a", "owner": "worker-a", "run_id": "run-a",
+                          "run_nonce": "b" * 32, "expires_at": "later"}
 
     with pytest.raises(TrustedAttestationError, match="lease_task_mismatch"):
         verifier(task, lease, {"status": "completed"})
@@ -63,7 +66,10 @@ def test_verifier_requires_task_evidence_directory(tmp_path: Path):
         "run_nonce": "b" * 32,
         "base_sha": "a" * 40,
     }
-    lease = {"task_id": "task-a", "lease_id": "lease-a", "owner": "worker-a"}
+    lease = {"task_id": "task-a", "lease_id": "lease-a", "owner": "worker-a", "run_nonce": "b" * 32,
+             "run_id": "run-a", "expires_at": "later"}
+    task["orca_lease"] = {"lease_id": "lease-a", "owner": "worker-a", "run_id": "run-a",
+                          "run_nonce": "b" * 32, "expires_at": "later"}
 
     with pytest.raises((FileNotFoundError, TrustedAttestationError)):
         verifier(task, lease, {"status": "completed"})
