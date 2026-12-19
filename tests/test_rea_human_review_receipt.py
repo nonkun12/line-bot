@@ -20,7 +20,7 @@ def evidence():
         "handoff": {
             "schema_version": 1, "gate": "REVIEW_REQUIRED",
             "reason_code": "independent_diff_scan_passed_human_review_required",
-            "candidate_sha": candidate, "produced_sha": candidate,
+            "candidate_sha": candidate, "candidate_branch": "rea-candidate/99", "produced_sha": candidate,
             "base_sha": "b" * 40, "task_id": "task-1", "run_nonce": "c" * 32,
             "source_run_id": 99, "source_run_attempt": 1,
             "verification_run_id": 100, "verification_run_attempt": 1,
@@ -39,7 +39,7 @@ def evidence():
             "number": 200, "state": "open", "draft": False, "merged": False,
             "user": {"id": 10, "login": "worker"},
             "base": {"ref": "main", "repo": {"full_name": "nonkun12/line-bot"}},
-            "head": {"sha": candidate, "repo": {"full_name": "nonkun12/line-bot"}},
+            "head": {"sha": candidate, "ref": "rea-candidate/99", "repo": {"full_name": "nonkun12/line-bot"}},
         },
         "review": {
             "id": 300, "state": "APPROVED", "commit_id": candidate,
@@ -78,6 +78,8 @@ def test_builds_identity_bound_review_receipt_without_authority():
     lambda d: d["handoff"].update(gate="PASS"),
     lambda d: d["handoff"].update(execution_authorized=True),
     lambda d: d["handoff"].update(candidate_sha="9" * 40),
+    lambda d: d["handoff"].update(candidate_branch="rea-candidate/98"),
+    lambda d: d["review_pr"]["head"].update(ref="rea-candidate/98"),
     lambda d: d["review"].update(commit_id="9" * 40),
     lambda d: d["review"].update(state="CHANGES_REQUESTED"),
     lambda d: d["review"].update(submitted_at="2026-12-19T11:00:00Z"),
