@@ -212,6 +212,8 @@ def run_parallel(
         task["orca_lease"] = {
             "lease_id": lease["lease_id"], "owner": lease["owner"],
             "run_id": lease["run_id"], "expires_at": lease["expires_at"],
+            "run_nonce": lease["run_nonce"],
+            "execution_attempt": lease["execution_attempt"],
         }
         worker = worker_factory(task, lease, instruction, paths)
         callback = getattr(worker, "run_claimed_task", None)
