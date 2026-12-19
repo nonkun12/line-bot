@@ -1,0 +1,164 @@
+name: REA Human Review Receipt
+
+on:
+  workflow_dispatch:
+    inputs:
+      handoff_run_id:
+        description: "Exact successful REA Verification Handoff workflow run ID"
+        required: true
+        type: string
+      review_pr_number:
+        description: "Open, non-draft candidate PR number targeting main"
+        required: true
+        type: string
+      review_id:
+        description: "Exact APPROVED pull-request review ID"
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: rea-human-review-receipt-${{ inputs.handoff_run_id }}-${{ inputs.review_pr_number }}-${{ inputs.review_id }}
+  cancel-in-progress: false
+
+jobs:
+  receipt:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout trusted validator
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Validate trusted handoff and exact human review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          HANDOFF_RUN_ID: ${{ inputs.handoff_run_id }}
+          REVIEW_PR_NUMBER: ${{ inputs.review_pr_number }}
+          REVIEW_ID: ${{ inputs.review_id }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import io
+          import json
+          import os
+          import re
+          import urllib.request
+          import zipfile
+          from pathlib import Path
+
+          from scripts.rea_human_review_receipt import build_rea_human_review_receipt
+
+          repo = os.environ["REPOSITORY"]
+          run_id = os.environ["HANDOFF_RUN_ID"]
+          pr_number = os.environ["REVIEW_PR_NUMBER"]
+          review_id = os.environ["REVIEW_ID"]
+          if not re.fullmatch(r"[1-9][0-9]{0,19}", run_id):
+              raise SystemExit("invalid_handoff_run_id")
+          if not re.fullmatch(r"[1-9][0-9]{0,9}", pr_number):
+              raise SystemExit("invalid_review_pr_number")
+          if not re.fullmatch(r"[1-9][0-9]{0,19}", review_id):
+              raise SystemExit("invalid_review_id")
+
+          token = os.environ["GH_TOKEN"]
+          api_root = f"https://api.github.com/repos/{repo}"
+
+          def api(path, binary=False):
+              req = urllib.request.Request(
+                  path if path.startswith("https://api.github.com/") else api_root + path,
+                  headers={
+                      "Authorization": "Bearer " + token,
+                      "Accept": "application/vnd.github+json",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                  },
+              )
+              with urllib.request.urlopen(req, timeout=20) as response:
+                  payload = response.read()
+              return payload if binary else json.loads(payload)
+
+          handoff_run = api(f"/actions/runs/{run_id}")
+          artifacts = api(f"/actions/runs/{run_id}/artifacts").get("artifacts", [])
+          candidates = [
+              item for item in artifacts
+              if item.get("name", "").startswith("rea-verification-handoff-")
+              and not item.get("expired")
+          ]
+          if len(candidates) != 1:
+              raise SystemExit("handoff_artifact_missing_or_ambiguous")
+          archive = api(candidates[0]["archive_download_url"], binary=True)
+          with zipfile.ZipFile(io.BytesIO(archive)) as zf:
+              names = [name for name in zf.namelist() if name.endswith("rea-verification-handoff.json")]
+              if len(names) != 1:
+                  raise SystemExit("handoff_artifact_member_missing_or_ambiguous")
+              handoff = json.loads(zf.read(names[0]).decode("utf-8"))
+
+          if candidates[0].get("name") != f"rea-verification-handoff-{handoff.get('verification_run_id')}":
+              raise SystemExit("handoff_artifact_run_binding_mismatch")
+
+          review_pr = api(f"/pulls/{pr_number}")
+          review = api(f"/pulls/{pr_number}/reviews/{review_id}")
+          review_history = []
+          for page in range(1, 101):
+              batch = api(f"/pulls/{pr_number}/reviews?per_page=100&page={page}")
+              if not isinstance(batch, list):
+                  raise SystemExit("review_history_response_invalid")
+              review_history.extend(batch)
+              if len(batch) < 100:
+                  break
+          else:
+              raise SystemExit("review_history_pagination_limit")
+          reviewer = review.get("user") or {}
+          login = reviewer.get("login")
+          if not isinstance(login, str) or not login:
+              raise SystemExit("reviewer_identity_missing")
+          permission_data = api(f"/collaborators/{login}/permission")
+          permission = permission_data.get("permission")
+
+          receipt = build_rea_human_review_receipt(
+              repository=repo,
+              default_branch=os.environ["DEFAULT_BRANCH"],
+              handoff_run=handoff_run,
+              handoff=handoff,
+              review_pr=review_pr,
+              review=review,
+              reviewer_permission=permission,
+              review_history=review_history,
+          )
+          Path("rea-human-review-receipt.json").write_text(
+              json.dumps(receipt, sort_keys=True, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          print(json.dumps({
+              "status": receipt["status"],
+              "decision": receipt["decision"],
+              "task_id": receipt["task_id"],
+              "candidate_sha": receipt["candidate_sha"],
+              "review_id": receipt["review_id"],
+              "reviewer_login": receipt["reviewer_login"],
+              "receipt_sha256": receipt["receipt_sha256"],
+              "execution_authorized": False,
+              "queue_completion_authorized": False,
+          }, sort_keys=True))
+          PY
+
+      - name: Upload task-bound human review receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: rea-human-review-receipt-${{ github.run_id }}
+          path: rea-human-review-receipt.json
+          if-no-files-found: error
+          retention-days: 30
