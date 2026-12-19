@@ -378,7 +378,7 @@ class RecoveryStore:
             and failure_code is not None
             and failure_code_category(failure_code) == category
         ):
-            raise RecoveryStateError("retry failure evidence missing")
+            raise RecoveryStateError("retry failing test evidence missing")
         if category == "test_regression" and not tests:
             raise RecoveryStateError("retry failing test evidence missing")
         action = record.get("last_decision_action")
