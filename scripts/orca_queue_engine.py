@@ -62,6 +62,9 @@ def validate_state(state: Any) -> dict:
         if not isinstance(task_id, str) or not task_id.strip() or task_id in ids:
             raise QueueTransitionError("queue_task_identity_invalid")
         ids.add(task_id)
+        logical_task_id = task.get("logical_task_id", task_id)
+        if not isinstance(logical_task_id, str) or not logical_task_id.strip():
+            raise QueueTransitionError("queue_task_logical_identity_invalid")
         if task.get("status") not in {"queued", "claimed", "review_pending", "done", "failed"}:
             raise QueueTransitionError("queue_task_status_invalid")
         if task.get("status") == "review_pending":
@@ -219,6 +222,7 @@ def enqueue(
         raise QueueTransitionError("max_attempts_invalid")
     result["tasks"].append({
         "task_id": task_id,
+        "logical_task_id": task.get("logical_task_id", task_id),
         "status": "queued",
         "attempts": 0,
         "max_attempts": max_attempts,
