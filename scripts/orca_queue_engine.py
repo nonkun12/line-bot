@@ -148,6 +148,11 @@ def validate_state(state: Any) -> dict:
         raise QueueTransitionError("consumed_approval_id_invalid")
     if len(consumed) != len(set(consumed)):
         raise QueueTransitionError("duplicate_consumed_approval_id")
+    completion_nonces = state.get("consumed_completion_nonces", [])
+    if (not isinstance(completion_nonces, list)
+            or not all(isinstance(item, str) and item for item in completion_nonces)
+            or len(completion_nonces) != len(set(completion_nonces))):
+        raise QueueTransitionError("consumed_completion_nonces_invalid")
     return state
 
 
@@ -360,8 +365,8 @@ def mark_review_pending(
         "schema_version": 1,
         "status": "VERIFIED_PENDING_REVIEW",
         "task_id": task_id,
-        "base_sha": task.get("base_sha"),
-        "lease_owner": owner,
+        "logical_task_id": task.get("logical_task_id", task_id),
+        "base_sha": task.get("base_sha"),        "lease_owner": owner,
         "lease_run_id": run_id,
         "lease_expires_at": lease["expires_at"],
         "human_review_required": True,
@@ -409,6 +414,95 @@ def expire_lease(state: dict, *, now: datetime | None = None) -> dict:
     task["status"] = "queued" if retry_allowed else "failed"
     task["updated_at"] = _iso(current)
     result["active_lease"] = None
+    result["revision"] += 1
+    validate_state(result)
+    return result
+
+
+def complete_review_pending(
+    state: dict,
+    *,
+    task_id: str,
+    attestation: dict,
+    completion_attestation_verifier: Callable[[dict, dict], bool],
+    now: datetime | None = None,
+) -> dict:
+    """Atomically mark a review-pending task done and consume its completion nonce.
+
+    The verifier must validate the signed Supervisor envelope, trusted issuer,
+    REA PASS, Recovery AI CLEAR, current human review, and consumed task approval.
+    The returned state (including the replay marker) must be committed by the
+    caller in one durable CAS transaction; this pure function performs no I/O.
+    """
+    current = _now(now)
+    validate_state(state)
+    if state["global_hold"]:
+        raise QueueTransitionError("global_hold_active")
+    if state["emergency_stop"]:
+        raise QueueTransitionError("emergency_stop_active")
+    if not callable(completion_attestation_verifier):
+        raise QueueTransitionError("completion_attestation_verifier_required")
+    task = next((item for item in state["tasks"] if item.get("task_id") == task_id), None)
+    if task is None:
+        raise QueueTransitionError("task_not_found")
+    if task.get("status") != "review_pending":
+        raise QueueTransitionError("task_not_review_pending")
+    evidence = task.get("review_evidence")
+    if not isinstance(evidence, dict):
+        raise QueueTransitionError("review_pending_evidence_missing")
+    if not isinstance(attestation, dict):
+        raise QueueTransitionError("completion_attestation_invalid")
+
+    required = {
+        "task_id": task_id,
+        "logical_task_id": task.get("logical_task_id", task_id),
+        "source_sha": task.get("base_sha"),
+        "produced_sha": evidence.get("produced_sha"),
+        "run_nonce": evidence.get("run_nonce"),
+        "lease_id": evidence.get("lease_id"),
+        "lease_owner": evidence.get("lease_owner"),
+        "lease_run_id": evidence.get("lease_run_id"),
+        "source_run_id": evidence.get("source_run_id"),
+        "source_run_attempt": evidence.get("source_run_attempt"),
+        "verification_run_id": evidence.get("verification_run_id"),
+        "verification_run_attempt": evidence.get("verification_run_attempt"),
+        "candidate_evidence_sha256": evidence.get("candidate_evidence_sha256"),
+        "receipt_sha256": evidence.get("receipt_sha256"),
+    }
+    if any(value is None for value in required.values()):
+        raise QueueTransitionError("completion_binding_incomplete")
+    if any(attestation.get(key) != value for key, value in required.items()):
+        raise QueueTransitionError("completion_attestation_binding_mismatch")
+    if evidence.get("status") != "VERIFIED_PENDING_REVIEW" or evidence.get("completion_authorized") is not False:
+        raise QueueTransitionError("review_pending_state_invalid")
+    if evidence.get("human_review_required") is not True:
+        raise QueueTransitionError("human_review_requirement_missing")
+    if any(evidence.get(key) is not False for key in (
+        "execution_authorized", "patch_authorized", "hold_clear_authorized",
+        "recovery_ai_resume_authorized", "merge_deploy_authorized",
+    )):
+        raise QueueTransitionError("review_pending_authority_flags_invalid")
+    if _parse_time(evidence.get("lease_expires_at"), "lease_expiry") <= current:
+        raise QueueTransitionError("review_pending_lease_expired")
+
+    nonce = evidence["run_nonce"]
+    consumed = state.get("consumed_completion_nonces", [])
+    if nonce in consumed:
+        raise QueueTransitionError("completion_nonce_replay_rejected")
+    try:
+        verified = completion_attestation_verifier(copy.deepcopy(attestation), copy.deepcopy(required))
+    except Exception:
+        raise QueueTransitionError("completion_attestation_verification_failed") from None
+    if verified is not True:
+        raise QueueTransitionError("completion_attestation_verification_failed")
+
+    result = copy.deepcopy(state)
+    result_task = next(item for item in result["tasks"] if item["task_id"] == task_id)
+    result_task["status"] = "done"
+    result_task["completed_at"] = _iso(current)
+    result_task["completion_attestation_sha256"] = attestation.get("envelope_sha256")
+    result_task["updated_at"] = _iso(current)
+    result.setdefault("consumed_completion_nonces", []).append(nonce)
     result["revision"] += 1
     validate_state(result)
     return result
