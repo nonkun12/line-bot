@@ -239,11 +239,32 @@ def readmit_failed_batch(
             raise AdmissionError("retry_source_identity_mismatch")
         if source.get("status") != "failed" or source.get("active_lease_id") is not None:
             raise AdmissionError("retry_task_not_failed")
+        source_receipts = [
+            receipt for receipt in state.get("results", [])
+            if isinstance(receipt, dict)
+            and receipt.get("task_id") == source.get("task_id")
+            and receipt.get("status") == "failed"
+        ]
+        if len(source_receipts) != 1:
+            raise AdmissionError("retry_source_failure_receipt_missing_or_ambiguous")
+        source_receipt = source_receipts[0]
+        recovery_record = recovery_store.task_status(logical_id)
+        evidence_binding = recovery_record.get("source_failure_evidence")
+        if (
+            not isinstance(evidence_binding, dict)
+            or evidence_binding.get("task_id") != logical_id
+            or evidence_binding.get("base_sha") != source.get("base_sha")
+            or evidence_binding.get("lease_id") != source_receipt.get("lease_id")
+            or evidence_binding.get("run_id") != source_receipt.get("run_id")
+            or evidence_binding.get("queue_evidence_sha256") != source_receipt.get("evidence_sha256")
+        ):
+            raise AdmissionError("retry_source_rea_control_evidence_mismatch")
         if item.get("base_sha") != expected_base_sha:
             raise AdmissionError("retry_base_sha_mismatch")
         catalog_fields = _catalog_entry(catalog=catalog, logical_id=logical_id)
         decision = recovery_store.issue_retry_authorization(
             logical_id, failing_tests=item.get("failing_tests", ()),
+            require_source_evidence=True,
         )
         if decision.authorized is not True:
             raise AdmissionError("retry_not_authorized:" + decision.reason)
@@ -300,6 +321,7 @@ def readmit_failed_batch(
     def authorize(item: dict[str, Any], source: dict[str, Any], authorization: dict[str, Any]) -> bool:
         decision = recovery_store.issue_retry_authorization(
             logical_task_id(source), failing_tests=item.get("failing_tests", ()),
+            require_source_evidence=True,
         )
         return (
             decision.authorized is True
