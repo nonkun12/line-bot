@@ -155,12 +155,19 @@ def test_persists_unclassified_failure_only_as_unknown_category_hold(tmp_path):
     }
     results.write_text(json.dumps(row) + "\n", encoding="utf-8")
 
-    assert persist_failure_hold(durable, local, results) == "task-failed"
+    # The production workflow always supplies the Orca queue snapshot. An
+    # unleased non-Orca HOLD must still be durable, but cannot gain retry evidence.
+    queue_path = tmp_path / "orca-queue.json"
+    queue_path.write_text(json.dumps({"results": []}), encoding="utf-8")
+    assert persist_failure_hold(
+        durable, local, results, orca_queue_path=queue_path,
+    ) == "task-failed"
     saved = json.loads(durable.read_text(encoding="utf-8"))
     saved_record = saved["recovery_ai"]["tasks"]["task-failed"]
     assert saved_record["held"] is True
     assert saved_record["last_category"] == "unknown"
     assert "last_failure_code" not in saved_record
+    assert "source_failure_evidence" not in saved_record
 
 
 def test_accepts_legacy_recovery_record_with_category_matching_failure_code(tmp_path):
