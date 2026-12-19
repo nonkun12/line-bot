@@ -107,15 +107,13 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     if len(queued) < 3:
         raise MultiLeaseAdapterError("three_approved_queued_tasks_required")
 
-    # The queue must already contain a persisted task-bound nonce and logical
-    # identity. Never mint these after claim or accept a worker-supplied nonce.
+    # Logical identity and source SHA are fixed before claim. The queue
+    # transition itself creates and persists the one-use nonce atomically
+    # alongside each lease; it is never accepted from the worker.
     for task in queued[:3]:
         if (
             not isinstance(task.get("logical_task_id"), str)
             or not task.get("logical_task_id").strip()
-            or not isinstance(task.get("run_nonce"), str)
-            or len(task["run_nonce"]) != 32
-            or any(ch not in "0123456789abcdef" for ch in task["run_nonce"])
             or task.get("base_sha") != base_sha
         ):
             raise MultiLeaseAdapterError("queued_task_attestation_identity_incomplete")
