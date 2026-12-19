@@ -93,16 +93,41 @@ def _state_with_failed_three():
     return state
 
 
-def _source_evidence(logical_id):
+def _source_evidence(logical_id, record):
     index = LOGICAL_IDS.index(logical_id)
+    action = record["last_decision_action"]
+    reason = record["last_decision_reason"]
+    fingerprint = record["last_fingerprint"]
+    failures = record["consecutive_failures"]
     bundle = {
         "task_id": logical_id,
         "base_sha": BASE,
         "run_nonce": "b" * 32,
-        "execution_approval": {"gate": "PASS", "task_id": logical_id},
-        "rea": {"gate": "PASS", "mode": "OBSERVE_ONLY"},
-        "control_tower": {"recorded": True, "orchestration": {"phase": "HOLD"}},
-        "recovery_ai": {"recorded": True, "status": "FAIL"},
+        "execution_approval": {
+            "gate": "PASS", "execution_authorized": True,
+            "task_id": logical_id, "base_sha": BASE,
+        },
+        "rea": {
+            "gate": "PASS", "mode": "OBSERVE_ONLY", "target_sha": BASE,
+            "execution_authorized": False, "patch_authorized": False,
+            "hold_clear_authorized": False, "merge_deploy_authorized": False,
+        },
+        "control_tower": {
+            "recorded": True,
+            "orchestration": {
+                "phase": "HOLD", "next_action": "HOLD_FOR_REVIEW",
+                "allow_continue": False, "task_id": logical_id,
+                "repair_executed": False,
+            },
+        },
+        "recovery_ai": {
+            "recorded": True, "status": "FAIL",
+            "decision": {
+                "action": action, "reason": reason, "task_id": logical_id,
+                "fingerprint": fingerprint, "consecutive_failures": failures,
+                "requires_human": action == "HOLD",
+            },
+        },
     }
     digest = hashlib.sha256(json.dumps(
         bundle, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
@@ -125,7 +150,7 @@ def _retry_authorization_id(logical_id):
         store.record_failure(logical_id, "test_regression", ["tests/test_retry.py::test_x"])
         data = store._read()
         data["tasks"][logical_id]["updated_at"] = (NOW - timedelta(seconds=1)).isoformat()
-        data["tasks"][logical_id]["source_failure_evidence"] = _source_evidence(logical_id)
+        data["tasks"][logical_id]["source_failure_evidence"] = _source_evidence(logical_id, data["tasks"][logical_id])
         store._write(data)
         return store.issue_retry_authorization(
             logical_id,
@@ -142,7 +167,7 @@ def _recovery_store(tmp_path):
         assert decision.action == "REPAIR_ONCE"
         data = store._read()
         data["tasks"][logical_id]["updated_at"] = (NOW - timedelta(seconds=1)).isoformat()
-        data["tasks"][logical_id]["source_failure_evidence"] = _source_evidence(logical_id)
+        data["tasks"][logical_id]["source_failure_evidence"] = _source_evidence(logical_id, data["tasks"][logical_id])
         store._write(data)
     return store
 
