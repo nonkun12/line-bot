@@ -321,7 +321,7 @@ def test_end_to_end_adapter_persistence_and_three_task_readmission(tmp_path):
                 "orchestration": {
                     "phase": "RECOVER", "next_action": "SCHEDULE_BOUNDED_RETRY",
                     "allow_continue": False, "task_id": logical_id,
-                    "repair_executed": False,
+                    "repair_executed": False, "retry_executed": False,
                 },
             },
             "recovery_ai": {
