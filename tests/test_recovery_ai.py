@@ -599,3 +599,49 @@ def test_r01_injected_timeout_persists_one_shot_repair_then_holds_duplicate(tmp_
     assert final["held"] is True
     assert final["same_fingerprint_attempts"] == 2
     assert final["last_decision_action"] == "HOLD"
+
+
+def test_retry_authorization_rejects_empty_failing_test_evidence(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    store.record_failure("retry-task", "timeout", ["tests/test_retry.py::test_case"])
+    with pytest.raises(RecoveryStateError, match="failing test evidence missing"):
+        store.issue_retry_authorization("retry-task", failing_tests=[])
+
+
+def test_retry_authorization_rejects_stale_recovery_document(tmp_path):
+    path = tmp_path / "state.json"
+    store = RecoveryStore(path)
+    store.record_failure("retry-task", "timeout", ["tests/test_retry.py::test_case"])
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["state_updated_at"] = "2020-01-01T00:00:00+00:00"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(RecoveryStateError, match="stale or future-dated"):
+        store.issue_retry_authorization(
+            "retry-task",
+            failing_tests=["tests/test_retry.py::test_case"],
+        )
+
+
+def test_retry_authorization_rejects_future_recovery_document(tmp_path):
+    path = tmp_path / "state.json"
+    store = RecoveryStore(path)
+    store.record_failure("retry-task", "timeout", ["tests/test_retry.py::test_case"])
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["state_updated_at"] = "2099-01-01T00:00:00+00:00"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(RecoveryStateError, match="stale or future-dated"):
+        store.issue_retry_authorization(
+            "retry-task",
+            failing_tests=["tests/test_retry.py::test_case"],
+        )
+
+
+def test_retry_authorization_rejects_global_security_hold(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    store.record_failure("retry-task", "timeout", ["tests/test_retry.py::test_case"])
+    store.record_failure("security-task", "security_violation")
+    with pytest.raises(RecoveryStateError, match="global_or_task_hold_active"):
+        store.issue_retry_authorization(
+            "retry-task",
+            failing_tests=["tests/test_retry.py::test_case"],
+        )
