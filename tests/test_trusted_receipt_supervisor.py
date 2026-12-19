@@ -9,7 +9,18 @@ NONCE = "b" * 32
 RESULT = json.dumps({"task_id": "task-1", "run_nonce": NONCE, "status": "PASS"}, separators=(",", ":")).encode()
 RECEIPT = json.dumps({"task_id": "task-1", "result": json.loads(RESULT)}, separators=(",", ":")).encode()
 
+def _json_bytes(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+
 def kwargs():
+    identity = {
+        "task_id": "task-1",
+        "logical_task_id": "logical-1",
+        "lease_id": "lease-1",
+        "owner": "supervisor",
+        "run_nonce": NONCE,
+        "source_sha": "a" * 40,
+    }
     return {
         "repository": "nonkun12/line-bot",
         "workflow_path": ".github/workflows/recovery-ai-trusted-attestor.yml",
@@ -26,9 +37,23 @@ def kwargs():
         "worker_timed_out": False,
         "worker_result_bytes": RESULT,
         "worker_receipt_bytes": RECEIPT,
-        "rea_evidence_bytes": b'{"rea":"PASS"}',
-        "recovery_decision_bytes": b'{"action":"ALLOW"}',
-        "approval_bytes": b'{"approval":"task-bound"}',
+        "rea_evidence_bytes": _json_bytes({
+            **identity, "gate": "PASS",
+            "execution_authorized": False, "patch_authorized": False,
+            "hold_clear_authorized": False, "merge_deploy_authorized": False,
+        }),
+        "recovery_decision_bytes": _json_bytes({
+            **identity, "decision": "ALLOW_COMPLETION", "status": "CLEAR",
+            "held": False, "resume_requires_review": False,
+        }),
+        "approval_bytes": _json_bytes({
+            **identity, "gate": "PASS", "scope": "execution",
+            "execution_authorized": True,
+            "consumption": {
+                "gate": "PASS", "reason_code": "approval_consumed_once",
+                "marker_sha": "a" * 40,
+            },
+        }),
         "now": NOW,
     }
 
@@ -80,3 +105,49 @@ def test_nonce_is_128_bit_hex_and_fresh():
     assert len(first) == 32
     assert first != second
     assert all(ch in "0123456789abcdef" for ch in first)
+
+@pytest.mark.parametrize("field,value,reason", [
+    ("rea_evidence_bytes", _json_bytes({
+        "task_id": "other", "logical_task_id": "logical-1", "lease_id": "lease-1",
+        "owner": "supervisor", "run_nonce": NONCE, "source_sha": "a" * 40,
+        "gate": "PASS", "execution_authorized": False, "patch_authorized": False,
+        "hold_clear_authorized": False, "merge_deploy_authorized": False,
+    }), "supervisor_rea_identity_mismatch"),
+    ("recovery_decision_bytes", _json_bytes({
+        "task_id": "task-1", "logical_task_id": "logical-1", "lease_id": "other-lease",
+        "owner": "supervisor", "run_nonce": NONCE, "source_sha": "a" * 40,
+        "decision": "ALLOW_COMPLETION", "status": "CLEAR", "held": False,
+        "resume_requires_review": False,
+    }), "supervisor_recovery_identity_mismatch"),
+    ("approval_bytes", _json_bytes({
+        "task_id": "task-1", "logical_task_id": "logical-1", "lease_id": "lease-1",
+        "owner": "supervisor", "run_nonce": "c" * 32, "source_sha": "a" * 40,
+        "gate": "PASS", "scope": "execution", "execution_authorized": True,
+        "consumption": {"gate": "PASS", "reason_code": "approval_consumed_once", "marker_sha": "a" * 40},
+    }), "supervisor_approval_identity_mismatch"),
+])
+def test_supervisor_rejects_cross_task_lease_or_nonce_evidence(field, value, reason):
+    values = kwargs()
+    values[field] = value
+    with pytest.raises(TrustedAttestationError, match=reason):
+        create_supervisor_envelope(**values)
+
+@pytest.mark.parametrize("field,mutate,reason", [
+    ("rea_evidence_bytes", lambda v: {**v, "gate": "REVIEW_REQUIRED"}, "supervisor_rea_not_completion_eligible"),
+    ("recovery_decision_bytes", lambda v: {**v, "held": True}, "supervisor_recovery_not_completion_eligible"),
+    ("approval_bytes", lambda v: {**v, "consumption": {"gate": "HOLD"}}, "supervisor_approval_not_consumed_or_not_bound"),
+])
+def test_supervisor_rejects_nonterminal_or_unconsumed_evidence(field, mutate, reason):
+    values = kwargs()
+    values[field] = _json_bytes(mutate(json.loads(values[field])))
+    with pytest.raises(TrustedAttestationError, match=reason):
+        create_supervisor_envelope(**values)
+
+@pytest.mark.parametrize("field", [
+    "rea_evidence_bytes", "recovery_decision_bytes", "approval_bytes",
+])
+def test_supervisor_rejects_opaque_placeholder_json(field):
+    values = kwargs()
+    values[field] = b'{"ok":true}'
+    with pytest.raises(TrustedAttestationError):
+        create_supervisor_envelope(**values)
