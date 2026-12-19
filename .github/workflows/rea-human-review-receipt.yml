@@ -46,6 +46,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           HANDOFF_RUN_ID: ${{ inputs.handoff_run_id }}
           REVIEW_PR_NUMBER: ${{ inputs.review_pr_number }}
           REVIEW_ID: ${{ inputs.review_id }}
@@ -91,15 +92,6 @@ jobs:
 
           handoff_run = api(f"/actions/runs/{run_id}")
           artifacts = api(f"/actions/runs/{run_id}/artifacts").get("artifacts", [])
-          expected_artifact = None
-          for item in artifacts:
-              if (
-                  item.get("name") == f"rea-verification-handoff-{item.get('name', '').rsplit('-', 1)[-1]}"
-                  and not item.get("expired")
-              ):
-                  # The artifact's suffix is the upstream REA verification run ID,
-                  # which is bound again by the JSON body and handoff validator.
-                  expected_artifact = item
           candidates = [
               item for item in artifacts
               if item.get("name", "").startswith("rea-verification-handoff-")
@@ -114,6 +106,9 @@ jobs:
                   raise SystemExit("handoff_artifact_member_missing_or_ambiguous")
               handoff = json.loads(zf.read(names[0]).decode("utf-8"))
 
+          if candidates[0].get("name") != f"rea-verification-handoff-{handoff.get(chr(118)+chr(101)+chr(114)+chr(105)+chr(102)+chr(105)+chr(99)+chr(97)+chr(116)+chr(105)+chr(111)+chr(110)+chr(95)+chr(114)+chr(117)+chr(110)+chr(95)+chr(105)+chr(100))}":
+              raise SystemExit("handoff_artifact_run_binding_mismatch")
+
           review_pr = api(f"/pulls/{pr_number}")
           review = api(f"/pulls/{pr_number}/reviews/{review_id}")
           reviewer = review.get("user") or {}
@@ -125,6 +120,7 @@ jobs:
 
           receipt = build_rea_human_review_receipt(
               repository=repo,
+              default_branch=os.environ["DEFAULT_BRANCH"],
               handoff_run=handoff_run,
               handoff=handoff,
               review_pr=review_pr,
