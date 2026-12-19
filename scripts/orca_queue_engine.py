@@ -252,23 +252,13 @@ def claim(
         raise QueueTransitionError("claim_identity_invalid")
     if type(lease_seconds) is not int or not 30 <= lease_seconds <= 3600:
         raise QueueTransitionError("lease_duration_invalid")
-    # Recover an expired lease in the same state transition as the next claim.
-    # This keeps the durable revision monotonic with one CAS write.
+    # An expired lease is ambiguous: the worker may still have executed.
+    # Never reclaim it automatically; durable expiry handling quarantines it.
     lease = result["active_lease"]
     if lease is not None:
         if _parse_time(lease["expires_at"], "lease_expiry") > current:
             raise QueueTransitionError("active_lease_exists")
-        expired_task = next(item for item in result["tasks"] if item["task_id"] == lease["task_id"])
-        if expired_task.get("status") == "quarantined":
-            raise QueueTransitionError("quarantined_lease_requires_manual_recovery")
-        retry_allowed = (
-            expired_task["attempts"] < expired_task["max_attempts"]
-            and not result["global_hold"]
-            and not result["emergency_stop"]
-        )
-        expired_task["status"] = "queued" if retry_allowed else "failed"
-        expired_task["updated_at"] = _iso(current)
-        result["active_lease"] = None
+        raise QueueTransitionError("quarantined_lease_requires_manual_recovery")
     task = next((item for item in result["tasks"] if item["status"] == "queued"), None)
     if task is None:
         raise QueueTransitionError("queue_empty")
@@ -319,11 +309,12 @@ def claim(
     return result, copy.deepcopy(task)
 
 
-def _leased_task(state: dict, task_id: str, owner: str, run_id: str, current: datetime) -> dict:
+def _leased_task(state: dict, task_id: str, owner: str, run_id: str, current: datetime,
+                 *, allow_expired: bool = False) -> dict:
     lease = state["active_lease"]
     if not isinstance(lease, dict) or lease.get("task_id") != task_id or lease.get("owner") != owner or lease.get("run_id") != run_id:
         raise QueueTransitionError("lease_owner_mismatch")
-    if _parse_time(lease.get("expires_at"), "lease_expiry") <= current:
+    if not allow_expired and _parse_time(lease.get("expires_at"), "lease_expiry") <= current:
         raise QueueTransitionError("lease_expired")
     return next(item for item in state["tasks"] if item["task_id"] == task_id)
 
@@ -424,7 +415,7 @@ def quarantine(state: dict, *, task_id: str, owner: str, run_id: str, reason: st
     if not isinstance(reason, str) or not reason or len(reason) > 120:
         raise QueueTransitionError("quarantine_reason_invalid")
     result = copy.deepcopy(state)
-    task = _leased_task(result, task_id, owner, run_id, current)
+    task = _leased_task(result, task_id, owner, run_id, current, allow_expired=True)
     task["status"] = "quarantined"
     task["quarantine_reason"] = reason
     task["updated_at"] = _iso(current)
@@ -459,10 +450,11 @@ def expire_lease(state: dict, *, now: datetime | None = None) -> dict:
     task = next(item for item in result["tasks"] if item["task_id"] == lease["task_id"])
     if task.get("status") == "quarantined":
         raise QueueTransitionError("quarantined_lease_requires_manual_recovery")
-    retry_allowed = task["attempts"] < task["max_attempts"] and not result["global_hold"] and not result["emergency_stop"]
-    task["status"] = "queued" if retry_allowed else "failed"
+    # Expiry alone cannot prove the worker did not execute. Retain the exact
+    # lease and freeze the task until an explicit manual recovery decision.
+    task["status"] = "quarantined"
+    task["quarantine_reason"] = "lease_expired_unresolved"
     task["updated_at"] = _iso(current)
-    result["active_lease"] = None
     result["revision"] += 1
     validate_state(result)
     return result
