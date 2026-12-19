@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import Callable
 
 
 class MultiLeaseAdapterError(RuntimeError):
@@ -46,7 +47,16 @@ def validate_environment(env: dict[str, str] | None = None) -> None:
         raise MultiLeaseAdapterError("three_worker_dispatch_requires_max_tasks_3")
 
 
-def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
+def run_three_workers(
+    *,
+    completion_attestation_verifier: Callable | None = None,
+    env: dict[str, str] | None = None,
+) -> dict:
+    # This check intentionally precedes environment validation, API reads,
+    # queue loading, and all worker construction. The production entrypoint
+    # must inject a real Sigstore + task/lease/nonce + durable replay verifier.
+    if not callable(completion_attestation_verifier):
+        raise MultiLeaseAdapterError("trusted_completion_attestor_not_wired")
     values = os.environ if env is None else env
     validate_environment(values)
 
@@ -136,12 +146,15 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
         worker_factory=factory,
         max_workers=3,
         lease_seconds=900,
+        completion_attestation_verifier=completion_attestation_verifier,
     )
     return result
 
 
 def main() -> int:
     try:
+        # No production verifier is currently configured in this entrypoint.
+        # Keep execution blocked until the protected-main attestor is integrated.
         result = run_three_workers()
         output_path = Path(os.environ.get(
             "ORCA_MULTI_LEASE_RESULTS_PATH", "/tmp/orca-multi-lease-results.json"
