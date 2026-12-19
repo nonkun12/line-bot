@@ -79,7 +79,7 @@ jobs:
 
           def api(path, binary=False):
               req = urllib.request.Request(
-                  api_root + path,
+                  path if path.startswith("https://api.github.com/") else api_root + path,
                   headers={
                       "Authorization": "Bearer " + token,
                       "Accept": "application/vnd.github+json",
