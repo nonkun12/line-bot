@@ -338,7 +338,7 @@ def complete(state: dict, *, task_id: str, owner: str, run_id: str,
     digest = completion_evidence.get("envelope_sha256")
     expected_keys = {
         "schema_version", "status", "envelope_sha256", "task_id",
-        "base_sha", "lease_id", "owner", "run_id",
+        "base_sha", "lease_id", "owner", "run_id", "run_nonce",
     }
     base_sha = completion_evidence.get("base_sha")
     lease_id = completion_evidence.get("lease_id")
@@ -352,6 +352,8 @@ def complete(state: dict, *, task_id: str, owner: str, run_id: str,
         or completion_evidence.get("owner") != owner
         or completion_evidence.get("run_id") != (int(run_id) if isinstance(run_id, str) and run_id.isdigit() else run_id)
         or not isinstance(lease_id, str) or not re.fullmatch(r"[0-9a-f]{64}", lease_id)
+        or not isinstance(completion_evidence.get("run_nonce"), str)
+        or not re.fullmatch(r"[0-9a-f]{32}", completion_evidence["run_nonce"])
     ):
         raise QueueTransitionError("completion_attestation_evidence_invalid")
     result = copy.deepcopy(state)
@@ -359,6 +361,7 @@ def complete(state: dict, *, task_id: str, owner: str, run_id: str,
     if (
         completion_evidence.get("base_sha") != task.get("base_sha")
         or completion_evidence.get("lease_id") != result["active_lease"].get("lease_id")
+        or completion_evidence.get("run_nonce") != result["active_lease"].get("run_nonce")
     ):
         raise QueueTransitionError("completion_attestation_lease_binding_mismatch")
     task["completion_evidence"] = copy.deepcopy(completion_evidence)
