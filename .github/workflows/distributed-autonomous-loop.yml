@@ -120,7 +120,6 @@ permissions:
 
 concurrency:
   group: recovery-ai-ledger-and-orca-admission
-  queue: max
   cancel-in-progress: false
 
 jobs:
