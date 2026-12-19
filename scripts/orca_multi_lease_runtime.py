@@ -171,7 +171,10 @@ def run_parallel(
     lease_seconds: int = 900,
     now=None,
     receipt_validator: Callable = validate_worker_receipt,
-    completion_attestation_verifier: Callable | None = None,
+    completion_attestation_envelope_provider: Callable | None = None,
+    completion_attestation_identity_provider: Callable | None = None,
+    completion_attestation_signature_verifier: Callable | None = None,
+    completion_attestation_replay_guard: Callable | None = None,
 ) -> dict[str, Any]:
     """Claim up to three tasks atomically, then execute them concurrently.
 
@@ -179,8 +182,13 @@ def run_parallel(
     object exposing run_claimed_task(task=..., instruction=..., allowed_paths=...).
     It must bind that worker to a unique worktree and unique Goal Runtime files.
     """
-    if not callable(completion_attestation_verifier):
-        raise MultiLeaseRuntimeError("completion_attestation_verifier_required")
+    if not all(callable(item) for item in (
+        completion_attestation_envelope_provider,
+        completion_attestation_identity_provider,
+        completion_attestation_signature_verifier,
+        completion_attestation_replay_guard,
+    )):
+        raise MultiLeaseRuntimeError("completion_attestation_dependencies_required")
     if not 1 <= max_workers <= 3 or len(workers) != max_workers:
         raise MultiLeaseRuntimeError("exact_worker_count_required")
     if len({(w.get("owner"), w.get("run_id")) for w in workers}) != len(workers):
@@ -275,14 +283,53 @@ def run_parallel(
                     "run_nonce": lease["run_nonce"],
                     "execution_attempt": lease["execution_attempt"],
                 }
+                # The supervisor provider must return the exact signed envelope
+                # produced outside the worker sandbox. The identity provider must
+                # read REA, Recovery AI and task-bound approval from trusted stores.
+                # Cryptographic verification and durable nonce consumption are
+                # performed here, not delegated to a boolean callback.
                 try:
-                    attested = completion_attestation_verifier(
+                    from scripts.trusted_receipt_attestation import (
+                        verify_trusted_receipt_attestation,
+                    )
+                    envelope_bytes = completion_attestation_envelope_provider(
                         task_for_verification, dict(lease), receipt,
+                    )
+                    expected = completion_attestation_identity_provider(
+                        task_for_verification, dict(lease), receipt,
+                    )
+                    if not isinstance(expected, dict):
+                        raise ValueError("trusted_expected_identity_missing")
+                    expected = dict(expected)
+                    # Queue/lease values override all caller-supplied identity claims.
+                    expected.update({
+                        "source_sha": task_for_verification.get("base_sha"),
+                        "run_id": int(lease["run_id"]),
+                        "run_attempt": int(lease["execution_attempt"]),
+                        "task_id": task_id,
+                        "lease_id": lease["lease_id"],
+                        "owner": lease["owner"],
+                        "run_nonce": lease["run_nonce"],
+                    })
+                    attested = verify_trusted_receipt_attestation(
+                        envelope_bytes,
+                        expected=expected,
+                        signature_verifier=completion_attestation_signature_verifier,
+                        replay_guard=completion_attestation_replay_guard,
+                        now=now,
                     )
                 except Exception:
                     raise MultiLeaseRuntimeError("completion_attestation_verification_failed") from None
-                if attested is not True:
+                if not isinstance(attested, dict) or attested.get("status") != "VERIFIED":
                     raise MultiLeaseRuntimeError("completion_attestation_not_verified")
+                if (
+                    attested.get("task_id") != task_id
+                    or attested.get("lease_id") != lease["lease_id"]
+                    or attested.get("owner") != lease["owner"]
+                    or attested.get("base_sha") != task_for_verification.get("base_sha")
+                    or attested.get("run_id") != int(lease["run_id"])
+                ):
+                    raise MultiLeaseRuntimeError("completion_attestation_identity_mismatch")
                 digest = _digest(receipt)
                 _transition(store, lease, digest, success=True, now=now)
                 output[task_id] = {
@@ -297,6 +344,7 @@ def run_parallel(
                 if isinstance(exc, MultiLeaseRuntimeError) and str(exc) in {
                     "completion_attestation_verification_failed",
                     "completion_attestation_not_verified",
+                    "completion_attestation_identity_mismatch",
                     "worker_result_lease_nonce_mismatch",
                 }:
                     try:
