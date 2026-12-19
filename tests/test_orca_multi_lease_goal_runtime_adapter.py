@@ -4,6 +4,7 @@ import pytest
 
 from scripts.orca_multi_lease_goal_runtime_adapter import (
     MultiLeaseAdapterError,
+    run_three_workers,
     validate_environment,
 )
 
@@ -72,3 +73,11 @@ def test_non_lfm3_or_non_three_worker_configuration_is_rejected(key, value, reas
     env[key] = value
     with pytest.raises(MultiLeaseAdapterError, match=reason):
         validate_environment(env)
+
+
+def test_missing_trusted_completion_verifier_blocks_before_environment_or_queue_access():
+    with pytest.raises(
+        MultiLeaseAdapterError,
+        match="trusted_completion_attestor_not_wired",
+    ):
+        run_three_workers(env={})
