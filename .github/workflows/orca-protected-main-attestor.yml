@@ -1,0 +1,78 @@
+name: Orca Protected-Main Receipt Attestor
+
+on:
+  workflow_run:
+    workflows: ["Orca Isolated Worker (no credentials)"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  attest:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'workflow_dispatch' &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download source-run artifact as untrusted data
+        uses: actions/download-artifact@v4
+        with:
+          name: orca-isolated-worker-receipt
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.workflow_run.id }}
+          path: worker-artifact
+
+      - name: Validate receipt against trusted workflow_run metadata
+        env:
+          EXPECTED_REPOSITORY: ${{ github.repository }}
+          EXPECTED_SHA: ${{ github.event.workflow_run.head_sha }}
+          EXPECTED_REF: refs/heads/main
+          EXPECTED_RUN_ID: ${{ github.event.workflow_run.id }}
+          EXPECTED_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          EXPECTED_WORKFLOW_PATH: .github/workflows/orca-isolated-worker.yml
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          p = Path("worker-artifact/receipt.json")
+          raw = p.read_bytes()
+          if len(raw) > 65536:
+              raise SystemExit("receipt_too_large")
+          value = json.loads(raw.decode("utf-8"))
+          expected = {
+              "schema_version": 1,
+              "kind": "TEST_ONLY_WORKER_PROOF",
+              "source_sha": os.environ["EXPECTED_SHA"],
+              "source_ref": os.environ["EXPECTED_REF"],
+              "source_run_id": int(os.environ["EXPECTED_RUN_ID"]),
+              "source_run_attempt": int(os.environ["EXPECTED_RUN_ATTEMPT"]),
+              "worker_outcome": "SUCCESS",
+              "execution_authorized": False,
+              "patch_authorized": False,
+              "queue_completion_authorized": False,
+          }
+          if not isinstance(value, dict) or set(value) != set(expected) | {"task_id"}:
+              raise SystemExit("receipt_schema_mismatch")
+          if value.get("task_id") is None or not isinstance(value["task_id"], str):
+              raise SystemExit("receipt_task_id_invalid")
+          for key, expected_value in expected.items():
+              if value.get(key) != expected_value:
+                  raise SystemExit("receipt_identity_mismatch:" + key)
+          print("PROTECTED_MAIN_RECEIPT_VALIDATION=PASS")
+          PY
+
+      - name: Create GitHub provenance attestation for validated receipt
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: worker-artifact/receipt.json
+          subject-name: orca-isolated-worker-receipt
