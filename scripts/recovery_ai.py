@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
-from core.loop_failure_codes import is_safe_failure_code
+from core.loop_failure_codes import failure_code_category, is_safe_failure_code
 
 
 SCHEMA_VERSION = 1
@@ -62,14 +62,23 @@ def _normalized_tests(failing_tests: Iterable[str]) -> list[str]:
     return sorted(set(values))[:100]
 
 
-def failure_fingerprint(task_id: str, category: str, failing_tests: Iterable[str] = ()) -> str:
+def failure_fingerprint(
+    task_id: str, category: str, failing_tests: Iterable[str] = (),
+    *, failure_code: str | None = None,
+) -> str:
     task_id = _safe_id(task_id)
     if category not in FAILURE_CATEGORIES:
         category = "unknown"
-    payload = json.dumps(
-        {"task_id": task_id, "category": category, "failing_tests": _normalized_tests(failing_tests)},
-        sort_keys=True, separators=(",", ":"),
-    ).encode("utf-8")
+    if failure_code is not None and not is_safe_failure_code(failure_code):
+        raise ValueError("failure code is not allowlisted")
+    material = {
+        "task_id": task_id,
+        "category": category,
+        "failing_tests": _normalized_tests(failing_tests),
+    }
+    if failure_code is not None:
+        material["failure_code"] = failure_code
+    payload = json.dumps(material, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
 
 
@@ -191,7 +200,7 @@ class RecoveryStore:
         if failure_code is not None and not is_safe_failure_code(failure_code):
             raise ValueError("failure code is not allowlisted")
         tests = _normalized_tests(failing_tests)
-        fingerprint = failure_fingerprint(task_id, category, tests)
+        fingerprint = failure_fingerprint(task_id, category, tests, failure_code=failure_code)
         data = self._read()
         if task_id in data["tasks"]:
             previous = data["tasks"][task_id]
@@ -284,8 +293,6 @@ class RecoveryStore:
         """
         task_id = _safe_id(task_id)
         tests = _normalized_tests(failing_tests)
-        if not tests:
-            raise RecoveryStateError("retry failing test evidence missing")
         data = self._read()
         updated_value = data.get("state_updated_at")
         if not isinstance(updated_value, str) or not updated_value.strip():
@@ -345,6 +352,20 @@ class RecoveryStore:
         category = record.get("last_category")
         if category not in FAILURE_CATEGORIES:
             raise RecoveryStateError("failure category invalid")
+        failure_code = record.get("last_failure_code")
+        if failure_code is not None and (
+            not is_safe_failure_code(failure_code)
+            or failure_code_category(failure_code) != category
+        ):
+            raise RecoveryStateError("failure code/category evidence mismatch")
+        if not tests and not (
+            category in TRANSIENT_CATEGORIES
+            and failure_code is not None
+            and failure_code_category(failure_code) == category
+        ):
+            raise RecoveryStateError("retry failure evidence missing")
+        if category == "test_regression" and not tests:
+            raise RecoveryStateError("retry failing test evidence missing")
         action = record.get("last_decision_action")
         count = record["consecutive_failures"]
         same_count = record["same_fingerprint_attempts"]
@@ -357,7 +378,9 @@ class RecoveryStore:
                 task_id, False, "HOLD", reason, fingerprint, count, category,
             )
 
-        if failure_fingerprint(task_id, category, tests) != fingerprint:
+        if failure_fingerprint(
+            task_id, category, tests, failure_code=failure_code,
+        ) != fingerprint:
             return denied("fingerprint_mismatch")
         if record["held"] is True:
             return denied("hold_requires_explicit_resume")
@@ -382,6 +405,7 @@ class RecoveryStore:
             "consecutive_failures": count,
             "same_fingerprint_attempts": same_count,
             "last_transient_attempt": transient_attempt,
+            "failure_code": failure_code,
             "source_failure_evidence": (
                 source_evidence if require_source_evidence else {}
             ),
