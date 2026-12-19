@@ -1135,7 +1135,10 @@ jobs:
                 echo "::error::Three-worker trial requires max_tasks=3."
                 exit 80
               fi
-              PYTHONPATH=. python -m scripts.orca_multi_lease_goal_runtime_adapter
+              if ! PYTHONPATH=. python -m scripts.orca_multi_lease_goal_runtime_adapter; then
+                echo "Three-worker task failure: exporting task-bound Recovery AI evidence for durable persistence."
+                exit 1
+              fi
               PYTHONPATH=. python - <<'PY'
           import json
           from pathlib import Path
