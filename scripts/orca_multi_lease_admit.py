@@ -294,6 +294,21 @@ def readmit_failed_batch(
             or evidence_binding.get("queue_evidence_sha256") != source_receipt.get("evidence_sha256")
         ):
             raise AdmissionError("retry_source_rea_control_evidence_mismatch")
+        evidence_bundle = evidence_binding.get("evidence_bundle")
+        evidence_digest = evidence_binding.get("evidence_bundle_sha256")
+        if (
+            not isinstance(evidence_bundle, dict)
+            or not isinstance(evidence_digest, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", evidence_digest)
+            or hashlib.sha256(json.dumps(
+                evidence_bundle, ensure_ascii=False, sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")).hexdigest() != evidence_digest
+            or evidence_bundle.get("task_id") != logical_id
+            or evidence_bundle.get("base_sha") != source.get("base_sha")
+            or item.get("source_evidence_sha256") != evidence_digest
+        ):
+            raise AdmissionError("retry_source_evidence_digest_mismatch")
         try:
             task_updated = datetime.fromisoformat(
                 str(recovery_record.get("updated_at", "")).replace("Z", "+00:00")
@@ -341,6 +356,7 @@ def readmit_failed_batch(
             "base_sha": expected_base_sha,
             "allowed_paths": catalog_fields["allowed_paths"],
             "instruction_sha256": catalog_fields["instruction_sha256"],
+            "source_evidence_sha256": evidence_digest,
             "status": "queued", "attempts": 0, "max_attempts": 1,
             "active_lease_id": None,
         }
@@ -372,6 +388,7 @@ def readmit_failed_batch(
             "retry_authorization_id": decision.authorization_id,
             "allowed_paths": catalog_fields["allowed_paths"],
             "instruction_sha256": catalog_fields["instruction_sha256"],
+            "source_evidence_sha256": evidence_digest,
             "authorization": authorization,
         })
 
