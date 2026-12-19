@@ -226,6 +226,13 @@ def run_parallel(
             raise MultiLeaseRuntimeError("worker_factory_returned_invalid_worker")
         receipt = callback(task=task, instruction=instruction, allowed_paths=paths)
         provisional = _provisional_result(task, receipt)
+        if provisional is None:
+            worker_result = receipt.get("result") if isinstance(receipt, dict) else None
+            if (
+                not isinstance(worker_result, dict)
+                or worker_result.get("run_nonce") != lease.get("run_nonce")
+            ):
+                raise MultiLeaseRuntimeError("worker_result_lease_nonce_mismatch")
         result = provisional if provisional is not None else receipt_validator(task, receipt)
         return receipt, result
 
@@ -290,6 +297,7 @@ def run_parallel(
                 if isinstance(exc, MultiLeaseRuntimeError) and str(exc) in {
                     "completion_attestation_verification_failed",
                     "completion_attestation_not_verified",
+                    "worker_result_lease_nonce_mismatch",
                 }:
                     try:
                         _quarantine(store, lease, str(exc), now=now)
