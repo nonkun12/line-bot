@@ -257,7 +257,11 @@ def run_parallel(
                     "logical_task_id": logical_task_id(task_by_id[task_id]),
                     "result_status": result["status"], "produced_sha": result["produced_sha"],
                     "evidence_sha256": digest,
-                    **({"orca_lease": lease_binding, "task_result": result} if is_task_failure else {}),
+                    **({
+                        "orca_lease": lease_binding,
+                        "task_result": result,
+                        "recovery_ai_state": receipt.get("recovery_ai_state"),
+                    } if is_task_failure else {}),
                     **(patch or {}),
                 }
             except Exception as exc:
