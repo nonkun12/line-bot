@@ -159,7 +159,10 @@ def _catalog():
     ]}
 
 
-def _signed_approvals(attempt_ids, *, now=NOW, ttl_seconds=600, approval_ids=None, base_sha=BASE):
+def _signed_approvals(
+    attempt_ids, *, now=NOW, ttl_seconds=600, approval_ids=None,
+    base_sha=BASE, retry_authorization_ids=None,
+):
     approvals, keys = [], {}
     for index, attempt_id in enumerate(attempt_ids):
         private = Ed25519PrivateKey.generate()
@@ -173,7 +176,10 @@ def _signed_approvals(attempt_ids, *, now=NOW, ttl_seconds=600, approval_ids=Non
             "task_id": attempt_id,
             "logical_task_id": attempt_id.split(".retry-")[0],
             "source_task_id": attempt_id.split(".retry-")[0],
-            "retry_authorization_id": _retry_authorization_id(attempt_id.split(".retry-")[0]),
+            "retry_authorization_id": (
+                retry_authorization_ids[index] if retry_authorization_ids
+                else _retry_authorization_id(attempt_id.split(".retry-")[0])
+            ),
             "base_sha": base_sha,
             "allowed_paths": [f"tests/test_retry_{index}.py"],
             "instruction_sha256": hashlib.sha256(INSTRUCTION.encode()).hexdigest(),
@@ -190,12 +196,19 @@ def _signed_approvals(attempt_ids, *, now=NOW, ttl_seconds=600, approval_ids=Non
     return approvals, keys
 
 
-def _tasks(base_sha=BASE):
+def _tasks(base_sha=BASE, retry_authorization_ids=None, failing_tests=None):
     return [
         {"logical_task_id": logical_id, "source_task_id": logical_id, "attempt_id": attempt_id,
-         "retry_authorization_id": _retry_authorization_id(logical_id),
-         "base_sha": base_sha, "failing_tests": ["tests/test_retry.py::test_x"]}
-        for logical_id, attempt_id in zip(LOGICAL_IDS, ATTEMPT_IDS)
+         "retry_authorization_id": (
+             retry_authorization_ids[index] if retry_authorization_ids
+             else _retry_authorization_id(logical_id)
+         ),
+         "base_sha": base_sha,
+         "failing_tests": (
+             failing_tests if failing_tests is not None
+             else ["tests/test_retry.py::test_x"]
+         )}
+        for index, (logical_id, attempt_id) in enumerate(zip(LOGICAL_IDS, ATTEMPT_IDS))
     ]
 
 
