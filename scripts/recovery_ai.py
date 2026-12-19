@@ -23,6 +23,8 @@ SCHEMA_VERSION = 1
 HOLD_AFTER_FAILURES = 3
 MAX_TRANSIENT_RETRIES = 2
 MAX_REPAIR_ATTEMPTS_PER_FINGERPRINT = 1
+MAX_RETRY_STATE_AGE_SECONDS = 1800
+MAX_RETRY_FUTURE_SKEW_SECONDS = 120
 
 TRANSIENT_CATEGORIES = frozenset({"network_transient", "service_unavailable", "rate_limited"})
 # Unknown runtime failures are held immediately; only explicitly classified failures may be retried or repaired.
@@ -270,7 +272,8 @@ class RecoveryStore:
         return RecoveryDecision(action, reason, task_id, fingerprint, count, delay, human)
 
     def issue_retry_authorization(
-        self, task_id: str, *, failing_tests: Iterable[str] = ()
+        self, task_id: str, *, failing_tests: Iterable[str] = (),
+        now: datetime | None = None,
     ) -> RetryAuthorization:
         """Classify an existing failure and grant one bounded retry authorization.
 
@@ -280,7 +283,28 @@ class RecoveryStore:
         """
         task_id = _safe_id(task_id)
         tests = _normalized_tests(failing_tests)
-        record = self._read()["tasks"].get(task_id)
+        if not tests:
+            raise RecoveryStateError("retry failing test evidence missing")
+        data = self._read()
+        updated_value = data.get("state_updated_at")
+        if not isinstance(updated_value, str) or not updated_value.strip():
+            raise RecoveryStateError("recovery state freshness marker missing")
+        try:
+            updated_at = datetime.fromisoformat(updated_value.replace("Z", "+00:00"))
+        except ValueError:
+            raise RecoveryStateError("recovery state timestamp invalid") from None
+        if updated_at.tzinfo is None:
+            raise RecoveryStateError("recovery state timestamp timezone missing")
+        current = now or datetime.now(timezone.utc)
+        if not isinstance(current, datetime) or current.tzinfo is None:
+            raise RecoveryStateError("retry clock timezone missing")
+        age = (current.astimezone(timezone.utc) - updated_at.astimezone(timezone.utc)).total_seconds()
+        if age < -MAX_RETRY_FUTURE_SKEW_SECONDS or age > MAX_RETRY_STATE_AGE_SECONDS:
+            raise RecoveryStateError("recovery state stale or future-dated")
+        hold = self.task_hold_status(task_id)
+        if hold.get("state") != "CLEAR":
+            raise RecoveryStateError("recovery_ai_global_or_task_hold_active")
+        record = data["tasks"].get(task_id)
         if not isinstance(record, dict):
             raise RecoveryStateError("task recovery record missing")
         if "held" not in record or type(record.get("held")) is not bool:
@@ -307,7 +331,7 @@ class RecoveryStore:
                 task_id, False, "HOLD", reason, fingerprint, count, category,
             )
 
-        if tests and failure_fingerprint(task_id, category, tests) != fingerprint:
+        if failure_fingerprint(task_id, category, tests) != fingerprint:
             return denied("fingerprint_mismatch")
         if record["held"] is True:
             return denied("hold_requires_explicit_resume")
