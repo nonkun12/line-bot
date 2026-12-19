@@ -19,7 +19,7 @@ on:
 # Serialize recovery with the 30-minute scheduler so a task cannot be picked
 # again while its verified repair is being recorded for human review.
 concurrency:
-  group: distributed-loop-30m-scheduler
+  group: recovery-ai-ledger-and-orca-admission
   cancel-in-progress: false
 
 permissions:
