@@ -323,7 +323,7 @@ def test_persists_and_reads_back_three_task_failure_batch_atomically(tmp_path):
         })
 
     results.write_text(
-        "".join(json.dumps(row, sort_keys=True) + "\\n" for row in rows),
+        "".join(json.dumps(row, sort_keys=True) + "\n" for row in rows),
         encoding="utf-8",
     )
     queue_path = tmp_path / "three-worker-orca-queue.json"
