@@ -112,3 +112,8 @@ def test_rejects_prompt_injection_as_schema_extension():
 def test_rejects_oversized_findings():
     with pytest.raises(IPhoneRiskAssessmentError, match="findings_item_invalid"):
         _parse(_response(findings=["x" * 501]))
+
+@pytest.mark.parametrize("field", ["risk", "verdict"])
+def test_rejects_non_string_enum_values(field):
+    with pytest.raises(IPhoneRiskAssessmentError, match=f"{field}_invalid"):
+        _parse(_response(**{field: ["LOW"]}))
