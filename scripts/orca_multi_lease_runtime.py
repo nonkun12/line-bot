@@ -138,6 +138,7 @@ def run_parallel(
     lease_seconds: int = 900,
     now=None,
     receipt_validator: Callable = validate_worker_receipt,
+    recovery_hold_validator: Callable | None = None,
 ) -> dict[str, Any]:
     """Claim up to three tasks atomically, then execute them concurrently.
 
@@ -154,6 +155,15 @@ def run_parallel(
     resolved: dict[str, tuple[str, list[str]]] = {}
 
     def validate_task(task):
+        # Recheck the canonical Recovery AI snapshot as part of the atomic
+        # claim preflight; a HOLD must block before any worker is constructed.
+        if recovery_hold_validator is not None:
+            try:
+                allowed = recovery_hold_validator(dict(task))
+            except Exception:
+                allowed = False
+            if allowed is not True:
+                raise MultiLeaseRuntimeError("recovery_ai_hold_or_state_unavailable")
         instruction, paths = resolve_claimed_instruction(
             task, catalog, expected_base_sha=expected_base_sha,
         )
