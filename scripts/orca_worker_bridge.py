@@ -5,6 +5,7 @@ identity, Recovery AI, REA, and publication-gate checks as Goal Runtime.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import re
 from typing import Any, Callable
@@ -137,11 +138,20 @@ def validate_worker_receipt(
 class OrcaWorkerBridge:
     """Claim one approved task and complete it only after verified worker evidence."""
 
-    def __init__(self, *, runtime, worker: Callable[[str, list[str]], dict[str, Any]]):
+    def __init__(
+        self,
+        *,
+        runtime,
+        worker: Callable[[str, list[str]], dict[str, Any]],
+        completion_attestation_provider: Callable[[dict[str, Any], dict[str, Any], dict[str, Any]], bytes] | None = None,
+    ):
         if not callable(worker) and not callable(getattr(worker, "run_claimed_task", None)):
             raise ValueError("worker_callback_required")
+        if completion_attestation_provider is not None and not callable(completion_attestation_provider):
+            raise ValueError("completion_attestation_provider_invalid")
         self.runtime = runtime
         self.worker = worker
+        self.completion_attestation_provider = completion_attestation_provider
 
     def run_one(
         self,
@@ -236,8 +246,23 @@ class OrcaWorkerBridge:
                     "merge_deploy_authorized": False,
                 }
             result = validate_worker_receipt(task, receipt)
+            # The worker receipt is untrusted input. A separately injected trusted
+            # supervisor/attestor must return the signed envelope bytes; the
+            # runtime independently verifies the signature and exact lease binding.
+            provider = self.completion_attestation_provider
+            if not callable(provider):
+                raise OrcaWorkerBridgeError("completion_attestation_provider_unavailable")
+            try:
+                attestation_bytes = provider(
+                    copy.deepcopy(task), copy.deepcopy(lease), copy.deepcopy(receipt),
+                )
+            except Exception:
+                raise OrcaWorkerBridgeError("completion_attestation_provider_failed") from None
+            if not isinstance(attestation_bytes, bytes) or not attestation_bytes:
+                raise OrcaWorkerBridgeError("completion_attestation_bytes_invalid")
             self.runtime.complete(
-                task_id=task_id, owner=owner, run_id=run_id, now=now,
+                task_id=task_id, owner=owner, run_id=run_id,
+                attestation_bytes=attestation_bytes, now=now,
             )
             return {
                 "status": "COMPLETED",
