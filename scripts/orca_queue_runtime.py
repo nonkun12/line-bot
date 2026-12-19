@@ -24,7 +24,8 @@ class OrcaQueueRuntime:
     one for durable recovery, then one for the new claim.
     """
 
-    def __init__(self, *, store, approval_verifier: Callable[[dict, dict], bool],\n                 completion_attestation_verifier: Callable[[dict, dict], bool] | None = None):
+    def __init__(self, *, store, approval_verifier: Callable[[dict, dict], bool],
+                 completion_attestation_verifier: Callable[[dict, dict], bool] | None = None):
         if not callable(approval_verifier):
             raise ValueError("approval_verifier_required")
         self.store = store
