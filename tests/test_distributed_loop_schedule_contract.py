@@ -36,6 +36,15 @@ def test_scheduled_loop_is_bounded_to_one_task_and_serialized():
     assert "AUTO_DEPLOY: 'false'" in text
 
 
+def test_normal_failed_task_persists_only_through_receipt_bound_recovery_writer():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert "steps.run_task.conclusion != 'failure'" in text
+    assert "Persist failed task Recovery AI evidence with Orca receipt" in text
+    helper = text.split("Persist failed task Recovery AI evidence with Orca receipt", 1)[1]
+    assert "steps.run_task.conclusion == 'failure'" in helper
+    assert "steps.persist_recovery_ai.conclusion == 'skipped'" not in helper
+
+
 def test_recovery_ai_durable_write_refreshes_freshness_timestamp():
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "recovery['state_updated_at'] = datetime.now(timezone.utc).isoformat()" in text
