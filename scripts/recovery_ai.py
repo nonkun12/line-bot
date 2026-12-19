@@ -355,6 +355,49 @@ class RecoveryStore:
             ).encode("utf-8")).hexdigest()
             if bundle_digest != source_evidence.get("evidence_bundle_sha256"):
                 raise RecoveryStateError("source failure evidence digest mismatch")
+            approval = bundle.get("execution_approval")
+            rea = bundle.get("rea")
+            control = bundle.get("control_tower")
+            orchestration = control.get("orchestration") if isinstance(control, dict) else None
+            recovery_evidence = bundle.get("recovery_ai")
+            decision = (
+                recovery_evidence.get("decision")
+                if isinstance(recovery_evidence, dict) else None
+            )
+            if (
+                not isinstance(approval, dict)
+                or approval.get("gate") != "PASS"
+                or approval.get("execution_authorized") is not True
+                or approval.get("task_id") != task_id
+                or approval.get("base_sha") != source_evidence.get("base_sha")
+                or not isinstance(rea, dict)
+                or rea.get("gate") != "PASS"
+                or rea.get("mode") != "OBSERVE_ONLY"
+                or rea.get("target_sha") != source_evidence.get("base_sha")
+                or any(rea.get(key) is not False for key in (
+                    "execution_authorized", "patch_authorized",
+                    "hold_clear_authorized", "merge_deploy_authorized",
+                ))
+                or not isinstance(control, dict)
+                or control.get("recorded") is not True
+                or not isinstance(orchestration, dict)
+                or orchestration.get("phase") != "HOLD"
+                or orchestration.get("next_action") != "HOLD_FOR_REVIEW"
+                or orchestration.get("allow_continue") is not False
+                or orchestration.get("task_id") != task_id
+                or orchestration.get("repair_executed") is not False
+                or not isinstance(recovery_evidence, dict)
+                or recovery_evidence.get("recorded") is not True
+                or recovery_evidence.get("status") != "FAIL"
+                or not isinstance(decision, dict)
+                or decision.get("task_id") != task_id
+                or decision.get("fingerprint") != record.get("last_fingerprint")
+                or decision.get("action") != record.get("last_decision_action")
+                or decision.get("reason") != record.get("last_decision_reason")
+                or decision.get("consecutive_failures") != record.get("consecutive_failures")
+                or decision.get("requires_human") is not (decision.get("action") == "HOLD")
+            ):
+                raise RecoveryStateError("source failure evidence does not match persisted Recovery AI record")
         if "held" not in record or type(record.get("held")) is not bool:
             raise RecoveryStateError("recovery hold state ambiguous")
         for counter in ("consecutive_failures", "same_fingerprint_attempts"):
