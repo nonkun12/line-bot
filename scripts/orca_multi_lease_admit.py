@@ -11,7 +11,7 @@ from scripts.orca_multi_lease_queue import (
     MultiLeaseError, logical_task_id, readmit_failed_tasks, validate_state,
 )
 from scripts.orca_state_branch_guard import OrcaStateBranchGuardError, require_protected_branch
-from scripts.recovery_ai import RecoveryStore
+from scripts.recovery_ai import RecoveryStore, RecoveryStateError
 
 class AdmissionError(ValueError):
     """A signed task batch cannot be safely admitted."""
@@ -223,7 +223,7 @@ def readmit_failed_batch(
         source = sources[0]
         if source.get("status") != "failed" or source.get("active_lease_id") is not None:
             raise AdmissionError("retry_task_not_failed")
-        if source.get("base_sha") != expected_base_sha:
+        if item.get("base_sha") != expected_base_sha:
             raise AdmissionError("retry_base_sha_mismatch")
         catalog_fields = _catalog_entry(catalog=catalog, logical_id=logical_id)
         decision = recovery_store.issue_retry_authorization(
@@ -259,6 +259,7 @@ def readmit_failed_batch(
             "retry_task_id": attempt_id,
             "attempt_id": attempt_id,
             "logical_task_id": logical_id,
+            "base_sha": expected_base_sha,
             "approval": copy.deepcopy(approval),
             "failing_tests": item.get("failing_tests", ()),
             "allowed_paths": catalog_fields["allowed_paths"],
@@ -332,16 +333,34 @@ def main() -> int:
         store = GitHubMultiLeaseStateStore(token=token, repository=repository,
             branch=branch, path=os.environ.get("ORCA_MULTI_LEASE_STATE_PATH",
                                                "state/multi-lease-queue.json"))
-        commit_sha = admit_batch(tasks=tasks, approvals=approvals, catalog=catalog,
-            expected_base_sha=base_sha, public_keys=public_keys, store=store)
-        print(json.dumps({"status":"ADMITTED","task_ids":[t["task_id"] for t in tasks],
+        mode = os.environ.get("ORCA_MULTI_LEASE_ADMISSION_MODE", "initial").strip().lower()
+        if mode == "retry":
+            recovery_path = os.environ.get("ORCA_RECOVERY_AI_STATE_PATH", "").strip()
+            if not recovery_path or not os.path.isfile(recovery_path):
+                raise AdmissionError("recovery_ai_state_missing")
+            recovery_store = RecoveryStore(recovery_path)
+            commit_sha = readmit_failed_batch(
+                tasks=tasks, approvals=approvals, catalog=catalog,
+                expected_base_sha=base_sha, public_keys=public_keys,
+                store=store, recovery_store=recovery_store,
+            )
+            task_ids = [t["attempt_id"] for t in tasks]
+            status = "READMITTED"
+        elif mode == "initial":
+            commit_sha = admit_batch(tasks=tasks, approvals=approvals, catalog=catalog,
+                expected_base_sha=base_sha, public_keys=public_keys, store=store)
+            task_ids = [t["task_id"] for t in tasks]
+            status = "ADMITTED"
+        else:
+            raise AdmissionError("admission_mode_invalid")
+        print(json.dumps({"status":status,"task_ids":task_ids,
             "queue_commit_sha":commit_sha,"atomic_batch_size":3,
             "workers_started":False,"execution_authorized":False,
             "patch_authorized":False,"merge_deploy_authorized":False}, sort_keys=True))
         return 0
     except Exception as exc:
         safe = (AdmissionError, ApprovalVerificationError, MultiLeaseError,
-                MultiLeaseStoreError, OrcaStateBranchGuardError)
+                MultiLeaseStoreError, OrcaStateBranchGuardError, RecoveryStateError)
         raw_reason = str(exc) if isinstance(exc, safe) else "multi_lease_admission_failed"
         diagnostic = None
         # Preserve bounded GitHub API diagnostics. The previous character
