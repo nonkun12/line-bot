@@ -86,7 +86,8 @@ class OrcaCompletionAttestationVerifier:
         if not isinstance(task_id, str) or not _TASK_ID.fullmatch(task_id):
             raise TrustedAttestationError("completion_task_id_invalid")
         logical_task_id = task.get("logical_task_id")
-        nonce = task.get("run_nonce")
+        task_lease = task.get("orca_lease")
+        nonce = lease.get("run_nonce")
         source_sha = task.get("base_sha", task.get("source_sha"))
         if not isinstance(logical_task_id, str) or not logical_task_id.strip():
             raise TrustedAttestationError("completion_logical_task_id_missing")
@@ -97,8 +98,15 @@ class OrcaCompletionAttestationVerifier:
         for key in ("lease_id", "owner"):
             if not isinstance(lease.get(key), str) or not lease[key]:
                 raise TrustedAttestationError("completion_lease_identity_missing:" + key)
-        if lease.get("task_id") not in (None, task_id):
+        if lease.get("task_id") != task_id:
             raise TrustedAttestationError("completion_lease_task_mismatch")
+        if not isinstance(task_lease, dict) or any(
+            task_lease.get(key) != lease.get(key)
+            for key in ("lease_id", "owner", "run_id", "run_nonce", "expires_at")
+        ):
+            raise TrustedAttestationError("completion_task_lease_binding_mismatch")
+        if not isinstance(nonce, str) or not re.fullmatch(r"[0-9a-f]{32}", nonce):
+            raise TrustedAttestationError("completion_run_nonce_missing_or_invalid")
 
         task_dir = (self.root / task_id).resolve(strict=True)
         if task_dir.parent != self.root or not task_dir.is_dir():
