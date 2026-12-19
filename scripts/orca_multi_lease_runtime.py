@@ -138,6 +138,7 @@ def run_parallel(
     lease_seconds: int = 900,
     now=None,
     receipt_validator: Callable = validate_worker_receipt,
+    completion_attestation_verifier: Callable | None = None,
 ) -> dict[str, Any]:
     """Claim up to three tasks atomically, then execute them concurrently.
 
@@ -145,6 +146,8 @@ def run_parallel(
     object exposing run_claimed_task(task=..., instruction=..., allowed_paths=...).
     It must bind that worker to a unique worktree and unique Goal Runtime files.
     """
+    if not callable(completion_attestation_verifier):
+        raise MultiLeaseRuntimeError("completion_attestation_verifier_required")
     if not 1 <= max_workers <= 3 or len(workers) != max_workers:
         raise MultiLeaseRuntimeError("exact_worker_count_required")
     if len({(w.get("owner"), w.get("run_id")) for w in workers}) != len(workers):
@@ -221,6 +224,19 @@ def run_parallel(
                         "merge_deploy_authorized": False,
                     }
                     continue
+                task_for_verification = dict(task_by_id[task_id])
+                task_for_verification["orca_lease"] = {
+                    "lease_id": lease["lease_id"], "owner": lease["owner"],
+                    "run_id": lease["run_id"], "expires_at": lease["expires_at"],
+                }
+                try:
+                    attested = completion_attestation_verifier(
+                        task_for_verification, dict(lease), receipt,
+                    )
+                except Exception:
+                    raise MultiLeaseRuntimeError("completion_attestation_verification_failed") from None
+                if attested is not True:
+                    raise MultiLeaseRuntimeError("completion_attestation_not_verified")
                 digest = _digest(receipt)
                 _transition(store, lease, digest, success=True, now=now)
                 output[task_id] = {
