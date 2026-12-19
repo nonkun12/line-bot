@@ -674,7 +674,7 @@ def test_task_hold_status_can_require_fresh_task_bound_record(tmp_path):
         )
     data = store._read()
     data["state_updated_at"] = (now - timedelta(hours=2)).isoformat()
-    store._write(data)
+    (tmp_path / "state.json").write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(RecoveryStateError, match="stale or future-dated"):
         store.task_hold_status(
             "task-fresh", require_task_record=True, max_age_seconds=1800, now=now,
