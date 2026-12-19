@@ -84,6 +84,8 @@ def attestation(lease):
         "verification_attempt": 1,
         "candidate_evidence_sha256": "e" * 64,
         "verification_evidence_sha256": "f" * 64,
+        "lease_attempt": 1,
+        "review_evidence_sha256": "0" * 64,
     }
 
 
@@ -110,13 +112,15 @@ def test_record_review_pending_releases_lease_and_persists_bound_evidence():
 
 def test_complete_review_pending_requires_exact_verified_attestation_and_consumes_nonce():
     state, lease = pending()
+    supplied_attestation = attestation(lease)
+    supplied_attestation["review_evidence_sha256"] = state["tasks"][0]["review_evidence_sha256"]
     done = complete_review_pending(
         state,
         expected_revision=state["revision"],
         repository="nonkun12/line-bot",
         task_id="task-1",
         lease_id=lease["lease_id"],
-        attestation=attestation(lease),
+        attestation=supplied_attestation,
         attestation_verifier=lambda supplied, expected: supplied == expected,
         now=NOW,
     )
@@ -137,6 +141,7 @@ def test_complete_review_pending_requires_exact_verified_attestation_and_consume
 def test_attestation_substitution_is_rejected(field, value, error):
     state, lease = pending()
     supplied = attestation(lease)
+    supplied["review_evidence_sha256"] = state["tasks"][0]["review_evidence_sha256"]
     supplied[field] = value
     with pytest.raises(MultiLeaseError, match=error):
         complete_review_pending(
@@ -153,12 +158,14 @@ def test_attestation_substitution_is_rejected(field, value, error):
 
 def test_false_or_failing_verifier_and_replay_fail_closed():
     state, lease = pending()
+    supplied_attestation = attestation(lease)
+    supplied_attestation["review_evidence_sha256"] = state["tasks"][0]["review_evidence_sha256"]
     args = dict(
         expected_revision=state["revision"],
         repository="nonkun12/line-bot",
         task_id="task-1",
         lease_id=lease["lease_id"],
-        attestation=attestation(lease),
+        attestation=supplied_attestation,
         now=NOW,
     )
     with pytest.raises(MultiLeaseError, match="not_verified"):
