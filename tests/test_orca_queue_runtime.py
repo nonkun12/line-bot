@@ -329,3 +329,72 @@ def test_runtime_completion_cas_conflict_does_not_persist_nonce_or_done_state():
         raise AssertionError("CAS conflict must propagate")
     assert conflict.state["tasks"][0]["status"] == "review_pending"
     assert conflict.state.get("consumed_completion_nonces", []) == []
+
+
+
+def test_runtime_parallel_completion_allows_only_one_cas_winner():
+    from copy import deepcopy
+    from datetime import timedelta
+
+    backing = MemoryStore()
+    setup = OrcaQueueRuntime(store=backing, approval_verifier=lambda *_: True)
+    task = {"task_id": "parallel-task", "base_sha": "b" * 40,
+            "allowed_paths": ["tests/test_orca_queue_engine.py"],
+            "instruction_sha256": "c" * 64}
+    approval = {"approval_id": "parallel-approval", "task_id": "parallel-task",
+                "base_sha": task["base_sha"], "allowed_paths": task["allowed_paths"],
+                "instruction_sha256": task["instruction_sha256"],
+                "expires_at": "2026-12-08T13:00:00Z"}
+    setup.admit(task, approval, now=NOW)
+    setup.claim(owner="worker", run_id="source-run", now=NOW)
+    evidence = {"produced_sha": "d" * 40, "run_nonce": "e" * 32,
+                "source_run_id": 123, "source_run_attempt": 1,
+                "verification_run_id": 456, "verification_run_attempt": 1,
+                "candidate_branch": "rea-candidate/123",
+                "candidate_evidence_sha256": "f" * 64, "receipt_sha256": "a" * 64}
+    setup.mark_review_pending(task_id="parallel-task", owner="worker",
+                              run_id="source-run", evidence=evidence, now=NOW)
+    ev = backing.state["tasks"][0]["review_evidence"]
+    proof = {"task_id": "parallel-task", "logical_task_id": "parallel-task",
+             "source_sha": "b" * 40, "produced_sha": "d" * 40,
+             "run_nonce": "e" * 32, "lease_id": ev["lease_id"],
+             "lease_owner": "worker", "lease_run_id": "source-run",
+             "source_run_id": 123, "source_run_attempt": 1,
+             "verification_run_id": 456, "verification_run_attempt": 1,
+             "candidate_evidence_sha256": "f" * 64, "receipt_sha256": "a" * 64,
+             "envelope_sha256": "9" * 64}
+
+    class StaleSnapshotStore:
+        def __init__(self, delegate):
+            self.delegate = delegate
+            self.ref, self.snapshot = delegate.load()
+            self.snapshot = deepcopy(self.snapshot)
+        def load(self):
+            return self.ref, deepcopy(self.snapshot)
+        def commit(self, *, expected_ref_sha, new_state):
+            return self.delegate.commit(expected_ref_sha=expected_ref_sha, new_state=new_state)
+
+    # Worker A loads the same revision first and pauses before commit.
+    stale_store = StaleSnapshotStore(backing)
+    worker_a = OrcaQueueRuntime(
+        store=stale_store, approval_verifier=lambda *_: True,
+        completion_attestation_verifier=lambda *_: True)
+    # Worker B commits the completion from that same starting revision.
+    worker_b = OrcaQueueRuntime(
+        store=backing, approval_verifier=lambda *_: True,
+        completion_attestation_verifier=lambda *_: True)
+    worker_b.complete_review_pending(task_id="parallel-task", attestation=proof,
+                                     now=NOW + timedelta(minutes=1))
+
+    # A's stale CAS must fail; it cannot write a second done transition or nonce.
+    try:
+        worker_a.complete_review_pending(task_id="parallel-task", attestation=proof,
+                                         now=NOW + timedelta(minutes=1))
+    except AssertionError as exc:
+        assert "CAS" in str(exc) or "assert" in str(exc).lower()
+    else:
+        raise AssertionError("stale concurrent completion must lose the CAS")
+
+    assert backing.state["tasks"][0]["status"] == "done"
+    assert backing.state["consumed_completion_nonces"] == ["e" * 32]
+    assert backing.state["revision"] == 4
