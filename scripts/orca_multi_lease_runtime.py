@@ -161,13 +161,12 @@ def run_parallel(
     def validate_task(task):
         # Recheck the canonical Recovery AI snapshot as part of the atomic
         # claim preflight; a HOLD must block before any worker is constructed.
-        if True:
-            try:
-                allowed = recovery_hold_validator(dict(task))
-            except Exception:
-                allowed = False
-            if allowed is not True:
-                raise MultiLeaseRuntimeError("recovery_ai_hold_or_state_unavailable")
+        try:
+            allowed = recovery_hold_validator(dict(task))
+        except Exception:
+            allowed = False
+        if allowed is not True:
+            raise MultiLeaseRuntimeError("recovery_ai_hold_or_state_unavailable")
         instruction, paths = resolve_claimed_instruction(
             task, catalog, expected_base_sha=expected_base_sha,
         )
