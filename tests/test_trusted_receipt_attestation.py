@@ -46,6 +46,10 @@ def test_accepts_exact_signed_identity_with_atomic_replay_guard():
         repo == "nonkun12/line-bot" and nonce == "b" * 32)
     assert result["status"] == "VERIFIED"
     assert result["task_id"] == "task-1"
+    assert result["lease_id"] == "lease-1"
+    assert result["run_id"] == 123456
+    assert result["owner"] == "worker-1"
+    assert result["base_sha"] == "a" * 40
 
 @pytest.mark.parametrize("sig,replay,reason", [
     (None, lambda *_: True, "cryptographic_verifier_unavailable"),
