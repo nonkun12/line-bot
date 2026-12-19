@@ -91,6 +91,30 @@ class OrcaQueueEngineTests(unittest.TestCase):
         self.assertEqual(done["tasks"][0]["status"], "done")
         self.assertIsNone(done["active_lease"])
 
+    def test_completion_evidence_requires_exact_schema_and_hex_identities(self):
+        queued = admitted()
+        claimed, _ = claim(queued, owner="worker", run_id="run-1",
+                           approval_verifier=lambda *_: True, now=NOW)
+        lease_id = claimed["active_lease"]["lease_id"]
+        valid = {
+            "schema_version": 1, "status": "VERIFIED", "envelope_sha256": "d" * 64,
+            "task_id": "task-1", "base_sha": BASE, "lease_id": lease_id,
+            "owner": "worker", "run_id": "run-1",
+        }
+        invalid_variants = [
+            {**valid, "base_sha": "g" + BASE[1:]},
+            {**valid, "lease_id": "z" + lease_id[1:]},
+            {**valid, "envelope_sha256": "z" + ("d" * 63)},
+            {**valid, "unexpected": "must-not-be-accepted"},
+        ]
+        for evidence in invalid_variants:
+            with self.subTest(evidence=evidence):
+                with self.assertRaisesRegex(QueueTransitionError, "completion_attestation_evidence_invalid"):
+                    complete(claimed, task_id="task-1", owner="worker", run_id="run-1",
+                             completion_evidence=evidence, now=NOW)
+        self.assertEqual(claimed["tasks"][0]["status"], "leased")
+        self.assertEqual(claimed["active_lease"]["lease_id"], lease_id)
+
     def test_retry_is_bounded_and_nonretryable_failure_is_terminal(self):
         queued = admitted(max_attempts=2)
         first, _ = claim(queued, owner="worker", run_id="run-1", approval_verifier=lambda *_: True, now=NOW)
