@@ -3,7 +3,7 @@ from datetime import datetime, timezone, timedelta
 
 from scripts.orca_multi_lease_queue import (
     MultiLeaseError, new_state, claim_batch, complete_lease, fail_lease,
-    expire_leases, validate_state,
+    expire_leases, quarantine_lease, validate_state,
 )
 
 NOW = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
