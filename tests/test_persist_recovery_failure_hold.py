@@ -220,6 +220,11 @@ def test_retryable_transient_failure_is_persisted_and_authorized_without_fake_te
     })
     decision = outcome["decision"]
     assert decision["action"] == "RETRY"
+    row["control_tower"]["orchestration"] = {
+        "phase": "RECOVER", "next_action": "SCHEDULE_BOUNDED_RETRY",
+        "allow_continue": False, "task_id": "task-failed",
+        "repair_executed": False, "retry_executed": False,
+    }
     row["failure_code"] = "provider_network_transient"
     row["recovery_ai"] = {
         "recorded": True, "status": "FAIL", "decision": decision,
