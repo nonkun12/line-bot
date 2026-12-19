@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable
 
 from scripts.orca_multi_lease_queue import (
-    MultiLeaseError, claim_batch, complete_lease, fail_lease,
+    MultiLeaseError, claim_batch, complete_lease, fail_lease, quarantine_lease,
 )
 from scripts.orca_worker_bridge import resolve_claimed_instruction, validate_worker_receipt
 from scripts.orca_github_multi_lease_store import MultiLeaseStateConflict
@@ -69,6 +69,35 @@ def _transition(store, lease: dict, evidence_sha256: str, *, success: bool,
                 raise
             # Safe: only the idempotent queue transition is retried, never the worker.
     raise MultiLeaseRuntimeError("lease_transition_cas_exhausted")
+
+
+def _quarantine(store, lease: dict, reason: str, *, now=None, max_cas_attempts: int = 3) -> None:
+    """Persist an unresolved execution as quarantined without releasing its lease."""
+    for attempt in range(max_cas_attempts):
+        ref_sha, state = store.load()
+        try:
+            updated = quarantine_lease(
+                state, expected_revision=state["revision"],
+                lease_id=lease["lease_id"], owner=lease["owner"],
+                run_id=lease["run_id"], base_sha=lease["base_sha"],
+                reason=reason, now=now,
+            )
+        except MultiLeaseError:
+            task = next((row for row in state["tasks"] if row.get("task_id") == lease["task_id"]), None)
+            if (
+                task and task.get("status") == "quarantined"
+                and task.get("active_lease_id") == lease["lease_id"]
+                and task.get("quarantine_reason") == reason
+            ):
+                return
+            raise
+        try:
+            store.commit(expected_ref_sha=ref_sha, new_state=updated)
+            return
+        except MultiLeaseStateConflict:
+            if attempt + 1 == max_cas_attempts:
+                raise
+    raise MultiLeaseRuntimeError("lease_quarantine_cas_exhausted")
 
 
 def _patch_envelope(receipt: dict[str, Any], allowed_paths: list[str]) -> dict[str, Any] | None:
@@ -246,18 +275,25 @@ def run_parallel(
                     **(patch or {}),
                 }
             except Exception as exc:
-                # Missing/invalid completion proof is not evidence that execution failed.
-                # Keep the lease unresolved for expiry/recovery; never manufacture a
-                # terminal failure receipt from an attestation rejection.
+                # Missing/invalid completion proof is not evidence of worker failure.
+                # Persist quarantine and retain the exact lease to block expiry/reclaim.
                 if isinstance(exc, MultiLeaseRuntimeError) and str(exc) in {
                     "completion_attestation_verification_failed",
                     "completion_attestation_not_verified",
                 }:
-                    output[task_id] = {
-                        "status": "QUARANTINED", "lease_id": lease["lease_id"],
-                        "failure_type": type(exc).__name__,
-                        "attestation_error": str(exc),
-                    }
+                    try:
+                        _quarantine(store, lease, str(exc), now=now)
+                        output[task_id] = {
+                            "status": "QUARANTINED", "lease_id": lease["lease_id"],
+                            "attestation_error": str(exc),
+                        }
+                    except Exception as quarantine_exc:
+                        output[task_id] = {
+                            "status": "QUARANTINE_PERSISTENCE_FAILED",
+                            "lease_id": lease["lease_id"],
+                            "attestation_error": str(exc),
+                            "persistence_failure": type(quarantine_exc).__name__,
+                        }
                     continue
                 # Other worker failures are deterministic and contain no raw model output.
                 failure = _digest({
