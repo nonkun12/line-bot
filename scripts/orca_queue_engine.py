@@ -321,11 +321,36 @@ def _leased_task(state: dict, task_id: str, owner: str, run_id: str, current: da
     return next(item for item in state["tasks"] if item["task_id"] == task_id)
 
 
-def complete(state: dict, *, task_id: str, owner: str, run_id: str, now: datetime | None = None) -> dict:
+def complete(state: dict, *, task_id: str, owner: str, run_id: str,
+            completion_evidence: dict | None = None,
+            now: datetime | None = None) -> dict:
     current = _now(now)
     validate_state(state)
+    if not isinstance(completion_evidence, dict):
+        raise QueueTransitionError("completion_attestation_evidence_missing")
+    digest = completion_evidence.get("envelope_sha256")
+    if (
+        completion_evidence.get("schema_version") != 1
+        or completion_evidence.get("status") != "VERIFIED"
+        or not isinstance(digest, str) or len(digest) != 64
+        or any(char not in "0123456789abcdef" for char in digest)
+        or completion_evidence.get("task_id") != task_id
+        or not isinstance(completion_evidence.get("base_sha"), str)
+        or len(completion_evidence["base_sha"]) != 40
+        or completion_evidence.get("owner") != owner
+        or completion_evidence.get("run_id") != (int(run_id) if isinstance(run_id, str) and run_id.isdigit() else run_id)
+        or not isinstance(completion_evidence.get("lease_id"), str)
+        or len(completion_evidence["lease_id"]) != 64
+    ):
+        raise QueueTransitionError("completion_attestation_evidence_invalid")
     result = copy.deepcopy(state)
     task = _leased_task(result, task_id, owner, run_id, current)
+    if (
+        completion_evidence.get("base_sha") != task.get("base_sha")
+        or completion_evidence.get("lease_id") != result["active_lease"].get("lease_id")
+    ):
+        raise QueueTransitionError("completion_attestation_lease_binding_mismatch")
+    task["completion_evidence"] = copy.deepcopy(completion_evidence)
     task["status"] = "done"
     task["updated_at"] = _iso(current)
     result["active_lease"] = None
