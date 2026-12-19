@@ -282,3 +282,66 @@ def test_runtime_review_pending_completion_requires_verifier_and_preserves_state
     else:
         raise AssertionError("completion must fail closed without verifier")
     assert store.state["revision"] == 1
+
+
+def test_runtime_completion_fails_closed_on_real_cas_conflict_and_preserves_nonce():
+    store = MemoryStore()
+    runtime = OrcaQueueRuntime(
+        store=store, approval_verifier=lambda *_: True,
+        completion_attestation_verifier=lambda *_: True,
+    )
+    task = {
+        "task_id": "cas-review-task", "base_sha": "b" * 40,
+        "allowed_paths": ["tests/test_orca_queue_engine.py"],
+        "instruction_sha256": "c" * 64,
+    }
+    approval = {
+        "approval_id": "cas-review-approval", "task_id": task["task_id"],
+        "base_sha": task["base_sha"], "allowed_paths": task["allowed_paths"],
+        "instruction_sha256": task["instruction_sha256"],
+        "expires_at": "2026-12-08T13:00:00Z",
+    }
+    runtime.admit(task, approval, now=NOW)
+    runtime.claim(owner="worker", run_id="source-run-cas", now=NOW)
+    evidence = {
+        "produced_sha": "d" * 40, "run_nonce": "e" * 32,
+        "source_run_id": 123, "source_run_attempt": 1,
+        "verification_run_id": 456, "verification_run_attempt": 1,
+        "candidate_branch": "rea-candidate/123",
+        "candidate_evidence_sha256": "f" * 64, "receipt_sha256": "a" * 64,
+    }
+    runtime.mark_review_pending(
+        task_id=task["task_id"], owner="worker", run_id="source-run-cas",
+        evidence=evidence, now=NOW,
+    )
+    pending = store.state["tasks"][0]["review_evidence"]
+    proof = {
+        "task_id": task["task_id"], "logical_task_id": task["task_id"],
+        "source_sha": task["base_sha"], "produced_sha": evidence["produced_sha"],
+        "run_nonce": evidence["run_nonce"], "lease_id": pending["lease_id"],
+        "lease_owner": pending["lease_owner"], "lease_run_id": pending["lease_run_id"],
+        "source_run_id": 123, "source_run_attempt": 1,
+        "verification_run_id": 456, "verification_run_attempt": 1,
+        "candidate_evidence_sha256": evidence["candidate_evidence_sha256"],
+        "receipt_sha256": evidence["receipt_sha256"], "envelope_sha256": "9" * 64,
+    }
+    import copy
+    before = copy.deepcopy(store.state)
+
+    class ConflictStore(MemoryStore):
+        def __init__(self, original):
+            self.sha = original.sha
+            self.state = copy.deepcopy(original.state)
+        def commit(self, *, expected_ref_sha, new_state):
+            raise RuntimeError("queue_state_ref_conflict")
+
+    runtime.store = ConflictStore(store)
+    try:
+        runtime.complete_review_pending(task_id=task["task_id"], attestation=proof, now=NOW)
+    except RuntimeError as exc:
+        assert "queue_state_ref_conflict" in str(exc)
+    else:
+        raise AssertionError("completion CAS conflict must propagate")
+    assert runtime.store.state == before
+    assert evidence["run_nonce"] not in runtime.store.state.get("consumed_completion_nonces", [])
+    assert runtime.store.state["tasks"][0]["status"] == "review_pending"

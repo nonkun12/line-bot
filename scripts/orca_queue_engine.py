@@ -67,6 +67,16 @@ def validate_state(state: Any) -> dict:
             raise QueueTransitionError("queue_task_logical_identity_invalid")
         if task.get("status") not in {"queued", "claimed", "review_pending", "done", "failed"}:
             raise QueueTransitionError("queue_task_status_invalid")
+        if task.get("status") == "done" and isinstance(task.get("review_evidence"), dict):
+            completion_digest = task.get("completion_attestation_sha256")
+            completed_at = task.get("completed_at")
+            if (not isinstance(completion_digest, str) or len(completion_digest) != 64
+                    or any(char not in "0123456789abcdef" for char in completion_digest)):
+                raise QueueTransitionError("done_completion_attestation_digest_invalid")
+            _parse_time(completed_at, "completion_timestamp")
+            completion_nonce = task["review_evidence"].get("run_nonce")
+            if not isinstance(completion_nonce, str) or completion_nonce not in state.get("consumed_completion_nonces", []):
+                raise QueueTransitionError("done_completion_nonce_not_consumed")
         if task.get("status") == "review_pending":
             evidence = task.get("review_evidence")
             if not isinstance(evidence, dict):
@@ -450,9 +460,13 @@ def complete_review_pending(
     task = next((item for item in state["tasks"] if item.get("task_id") == task_id), None)
     if task is None:
         raise QueueTransitionError("task_not_found")
+    evidence = task.get("review_evidence")
+    if isinstance(evidence, dict):
+        prior_nonce = evidence.get("run_nonce")
+        if prior_nonce in state.get("consumed_completion_nonces", []):
+            raise QueueTransitionError("completion_nonce_replay_rejected")
     if task.get("status") != "review_pending":
         raise QueueTransitionError("task_not_review_pending")
-    evidence = task.get("review_evidence")
     if not isinstance(evidence, dict):
         raise QueueTransitionError("review_pending_evidence_missing")
     if not isinstance(attestation, dict):
@@ -476,6 +490,9 @@ def complete_review_pending(
     }
     if any(value is None for value in required.values()):
         raise QueueTransitionError("completion_binding_incomplete")
+    expected_attestation_keys = set(required) | {"envelope_sha256"}
+    if set(attestation) != expected_attestation_keys:
+        raise QueueTransitionError("completion_attestation_shape_mismatch")
     if any(attestation.get(key) != value for key, value in required.items()):
         raise QueueTransitionError("completion_attestation_binding_mismatch")
     envelope_digest = attestation.get("envelope_sha256")
