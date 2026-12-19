@@ -27,6 +27,10 @@ class OpenCodeLocalModelError(LocalModelError):
     """A sanitized OpenCode CLI/provider failure."""
 
 
+def _reject_nonstandard_json_constant(value: str):
+    raise ValueError(f"non-standard JSON constant: {value}")
+
+
 class _Completions:
     def __init__(self, client: "OpenCodeLocalModelClient") -> None:
         self._client = client
@@ -57,7 +61,10 @@ class _Completions:
         if not isinstance(token_limit, int) or isinstance(token_limit, bool) or not 1 <= token_limit <= 8192:
             raise OpenCodeLocalModelError("opencode_token_limit_invalid")
         if response_format is not None:
-            raise OpenCodeLocalModelError("opencode_response_format_not_supported")
+            if not isinstance(response_format, dict):
+                raise OpenCodeLocalModelError("opencode_response_format_invalid")
+            if response_format.get("type") != "json_object":
+                raise OpenCodeLocalModelError("opencode_response_format_not_supported")
 
         sections: list[str] = []
         for item in messages:
@@ -68,6 +75,12 @@ class _Completions:
                 raise OpenCodeLocalModelError("opencode_message_invalid")
             if content:
                 sections.append(f"[{role.upper()} MESSAGE]\n{content}")
+        if response_format is not None:
+            sections.append(
+                "[SYSTEM MESSAGE]\n"
+                "Return exactly one syntactically valid JSON object and nothing else. "
+                "Do not use Markdown fences, commentary, or trailing text."
+            )
         prompt = "\n\n".join(sections).strip()
         if not prompt or len(prompt) > MAX_PROMPT_CHARS or len(prompt.encode("utf-8")) > 96_000:
             raise OpenCodeLocalModelError("opencode_prompt_size_invalid")
@@ -150,6 +163,15 @@ class _Completions:
             raise OpenCodeLocalModelError("opencode_output_too_large")
         if not output.strip():
             raise OpenCodeLocalModelError("opencode_output_empty")
+        if response_format is not None:
+            try:
+                parsed_output = json.loads(
+                    output.strip(), parse_constant=_reject_nonstandard_json_constant
+                )
+            except ValueError:
+                raise OpenCodeLocalModelError("opencode_json_object_invalid") from None
+            if not isinstance(parsed_output, dict):
+                raise OpenCodeLocalModelError("opencode_json_object_invalid")
         return SimpleNamespace(
             choices=[
                 SimpleNamespace(
