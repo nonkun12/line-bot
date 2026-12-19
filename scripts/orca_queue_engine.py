@@ -366,7 +366,8 @@ def mark_review_pending(
         "status": "VERIFIED_PENDING_REVIEW",
         "task_id": task_id,
         "logical_task_id": task.get("logical_task_id", task_id),
-        "base_sha": task.get("base_sha"),        "lease_owner": owner,
+        "base_sha": task.get("base_sha"),
+        "lease_owner": owner,
         "lease_run_id": run_id,
         "lease_expires_at": lease["expires_at"],
         "human_review_required": True,
@@ -473,6 +474,10 @@ def complete_review_pending(
         raise QueueTransitionError("completion_binding_incomplete")
     if any(attestation.get(key) != value for key, value in required.items()):
         raise QueueTransitionError("completion_attestation_binding_mismatch")
+    envelope_digest = attestation.get("envelope_sha256")
+    if (not isinstance(envelope_digest, str) or len(envelope_digest) != 64
+            or any(char not in "0123456789abcdef" for char in envelope_digest)):
+        raise QueueTransitionError("completion_attestation_digest_invalid")
     if evidence.get("status") != "VERIFIED_PENDING_REVIEW" or evidence.get("completion_authorized") is not False:
         raise QueueTransitionError("review_pending_state_invalid")
     if evidence.get("human_review_required") is not True:
