@@ -269,23 +269,29 @@ def fail_lease(state, *, expected_revision, lease_id, owner, run_id,
 
 
 def expire_leases(state, *, expected_revision, now=None):
-    """Expire all stale leases in one CAS transition and append immutable receipts."""
+    """Quarantine newly expired leases; retain bindings and never mint receipts."""
     current = _time(now)
     result = _cas(state, expected_revision)
     expired = [lease for lease in result["leases"].values() if _parse(lease["expires_at"]) <= current]
     if not expired:
         raise MultiLeaseError("no_expired_leases")
-    if any(
-        next(t for t in result["tasks"] if t["task_id"] == lease["task_id"]).get("status") == "quarantined"
-        for lease in expired
-    ):
+    # A previously quarantined lease must not block unrelated expired leases
+    # from being quarantined in the same atomic transition.
+    newly_quarantined = []
+    for lease in expired:
+        task = next(t for t in result["tasks"] if t["task_id"] == lease["task_id"])
+        if task.get("status") == "quarantined":
+            continue
+        if task.get("status") != "leased":
+            raise MultiLeaseError("expired_lease_task_state_invalid")
+        newly_quarantined.append((lease, task))
+    if not newly_quarantined:
         raise MultiLeaseError("quarantined_lease_requires_manual_recovery")
     # An expired lease is ambiguous: the worker may have completed execution
     # while its result/attestation was delayed. Never auto-release or re-claim.
-    for lease in expired:
-        task = next(t for t in result["tasks"] if t["task_id"] == lease["task_id"])
+    for lease, task in newly_quarantined:
         task["status"] = "quarantined"
-        task.setdefault("quarantine_reason", "lease_expired_unresolved")
+        task["quarantine_reason"] = "lease_expired_unresolved"
         task["updated_at"] = _iso(current)
     result["revision"] += 1
     validate_state(result)
