@@ -2173,10 +2173,15 @@ jobs:
               raise SystemExit("invalid task result evidence")
           if all(row.get("status") in {"BLOCKED", "NOT_RUN"} for row in rows):
               print("SKIP")
-          elif len(rows) == 1 and rows[0].get("status") == "FAIL":
+          elif 1 <= len(rows) <= 4 and all(row.get("status") == "FAIL" for row in rows):
+              task_ids = [row.get("task_id") for row in rows]
+              if not all(isinstance(task_id, str) and task_id for task_id in task_ids):
+                  raise SystemExit("invalid task identity in failure batch; refusing HOLD persistence")
+              if len(task_ids) != len(set(task_ids)):
+                  raise SystemExit("duplicate task identity in failure batch; refusing HOLD persistence")
               print("PERSIST")
           else:
-              raise SystemExit("ambiguous or mixed task result evidence; refusing HOLD persistence")
+              raise SystemExit("ambiguous, mixed, or oversized task result evidence; refusing HOLD persistence")
           PY
           )"
           if [ "$persistence_kind" = "SKIP" ]; then
