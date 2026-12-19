@@ -247,8 +247,13 @@ def readmit_failed_batch(
         )
         if decision.authorized is not True:
             raise AdmissionError("retry_not_authorized:" + decision.reason)
+        if item.get("retry_authorization_id") != decision.authorization_id:
+            raise AdmissionError("retry_authorization_identity_mismatch")
         retry_task = {
             "task_id": attempt_id,
+            "logical_task_id": logical_id,
+            "source_task_id": source["task_id"],
+            "retry_authorization_id": decision.authorization_id,
             "base_sha": expected_base_sha,
             "allowed_paths": catalog_fields["allowed_paths"],
             "instruction_sha256": catalog_fields["instruction_sha256"],
@@ -263,6 +268,8 @@ def readmit_failed_batch(
             raise AdmissionError("retry_approval_rejected:" + str(exc)) from None
         authorization = {
             "task_id": logical_id,
+            "source_task_id": source["task_id"],
+            "retry_authorization_id": decision.authorization_id,
             "action": decision.action,
             "reason": decision.reason,
             "fingerprint": decision.fingerprint,
@@ -278,6 +285,7 @@ def readmit_failed_batch(
             "base_sha": expected_base_sha,
             "approval": copy.deepcopy(approval),
             "failing_tests": item.get("failing_tests", ()),
+            "retry_authorization_id": decision.authorization_id,
             "allowed_paths": catalog_fields["allowed_paths"],
             "instruction_sha256": catalog_fields["instruction_sha256"],
             "authorization": authorization,
@@ -295,6 +303,7 @@ def readmit_failed_batch(
         )
         return (
             decision.authorized is True
+            and item.get("retry_authorization_id") == decision.authorization_id
             and decision.action == authorization.get("action")
             and decision.authorization_id == authorization.get("authorization_id")
             and decision.fingerprint == authorization.get("fingerprint")
