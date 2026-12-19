@@ -67,13 +67,13 @@ def _validated_failures(results_path: Path, recovery: dict[str, Any]) -> list[tu
             raise ValueError("produced SHA is invalid")
         if not isinstance(row.get("run_nonce"), str) or not _NONCE.fullmatch(row["run_nonce"]):
             raise ValueError("run nonce is invalid")
-    
+
         approval = row.get("execution_approval")
         if not isinstance(approval, dict) or approval.get("gate") != "PASS" or approval.get("execution_authorized") is not True:
             raise ValueError("failed task execution approval evidence is missing")
         if approval.get("task_id") != task_id or approval.get("base_sha") != row["base_sha"]:
             raise ValueError("execution approval identity mismatch")
-    
+
         rea = row.get("rea")
         if (
             not isinstance(rea, dict) or rea.get("gate") != "PASS"
@@ -83,7 +83,7 @@ def _validated_failures(results_path: Path, recovery: dict[str, Any]) -> list[tu
             ))
         ):
             raise ValueError("read-only REA evidence is missing or unsafe")
-    
+
         control = row.get("control_tower")
         orchestration = control.get("orchestration") if isinstance(control, dict) else None
         if (
@@ -96,7 +96,7 @@ def _validated_failures(results_path: Path, recovery: dict[str, Any]) -> list[tu
             or orchestration.get("repair_executed") is not False
         ):
             raise ValueError("Control Tower HOLD evidence is missing or unsafe")
-    
+
         recovery_result = row.get("recovery_ai")
         decision = recovery_result.get("decision") if isinstance(recovery_result, dict) else None
         if (
@@ -110,7 +110,7 @@ def _validated_failures(results_path: Path, recovery: dict[str, Any]) -> list[tu
             or decision["consecutive_failures"] < 1
         ):
             raise ValueError("Recovery AI failure/HOLD evidence is missing")
-    
+
         if recovery.get("schema_version") != 1 or not isinstance(recovery.get("tasks"), dict) or "checkpoint" not in recovery:
             raise ValueError("local Recovery AI state schema is invalid")
         record = recovery["tasks"].get(task_id)
