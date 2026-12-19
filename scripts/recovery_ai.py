@@ -381,8 +381,15 @@ class RecoveryStore:
                 or not isinstance(control, dict)
                 or control.get("recorded") is not True
                 or not isinstance(orchestration, dict)
-                or orchestration.get("phase") != "HOLD"
-                or orchestration.get("next_action") != "HOLD_FOR_REVIEW"
+                or (
+                    orchestration.get("phase"),
+                    orchestration.get("next_action"),
+                ) != {
+                    "HOLD": ("HOLD", "HOLD_FOR_REVIEW"),
+                    "RETRY": ("RECOVER", "SCHEDULE_BOUNDED_RETRY"),
+                    "REPAIR_ONCE": ("DIAGNOSE", "PREPARE_BOUNDED_REPAIR_REVIEW"),
+                    "STOP_FAIL_CLOSED": ("HOLD", "HOLD_FOR_REVIEW"),
+                }.get(decision.get("action"))
                 or orchestration.get("allow_continue") is not False
                 or orchestration.get("task_id") != task_id
                 or orchestration.get("repair_executed") is not False
