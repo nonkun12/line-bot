@@ -311,10 +311,13 @@ def readmit_failed_batch(
         task_updated = task_updated.astimezone(timezone.utc)
         receipt_recorded = receipt_recorded.astimezone(timezone.utc)
         ledger_updated = ledger_updated.astimezone(timezone.utc)
+        task_age = (current - task_updated).total_seconds()
         receipt_age = (current - receipt_recorded).total_seconds()
         if (
             task_updated > receipt_recorded
             or receipt_recorded > ledger_updated
+            or task_age < -MAX_RETRY_FUTURE_SKEW_SECONDS
+            or task_age > MAX_RETRY_STATE_AGE_SECONDS
             or receipt_age < -MAX_RETRY_FUTURE_SKEW_SECONDS
             or receipt_age > MAX_RETRY_STATE_AGE_SECONDS
         ):
