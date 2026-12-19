@@ -274,7 +274,7 @@ class RecoveryStore:
 
     def issue_retry_authorization(
         self, task_id: str, *, failing_tests: Iterable[str] = (),
-        now: datetime | None = None,
+        now: datetime | None = None, require_source_evidence: bool = False,
     ) -> RetryAuthorization:
         """Classify an existing failure and grant one bounded retry authorization.
 
@@ -308,6 +308,31 @@ class RecoveryStore:
         record = data["tasks"].get(task_id)
         if not isinstance(record, dict):
             raise RecoveryStateError("task recovery record missing")
+        source_evidence = record.get("source_failure_evidence")
+        if require_source_evidence:
+            if not isinstance(source_evidence, dict):
+                raise RecoveryStateError("source failure REA/Control Tower evidence missing")
+            required_source_fields = {
+                "task_id", "base_sha", "lease_id", "run_id",
+                "queue_evidence_sha256", "evidence_bundle_sha256",
+            }
+            if set(source_evidence) != required_source_fields:
+                raise RecoveryStateError("source failure evidence schema invalid")
+            if (
+                source_evidence.get("task_id") != task_id
+                or not isinstance(source_evidence.get("base_sha"), str)
+                or not re.fullmatch(r"[0-9a-f]{40}", source_evidence["base_sha"])
+                or not isinstance(source_evidence.get("lease_id"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", source_evidence["lease_id"])
+                or not isinstance(source_evidence.get("run_id"), str)
+                or not source_evidence["run_id"].strip()
+                or any(
+                    not isinstance(source_evidence.get(key), str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", source_evidence[key])
+                    for key in ("queue_evidence_sha256", "evidence_bundle_sha256")
+                )
+            ):
+                raise RecoveryStateError("source failure evidence invalid")
         if "held" not in record or type(record.get("held")) is not bool:
             raise RecoveryStateError("recovery hold state ambiguous")
         for counter in ("consecutive_failures", "same_fingerprint_attempts"):
@@ -357,6 +382,10 @@ class RecoveryStore:
             "consecutive_failures": count,
             "same_fingerprint_attempts": same_count,
             "last_transient_attempt": transient_attempt,
+            "source_evidence_sha256": (
+                source_evidence.get("evidence_bundle_sha256")
+                if isinstance(source_evidence, dict) else ""
+            ),
         }, sort_keys=True, separators=(",", ":")).encode("utf-8")
         return RetryAuthorization(
             task_id, True, "RETRY_AUTHORIZED", "bounded_retry_authorized",
