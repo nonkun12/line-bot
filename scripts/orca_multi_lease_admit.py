@@ -291,12 +291,37 @@ def readmit_failed_batch(
             or evidence_binding.get("queue_evidence_sha256") != source_receipt.get("evidence_sha256")
         ):
             raise AdmissionError("retry_source_rea_control_evidence_mismatch")
+        try:
+            task_updated = datetime.fromisoformat(
+                str(recovery_record.get("updated_at", "")).replace("Z", "+00:00")
+            )
+            receipt_recorded = datetime.fromisoformat(
+                str(source_receipt.get("recorded_at", "")).replace("Z", "+00:00")
+            )
+            ledger_updated = datetime.fromisoformat(
+                str(local_recovery.get("state_updated_at", "")).replace("Z", "+00:00")
+            )
+        except ValueError:
+            raise AdmissionError("retry_source_timestamp_invalid") from None
+        if any(value.tzinfo is None for value in (task_updated, receipt_recorded, ledger_updated)):
+            raise AdmissionError("retry_source_timestamp_timezone_missing")
+        task_updated = task_updated.astimezone(timezone.utc)
+        receipt_recorded = receipt_recorded.astimezone(timezone.utc)
+        ledger_updated = ledger_updated.astimezone(timezone.utc)
+        receipt_age = (current - receipt_recorded).total_seconds()
+        if (
+            task_updated > receipt_recorded
+            or receipt_recorded > ledger_updated
+            or receipt_age < -120
+            or receipt_age > 1800
+        ):
+            raise AdmissionError("retry_source_failure_record_stale_or_out_of_order")
         if item.get("base_sha") != expected_base_sha:
             raise AdmissionError("retry_base_sha_mismatch")
         catalog_fields = _catalog_entry(catalog=catalog, logical_id=logical_id)
         decision = recovery_store.issue_retry_authorization(
             logical_id, failing_tests=item.get("failing_tests", ()),
-            require_source_evidence=True,
+            now=current, require_source_evidence=True,
         )
         if decision.authorized is not True:
             raise AdmissionError("retry_not_authorized:" + decision.reason)
@@ -353,7 +378,7 @@ def readmit_failed_batch(
     def authorize(item: dict[str, Any], source: dict[str, Any], authorization: dict[str, Any]) -> bool:
         decision = recovery_store.issue_retry_authorization(
             logical_task_id(source), failing_tests=item.get("failing_tests", ()),
-            require_source_evidence=True,
+            now=current, require_source_evidence=True,
         )
         return (
             decision.authorized is True
@@ -377,7 +402,7 @@ def readmit_failed_batch(
         latest = recovery_store.issue_retry_authorization(
             item["logical_task_id"],
             failing_tests=item.get("failing_tests", ()),
-            require_source_evidence=True,
+            now=current, require_source_evidence=True,
         )
         if latest.authorized is not True or latest.authorization_id != item.get("retry_authorization_id"):
             raise AdmissionError("retry_authorization_changed_before_commit")
