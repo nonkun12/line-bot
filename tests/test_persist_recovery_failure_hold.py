@@ -104,7 +104,7 @@ def test_rejects_mismatch_between_result_and_local_recovery_hold(tmp_path):
     row["recovery_ai"]["decision"]["fingerprint"] = "c" * 64
     results.write_text(json.dumps(row) + "\n", encoding="utf-8")
 
-    with pytest.raises(ValueError, match="local Recovery AI HOLD"):
+    with pytest.raises(ValueError, match="local Recovery AI failure"):
         persist_failure_hold(durable, local, results)
 
 
@@ -126,7 +126,7 @@ def test_rejects_result_with_failure_code_not_matching_persisted_code(tmp_path):
     durable, local, results, _, row = _fixture(tmp_path)
     row["failure_code"] = "invalid_change_count_repair_failed"
     results.write_text(json.dumps(row) + "\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="local Recovery AI HOLD"):
+    with pytest.raises(ValueError, match="local Recovery AI failure"):
         persist_failure_hold(durable, local, results)
 
 
