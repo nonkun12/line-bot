@@ -105,6 +105,45 @@ def test_one_worker_failure_isolated_and_not_retried():
     assert len(store.state["results"]) == 3
 
 
+def test_validated_task_failure_preserves_receipt_for_recovery_persistence():
+    store = MemoryStore()
+    barrier = Barrier(3)
+
+    class FailureWorker:
+        def run_claimed_task(self, *, task, instruction, allowed_paths):
+            barrier.wait(timeout=5)
+            return {
+                "task_id": task["task_id"],
+                "base_sha": BASE,
+                "instruction_sha256": task["instruction_sha256"],
+                "allowed_paths": allowed_paths,
+                "result": {
+                    "task_id": task["task_id"], "status": "FAIL",
+                    "exit_code": 1, "base_sha": BASE, "produced_sha": BASE,
+                    "run_nonce": "b" * 32,
+                },
+                "recovery_ai_state": {"schema_version": 1, "checkpoint": None, "tasks": {
+                    task["task_id"]: {"held": False, "consecutive_failures": 1}
+                }},
+            }
+
+    result = run_parallel(
+        store=store, workers=workers(),
+        catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+        expected_base_sha=BASE, approval_verifier=lambda *_: True,
+        worker_factory=lambda *args: FailureWorker(), now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        receipt_validator=lambda task, receipt: receipt["result"],
+        recovery_hold_validator=lambda task: True,
+    )
+    failed = result["workers"]["task-a"]
+    assert failed["status"] == "FAILED"
+    assert failed["result_status"] == "FAIL"
+    assert failed["task_result"]["task_id"] == "task-a"
+    assert failed["orca_lease"]["lease_id"] == failed["lease_id"]
+    assert failed["recovery_ai_state"]["tasks"]["task-a"]["consecutive_failures"] == 1
+    assert next(t for t in store.state["tasks"] if t["task_id"] == "task-a")["status"] == "failed"
+
+
 def test_invalid_worker_count_rejected_before_claim():
     store = MemoryStore()
     with pytest.raises(MultiLeaseRuntimeError, match="exact_worker_count"):
