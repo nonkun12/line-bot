@@ -76,9 +76,18 @@ class OrcaQueueEngineTests(unittest.TestCase):
         self.assertEqual(task["attempts"], 1)
         with self.assertRaisesRegex(QueueTransitionError, "active_lease_exists"):
             claim(claimed, owner="other", run_id="run-2", now=NOW)
+        lease_id = claimed["active_lease"]["lease_id"]
+        wrong_owner_evidence = {
+            "schema_version": 1, "status": "VERIFIED", "envelope_sha256": "a" * 64,
+            "task_id": "task-1", "base_sha": claimed["tasks"][0]["base_sha"],
+            "lease_id": lease_id, "owner": "other", "run_id": "run-1",
+        }
         with self.assertRaisesRegex(QueueTransitionError, "lease_owner_mismatch"):
-            complete(claimed, task_id="task-1", owner="other", run_id="run-1", now=NOW)
-        done = complete(claimed, task_id="task-1", owner="worker", run_id="run-1", now=NOW)
+            complete(claimed, task_id="task-1", owner="other", run_id="run-1",
+                     completion_evidence=wrong_owner_evidence, now=NOW)
+        evidence = {**wrong_owner_evidence, "owner": "worker"}
+        done = complete(claimed, task_id="task-1", owner="worker", run_id="run-1",
+                        completion_evidence=evidence, now=NOW)
         self.assertEqual(done["tasks"][0]["status"], "done")
         self.assertIsNone(done["active_lease"])
 
@@ -176,8 +185,15 @@ class OrcaQueueEngineTests(unittest.TestCase):
         self.assertTrue(task["review_evidence"]["human_review_required"])
         self.assertFalse(task["review_evidence"]["completion_authorized"])
         self.assertIsNone(pending["active_lease"])
+        review_lease_id = claimed["active_lease"]["lease_id"]
+        evidence = {
+            "schema_version": 1, "status": "VERIFIED", "envelope_sha256": "a" * 64,
+            "task_id": "task-1", "base_sha": claimed["tasks"][0]["base_sha"],
+            "lease_id": review_lease_id, "owner": "worker", "run_id": "run-1",
+        }
         with self.assertRaisesRegex(QueueTransitionError, "lease_owner_mismatch"):
-            complete(pending, task_id="task-1", owner="worker", run_id="run-1", now=NOW)
+            complete(pending, task_id="task-1", owner="worker", run_id="run-1",
+                     completion_evidence=evidence, now=NOW)
         self.assertEqual(pending["tasks"][0]["status"], "review_pending")
 
     def test_review_pending_requires_exact_unexpired_lease(self):
