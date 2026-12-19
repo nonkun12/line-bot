@@ -286,3 +286,29 @@ def test_missing_recovery_ai_validator_rejected_before_state_load_or_worker_star
     assert started == []
     assert store.state["revision"] == 0
     assert all(task["status"] == "queued" for task in store.state["tasks"])
+
+
+def test_recovery_ai_is_rechecked_after_claim_before_any_worker_is_constructed():
+    store = MemoryStore()
+    started = []
+    lock = Lock()
+    calls = {"count": 0}
+    def validator(task):
+        with lock:
+            calls["count"] += 1
+            # First three calls are atomic claim preflight; subsequent calls
+            # model a canonical HOLD arriving before worker construction.
+            return calls["count"] <= 3
+    result = run_parallel(
+        store=store, workers=workers(),
+        catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+        expected_base_sha=BASE,
+        approval_verifier=lambda *_: True,
+        worker_factory=lambda *args: started.append(args),
+        recovery_hold_validator=validator,
+        now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+    )
+    assert started == []
+    assert calls["count"] == 6
+    assert all(row["status"] == "FAILED" for row in result["workers"].values())
+    assert all(task["status"] == "failed" for task in store.state["tasks"])
