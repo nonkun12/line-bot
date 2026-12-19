@@ -20,6 +20,7 @@ on:
 # again while its verified repair is being recorded for human review.
 concurrency:
   group: recovery-ai-ledger-and-orca-admission
+  queue: max
   cancel-in-progress: false
 
 permissions:
