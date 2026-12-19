@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
@@ -92,6 +93,9 @@ def validate_state(state):
             isinstance(lease.get(k), str) and lease[k] for k in ("owner", "run_id", "expires_at", "base_sha")
         ):
             raise MultiLeaseError("lease_binding_invalid")
+        nonce = lease.get("run_nonce")
+        if not isinstance(nonce, str) or len(nonce) != 32 or any(c not in "0123456789abcdef" for c in nonce):
+            raise MultiLeaseError("lease_run_nonce_invalid")
         _parse(lease["expires_at"])
     # Results are immutable records; no task can have two terminal records for one lease.
     seen = set()
@@ -171,11 +175,14 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
             str(expected_revision), task["task_id"], worker["owner"], worker["run_id"],
             str(task["attempts"]), task["base_sha"], expiry,
         )).encode()).hexdigest()
+        # Persist a fresh task-bound nonce in the same atomic queue revision
+        # as the lease. Workers receive it but never choose or replace it.
+        run_nonce = secrets.token_hex(16)
         lease = {
             "lease_id": lease_id, "task_id": task["task_id"],
             "owner": worker["owner"], "run_id": worker["run_id"],
             "base_sha": task["base_sha"], "expires_at": expiry,
-            "attempt": task["attempts"],
+            "attempt": task["attempts"], "run_nonce": run_nonce,
         }
         task["active_lease_id"] = lease_id
         result["leases"][lease_id] = lease
