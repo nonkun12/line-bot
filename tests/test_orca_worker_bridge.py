@@ -150,19 +150,18 @@ def test_resolve_claimed_instruction_binds_exact_catalog_text_and_paths():
     ) == (INSTRUCTION, ["tests/test_example.py"])
 
 
-def test_bridge_completes_only_after_identity_bound_rea_receipt():
+def test_bridge_fails_closed_until_cryptographic_completion_attestation_is_wired():
     seen = []
     store, _, bridge, catalog = setup_bridge(
         lambda instruction, paths: seen.append((instruction, paths)) or valid_receipt()
     )
-    result = bridge.run_one(
-        owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
-        catalog=catalog, now=NOW,
-    )
-    assert result["status"] == "COMPLETED"
-    assert result["produced_sha"] == PRODUCED_SHA
+    with pytest.raises(RuntimeError, match="completion_attestation_verifier_unavailable"):
+        bridge.run_one(
+            owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
+            catalog=catalog, now=NOW,
+        )
     assert seen == [(INSTRUCTION, ["tests/test_example.py"])]
-    assert store.state["tasks"][0]["status"] == "done"
+    assert store.state["tasks"][0]["status"] == "failed"
     assert store.state["active_lease"] is None
 
 
@@ -339,17 +338,15 @@ def test_orca_claim_hands_exact_task_to_goal_runtime_and_completes_from_its_row(
         current_sha=lambda: BASE_SHA,
     )
     bridge = OrcaWorkerBridge(runtime=runtime, worker=worker)
-    result = bridge.run_one(
-        owner="goal-worker",
-        run_id="goal-run-1",
-        expected_base_sha=BASE_SHA,
-        catalog=catalog,
-        now=NOW,
-    )
-    assert result["status"] == "COMPLETED"
-    assert result["task_id"] == "catalog-task-001"
-    assert result["result_status"] == "PASS"
-    assert store.state["tasks"][0]["status"] == "done"
+    with pytest.raises(RuntimeError, match="completion_attestation_verifier_unavailable"):
+        bridge.run_one(
+            owner="goal-worker",
+            run_id="goal-run-1",
+            expected_base_sha=BASE_SHA,
+            catalog=catalog,
+            now=NOW,
+        )
+    assert store.state["tasks"][0]["status"] == "failed"
     assert store.state["active_lease"] is None
 
 
