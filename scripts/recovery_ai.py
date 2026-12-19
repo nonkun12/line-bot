@@ -382,9 +382,8 @@ class RecoveryStore:
             "consecutive_failures": count,
             "same_fingerprint_attempts": same_count,
             "last_transient_attempt": transient_attempt,
-            "source_evidence_sha256": (
-                source_evidence.get("evidence_bundle_sha256")
-                if isinstance(source_evidence, dict) else ""
+            "source_failure_evidence": (
+                source_evidence if require_source_evidence else {}
             ),
         }, sort_keys=True, separators=(",", ":")).encode("utf-8")
         return RetryAuthorization(
