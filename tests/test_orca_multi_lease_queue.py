@@ -98,14 +98,15 @@ class MultiLeaseQueueTests(unittest.TestCase):
                               retryable=True, now=NOW)
         self.assertEqual(terminal["tasks"][0]["status"], "failed")
 
-    def test_expiry_recovers_all_leases_and_records_receipts(self):
+    def test_expiry_quarantines_all_unresolved_leases_without_receipts(self):
         state, leases = claim(new_state(tasks=[task(i) for i in range(3)]), seconds=30)
         expired = expire_leases(state, expected_revision=state["revision"],
                                 now=NOW + timedelta(seconds=31))
-        self.assertEqual(expired["leases"], {})
-        self.assertEqual(len(expired["results"]), 3)
-        self.assertTrue(all(x["status"] == "expired" for x in expired["results"]))
-        self.assertTrue(all(t["status"] == "queued" for t in expired["tasks"]))
+        self.assertEqual(set(expired["leases"]), {lease["lease_id"] for lease in leases})
+        self.assertEqual(expired["results"], [])
+        self.assertTrue(all(t["status"] == "quarantined" for t in expired["tasks"]))
+        self.assertTrue(all(t["quarantine_reason"] == "lease_expired_unresolved"
+                            for t in expired["tasks"]))
 
     def test_hold_and_kill_switch_fail_closed(self):
         for field in ("global_hold", "emergency_stop"):
