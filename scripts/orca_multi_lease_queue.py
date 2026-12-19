@@ -273,10 +273,14 @@ def readmit_failed_tasks(state, *, expected_revision, readmissions,
             raise MultiLeaseError("readmission_source_lease_active")
         if logical_task_id(source) != logical_id:
             raise MultiLeaseError("retry_logical_task_mismatch")
+        retry_base_sha = item.get("base_sha", source.get("base_sha"))
+        if (not isinstance(retry_base_sha, str) or len(retry_base_sha) != 40
+                or any(char not in "0123456789abcdef" for char in retry_base_sha)):
+            raise MultiLeaseError("retry_base_sha_invalid")
         if (
             not isinstance(approval, dict)
             or approval.get("task_id") != retry_id
-            or approval.get("base_sha") != source.get("base_sha")
+            or approval.get("base_sha") != retry_base_sha
         ):
             raise MultiLeaseError("readmission_approval_scope_mismatch")
         approval_id = approval.get("approval_id")
@@ -298,7 +302,7 @@ def readmit_failed_tasks(state, *, expected_revision, readmissions,
             "task_id": retry_id,
             "attempt_id": attempt_id,
             "logical_task_id": logical_id,
-            "base_sha": source["base_sha"],
+            "base_sha": retry_base_sha,
             "status": "queued",
             "attempts": 0,
             "max_attempts": 1,
