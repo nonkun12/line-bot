@@ -228,7 +228,7 @@ class OrcaQueueEngineTests(unittest.TestCase):
         task = pending["tasks"][0]
         evidence = task["review_evidence"]
         return {
-            "task_id": task["task_id"], "logical_task_id": task["task_id"],
+            "task_id": task["task_id"], "logical_task_id": task.get("logical_task_id", task["task_id"]),
             "source_sha": task["base_sha"], "produced_sha": evidence["produced_sha"],
             "run_nonce": evidence["run_nonce"], "lease_id": evidence["lease_id"],
             "lease_owner": evidence["lease_owner"], "lease_run_id": evidence["lease_run_id"],
@@ -287,6 +287,34 @@ class OrcaQueueEngineTests(unittest.TestCase):
                                     completion_attestation_verifier=lambda *_: True,
                                     now=NOW + timedelta(minutes=1))
 
+
+    def test_review_pending_completion_explicitly_rejects_replayed_nonce(self):
+        from scripts.orca_queue_engine import complete_review_pending
+        pending = self._pending_for_completion()
+        proof = self._completion_attestation(pending)
+        done = complete_review_pending(
+            pending, task_id="task-1", attestation=proof,
+            completion_attestation_verifier=lambda *_: True,
+            now=NOW + timedelta(minutes=1),
+        )
+        self.assertEqual(done["consumed_completion_nonces"], ["d" * 32])
+        with self.assertRaisesRegex(QueueTransitionError, "task_not_review_pending"):
+            complete_review_pending(
+                done, task_id="task-1", attestation=proof,
+                completion_attestation_verifier=lambda *_: True,
+                now=NOW + timedelta(minutes=2),
+            )
+        # Also exercise the nonce guard for a still-pending snapshot carrying
+        # a previously persisted replay marker (defense in depth).
+        replay_snapshot = {**pending, "consumed_completion_nonces": ["d" * 32]}
+        with self.assertRaisesRegex(QueueTransitionError, "completion_nonce_replay_rejected"):
+            complete_review_pending(
+                replay_snapshot, task_id="task-1", attestation=proof,
+                completion_attestation_verifier=lambda *_: True,
+                now=NOW + timedelta(minutes=2),
+            )
+
+
     def test_review_pending_completion_blocks_holds_and_expired_lease(self):
         from scripts.orca_queue_engine import complete_review_pending
         pending = self._pending_for_completion()
@@ -299,6 +327,51 @@ class OrcaQueueEngineTests(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaisesRegex(QueueTransitionError, reason):
                 complete_review_pending(state, task_id="task-1", attestation=proof,
                                         completion_attestation_verifier=lambda *_: True, now=now)
+
+
+    def test_review_pending_completion_rejects_each_required_binding_substitution(self):
+        from scripts.orca_queue_engine import complete_review_pending
+        pending = self._pending_for_completion()
+        proof = self._completion_attestation(pending)
+        substitutions = {
+            "task_id": "other-task", "logical_task_id": "other-logical",
+            "source_sha": "2" * 40, "produced_sha": "1" * 40,
+            "run_nonce": "3" * 32, "lease_id": "0" * 64,
+            "lease_owner": "other-owner", "lease_run_id": "other-run",
+            "source_run_id": 999, "source_run_attempt": 3,
+            "verification_run_id": 998, "verification_run_attempt": 2,
+            "candidate_evidence_sha256": "4" * 64, "receipt_sha256": "5" * 64,
+        }
+        for key, value in substitutions.items():
+            altered = dict(proof)
+            altered[key] = value
+            with self.subTest(key=key), self.assertRaisesRegex(
+                QueueTransitionError, "completion_attestation_binding_mismatch"
+            ):
+                complete_review_pending(
+                    pending, task_id="task-1", attestation=altered,
+                    completion_attestation_verifier=lambda *_: True,
+                    now=NOW + timedelta(minutes=1),
+                )
+
+    def test_done_review_pending_state_requires_valid_completion_receipt(self):
+        import copy
+        from scripts.orca_queue_engine import complete_review_pending
+        pending = self._pending_for_completion()
+        proof = self._completion_attestation(pending)
+        done = complete_review_pending(
+            pending, task_id="task-1", attestation=proof,
+            completion_attestation_verifier=lambda *_: True,
+            now=NOW + timedelta(minutes=1),
+        )
+        tampered = copy.deepcopy(done)
+        tampered["tasks"][0]["completion_attestation_sha256"] = "bad"
+        with self.assertRaisesRegex(QueueTransitionError, "done_completion_attestation_digest_invalid"):
+            validate_state(tampered)
+        tampered = copy.deepcopy(done)
+        tampered["tasks"][0]["completed_at"] = "not-a-time"
+        with self.assertRaisesRegex(QueueTransitionError, "completed_at_invalid"):
+            validate_state(tampered)
 
 if __name__ == "__main__":
     unittest.main()
