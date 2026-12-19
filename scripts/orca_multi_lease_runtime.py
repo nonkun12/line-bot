@@ -15,7 +15,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable
 
 from scripts.orca_multi_lease_queue import (
-    MultiLeaseError, claim_batch, complete_lease, fail_lease, logical_task_id,
+    MultiLeaseError, claim_batch, complete_lease, fail_lease,
+    release_claimed_lease, logical_task_id,
 )
 from scripts.orca_worker_bridge import resolve_claimed_instruction, validate_worker_receipt
 from scripts.orca_github_multi_lease_store import MultiLeaseStateConflict
@@ -23,6 +24,10 @@ from scripts.orca_github_multi_lease_store import MultiLeaseStateConflict
 
 class MultiLeaseRuntimeError(RuntimeError):
     """The parallel queue could not safely claim or finalize work."""
+
+
+class RecoveryHoldChanged(MultiLeaseRuntimeError):
+    """A fresh Recovery AI check rejected a claimed task before worker start."""
 
 
 def _digest(value: Any) -> str:
@@ -69,6 +74,36 @@ def _transition(store, lease: dict, evidence_sha256: str, *, success: bool,
                 raise
             # Safe: only the idempotent queue transition is retried, never the worker.
     raise MultiLeaseRuntimeError("lease_transition_cas_exhausted")
+
+
+def _release_claim(store, lease: dict[str, Any], *, reason: str, now=None,
+                   max_cas_attempts: int = 3) -> None:
+    """Release a pre-worker claim without consuming an execution attempt."""
+    for attempt in range(max_cas_attempts):
+        ref_sha, state = store.load()
+        try:
+            updated = release_claimed_lease(
+                state, expected_revision=state["revision"],
+                lease_id=lease["lease_id"], owner=lease["owner"],
+                run_id=lease["run_id"], base_sha=lease["base_sha"],
+                reason=reason, now=now,
+            )
+        except MultiLeaseError:
+            released = any(
+                row.get("lease_id") == lease["lease_id"]
+                for row in state.get("lease_releases", [])
+                if isinstance(row, dict)
+            )
+            if released:
+                return
+            raise
+        try:
+            store.commit(expected_ref_sha=ref_sha, new_state=updated)
+            return
+        except MultiLeaseStateConflict:
+            if attempt + 1 == max_cas_attempts:
+                raise
+    raise MultiLeaseRuntimeError("lease_release_cas_exhausted")
 
 
 def _patch_envelope(receipt: dict[str, Any], allowed_paths: list[str]) -> dict[str, Any] | None:
@@ -202,7 +237,7 @@ def run_parallel(
         except Exception:
             still_allowed = False
         if still_allowed is not True:
-            raise MultiLeaseRuntimeError("recovery_ai_hold_changed_before_worker_start")
+            raise RecoveryHoldChanged("recovery_ai_hold_changed_before_worker_start")
         worker = worker_factory(task, lease, instruction, paths)
         callback = getattr(worker, "run_claimed_task", None)
         if not callable(callback):
@@ -265,6 +300,26 @@ def run_parallel(
                     **(patch or {}),
                 }
             except Exception as exc:
+                if isinstance(exc, RecoveryHoldChanged):
+                    try:
+                        _release_claim(
+                            store, lease, reason="recovery_ai_hold_changed_before_worker_start",
+                            now=now,
+                        )
+                        output[task_id] = {
+                            "status": "BLOCKED_HOLD",
+                            "lease_id": lease["lease_id"],
+                            "failure_type": type(exc).__name__,
+                            "attempt_consumed": False,
+                        }
+                    except Exception as release_exc:
+                        output[task_id] = {
+                            "status": "QUARANTINED",
+                            "lease_id": lease["lease_id"],
+                            "failure_type": type(exc).__name__,
+                            "finalization_failure": type(release_exc).__name__,
+                        }
+                    continue
                 # Failure evidence is deterministic and contains no raw model output.
                 failure = _digest({
                     "lease_id": lease["lease_id"], "task_id": task_id,
