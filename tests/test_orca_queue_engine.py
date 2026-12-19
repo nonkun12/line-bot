@@ -84,6 +84,7 @@ class OrcaQueueEngineTests(unittest.TestCase):
             "schema_version": 1, "status": "VERIFIED", "envelope_sha256": "a" * 64,
             "task_id": "task-1", "base_sha": claimed["tasks"][0]["base_sha"],
             "lease_id": lease_id, "owner": "other", "run_id": "run-1",
+            "run_nonce": claimed["active_lease"]["run_nonce"],
         }
         with self.assertRaisesRegex(QueueTransitionError, "lease_owner_mismatch"):
             complete(claimed, task_id="task-1", owner="other", run_id="run-1",
@@ -103,6 +104,7 @@ class OrcaQueueEngineTests(unittest.TestCase):
             "schema_version": 1, "status": "VERIFIED", "envelope_sha256": "d" * 64,
             "task_id": "task-1", "base_sha": BASE, "lease_id": lease_id,
             "owner": "worker", "run_id": "run-1",
+            "run_nonce": claimed["active_lease"]["run_nonce"],
         }
         invalid_variants = [
             {**valid, "base_sha": "g" + BASE[1:]},
@@ -217,6 +219,7 @@ class OrcaQueueEngineTests(unittest.TestCase):
             "schema_version": 1, "status": "VERIFIED", "envelope_sha256": "a" * 64,
             "task_id": "task-1", "base_sha": claimed["tasks"][0]["base_sha"],
             "lease_id": review_lease_id, "owner": "worker", "run_id": "run-1",
+            "run_nonce": claimed["active_lease"]["run_nonce"],
         }
         with self.assertRaisesRegex(QueueTransitionError, "lease_owner_mismatch"):
             complete(pending, task_id="task-1", owner="worker", run_id="run-1",
