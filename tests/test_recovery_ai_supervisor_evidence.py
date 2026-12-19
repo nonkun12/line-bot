@@ -91,3 +91,18 @@ def test_rejects_pending_post_resume_review(tmp_path):
 def test_rejects_invalid_supervisor_identity(tmp_path, overrides):
     with pytest.raises(RecoveryStateError):
         build_recovery_decision_evidence(verified_store(tmp_path), **identity(**overrides))
+
+def test_global_security_hold_blocks_otherwise_verified_task(tmp_path):
+    store = verified_store(tmp_path)
+    store.record_failure("unrelated-task", "security_violation")
+    with pytest.raises(RecoveryStateError, match="hold_active"):
+        build_recovery_decision_evidence(store, **identity())
+
+
+def test_supervisor_snapshot_rejects_missing_freshness_marker(tmp_path):
+    store = verified_store(tmp_path)
+    data = store._read()
+    data.pop("state_updated_at")
+    store.path.write_text(__import__("json").dumps(data), encoding="utf-8")
+    with pytest.raises(RecoveryStateError, match="freshness marker"):
+        build_recovery_decision_evidence(store, **identity())
