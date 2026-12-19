@@ -5,6 +5,7 @@ import pytest
 from scripts.orca_multi_lease_goal_runtime_adapter import (
     MultiLeaseAdapterError,
     validate_environment,
+    build_completion_attestation_verifier,
 )
 
 
@@ -72,3 +73,23 @@ def test_non_lfm3_or_non_three_worker_configuration_is_rejected(key, value, reas
     env[key] = value
     with pytest.raises(MultiLeaseAdapterError, match=reason):
         validate_environment(env)
+
+
+def test_completion_verifier_requires_real_attestor_and_replay_guard_configuration():
+    with pytest.raises(MultiLeaseAdapterError, match="trusted_attestor_identity_missing"):
+        build_completion_attestation_verifier({})
+
+
+def test_completion_verifier_is_constructed_from_pinned_attestor_and_durable_guard(tmp_path):
+    env = valid_env() | {
+        "GITHUB_REPOSITORY": "nonkun12/line-bot",
+        "ORCA_ATTESTOR_WORKFLOW_PATH": ".github/workflows/trusted-receipt-supervisor.yml",
+        "ORCA_ATTESTOR_WORKFLOW_SHA": "a" * 40,
+        "ORCA_ATTESTOR_RUN_ID": "12345",
+        "ORCA_ATTESTOR_RUN_ATTEMPT": "1",
+        "ORCA_REPLAY_GUARD_TOKEN": "test-token",
+        "ORCA_REPLAY_GUARD_ANCHOR_SHA": "b" * 40,
+        "ORCA_SUPERVISOR_ENVELOPE_DIR": str(tmp_path),
+    }
+    verifier = build_completion_attestation_verifier(env)
+    assert callable(verifier)
