@@ -298,7 +298,7 @@ def test_end_to_end_adapter_persistence_and_three_task_readmission(tmp_path):
         })
     results_path = tmp_path / "results.jsonl"
     results_path.write_text(
-        "".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8",
+        "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8",
     )
     receipt_time = datetime.now(timezone.utc).isoformat()
     queue_state = _state_with_failed_three()
