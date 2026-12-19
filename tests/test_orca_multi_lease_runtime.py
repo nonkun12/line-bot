@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from pathlib import Path
 from threading import Barrier, Lock
 
 import pytest
@@ -356,3 +357,13 @@ def test_recovery_ai_is_rechecked_after_claim_before_any_worker_is_constructed()
     assert store.state["leases"] == {}
     assert store.state["results"] == []
     assert len(store.state["lease_releases"]) == 3
+
+
+
+def test_three_worker_workflow_loads_canonical_recovery_ai_state_before_runtime():
+    workflow = Path(".github/workflows/orca-three-worker-goal-runtime.yml").read_text(encoding="utf-8")
+    assert "ref: autonomous-loop-state" in workflow
+    assert "path: autonomous-loop-state" in workflow
+    assert "Load and validate canonical Recovery AI state" in workflow
+    assert "ORCA_RECOVERY_AI_STATE_PATH=" in workflow
+    assert "group: recovery-ai-ledger-and-orca-admission" in workflow
