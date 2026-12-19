@@ -95,6 +95,7 @@ def test_one_worker_failure_isolated_and_not_retried():
         catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
         expected_base_sha=BASE, approval_verifier=lambda approval, task: True,
         worker_factory=factory, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        completion_attestation_verifier=lambda task, lease, receipt: True,
         receipt_validator=lambda task, receipt: {"status": "PASS", "produced_sha": BASE},
     )
     statuses = {key: value["status"] for key, value in result["workers"].items()}
@@ -238,6 +239,7 @@ def test_three_worker_claims_use_real_ed25519_signatures_before_any_worker_start
             catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
             expected_base_sha=BASE, approval_verifier=verifier,
             worker_factory=factory, now=now,
+            completion_attestation_verifier=lambda task, lease, receipt: True,
             receipt_validator=lambda task, receipt: {
                 "status": "PASS", "produced_sha": BASE,
             },
