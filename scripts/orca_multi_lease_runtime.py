@@ -87,7 +87,6 @@ def _quarantine(store, lease: dict, reason: str, *, now=None, max_cas_attempts: 
             if (
                 task and task.get("status") == "quarantined"
                 and task.get("active_lease_id") == lease["lease_id"]
-                and task.get("quarantine_reason") == reason
             ):
                 return
             raise
