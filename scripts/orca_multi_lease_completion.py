@@ -171,6 +171,8 @@ def complete_review_pending(
         "verification_attempt": evidence["verification_attempt"],
         "candidate_evidence_sha256": evidence["candidate_evidence_sha256"],
         "verification_evidence_sha256": evidence["verification_evidence_sha256"],
+        "lease_attempt": evidence["lease_attempt"],
+        "review_evidence_sha256": receipt["evidence_sha256"],
     }
     if evidence.get("repository") != repository:
         raise MultiLeaseError("completion_repository_mismatch")
@@ -184,7 +186,9 @@ def complete_review_pending(
         raise MultiLeaseError("completion_attestation_binding_mismatch")
 
     consumed = result.setdefault("consumed_completion_nonces", [])
-    if not isinstance(consumed, list) or any(not isinstance(item, str) for item in consumed):
+    if (not isinstance(consumed, list)
+            or any(not isinstance(item, str) or not _NONCE.fullmatch(item) for item in consumed)
+            or len(consumed) != len(set(consumed))):
         raise MultiLeaseError("consumed_completion_nonces_invalid")
     nonce = expected["run_nonce"]
     if nonce in consumed:
