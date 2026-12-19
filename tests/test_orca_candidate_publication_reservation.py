@@ -50,7 +50,8 @@ def fixture():
             "lease_id": lease_id, "task_id": task_id,
             "owner": f"worker-{index}", "run_id": f"run-{index}",
             "base_sha": BASE, "expires_at": "2099-12-31T23:59:00Z",
-            "attempt": 1,
+            "attempt": 1, "execution_attempt": 1, "run_attempt": 2,
+            "run_nonce": f"{index + 1:032x}",
         }
     plan = {
         "status": "THREE_WORKER_CANDIDATES_PENDING_SIGNED_PUBLICATION_AUTHORIZATION",

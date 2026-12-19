@@ -1,9 +1,9 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from threading import Barrier, Lock
 
 import pytest
 
-from scripts.orca_multi_lease_queue import new_state, validate_state
+from scripts.orca_multi_lease_queue import new_state, validate_state, expire_leases, claim_batch, complete_lease, quarantine_lease, MultiLeaseError
 from scripts.orca_github_multi_lease_store import MultiLeaseStateConflict
 from scripts.orca_multi_lease_runtime import run_parallel, MultiLeaseRuntimeError
 
@@ -52,12 +52,218 @@ class Worker:
         self.barrier.wait(timeout=5)
         if self.fail:
             raise RuntimeError("injected_worker_failure")
-        return {"task_id": task["task_id"], "result": {"ok": True}}
+        return {"task_id": task["task_id"], "result": {
+            "ok": True, "run_nonce": task["orca_lease"]["run_nonce"],
+        }}
 
 
 def workers():
-    return [{"owner": f"worker-{i}", "run_id": f"run-{i}"} for i in range(3)]
+    return [{"owner": f"worker-{i}", "run_id": str(123456 + i), "run_attempt": 2} for i in range(3)]
 
+
+
+
+def attestation_hooks(now=None, *, fail=False):
+    import hashlib
+    from scripts.trusted_receipt_attestation import canonical_json_bytes, envelope_sha256
+    instant = now or datetime(2026, 12, 16, tzinfo=timezone.utc)
+    issued = instant.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    expires = (instant + timedelta(minutes=10)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+    def identity(task, lease, receipt):
+        return {
+            "schema_version": 1,
+            "repository": "nonkun12/line-bot",
+            "workflow_path": ".github/workflows/recovery-ai-trusted-attestor.yml",
+            "workflow_ref": "refs/heads/main",
+            "source_sha": task["base_sha"],
+            "run_id": int(lease["run_id"]),
+            "run_attempt": lease["run_attempt"],
+            "task_id": task["task_id"],
+            "logical_task_id": task["task_id"],
+            "lease_id": lease["lease_id"],
+            "owner": lease["owner"],
+            "run_nonce": lease["run_nonce"],
+            "result_sha256": hashlib.sha256(b"worker-result").hexdigest(),
+            "receipt_sha256": hashlib.sha256(b"worker-receipt").hexdigest(),
+            "rea_sha256": hashlib.sha256(b"rea-evidence").hexdigest(),
+            "recovery_decision_sha256": hashlib.sha256(b"recovery-decision").hexdigest(),
+            "approval_sha256": hashlib.sha256(b"approval").hexdigest(),
+            "issued_at": issued,
+            "expires_at": expires,
+        }
+
+    def envelope(task, lease, receipt):
+        return canonical_json_bytes(identity(task, lease, receipt))
+
+    def signature(raw):
+        if fail:
+            raise RuntimeError("attestor_unavailable")
+        return {
+            "cryptographically_verified": True,
+            "repository": "nonkun12/line-bot",
+            "workflow_path": ".github/workflows/recovery-ai-trusted-attestor.yml",
+            "workflow_ref": "refs/heads/main",
+            "issuer": "https://token.actions.githubusercontent.com",
+            "subject_sha256": envelope_sha256(raw),
+        }
+
+    return {
+        "completion_attestation_envelope_provider": envelope,
+        "completion_attestation_identity_provider": identity,
+        "completion_attestation_signature_verifier": signature,
+        "completion_attestation_replay_guard": lambda _repo, _nonce: not fail,
+    }
+
+
+def test_missing_completion_attestation_dependencies_fail_before_claim_or_worker_start():
+    store = MemoryStore()
+    started = []
+    with pytest.raises(MultiLeaseRuntimeError, match="completion_attestation_dependencies_required"):
+        run_parallel(
+            store=store, workers=workers(),
+            catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+            expected_base_sha=BASE, approval_verifier=lambda *_: True,
+            worker_factory=lambda *args: started.append(args),
+        )
+    assert started == []
+    assert store.state["revision"] == 0
+    assert all(task["status"] == "queued" for task in store.state["tasks"])
+
+
+@pytest.mark.parametrize("verifier_mode", ["reject", "raise"])
+def test_unverified_completion_is_durably_quarantined_and_cannot_expire_into_reclaim(verifier_mode):
+    store = MemoryStore()
+    barrier = Barrier(3)
+
+    def verifier(task, lease, receipt):
+        assert task["task_id"] == lease["task_id"]
+        assert task["orca_lease"]["lease_id"] == lease["lease_id"]
+        assert task["orca_lease"]["owner"] == lease["owner"]
+        assert task["orca_lease"]["run_id"] == lease["run_id"]
+        assert task["orca_lease"]["run_nonce"] == lease["run_nonce"]
+        assert task["orca_lease"]["execution_attempt"] == lease["execution_attempt"]
+        assert task["orca_lease"]["run_attempt"] == lease["run_attempt"]
+        if verifier_mode == "raise":
+            raise RuntimeError("attestor_unavailable")
+        return False
+
+    result = run_parallel(
+        store=store, workers=workers(),
+        catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+        expected_base_sha=BASE, approval_verifier=lambda *_: True,
+        worker_factory=lambda task, lease, instruction, paths: Worker(task, barrier),
+        now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        **attestation_hooks(datetime(2026, 12, 16, tzinfo=timezone.utc), fail=True),
+        receipt_validator=lambda task, receipt: {"status": "PASS", "produced_sha": BASE},
+    )
+    assert {row["status"] for row in result["workers"].values()} == {"QUARANTINED"}
+    assert all(task["status"] == "quarantined" for task in store.state["tasks"])
+    assert all(task["quarantine_reason"] in {
+        "completion_attestation_verification_failed",
+        "completion_attestation_not_verified",
+    } for task in store.state["tasks"])
+    assert store.state["results"] == []
+    assert len(store.state["leases"]) == 3
+    with pytest.raises(MultiLeaseError, match="quarantined_lease_requires_manual_recovery"):
+        expire_leases(
+            store.state, expected_revision=store.state["revision"],
+            now=datetime(2026, 12, 16, tzinfo=timezone.utc) + timedelta(minutes=16),
+        )
+    assert all(task["status"] == "quarantined" for task in store.state["tasks"])
+    assert len(store.state["leases"]) == 3
+    with pytest.raises(MultiLeaseError, match="queue_empty"):
+        claim_batch(
+            store.state, expected_revision=store.state["revision"],
+            workers=[{"owner": "replacement", "run_id": "replacement-run", "run_attempt": 1}],
+            approval_verifier=lambda *_: True, task_validator=lambda *_: True,
+            now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        )
+    frozen_lease = next(iter(store.state["leases"].values()))
+    with pytest.raises(MultiLeaseError, match="task_not_in_leased_state"):
+        complete_lease(
+            store.state, expected_revision=store.state["revision"],
+            lease_id=frozen_lease["lease_id"], owner=frozen_lease["owner"],
+            run_id=frozen_lease["run_id"], base_sha=frozen_lease["base_sha"],
+            evidence_sha256="a" * 64,
+            now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        )
+
+
+
+
+def test_worker_result_with_foreign_lease_nonce_is_quarantined():
+    store = MemoryStore()
+    barrier = Barrier(3)
+
+    class WrongNonceWorker(Worker):
+        def run_claimed_task(self, *, task, instruction, allowed_paths):
+            barrier.wait(timeout=5)
+            return {
+                "task_id": task["task_id"],
+                "result": {"run_nonce": "0" * 32},
+            }
+
+    result = run_parallel(
+        store=store, workers=workers(),
+        catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+        expected_base_sha=BASE, approval_verifier=lambda *_: True,
+        worker_factory=lambda task, lease, instruction, paths: WrongNonceWorker(task, barrier),
+        now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        **attestation_hooks(datetime(2026, 12, 16, tzinfo=timezone.utc)),
+        receipt_validator=lambda *_: {"status": "PASS", "produced_sha": BASE},
+    )
+    assert {row["status"] for row in result["workers"].values()} == {"QUARANTINED"}
+    assert all(task["status"] == "quarantined" for task in store.state["tasks"])
+    assert len(store.state["leases"]) == 3
+    assert store.state["results"] == []
+
+
+def test_expired_unresolved_multi_lease_is_quarantined_not_reclaimed():
+    store = MemoryStore()
+    claimed, leases = claim_batch(
+        store.state, expected_revision=store.state["revision"],
+        workers=workers(), approval_verifier=lambda *_: True,
+        task_validator=lambda *_: True,
+        now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+    )
+    frozen = expire_leases(
+        claimed, expected_revision=claimed["revision"],
+        now=datetime(2026, 12, 16, tzinfo=timezone.utc) + timedelta(minutes=16),
+    )
+    assert all(task["status"] == "quarantined" for task in frozen["tasks"])
+    assert all(task["quarantine_reason"] == "lease_expired_unresolved" for task in frozen["tasks"])
+    assert len(frozen["leases"]) == 3
+    with pytest.raises(MultiLeaseError, match="queue_empty"):
+        claim_batch(
+            frozen, expected_revision=frozen["revision"],
+            workers=[{"owner": "replacement", "run_id": "replacement-run"}],
+            approval_verifier=lambda *_: True, task_validator=lambda *_: True,
+            now=datetime(2026, 12, 16, tzinfo=timezone.utc) + timedelta(minutes=17),
+        )
+
+
+def test_attestation_failure_can_quarantine_multi_lease_after_expiry():
+    store = MemoryStore()
+    claimed, leases = claim_batch(
+        store.state, expected_revision=store.state["revision"],
+        workers=workers(), approval_verifier=lambda *_: True,
+        task_validator=lambda *_: True,
+        now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+    )
+    lease = leases[0]
+    frozen = quarantine_lease(
+        claimed, expected_revision=claimed["revision"],
+        lease_id=lease["lease_id"], owner=lease["owner"],
+        run_id=lease["run_id"], base_sha=lease["base_sha"],
+        reason="completion_attestation_not_verified",
+        now=datetime(2026, 12, 16, tzinfo=timezone.utc) + timedelta(minutes=16),
+    )
+    task = next(row for row in frozen["tasks"] if row["task_id"] == lease["task_id"])
+    assert task["status"] == "quarantined"
+    assert task["quarantine_reason"] == "completion_attestation_not_verified"
+    assert task["active_lease_id"] == lease["lease_id"]
+    assert lease["lease_id"] in frozen["leases"]
 
 def test_three_workers_claim_and_execute_concurrently_with_independent_results():
     store = MemoryStore()
@@ -71,6 +277,7 @@ def test_three_workers_claim_and_execute_concurrently_with_independent_results()
         catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
         expected_base_sha=BASE, approval_verifier=lambda approval, task: True,
         worker_factory=factory, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        **attestation_hooks(datetime(2026, 12, 16, tzinfo=timezone.utc)),
         receipt_validator=lambda task, receipt: {
             "status": "PASS", "produced_sha": BASE,
         },
@@ -94,6 +301,7 @@ def test_one_worker_failure_isolated_and_not_retried():
         catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
         expected_base_sha=BASE, approval_verifier=lambda approval, task: True,
         worker_factory=factory, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        **attestation_hooks(datetime(2026, 12, 16, tzinfo=timezone.utc)),
         receipt_validator=lambda task, receipt: {"status": "PASS", "produced_sha": BASE},
     )
     statuses = {key: value["status"] for key, value in result["workers"].items()}
@@ -110,6 +318,7 @@ def test_invalid_worker_count_rejected_before_claim():
             store=store, workers=workers()[:2], catalog={"tasks": []},
             expected_base_sha=BASE, approval_verifier=lambda *_: True,
             worker_factory=lambda *_: None, max_workers=3,
+            **attestation_hooks(datetime(2026, 12, 16, tzinfo=timezone.utc)),
         )
     assert store.state["revision"] == 0
 
@@ -138,7 +347,7 @@ def test_provisional_rea_receipts_keep_lease_active_and_preserve_patch():
                     "finalization_state": "PROVISIONAL",
                     "failure_reason": "rea_artifact_hold",
                     "produced_sha": BASE,
-                    "run_nonce": "b" * 32,
+                    "run_nonce": task["orca_lease"]["run_nonce"],
                     "orca_lease": task["orca_lease"],
                 },
                 "patch_base64": encoded,
@@ -151,6 +360,7 @@ def test_provisional_rea_receipts_keep_lease_active_and_preserve_patch():
         catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
         expected_base_sha=BASE, approval_verifier=lambda approval, task: True,
         worker_factory=lambda *args: ProvisionalWorker(), now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        **attestation_hooks(datetime(2026, 12, 16, tzinfo=timezone.utc)),
         receipt_validator=lambda *_: pytest.fail("provisional receipt must bypass final receipt validator"),
     )
     assert {row["status"] for row in result["workers"].values()} == {"PROVISIONAL_PENDING_REA"}
@@ -224,6 +434,7 @@ def test_three_worker_claims_use_real_ed25519_signatures_before_any_worker_start
                 catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
                 expected_base_sha=BASE, approval_verifier=verifier,
                 worker_factory=factory, now=now,
+                **attestation_hooks(now),
             )
         assert started == []
         assert store.state["revision"] == 0
@@ -234,6 +445,7 @@ def test_three_worker_claims_use_real_ed25519_signatures_before_any_worker_start
             catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
             expected_base_sha=BASE, approval_verifier=verifier,
             worker_factory=factory, now=now,
+            **attestation_hooks(now),
             receipt_validator=lambda task, receipt: {
                 "status": "PASS", "produced_sha": BASE,
             },

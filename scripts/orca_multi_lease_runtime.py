@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable
 
 from scripts.orca_multi_lease_queue import (
-    MultiLeaseError, claim_batch, complete_lease, fail_lease,
+    MultiLeaseError, claim_batch, complete_lease, fail_lease, quarantine_lease,
 )
 from scripts.orca_worker_bridge import resolve_claimed_instruction, validate_worker_receipt
 from scripts.orca_github_multi_lease_store import MultiLeaseStateConflict
@@ -71,6 +71,34 @@ def _transition(store, lease: dict, evidence_sha256: str, *, success: bool,
     raise MultiLeaseRuntimeError("lease_transition_cas_exhausted")
 
 
+def _quarantine(store, lease: dict, reason: str, *, now=None, max_cas_attempts: int = 3) -> None:
+    """Persist an unresolved execution as quarantined without releasing its lease."""
+    for attempt in range(max_cas_attempts):
+        ref_sha, state = store.load()
+        try:
+            updated = quarantine_lease(
+                state, expected_revision=state["revision"],
+                lease_id=lease["lease_id"], owner=lease["owner"],
+                run_id=lease["run_id"], base_sha=lease["base_sha"],
+                reason=reason, now=now,
+            )
+        except MultiLeaseError:
+            task = next((row for row in state["tasks"] if row.get("task_id") == lease["task_id"]), None)
+            if (
+                task and task.get("status") == "quarantined"
+                and task.get("active_lease_id") == lease["lease_id"]
+            ):
+                return
+            raise
+        try:
+            store.commit(expected_ref_sha=ref_sha, new_state=updated)
+            return
+        except MultiLeaseStateConflict:
+            if attempt + 1 == max_cas_attempts:
+                raise
+    raise MultiLeaseRuntimeError("lease_quarantine_cas_exhausted")
+
+
 def _patch_envelope(receipt: dict[str, Any], allowed_paths: list[str]) -> dict[str, Any] | None:
     encoded = receipt.get("patch_base64")
     digest = receipt.get("patch_sha256")
@@ -121,8 +149,13 @@ def _provisional_result(task: dict[str, Any], receipt: Any) -> dict[str, Any] | 
     nonce = result.get("run_nonce")
     if not isinstance(produced_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", produced_sha):
         raise MultiLeaseRuntimeError("provisional_candidate_sha_invalid")
-    if not isinstance(nonce, str) or not re.fullmatch(r"[0-9a-f]{32}", nonce):
-        raise MultiLeaseRuntimeError("provisional_run_nonce_invalid")
+    lease_binding = task.get("orca_lease")
+    if (
+        not isinstance(nonce, str) or not re.fullmatch(r"[0-9a-f]{32}", nonce)
+        or not isinstance(lease_binding, dict)
+        or nonce != lease_binding.get("run_nonce")
+    ):
+        raise MultiLeaseRuntimeError("provisional_run_nonce_mismatch")
     return {"produced_sha": produced_sha, "run_nonce": nonce}
 
 
@@ -138,6 +171,10 @@ def run_parallel(
     lease_seconds: int = 900,
     now=None,
     receipt_validator: Callable = validate_worker_receipt,
+    completion_attestation_envelope_provider: Callable | None = None,
+    completion_attestation_identity_provider: Callable | None = None,
+    completion_attestation_signature_verifier: Callable | None = None,
+    completion_attestation_replay_guard: Callable | None = None,
 ) -> dict[str, Any]:
     """Claim up to three tasks atomically, then execute them concurrently.
 
@@ -145,6 +182,13 @@ def run_parallel(
     object exposing run_claimed_task(task=..., instruction=..., allowed_paths=...).
     It must bind that worker to a unique worktree and unique Goal Runtime files.
     """
+    if not all(callable(item) for item in (
+        completion_attestation_envelope_provider,
+        completion_attestation_identity_provider,
+        completion_attestation_signature_verifier,
+        completion_attestation_replay_guard,
+    )):
+        raise MultiLeaseRuntimeError("completion_attestation_dependencies_required")
     if not 1 <= max_workers <= 3 or len(workers) != max_workers:
         raise MultiLeaseRuntimeError("exact_worker_count_required")
     if len({(w.get("owner"), w.get("run_id")) for w in workers}) != len(workers):
@@ -180,7 +224,9 @@ def run_parallel(
         instruction, paths = resolved[task["task_id"]]
         task["orca_lease"] = {
             "lease_id": lease["lease_id"], "owner": lease["owner"],
-            "run_id": lease["run_id"], "expires_at": lease["expires_at"],
+            "run_id": lease["run_id"], "run_attempt": lease["run_attempt"], "expires_at": lease["expires_at"],
+            "run_nonce": lease["run_nonce"],
+            "execution_attempt": lease["execution_attempt"],
         }
         worker = worker_factory(task, lease, instruction, paths)
         callback = getattr(worker, "run_claimed_task", None)
@@ -188,6 +234,13 @@ def run_parallel(
             raise MultiLeaseRuntimeError("worker_factory_returned_invalid_worker")
         receipt = callback(task=task, instruction=instruction, allowed_paths=paths)
         provisional = _provisional_result(task, receipt)
+        if provisional is None:
+            worker_result = receipt.get("result") if isinstance(receipt, dict) else None
+            if (
+                not isinstance(worker_result, dict)
+                or worker_result.get("run_nonce") != lease.get("run_nonce")
+            ):
+                raise MultiLeaseRuntimeError("worker_result_lease_nonce_mismatch")
         result = provisional if provisional is not None else receipt_validator(task, receipt)
         return receipt, result
 
@@ -202,6 +255,8 @@ def run_parallel(
                     "orca_lease": {
                         "lease_id": lease["lease_id"], "owner": lease["owner"],
                         "run_id": lease["run_id"], "expires_at": lease["expires_at"],
+                        "run_nonce": lease["run_nonce"],
+                        "execution_attempt": lease["execution_attempt"],
                     }
                 }, receipt)
                 patch = _patch_envelope(receipt, resolved[task_id][1])
@@ -221,6 +276,61 @@ def run_parallel(
                         "merge_deploy_authorized": False,
                     }
                     continue
+                task_for_verification = dict(task_by_id[task_id])
+                task_for_verification["orca_lease"] = {
+                    "lease_id": lease["lease_id"], "owner": lease["owner"],
+                    "run_id": lease["run_id"], "expires_at": lease["expires_at"],
+                    "run_nonce": lease["run_nonce"],
+                    "execution_attempt": lease["execution_attempt"],
+                }
+                # The supervisor provider must return the exact signed envelope
+                # produced outside the worker sandbox. The identity provider must
+                # read REA, Recovery AI and task-bound approval from trusted stores.
+                # Cryptographic verification and durable nonce consumption are
+                # performed here, not delegated to a boolean callback.
+                try:
+                    from scripts.trusted_receipt_attestation import (
+                        verify_trusted_receipt_attestation,
+                    )
+                    envelope_bytes = completion_attestation_envelope_provider(
+                        task_for_verification, dict(lease), receipt,
+                    )
+                    expected = completion_attestation_identity_provider(
+                        task_for_verification, dict(lease), receipt,
+                    )
+                    if not isinstance(expected, dict):
+                        raise ValueError("trusted_expected_identity_missing")
+                    expected = dict(expected)
+                    # Queue/lease values override all caller-supplied identity claims.
+                    expected.update({
+                        "source_sha": task_for_verification.get("base_sha"),
+                        "run_id": int(lease["run_id"]),
+                        "run_attempt": lease["run_attempt"],
+                        "task_id": task_id,
+                        "lease_id": lease["lease_id"],
+                        "owner": lease["owner"],
+                        "run_nonce": lease["run_nonce"],
+                    })
+                    attested = verify_trusted_receipt_attestation(
+                        envelope_bytes,
+                        expected=expected,
+                        signature_verifier=completion_attestation_signature_verifier,
+                        replay_guard=completion_attestation_replay_guard,
+                        now=now,
+                    )
+                except Exception:
+                    raise MultiLeaseRuntimeError("completion_attestation_verification_failed") from None
+                if not isinstance(attested, dict) or attested.get("status") != "VERIFIED":
+                    raise MultiLeaseRuntimeError("completion_attestation_not_verified")
+                if (
+                    attested.get("task_id") != task_id
+                    or attested.get("lease_id") != lease["lease_id"]
+                    or attested.get("owner") != lease["owner"]
+                    or attested.get("base_sha") != task_for_verification.get("base_sha")
+                    or attested.get("run_id") != int(lease["run_id"])
+                    or attested.get("run_attempt") != lease["run_attempt"]
+                ):
+                    raise MultiLeaseRuntimeError("completion_attestation_identity_mismatch")
                 digest = _digest(receipt)
                 _transition(store, lease, digest, success=True, now=now)
                 output[task_id] = {
@@ -230,7 +340,29 @@ def run_parallel(
                     **(patch or {}),
                 }
             except Exception as exc:
-                # Failure evidence is deterministic and contains no raw model output.
+                # Missing/invalid completion proof is not evidence of worker failure.
+                # Persist quarantine and retain the exact lease to block expiry/reclaim.
+                if isinstance(exc, MultiLeaseRuntimeError) and str(exc) in {
+                    "completion_attestation_verification_failed",
+                    "completion_attestation_not_verified",
+                    "completion_attestation_identity_mismatch",
+                    "worker_result_lease_nonce_mismatch",
+                }:
+                    try:
+                        _quarantine(store, lease, str(exc), now=now)
+                        output[task_id] = {
+                            "status": "QUARANTINED", "lease_id": lease["lease_id"],
+                            "attestation_error": str(exc),
+                        }
+                    except Exception as quarantine_exc:
+                        output[task_id] = {
+                            "status": "QUARANTINE_PERSISTENCE_FAILED",
+                            "lease_id": lease["lease_id"],
+                            "attestation_error": str(exc),
+                            "persistence_failure": type(quarantine_exc).__name__,
+                        }
+                    continue
+                # Other worker failures are deterministic and contain no raw model output.
                 failure = _digest({
                     "lease_id": lease["lease_id"], "task_id": task_id,
                     "failure_type": type(exc).__name__,
