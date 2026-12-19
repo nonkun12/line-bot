@@ -156,6 +156,8 @@ def validate_worker_receipt(
         decision = recovery.get("decision")
         if not isinstance(decision, dict) or decision.get("task_id") != task_id or decision.get("action") not in {"RETRY", "REPAIR_ONCE", "HOLD", "STOP_FAIL_CLOSED"}:
             raise OrcaWorkerBridgeError("worker_failure_recovery_decision_invalid")
+        if decision.get("action") == "RETRY" and orchestration.get("retry_executed") is not False:
+            raise OrcaWorkerBridgeError("worker_failure_control_tower_evidence_invalid")
     try:
         from scripts.rea_control_tower_adapter import publish_row_has_valid_gates
         gates_valid = publish_row_has_valid_gates(result, expected_sha=base_sha)
