@@ -184,6 +184,7 @@ def run_parallel(
         task["orca_lease"] = {
             "lease_id": lease["lease_id"], "owner": lease["owner"],
             "run_id": lease["run_id"], "expires_at": lease["expires_at"],
+            "run_nonce": lease["run_nonce"],
         }
         worker = worker_factory(task, lease, instruction, paths)
         callback = getattr(worker, "run_claimed_task", None)
@@ -228,6 +229,7 @@ def run_parallel(
                 task_for_verification["orca_lease"] = {
                     "lease_id": lease["lease_id"], "owner": lease["owner"],
                     "run_id": lease["run_id"], "expires_at": lease["expires_at"],
+                    "run_nonce": lease["run_nonce"],
                 }
                 try:
                     attested = completion_attestation_verifier(
