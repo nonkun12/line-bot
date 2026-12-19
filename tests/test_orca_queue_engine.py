@@ -263,5 +263,27 @@ class OrcaQueueEngineTests(unittest.TestCase):
             validate_state(queued)
 
 
+    def test_quarantine_retains_lease_and_cannot_be_reclaimed_after_expiry(self):
+        claimed, _ = claim(
+            admitted(max_attempts=3), owner="worker", run_id="run-1",
+            lease_seconds=30, approval_verifier=lambda *_: True, now=NOW,
+        )
+        frozen = quarantine(
+            claimed, task_id="task-1", owner="worker", run_id="run-1",
+            reason="completion_attestation_not_verified", now=NOW,
+        )
+        self.assertEqual(frozen["tasks"][0]["status"], "quarantined")
+        self.assertEqual(frozen["tasks"][0]["quarantine_reason"], "completion_attestation_not_verified")
+        self.assertEqual(frozen["active_lease"]["lease_id"], claimed["active_lease"]["lease_id"])
+        with self.assertRaisesRegex(QueueTransitionError, "quarantined_lease_requires_manual_recovery"):
+            expire_lease(frozen, now=NOW + timedelta(seconds=31))
+        with self.assertRaisesRegex(QueueTransitionError, "quarantined_lease_requires_manual_recovery"):
+            claim(
+                frozen, owner="worker-2", run_id="run-2",
+                approval_verifier=lambda *_: True, now=NOW + timedelta(seconds=31),
+            )
+        self.assertEqual(frozen["tasks"][0]["status"], "quarantined")
+        self.assertEqual(frozen["active_lease"]["owner"], "worker")
+
 if __name__ == "__main__":
     unittest.main()
