@@ -38,6 +38,10 @@ class MultiLeaseQueueTests(unittest.TestCase):
         self.assertEqual(len(state["leases"]), 3)
         self.assertEqual({x["task_id"] for x in leases}, {f"task-{i}" for i in range(3)})
         self.assertEqual({x["owner"] for x in leases}, {f"worker-{i}" for i in range(3)})
+        nonces = [x["run_nonce"] for x in leases]
+        self.assertTrue(all(len(nonce) == 32 and all(ch in "0123456789abcdef" for ch in nonce)
+                            for nonce in nonces))
+        self.assertEqual(len(set(nonces)), 3)
         validate_state(state)
 
     def test_atomic_claim_and_cas_reject_stale_revision(self):
