@@ -112,10 +112,58 @@ def create_supervisor_envelope(
 
     observed_result = _strict_json_object(worker_result_bytes, "worker_result")
     observed_receipt = _strict_json_object(worker_receipt_bytes, "worker_receipt")
+    rea = _strict_json_object(rea_evidence_bytes, "rea_evidence")
+    recovery = _strict_json_object(recovery_decision_bytes, "recovery_decision")
+    approval = _strict_json_object(approval_bytes, "approval")
+
+    identity = {
+        "task_id": task_id,
+        "logical_task_id": logical_task_id,
+        "lease_id": lease_id,
+        "owner": owner,
+        "run_nonce": run_nonce,
+        "source_sha": source_sha,
+    }
+
+    def require_identity(value: dict[str, Any], label: str) -> None:
+        if any(value.get(key) != expected for key, expected in identity.items()):
+            raise TrustedAttestationError("supervisor_" + label + "_identity_mismatch")
+
     if observed_result.get("task_id") != task_id or observed_result.get("run_nonce") != run_nonce:
         raise TrustedAttestationError("supervisor_worker_result_identity_mismatch")
     if observed_receipt.get("task_id") != task_id or observed_receipt.get("result") != observed_result:
         raise TrustedAttestationError("supervisor_worker_receipt_identity_mismatch")
+
+    # Hashing opaque JSON is not validation. Every authority-bearing input must
+    # carry the same supervisor-derived identity before it can enter the envelope.
+    require_identity(rea, "rea")
+    if rea.get("gate") != "PASS" or any(rea.get(key) is not False for key in (
+        "execution_authorized", "patch_authorized", "hold_clear_authorized",
+        "merge_deploy_authorized",
+    )):
+        raise TrustedAttestationError("supervisor_rea_not_completion_eligible")
+
+    require_identity(recovery, "recovery")
+    if (
+        recovery.get("decision") != "ALLOW_COMPLETION"
+        or recovery.get("status") != "CLEAR"
+        or recovery.get("held") is not False
+        or recovery.get("resume_requires_review") is not False
+    ):
+        raise TrustedAttestationError("supervisor_recovery_not_completion_eligible")
+
+    require_identity(approval, "approval")
+    consumption = approval.get("consumption")
+    if (
+        approval.get("gate") != "PASS"
+        or approval.get("scope") != "execution"
+        or approval.get("execution_authorized") is not True
+        or not isinstance(consumption, dict)
+        or consumption.get("gate") != "PASS"
+        or consumption.get("reason_code") != "approval_consumed_once"
+        or consumption.get("marker_sha") != source_sha
+    ):
+        raise TrustedAttestationError("supervisor_approval_not_consumed_or_not_bound")
 
     instant = now or datetime.now(timezone.utc)
     if instant.tzinfo is None:
