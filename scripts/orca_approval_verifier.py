@@ -16,7 +16,8 @@ class ApprovalVerificationError(ValueError):
 
 
 _SIGNED_FIELDS = (
-    "schema_version", "approval_id", "task_id", "base_sha",
+    "schema_version", "approval_id", "task_id", "logical_task_id",
+    "source_task_id", "retry_authorization_id", "base_sha",
     "allowed_paths", "instruction_sha256", "issued_at", "expires_at", "key_id",
 )
 
@@ -62,8 +63,11 @@ def verify_ed25519_approval(
 
     if type(approval["schema_version"]) is not int or approval["schema_version"] != 1:
         raise ApprovalVerificationError("approval_schema_invalid")
-    for key in ("approval_id", "task_id", "key_id"):
+    for key in ("approval_id", "task_id", "logical_task_id", "key_id"):
         if not isinstance(approval[key], str) or not approval[key].strip():
+            raise ApprovalVerificationError(f"{key}_invalid")
+    for key in ("source_task_id", "retry_authorization_id"):
+        if not isinstance(approval[key], str):
             raise ApprovalVerificationError(f"{key}_invalid")
     base_sha = approval["base_sha"]
     if not isinstance(base_sha, str) or len(base_sha) != 40 or any(c not in "0123456789abcdef" for c in base_sha):
@@ -82,6 +86,9 @@ def verify_ed25519_approval(
             or any(char not in "0123456789abcdef" for char in instruction_sha256)):
         raise ApprovalVerificationError("instruction_sha256_invalid")
     if (approval["task_id"] != task.get("task_id")
+            or approval["logical_task_id"] != task.get("logical_task_id", task.get("task_id"))
+            or approval["source_task_id"] != task.get("source_task_id", "")
+            or approval["retry_authorization_id"] != task.get("retry_authorization_id", "")
             or base_sha != task.get("base_sha")
             or paths != task.get("allowed_paths")
             or instruction_sha256 != task.get("instruction_sha256")):
