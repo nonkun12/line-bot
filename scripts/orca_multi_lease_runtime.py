@@ -246,7 +246,20 @@ def run_parallel(
                     **(patch or {}),
                 }
             except Exception as exc:
-                # Failure evidence is deterministic and contains no raw model output.
+                # Missing/invalid completion proof is not evidence that execution failed.
+                # Keep the lease unresolved for expiry/recovery; never manufacture a
+                # terminal failure receipt from an attestation rejection.
+                if isinstance(exc, MultiLeaseRuntimeError) and str(exc) in {
+                    "completion_attestation_verification_failed",
+                    "completion_attestation_not_verified",
+                }:
+                    output[task_id] = {
+                        "status": "QUARANTINED", "lease_id": lease["lease_id"],
+                        "failure_type": type(exc).__name__,
+                        "attestation_error": str(exc),
+                    }
+                    continue
+                # Other worker failures are deterministic and contain no raw model output.
                 failure = _digest({
                     "lease_id": lease["lease_id"], "task_id": task_id,
                     "failure_type": type(exc).__name__,
