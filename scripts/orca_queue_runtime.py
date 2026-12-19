@@ -12,6 +12,7 @@ from scripts.orca_queue_engine import (
     expire_lease as transition_expire_lease,
     fail as transition_fail,
     mark_review_pending as transition_mark_review_pending,
+    quarantine as transition_quarantine,
 )
 
 
@@ -149,6 +150,21 @@ class OrcaQueueRuntime:
             evidence=evidence, now=now,
         )
         return self.store.commit(expected_ref_sha=ref, new_state=changed)
+
+    def quarantine(self, *, task_id: str, owner: str, run_id: str, reason: str,
+                   now: datetime | None = None) -> str:
+        ref, state = self.store.load()
+        changed = transition_quarantine(
+            state, task_id=task_id, owner=owner, run_id=run_id,
+            reason=reason, now=now,
+        )
+        committed = self.store.commit(expected_ref_sha=ref, new_state=changed)
+        readback_ref, readback_state = self.store.load()
+        persisted = next((item for item in readback_state.get("tasks", [])
+                          if isinstance(item, dict) and item.get("task_id") == task_id), None)
+        if readback_ref != committed or not isinstance(persisted, dict) or persisted.get("status") != "quarantined":
+            raise RuntimeError("quarantine_readback_mismatch")
+        return committed
 
     def fail(self, *, task_id: str, owner: str, run_id: str, retryable: bool,
              now: datetime | None = None) -> str:
