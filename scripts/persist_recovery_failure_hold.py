@@ -160,6 +160,14 @@ def _validated_failures(
             and receipt.get("run_id") == run_id
             and receipt.get("base_sha") == row["base_sha"]
         ]
+        if orca_queue is not None and not (
+            isinstance(lease_id, str) and re.fullmatch(r"[0-9a-f]{64}", lease_id)
+            and isinstance(run_id, str) and run_id.strip()
+            and len(receipts) == 1
+            and isinstance(receipts[0].get("evidence_sha256"), str)
+            and re.fullmatch(r"[0-9a-f]{64}", receipts[0]["evidence_sha256"])
+        ):
+            raise ValueError("Orca source failure receipt missing, ambiguous, or mismatched")
         if (
             isinstance(lease_id, str) and re.fullmatch(r"[0-9a-f]{64}", lease_id)
             and isinstance(run_id, str) and run_id.strip()
