@@ -121,3 +121,37 @@ def test_retry_source_and_authorization_identity_are_signature_bound():
             approval, {**retry_task, "source_evidence_sha256": "f" * 64},
             retry_keys, now=NOW,
         )
+
+
+
+def test_source_evidence_digest_is_cryptographically_signed_end_to_end():
+    from scripts.orca_task_approval_signer import build_signed_task_approval
+
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    retry_task = {
+        **TASK,
+        "logical_task_id": "logical-task",
+        "source_task_id": "failed-attempt",
+        "retry_authorization_id": "retry-auth-1",
+        "source_evidence_sha256": "e" * 64,
+    }
+    approval = build_signed_task_approval(
+        retry_task, private, key_id="retry-key", now=NOW,
+    )
+    keys = {"retry-key": base64.b64encode(public).decode("ascii")}
+
+    assert verify_ed25519_approval(approval, retry_task, keys, now=NOW) is True
+
+    # Change both the signed field and the task descriptor so scope validation
+    # passes; the original signature must still fail cryptographic verification.
+    altered_digest = "f" * 64
+    altered_approval = {**approval, "source_evidence_sha256": altered_digest}
+    altered_task = {**retry_task, "source_evidence_sha256": altered_digest}
+    with pytest.raises(ApprovalVerificationError, match="approval_signature_invalid"):
+        verify_ed25519_approval(
+            altered_approval, altered_task, keys, now=NOW,
+        )
