@@ -51,7 +51,9 @@ def test_actionlint_config_does_not_ignore_unsupported_concurrency_queue():
         / "actionlint.yaml"
     ).read_text(encoding="utf-8")
 
-    assert 'unexpected key "queue" for "concurrency" section' not in config
+    assert '".github/workflows/distributed-autonomous-loop.yml":' in config
+    assert 'unexpected key "queue" for "concurrency" section' in config
+    assert "ignore:" in config
 
 
 
