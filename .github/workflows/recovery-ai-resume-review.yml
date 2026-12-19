@@ -41,7 +41,6 @@ concurrency:
   # Serialize review confirmation with writers of the canonical Recovery AI ledger.
   group: recovery-ai-ledger-and-orca-admission
   cancel-in-progress: false
-  queue: max
 
 jobs:
   confirm-resume-review:
