@@ -80,7 +80,7 @@ def _state_with_failed_three():
             "task_id": logical_id,
             "owner": "worker-" + str(index),
             "run_id": "run-" + str(index),
-            "base_sha": BASE,
+            "base_sha": base_sha,
             "status": "failed",
             "evidence_sha256": format(index + 0x100, "064x"),
             "recorded_at": NOW.isoformat(),
@@ -110,7 +110,7 @@ def _catalog():
     ]}
 
 
-def _signed_approvals(attempt_ids, *, now=NOW, ttl_seconds=600, approval_ids=None):
+def _signed_approvals(attempt_ids, *, now=NOW, ttl_seconds=600, approval_ids=None, base_sha=BASE):
     approvals, keys = [], {}
     for index, attempt_id in enumerate(attempt_ids):
         private = Ed25519PrivateKey.generate()
@@ -138,7 +138,7 @@ def _signed_approvals(attempt_ids, *, now=NOW, ttl_seconds=600, approval_ids=Non
     return approvals, keys
 
 
-def _tasks():
+def _tasks(base_sha=BASE):
     return [
         {"logical_task_id": logical_id, "attempt_id": attempt_id,
          "failing_tests": ["tests/test_retry.py::test_x"]}
@@ -146,11 +146,11 @@ def _tasks():
     ]
 
 
-def _admit(store, recovery, approvals, keys, *, catalog=None, tasks=None, now=NOW):
+def _admit(store, recovery, approvals, keys, *, catalog=None, tasks=None, now=NOW, expected_base_sha=BASE):
     return readmit_failed_batch(
         store=store, recovery_store=recovery, tasks=tasks or _tasks(),
         approvals=approvals, catalog=catalog or _catalog(),
-        expected_base_sha=BASE, public_keys=keys, now=now,
+        expected_base_sha=expected_base_sha, public_keys=keys, now=now,
     )
 
 
@@ -308,3 +308,20 @@ def test_one_invalid_member_prevents_partial_three_task_registration(tmp_path):
     assert store.commits == 0
     assert len(store.state["tasks"]) == 3
     assert store.state["results"] == _state_with_failed_three()["results"]
+
+
+def test_retry_rebases_to_fixed_main_sha_without_mutating_failed_source(tmp_path):
+    fixed_sha = "b" * 40
+    original = _state_with_failed_three()
+    store = MemoryStore(original)
+    approvals, keys = _signed_approvals(ATTEMPT_IDS, base_sha=fixed_sha)
+    _admit(
+        store, _recovery_store(tmp_path), approvals, keys,
+        tasks=_tasks(base_sha=fixed_sha), expected_base_sha=fixed_sha,
+    )
+    assert store.state["tasks"][:3] == original["tasks"]
+    for attempt_id in ATTEMPT_IDS:
+        retry = next(row for row in store.state["tasks"] if row["task_id"] == attempt_id)
+        assert retry["base_sha"] == fixed_sha
+        assert retry["approval"]["base_sha"] == fixed_sha
+        assert retry["retry_of"] in LOGICAL_IDS
