@@ -57,7 +57,8 @@ def test_rejects_success_from_different_source_or_nonce(tmp_path, overrides):
 
 def test_rejects_missing_verified_success(tmp_path):
     store = RecoveryStore(tmp_path / "recovery.json")
-    store.ensure_initialized()
+    # Create a well-formed, non-held task record without any success receipt.
+    store.record_failure(TASK, "timeout")
     with pytest.raises(RecoveryStateError, match="verified_success_missing"):
         build_recovery_decision_evidence(store, **identity())
 
