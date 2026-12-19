@@ -228,7 +228,7 @@ class OrcaQueueEngineTests(unittest.TestCase):
         task = pending["tasks"][0]
         evidence = task["review_evidence"]
         return {
-            "task_id": task["task_id"], "logical_task_id": task["task_id"],
+            "task_id": task["task_id"], "logical_task_id": task.get("logical_task_id", task["task_id"]),
             "source_sha": task["base_sha"], "produced_sha": evidence["produced_sha"],
             "run_nonce": evidence["run_nonce"], "lease_id": evidence["lease_id"],
             "lease_owner": evidence["lease_owner"], "lease_run_id": evidence["lease_run_id"],
@@ -258,6 +258,18 @@ class OrcaQueueEngineTests(unittest.TestCase):
         self.assertEqual(done["tasks"][0]["status"], "done")
         self.assertEqual(done["consumed_completion_nonces"], ["d" * 32])
         self.assertEqual(len(calls), 1)
+        # A completed review-pending task must retain a valid digest/timestamp and
+        # its nonce must remain present in the durable replay ledger.
+        validate_state(done)
+        for mutate in (
+            lambda task: task.update(completion_attestation_sha256="bad"),
+            lambda task: task.update(completed_at="not-a-timestamp"),
+            lambda task: done["consumed_completion_nonces"].clear(),
+        ):
+            altered = copy.deepcopy(done)
+            mutate(altered["tasks"][0])
+            with self.assertRaises(QueueTransitionError):
+                validate_state(altered)
         with self.assertRaisesRegex(QueueTransitionError, "task_not_review_pending"):
             complete_review_pending(done, task_id="task-1", attestation=proof,
                                     completion_attestation_verifier=lambda *_: True,
@@ -267,6 +279,23 @@ class OrcaQueueEngineTests(unittest.TestCase):
         from scripts.orca_queue_engine import complete_review_pending
         pending = self._pending_for_completion()
         proof = self._completion_attestation(pending)
+        required_keys = (
+            "task_id", "logical_task_id", "source_sha", "produced_sha", "run_nonce",
+            "lease_id", "lease_owner", "lease_run_id", "source_run_id",
+            "source_run_attempt", "verification_run_id", "verification_run_attempt",
+            "candidate_evidence_sha256", "receipt_sha256",
+        )
+        for index, key in enumerate(required_keys, start=1):
+            value = proof[key]
+            altered_value = (value + "-tampered") if isinstance(value, str) else value + 1
+            with self.subTest(key=key), self.assertRaisesRegex(
+                QueueTransitionError, "completion_attestation_binding_mismatch"
+            ):
+                altered = dict(proof)
+                altered[key] = altered_value
+                complete_review_pending(pending, task_id="task-1", attestation=altered,
+                                        completion_attestation_verifier=lambda *_: True,
+                                        now=NOW + timedelta(minutes=1))
         for key, value in (("lease_id", "0" * 64), ("produced_sha", "1" * 40),
                            ("source_sha", "2" * 40), ("run_nonce", "3" * 32)):
             altered = dict(proof)
