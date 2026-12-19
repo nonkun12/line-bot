@@ -244,12 +244,20 @@ def run_parallel(
                     }
                     continue
                 digest = _digest(receipt)
-                _transition(store, lease, digest, success=True, now=now)
+                is_task_failure = result.get("status") in {"FAIL", "TIMEOUT"}
+                _transition(store, lease, digest, success=not is_task_failure, now=now)
+                lease_binding = {
+                    "lease_id": lease["lease_id"], "owner": lease["owner"],
+                    "run_id": lease["run_id"], "expires_at": lease["expires_at"],
+                }
                 output[task_id] = {
-                    "status": "REVIEW_PENDING", "lease_id": lease["lease_id"],
+                    "status": "FAILED" if is_task_failure else "REVIEW_PENDING",
+                    "lease_id": lease["lease_id"],
+                    "run_id": lease["run_id"],
                     "logical_task_id": logical_task_id(task_by_id[task_id]),
                     "result_status": result["status"], "produced_sha": result["produced_sha"],
                     "evidence_sha256": digest,
+                    **({"orca_lease": lease_binding, "task_result": result} if is_task_failure else {}),
                     **(patch or {}),
                 }
             except Exception as exc:
