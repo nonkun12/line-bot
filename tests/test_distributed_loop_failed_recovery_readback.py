@@ -39,9 +39,9 @@ def test_failure_hold_persistence_uses_task_bound_approval_not_job_wide_opt_in()
 def test_preexecution_blocked_and_not_run_are_skipped_before_persistence():
     _, persist_step = _persist_step()
     assert 'all(row.get("status") in {"BLOCKED", "NOT_RUN"} for row in rows)' in persist_step
-    assert 'elif len(rows) == 1 and rows[0].get("status") == "FAIL"' in persist_step
+    assert 'elif 1 <= len(rows) <= 4 and all(row.get("status") == "FAIL" for row in rows):' in persist_step
     assert 'print("SKIP")' in persist_step
-    assert "ambiguous or mixed task result evidence; refusing HOLD persistence" in persist_step
+    assert "ambiguous, mixed, or oversized task result evidence; refusing HOLD persistence" in persist_step
 
 
 def test_exact_failure_only_then_persist_and_read_back():
