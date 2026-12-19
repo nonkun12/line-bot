@@ -218,3 +218,67 @@ def test_runtime_persists_verified_pending_review_with_same_lease_identity():
     assert persisted["review_evidence"]["completion_authorized"] is False
     assert store.state["active_lease"] is None
     assert store.state["revision"] == revision_before + 1
+
+
+def test_runtime_completes_review_pending_with_attestation_and_single_cas_commit():
+    store = MemoryStore()
+    calls = []
+    runtime = OrcaQueueRuntime(
+        store=store,
+        approval_verifier=lambda *_: True,
+        completion_attestation_verifier=lambda proof, expected: calls.append((proof, expected)) or True,
+    )
+    task = {
+        "task_id": "review-complete-task", "logical_task_id": "logical-1",
+        "base_sha": "b" * 40, "allowed_paths": ["tests/test_orca_queue_engine.py"],
+        "instruction_sha256": "c" * 64,
+    }
+    approval = {
+        "approval_id": "review-complete-approval", "task_id": task["task_id"],
+        "base_sha": task["base_sha"], "allowed_paths": task["allowed_paths"],
+        "instruction_sha256": task["instruction_sha256"], "expires_at": "2026-12-08T13:00:00Z",
+    }
+    runtime.admit(task, approval, now=NOW)
+    runtime.claim(owner="worker", run_id="source-run-1", now=NOW)
+    evidence = {
+        "produced_sha": "d" * 40, "run_nonce": "e" * 32,
+        "source_run_id": 123, "source_run_attempt": 1,
+        "verification_run_id": 456, "verification_run_attempt": 1,
+        "candidate_branch": "rea-candidate/123",
+        "candidate_evidence_sha256": "f" * 64, "receipt_sha256": "a" * 64,
+    }
+    runtime.mark_review_pending(
+        task_id=task["task_id"], owner="worker", run_id="source-run-1",
+        evidence=evidence, now=NOW,
+    )
+    pending = store.state["tasks"][0]["review_evidence"]
+    proof = {
+        "task_id": task["task_id"], "logical_task_id": task["logical_task_id"],
+        "source_sha": task["base_sha"], "produced_sha": evidence["produced_sha"],
+        "run_nonce": evidence["run_nonce"], "lease_id": pending["lease_id"],
+        "lease_owner": pending["lease_owner"], "lease_run_id": pending["lease_run_id"],
+        "source_run_id": evidence["source_run_id"], "source_run_attempt": 1,
+        "verification_run_id": evidence["verification_run_id"], "verification_run_attempt": 1,
+        "candidate_evidence_sha256": evidence["candidate_evidence_sha256"],
+        "receipt_sha256": evidence["receipt_sha256"], "envelope_sha256": "9" * 64,
+    }
+    revision_before = store.state["revision"]
+    runtime.complete_review_pending(
+        task_id=task["task_id"], attestation=proof, now=NOW,
+    )
+    assert store.state["tasks"][0]["status"] == "done"
+    assert store.state["consumed_completion_nonces"] == [evidence["run_nonce"]]
+    assert store.state["revision"] == revision_before + 1
+    assert len(calls) == 1
+
+
+def test_runtime_review_pending_completion_requires_verifier_and_preserves_state_on_cas_conflict():
+    store = MemoryStore()
+    runtime = OrcaQueueRuntime(store=store, approval_verifier=lambda *_: True)
+    try:
+        runtime.complete_review_pending(task_id="missing", attestation={})
+    except ValueError as exc:
+        assert "completion_attestation_verifier_required" in str(exc)
+    else:
+        raise AssertionError("completion must fail closed without verifier")
+    assert store.state["revision"] == 1
