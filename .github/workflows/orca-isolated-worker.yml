@@ -1,4 +1,4 @@
-name: Orca Isolated Worker (no credentials)
+name: Orca Isolated Worker (no token)
 run-name: Orca isolated worker proof / ${{ inputs.task_id }}
 
 on:
@@ -19,8 +19,7 @@ jobs:
   worker:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      contents: read
+    permissions: {}
     env:
       TASK_ID: ${{ inputs.task_id }}
       SOURCE_SHA: ${{ github.sha }}
@@ -42,6 +41,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
+          token: ''
           persist-credentials: false
           fetch-depth: 1
 
@@ -75,7 +75,7 @@ jobs:
               "queue_completion_authorized": False,
           }
           Path("worker-output/receipt.json").write_text(
-              json.dumps(receipt, sort_keys=True, separators=(",", ":")) + "\\n",
+              json.dumps(receipt, sort_keys=True, separators=(",", ":")) + "\n",
               encoding="utf-8",
           )
           PY
