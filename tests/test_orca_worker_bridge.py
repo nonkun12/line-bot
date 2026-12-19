@@ -243,8 +243,8 @@ def test_bridge_rejects_boolean_success_without_receipt(monkeypatch):
             owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
             catalog=catalog, now=NOW,
         )
-    assert store.state["tasks"][0]["status"] == "failed"
-    assert store.state["active_lease"] is None
+    assert store.state["tasks"][0]["status"] == "quarantined"
+    assert store.state["active_lease"]["task_id"] == "catalog-task-001"
 
 
 def test_bridge_rejects_receipt_identity_substitution():
@@ -254,8 +254,8 @@ def test_bridge_rejects_receipt_identity_substitution():
             owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
             catalog=catalog, now=NOW,
         )
-    assert store.state["tasks"][0]["status"] == "failed"
-    assert store.state["active_lease"] is None
+    assert store.state["tasks"][0]["status"] == "quarantined"
+    assert store.state["active_lease"]["task_id"] == "catalog-task-001"
 
 
 @pytest.mark.parametrize(
@@ -283,8 +283,8 @@ def test_bridge_rejects_invalid_real_rea_publication_evidence(mutate, value):
             owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
             catalog=catalog, now=NOW,
         )
-    assert store.state["tasks"][0]["status"] == "failed"
-    assert store.state["active_lease"] is None
+    assert store.state["tasks"][0]["status"] == "quarantined"
+    assert store.state["active_lease"]["task_id"] == "catalog-task-001"
 
 
 def test_bridge_rejects_missing_rea_evidence_and_fails_closed():
@@ -296,8 +296,8 @@ def test_bridge_rejects_missing_rea_evidence_and_fails_closed():
             owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
             catalog=catalog, now=NOW,
         )
-    assert store.state["tasks"][0]["status"] == "failed"
-    assert store.state["active_lease"] is None
+    assert store.state["tasks"][0]["status"] == "quarantined"
+    assert store.state["active_lease"]["task_id"] == "catalog-task-001"
 
 
 def test_bridge_rejects_catalog_instruction_substitution_and_fails_task_closed():
@@ -417,8 +417,8 @@ def test_orca_claim_hands_exact_task_to_goal_runtime_and_completes_from_its_row(
             catalog=catalog,
             now=NOW,
         )
-    assert store.state["tasks"][0]["status"] == "failed"
-    assert store.state["active_lease"] is None
+    assert store.state["tasks"][0]["status"] == "quarantined"
+    assert store.state["active_lease"]["task_id"] == "catalog-task-001"
 
 
 def test_goal_runtime_adapter_refuses_claim_without_sandbox_attestation(tmp_path, monkeypatch):
