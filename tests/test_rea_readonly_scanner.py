@@ -194,6 +194,39 @@ class ReadonlyScannerTests(unittest.TestCase):
         self.assertEqual(finding["evidence"]["path"], "app.py")
         self.assertEqual(finding["severity"], "CRITICAL")
 
+    def test_commit_diff_allows_only_exact_trusted_attestation_design_document(self) -> None:
+        base = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
+        ).strip()
+        allowed_path = "docs/security/recovery-ai-trusted-attestation-design.md"
+        self._write(allowed_path, "# Trusted attestation design\\n")
+        self._commit()
+        target = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
+        ).strip()
+
+        allowed = scan_commit_diff(self.root, base_sha=base, target_sha=target)
+        self.assertEqual(allowed["status"], "PASS")
+        self.assertEqual(allowed["findings_count"], 0)
+        self.assertEqual(allowed["changed_paths"], [allowed_path])
+
+        base = target
+        self._write("docs/security/unreviewed-policy.md", "# Unreviewed policy\\n")
+        self._commit()
+        target = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
+        ).strip()
+        blocked = scan_commit_diff(self.root, base_sha=base, target_sha=target)
+        self.assertEqual(blocked["status"], "FINDINGS")
+        finding = next(
+            item for item in blocked["findings"]
+            if item["category"] == "path_policy"
+        )
+        self.assertEqual(
+            finding["evidence"]["path"], "docs/security/unreviewed-policy.md"
+        )
+        self.assertEqual(finding["severity"], "CRITICAL")
+
     def test_commit_diff_blocks_invalid_sha(self) -> None:
         with self.assertRaises(ScanBlocked):
             scan_commit_diff(self.root, base_sha="not-a-sha", target_sha="0" * 40)
