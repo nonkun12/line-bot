@@ -23,6 +23,7 @@ _RETRY_IDENTITY_FIELDS = (
     "logical_task_id", "source_task_id", "retry_authorization_id",
 )
 _SIGNED_FIELDS = _BASE_SIGNED_FIELDS + _RETRY_IDENTITY_FIELDS
+_EVIDENCE_SIGNED_FIELDS = _SIGNED_FIELDS + ("source_evidence_sha256",)
 
 
 def canonical_payload(approval: dict[str, Any]) -> bytes:
@@ -33,6 +34,8 @@ def canonical_payload(approval: dict[str, Any]) -> bytes:
         fields = _BASE_SIGNED_FIELDS
     elif keys == set(_SIGNED_FIELDS) | {"signature"}:
         fields = _SIGNED_FIELDS
+    elif keys == set(_EVIDENCE_SIGNED_FIELDS) | {"signature"}:
+        fields = _EVIDENCE_SIGNED_FIELDS
     else:
         raise ApprovalVerificationError("approval_fields_invalid")
     unsigned = {key: approval[key] for key in fields}
@@ -108,12 +111,24 @@ def verify_ed25519_approval(
     )
     if retry_scope_required and not extended_identity:
         raise ApprovalVerificationError("approval_fields_invalid")
+    evidence_bound = "source_evidence_sha256" in approval
+    if retry_scope_required and not evidence_bound:
+        raise ApprovalVerificationError("approval_source_evidence_binding_missing")
+    if evidence_bound:
+        digest = approval.get("source_evidence_sha256")
+        if (not isinstance(digest, str) or len(digest) != 64
+                or any(char not in "0123456789abcdef" for char in digest)):
+            raise ApprovalVerificationError("source_evidence_sha256_invalid")
     identity_mismatch = False
     if extended_identity:
         identity_mismatch = (
             approval["logical_task_id"] != task.get("logical_task_id", task_id)
             or approval["source_task_id"] != task.get("source_task_id", "")
             or approval["retry_authorization_id"] != task.get("retry_authorization_id", "")
+        )
+    if evidence_bound:
+        identity_mismatch = identity_mismatch or (
+            approval["source_evidence_sha256"] != task.get("source_evidence_sha256")
         )
     if (approval["task_id"] != task_id
             or identity_mismatch
