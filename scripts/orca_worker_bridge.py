@@ -146,6 +146,13 @@ def validate_worker_receipt(
     else:
         if orchestration.get("allow_continue") is not False or orchestration.get("task_id") != task_id:
             raise OrcaWorkerBridgeError("worker_failure_control_tower_evidence_invalid")
+        approval = result.get("execution_approval")
+        if (
+            not isinstance(approval, dict) or approval.get("gate") != "PASS"
+            or approval.get("execution_authorized") is not True
+            or approval.get("task_id") != task_id or approval.get("base_sha") != base_sha
+        ):
+            raise OrcaWorkerBridgeError("worker_failure_execution_approval_missing")
         decision = recovery.get("decision")
         if not isinstance(decision, dict) or decision.get("task_id") != task_id or decision.get("action") not in {"RETRY", "REPAIR_ONCE", "HOLD", "STOP_FAIL_CLOSED"}:
             raise OrcaWorkerBridgeError("worker_failure_recovery_decision_invalid")
