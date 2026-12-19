@@ -273,15 +273,18 @@ class OrcaWorkerBridge:
                 "produced_sha": result["produced_sha"],
                 "run_nonce": result["run_nonce"],
             }
-        except Exception:
-            # Never leave a task claimed after verification/worker errors.
-            # Automatic retry remains disabled until worker idempotency is proven.
+        except Exception as exc:
+            # A worker/attestor failure leaves execution provenance uncertain.
+            # Preserve the lease in quarantine; never release it into automatic retry.
+            reason = str(exc).split(":", 1)[0][:120] or "worker_or_attestation_error"
             try:
-                self.runtime.fail(
+                self.runtime.quarantine(
                     task_id=task_id, owner=owner, run_id=run_id,
-                    retryable=False, now=now,
+                    reason=reason, now=now,
                 )
             except Exception:
+                # If quarantine persistence fails, the original claimed lease remains
+                # fail-closed in storage; surface the original error.
                 pass
             raise
 
