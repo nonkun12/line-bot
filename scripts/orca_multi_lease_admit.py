@@ -228,6 +228,8 @@ def readmit_failed_batch(
         if len(sources) != 1:
             raise AdmissionError("retry_failed_task_missing_or_ambiguous")
         source = sources[0]
+        if item.get("source_task_id") != source.get("task_id"):
+            raise AdmissionError("retry_source_identity_mismatch")
         if source.get("status") != "failed" or source.get("active_lease_id") is not None:
             raise AdmissionError("retry_task_not_failed")
         if item.get("base_sha") != expected_base_sha:
