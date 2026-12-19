@@ -1375,6 +1375,10 @@ jobs:
             echo "No task ran; durable RAG history unchanged."
             exit 0
           fi
+          if [ -s /tmp/minimal-autonomous-loop.jsonl ] && python -c 'import json,sys; from pathlib import Path; rows=[json.loads(line) for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines() if line.strip()]; raise SystemExit(0 if rows and all(isinstance(row,dict) and row.get("status") in {"BLOCKED","NOT_RUN"} for row in rows) else 1)' /tmp/minimal-autonomous-loop.jsonl; then
+            echo "Pre-execution BLOCKED/NOT_RUN evidence; no task ran and durable RAG history remains unchanged."
+            exit 0
+          fi
           if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] || [ ! -f "$RECOVERY_RAG_DB_PATH" ]; then
             echo "::error::RAG export evidence is missing."
             exit 1
@@ -2154,8 +2158,8 @@ jobs:
           # and Control Tower evidence for this exact failed task. The global
           # execution opt-in remains fail-closed and is not an approval credential.
 
-          if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] || [ ! -s /tmp/recovery-ai-state.json ]; then
-            echo "::error::Failed-task Recovery AI evidence is missing; durable HOLD was not updated."
+          if [ ! -s /tmp/minimal-autonomous-loop.jsonl ]; then
+            echo "::error::Failed-task result evidence is missing; durable HOLD was not updated."
             exit 1
           fi
           # A pre-execution BLOCKED result from OpenCode admission
@@ -2182,6 +2186,10 @@ jobs:
           if [ "$persistence_kind" = "SKIP" ]; then
             echo "No task failure occurred; pre-execution BLOCKED evidence does not create a Recovery AI HOLD."
             exit 0
+          fi
+          if [ ! -s /tmp/recovery-ai-state.json ]; then
+            echo "::error::Recovery AI state is missing for a verified failed task; durable HOLD was not updated."
+            exit 1
           fi
           state_branch="autonomous-loop-state"
           auth_url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
