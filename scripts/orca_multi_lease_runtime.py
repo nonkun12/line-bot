@@ -193,6 +193,9 @@ def run_parallel(
         raise MultiLeaseRuntimeError("exact_worker_count_required")
     if len({(w.get("owner"), w.get("run_id")) for w in workers}) != len(workers):
         raise MultiLeaseRuntimeError("worker_identity_reused")
+    # The workflow attempt must come from trusted GitHub run metadata, never a default.
+    if any(type(w.get("run_attempt")) is not int or w["run_attempt"] <= 0 for w in workers):
+        raise MultiLeaseRuntimeError("worker_run_attempt_required")
 
     ref_sha, state = store.load()
     resolved: dict[str, tuple[str, list[str]]] = {}
@@ -254,7 +257,7 @@ def run_parallel(
                 provisional = _provisional_result(task_by_id[task_id] | {
                     "orca_lease": {
                         "lease_id": lease["lease_id"], "owner": lease["owner"],
-                        "run_id": lease["run_id"], "expires_at": lease["expires_at"],
+                        "run_id": lease["run_id"], "run_attempt": lease["run_attempt"], "expires_at": lease["expires_at"],
                         "run_nonce": lease["run_nonce"],
                         "execution_attempt": lease["execution_attempt"],
                     }
