@@ -11,7 +11,10 @@ from scripts.orca_multi_lease_queue import (
     MultiLeaseError, logical_task_id, readmit_failed_tasks, validate_state,
 )
 from scripts.orca_state_branch_guard import OrcaStateBranchGuardError, require_protected_branch
-from scripts.recovery_ai import RecoveryStore, RecoveryStateError
+from scripts.recovery_ai import (
+    MAX_RETRY_FUTURE_SKEW_SECONDS, MAX_RETRY_STATE_AGE_SECONDS,
+    RecoveryStore, RecoveryStateError,
+)
 
 class AdmissionError(ValueError):
     """A signed task batch cannot be safely admitted."""
@@ -312,8 +315,8 @@ def readmit_failed_batch(
         if (
             task_updated > receipt_recorded
             or receipt_recorded > ledger_updated
-            or receipt_age < -120
-            or receipt_age > 1800
+            or receipt_age < -MAX_RETRY_FUTURE_SKEW_SECONDS
+            or receipt_age > MAX_RETRY_STATE_AGE_SECONDS
         ):
             raise AdmissionError("retry_source_failure_record_stale_or_out_of_order")
         if item.get("base_sha") != expected_base_sha:
