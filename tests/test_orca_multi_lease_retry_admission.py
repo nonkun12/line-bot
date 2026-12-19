@@ -270,7 +270,7 @@ def test_retry_limit_blocks_second_re_admission_of_same_failure(tmp_path):
     assert recovery.issue_retry_authorization(LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"], require_source_evidence=True).authorized is True
     # A new failure for the same fingerprint exhausts the one-repair budget.
     recovery.record_failure(LOGICAL_IDS[0], "test_regression", ["tests/test_retry.py::test_x"])
-    with pytest.raises(RecoveryStateError, match="source failure REA/Control Tower evidence missing"):
+    with pytest.raises(RecoveryStateError, match="recovery_ai_global_or_task_hold_active"):
         recovery.issue_retry_authorization(
             LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"],
             require_source_evidence=True,
@@ -292,7 +292,8 @@ def test_unknown_failure_is_not_authorized(tmp_path):
     recovery = RecoveryStore(tmp_path / "unknown.json")
     recovery.ensure_initialized()
     assert recovery.record_failure(LOGICAL_IDS[0], "unknown").action == "HOLD"
-    assert recovery.issue_retry_authorization(LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"]).authorized is False
+    with pytest.raises(RecoveryStateError, match="recovery_ai_global_or_task_hold_active"):
+        recovery.issue_retry_authorization(LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"])
 
 
 def test_cas_conflict_fails_closed_without_retry(tmp_path):
