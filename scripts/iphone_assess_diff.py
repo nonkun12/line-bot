@@ -39,7 +39,7 @@ def main() -> int:
         # Fail closed and emit only a stable error class/code, never endpoint or secrets.
         print(json.dumps({
             "status": "HOLD",
-            "error": str(exc)[:160],
+            "error": type(exc).__name__,
             "authorizes_execution": False,
             "authorizes_patch": False,
             "authorizes_merge": False,
