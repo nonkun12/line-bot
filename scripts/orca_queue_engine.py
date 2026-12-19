@@ -67,6 +67,12 @@ def validate_state(state: Any) -> dict:
             raise QueueTransitionError("queue_task_logical_identity_invalid")
         if task.get("status") not in {"queued", "claimed", "review_pending", "done", "failed"}:
             raise QueueTransitionError("queue_task_status_invalid")
+        if task.get("status") == "done" and isinstance(task.get("review_evidence"), dict):
+            completion_digest = task.get("completion_attestation_sha256")
+            if (not isinstance(completion_digest, str) or len(completion_digest) != 64
+                    or any(char not in "0123456789abcdef" for char in completion_digest)):
+                raise QueueTransitionError("done_completion_attestation_digest_invalid")
+            _parse_time(task.get("completed_at"), "completed_at")
         if task.get("status") == "review_pending":
             evidence = task.get("review_evidence")
             if not isinstance(evidence, dict):
