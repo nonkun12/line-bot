@@ -446,3 +446,9 @@ def test_retry_workflow_is_explicitly_gated_and_serialized_with_ledger_writer():
     shared_group = "group: recovery-ai-ledger-and-orca-admission"
     assert shared_group in admission
     assert shared_group in loop
+    for writer in (
+        ".github/workflows/recovery-ai-resume-review.yml",
+        ".github/workflows/register-resume-review.yml",
+        ".github/workflows/distributed-loop-auto-recovery.yml",
+    ):
+        assert shared_group in Path(writer).read_text()
