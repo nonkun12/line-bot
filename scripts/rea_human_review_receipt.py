@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -106,6 +106,9 @@ def build_rea_human_review_receipt(
         or not isinstance(lease.get("lease_expires_at"), str)
     ):
         raise ValueError("handoff_lease_binding_invalid")
+    lease_expiry = _timestamp(lease["lease_expires_at"], "lease_expires_at")
+    if lease_expiry <= datetime.now(timezone.utc):
+        raise ValueError("handoff_lease_expired")
     diff_digest = _digest(handoff.get("diff_scan_sha256"), "diff_scan_sha256")
     candidate_digest = _digest(handoff.get("candidate_evidence_sha256"), "candidate_evidence_sha256")
     verification_digest = _digest(handoff.get("receipt_sha256"), "verification_receipt_sha256")
@@ -119,7 +122,7 @@ def build_rea_human_review_receipt(
         review_pr.get("state") != "open"
         or review_pr.get("draft") is not False
         or review_pr.get("merged") is not False
-        or review_pr.get("base", {}).get("ref") != "main"
+        or base.get("ref") != default_branch
         or (base.get("repo") or {}).get("full_name") != repository
         or (head.get("repo") or {}).get("full_name") != repository
         or head.get("sha") != candidate_sha
