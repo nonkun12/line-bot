@@ -79,6 +79,7 @@ jobs:
           from cryptography.hazmat.primitives import serialization
           from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
           from scripts.orca_task_approval_signer import build_signed_task_approval
+          from scripts.recovery_ai import RecoveryStore
 
           task_ids = (
               "ai-speaker-empty-transcript-no-brain-call",
@@ -144,6 +145,10 @@ jobs:
                           or any(not isinstance(test, str) or not test.strip()
                                  for test in failing_tests)):
                       raise SystemExit("retry_failing_test_evidence_missing:" + logical_id)
+                  retry_decision = RecoveryStore(recovery_path).issue_retry_authorization(
+                      logical_id, failing_tests=failing_tests)
+                  if retry_decision.authorized is not True:
+                      raise SystemExit("retry_not_authorized:" + logical_id + ":" + retry_decision.reason)
                   attempt_id = "r" + uuid.uuid4().hex
                   entry = entries.get(logical_id)
                   if not entry or entry.get("execution_approved") is not True:
@@ -158,6 +163,7 @@ jobs:
                       "logical_task_id": logical_id,
                       "source_task_id": source["task_id"],
                       "attempt_id": attempt_id,
+                      "retry_authorization_id": retry_decision.authorization_id,
                       "base_sha": base_sha,
                       "failing_tests": failing_tests,
                       "allowed_paths": paths,
@@ -165,6 +171,9 @@ jobs:
                   }
                   signed_task = {
                       "task_id": attempt_id,
+                      "logical_task_id": logical_id,
+                      "source_task_id": source["task_id"],
+                      "retry_authorization_id": retry_decision.authorization_id,
                       "base_sha": base_sha,
                       "allowed_paths": paths,
                       "instruction_sha256": digest,
