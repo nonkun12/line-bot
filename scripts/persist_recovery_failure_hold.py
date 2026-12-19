@@ -1,8 +1,9 @@
-"""Persist only a verified Recovery AI HOLD after a failed task run.
+"""Persist verified Recovery AI failure evidence after a failed task run.
 
 This is deliberately narrower than the normal candidate-bearing state exporter:
-it merges one task's already-recorded HOLD into the durable branch and cannot
-clear a hold, authorize execution, or copy arbitrary run-local state.
+it merges exact HOLD or retryable failure records only when the matching Orca
+receipt and task-bound execution, REA, and Control Tower evidence are verified.
+It cannot clear a hold, authorize execution, or copy arbitrary run-local state.
 """
 from __future__ import annotations
 
