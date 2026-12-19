@@ -105,8 +105,10 @@ def verify_trusted_receipt_attestation(envelope_bytes: bytes, *,
         raise TrustedAttestationError("cryptographic_verifier_unavailable")
     if not callable(replay_guard):
         raise TrustedAttestationError("replay_guard_unavailable")
-    allowed_expected_keys = {_REQUIRED, _REQUIRED | {"base_sha"}}
-    if not isinstance(expected, dict) or set(expected) not in allowed_expected_keys:
+    if not isinstance(expected, dict):
+        raise TrustedAttestationError("complete_expected_identity_required")
+    expected_keys = set(expected)
+    if expected_keys != _REQUIRED and expected_keys != (_REQUIRED | {"base_sha"}):
         raise TrustedAttestationError("complete_expected_identity_required")
     envelope = parse_envelope(envelope_bytes)
     for key, value in expected.items():
