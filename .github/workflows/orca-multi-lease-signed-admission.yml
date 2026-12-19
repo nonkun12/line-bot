@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: orca-multi-lease-admission
+  group: distributed-loop-dispatch-control
   cancel-in-progress: false
 
 jobs:
@@ -135,6 +135,11 @@ jobs:
                   source = matches[0]
                   if source.get("active_lease_id") is not None:
                       raise SystemExit("retry_source_lease_active:" + logical_id)
+                  recovery_record = recovery.get("tasks", {}).get(logical_id)
+                  failing_tests = recovery_record.get("last_failing_tests") if isinstance(recovery_record, dict) else None
+                  if (not isinstance(failing_tests, list) or not failing_tests
+                          or any(not isinstance(test, str) or not test.strip() for test in failing_tests)):
+                      raise SystemExit("retry_failure_fingerprint_evidence_missing:" + logical_id)
                   attempt_id = "r" + uuid.uuid4().hex
                   entry = entries.get(logical_id)
                   if not entry or entry.get("execution_approved") is not True:
@@ -150,7 +155,7 @@ jobs:
                       "source_task_id": source["task_id"],
                       "attempt_id": attempt_id,
                       "base_sha": base_sha,
-                      "failing_tests": [],
+                      "failing_tests": failing_tests,
                       "allowed_paths": paths,
                       "instruction_sha256": digest,
                   }
