@@ -24,12 +24,12 @@ def verifier_for(raw):
     return lambda _: {"repository": "nonkun12/line-bot",
         "workflow_path": ".github/workflows/recovery-ai-trusted-attestor.yml",
         "workflow_ref": "refs/heads/main",
-        "issuer": "https://token.actions.githubusercontent.com", "subject_sha256": digest}
+        "issuer": "https://token.actions.githubusercontent.com", "subject_sha256": digest, "cryptographically_verified": True}
 
 def test_accepts_exact_signed_identity_with_atomic_replay_guard():
     raw = canonical_json_bytes(envelope())
     result = verify_trusted_receipt_attestation(raw,
-        expected={"task_id": "task-1", "source_sha": "a" * 40},
+        expected=envelope(),
         signature_verifier=verifier_for(raw),
         replay_guard=lambda repo, nonce: repo == "nonkun12/line-bot" and nonce == "b" * 32,
         now=NOW)
@@ -41,19 +41,19 @@ def test_accepts_exact_signed_identity_with_atomic_replay_guard():
     (lambda _: {}, None, "replay_guard_unavailable"),
     (lambda _: (_ for _ in ()).throw(RuntimeError()), lambda *_: True,
      "cryptographic_verification_failed"),
-    (lambda _: {"repository": "attacker"}, lambda *_: True,
+    (lambda _: {"repository": "attacker", "cryptographically_verified": True}, lambda *_: True,
      "signer_identity_mismatch:repository"),
 ])
 def test_missing_or_untrusted_dependencies_fail_closed(sig, replay, reason):
     raw = canonical_json_bytes(envelope())
     with pytest.raises(TrustedAttestationError, match=reason):
-        verify_trusted_receipt_attestation(raw, expected={"task_id": "task-1"},
+        verify_trusted_receipt_attestation(raw, expected=envelope(),
             signature_verifier=sig, replay_guard=replay, now=NOW)
 
 def test_rejects_task_substitution():
     raw = canonical_json_bytes(envelope())
     with pytest.raises(TrustedAttestationError, match="expected_identity_mismatch"):
-        verify_trusted_receipt_attestation(raw, expected={"task_id": "other"},
+        verify_trusted_receipt_attestation(raw, expected={**envelope(), "task_id": "other"},
             signature_verifier=verifier_for(raw), replay_guard=lambda *_: True, now=NOW)
 
 def test_rejects_duplicate_json_keys():
