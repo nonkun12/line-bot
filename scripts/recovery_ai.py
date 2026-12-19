@@ -227,6 +227,7 @@ class RecoveryStore:
             "last_transient_attempt": transient_attempt,
             **({"last_failure_code": failure_code} if failure_code is not None else {}),
             "last_fingerprint": fingerprint,
+            "last_failing_tests": list(tests),
             "fingerprints": (history + [fingerprint])[-20:],
             "same_fingerprint_attempts": same_count + 1,
             "held": was_held,
