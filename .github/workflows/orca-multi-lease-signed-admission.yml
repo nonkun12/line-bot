@@ -72,6 +72,8 @@ jobs:
           ORCA_APPROVAL_PRIVATE_KEY_PEM: ${{ secrets.ORCA_APPROVAL_PRIVATE_KEY_PEM }}
         run: |
           set -euo pipefail
+          test "${AUTO_APPLY_PATCH}" = "false"
+          test "${AUTO_DEPLOY}" = "false"
           test -n "$ORCA_APPROVAL_PRIVATE_KEY_PEM"
           test -n "$ORCA_APPROVAL_PUBLIC_KEYS_JSON"
           python - <<'PY'
