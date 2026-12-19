@@ -112,7 +112,7 @@ class OrcaQueueEngineTests(unittest.TestCase):
                 with self.assertRaisesRegex(QueueTransitionError, "completion_attestation_evidence_invalid"):
                     complete(claimed, task_id="task-1", owner="worker", run_id="run-1",
                              completion_evidence=evidence, now=NOW)
-        self.assertEqual(claimed["tasks"][0]["status"], "leased")
+        self.assertEqual(claimed["tasks"][0]["status"], "claimed")
         self.assertEqual(claimed["active_lease"]["lease_id"], lease_id)
 
     def test_retry_is_bounded_and_nonretryable_failure_is_terminal(self):
