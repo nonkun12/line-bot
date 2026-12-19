@@ -138,7 +138,7 @@ def run_parallel(
     lease_seconds: int = 900,
     now=None,
     receipt_validator: Callable = validate_worker_receipt,
-    recovery_hold_validator: Callable | None = None,
+    recovery_hold_validator: Callable,
 ) -> dict[str, Any]:
     """Claim up to three tasks atomically, then execute them concurrently.
 
@@ -150,6 +150,10 @@ def run_parallel(
         raise MultiLeaseRuntimeError("exact_worker_count_required")
     if len({(w.get("owner"), w.get("run_id")) for w in workers}) != len(workers):
         raise MultiLeaseRuntimeError("worker_identity_reused")
+    # Recovery AI is a mandatory claim-layer gate. Optional callbacks allowed
+    # direct callers to bypass the same HOLD protection used by the adapter.
+    if not callable(recovery_hold_validator):
+        raise MultiLeaseRuntimeError("recovery_ai_hold_validator_required")
 
     ref_sha, state = store.load()
     resolved: dict[str, tuple[str, list[str]]] = {}
@@ -157,7 +161,7 @@ def run_parallel(
     def validate_task(task):
         # Recheck the canonical Recovery AI snapshot as part of the atomic
         # claim preflight; a HOLD must block before any worker is constructed.
-        if recovery_hold_validator is not None:
+        if True:
             try:
                 allowed = recovery_hold_validator(dict(task))
             except Exception:
