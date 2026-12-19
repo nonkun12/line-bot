@@ -38,6 +38,7 @@ def _digest(value: object, field: str) -> str:
 def build_rea_human_review_receipt(
     *,
     repository: str,
+    default_branch: str,
     handoff_run: dict[str, Any],
     handoff: dict[str, Any],
     review_pr: dict[str, Any],
@@ -47,6 +48,8 @@ def build_rea_human_review_receipt(
     """Validate a maintainer approval on the exact candidate after REA handoff."""
     if not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         raise ValueError("repository_invalid")
+    if not isinstance(default_branch, str) or not re.fullmatch(r"[A-Za-z0-9._/-]{1,100}", default_branch):
+        raise ValueError("default_branch_invalid")
     if not isinstance(handoff_run, dict) or not isinstance(handoff, dict):
         raise ValueError("handoff_evidence_shape_invalid")
     run_id = handoff_run.get("id")
@@ -59,9 +62,9 @@ def build_rea_human_review_receipt(
         or handoff_run.get("event") != "workflow_run"
         or handoff_run.get("status") != "completed"
         or handoff_run.get("conclusion") != "success"
-        or not isinstance(handoff_run.get("head_branch"), str)
-        or not handoff_run["head_branch"].startswith("rea-candidate/")
-        or handoff_run.get("head_sha") != handoff.get("candidate_sha")
+        or handoff_run.get("head_branch") != default_branch
+        or not isinstance(handoff_run.get("head_sha"), str)
+        or not _SHA.fullmatch(handoff_run["head_sha"])
     ):
         raise ValueError("trusted_handoff_run_identity_invalid")
     if (
