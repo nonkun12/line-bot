@@ -73,7 +73,7 @@ class _Completions:
                 sections.append(f"[{role.upper()} MESSAGE]\n{content}")
         if response_format is not None:
             sections.append(
-                "[SYSTEM MESSAGE]\\n"
+                "[SYSTEM MESSAGE]\n"
                 "Return exactly one syntactically valid JSON object and nothing else. "
                 "Do not use Markdown fences, commentary, or trailing text."
             )
