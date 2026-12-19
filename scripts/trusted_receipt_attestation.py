@@ -105,11 +105,13 @@ def verify_trusted_receipt_attestation(envelope_bytes: bytes, *,
         raise TrustedAttestationError("cryptographic_verifier_unavailable")
     if not callable(replay_guard):
         raise TrustedAttestationError("replay_guard_unavailable")
-    if not isinstance(expected, dict) or set(expected) != _REQUIRED:
+    allowed_expected_keys = {_REQUIRED, _REQUIRED | {"base_sha"}}
+    if not isinstance(expected, dict) or set(expected) not in allowed_expected_keys:
         raise TrustedAttestationError("complete_expected_identity_required")
     envelope = parse_envelope(envelope_bytes)
     for key, value in expected.items():
-        if key not in _REQUIRED or envelope.get(key) != value:
+        envelope_key = "source_sha" if key == "base_sha" else key
+        if envelope.get(envelope_key) != value:
             raise TrustedAttestationError("expected_identity_mismatch:" + str(key))
     current = now or datetime.now(timezone.utc)
     if current.tzinfo is None:
