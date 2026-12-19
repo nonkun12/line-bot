@@ -181,16 +181,16 @@ jobs:
           path = Path("/tmp/orca-multi-lease-results.json")
           summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
           if not path.is_file():
-              summary.write_text("# Orca three-worker execution\\n\\n- Result: **BLOCKED before worker result artifact**\\n", encoding="utf-8")
+              summary.write_text("# Orca three-worker execution\n\n- Result: **BLOCKED before worker result artifact**\n", encoding="utf-8")
               raise SystemExit(0)
           data = json.loads(path.read_text())
           with summary.open("a", encoding="utf-8") as out:
-              out.write("# Orca three-worker execution\\n\\n")
-              out.write(f"- Runtime status: **{data.get('status')}**\\n")
-              out.write(f"- Claimed workers: **{data.get('claimed')}**\\n")
-              out.write("- Patch application / merge / deploy: **disabled**\\n")
+              out.write("# Orca three-worker execution\n\n")
+              out.write(f"- Runtime status: **{data.get('status')}**\n")
+              out.write(f"- Claimed workers: **{data.get('claimed')}**\n")
+              out.write("- Patch application / merge / deploy: **disabled**\n")
               for task_id, result in sorted(data.get("workers", {}).items()):
-                  out.write(f"- {task_id}: **{result.get('status')}**\\n")
+                  out.write(f"- {task_id}: **{result.get('status')}**\n")
           PY
 
       - name: Upload isolated worker evidence
