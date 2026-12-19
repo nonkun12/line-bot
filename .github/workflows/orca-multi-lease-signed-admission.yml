@@ -146,7 +146,7 @@ jobs:
                                  for test in failing_tests)):
                       raise SystemExit("retry_failing_test_evidence_missing:" + logical_id)
                   retry_decision = RecoveryStore(recovery_path).issue_retry_authorization(
-                      logical_id, failing_tests=failing_tests)
+                      logical_id, failing_tests=failing_tests, require_source_evidence=True)
                   if retry_decision.authorized is not True:
                       raise SystemExit("retry_not_authorized:" + logical_id + ":" + retry_decision.reason)
                   attempt_id = "r" + uuid.uuid4().hex
