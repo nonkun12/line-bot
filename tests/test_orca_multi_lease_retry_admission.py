@@ -517,6 +517,19 @@ def test_retry_rebases_to_fixed_main_sha_without_mutating_failed_source(tmp_path
         assert retry["retry_of"] in LOGICAL_IDS
 
 
+def test_retry_rejects_tampered_persisted_evidence_bundle(tmp_path):
+    recovery = _recovery_store(tmp_path)
+    data = recovery._read()
+    binding = data["tasks"][LOGICAL_IDS[0]]["source_failure_evidence"]
+    binding["evidence_bundle"]["rea"]["gate"] = "BLOCKED"
+    recovery._write(data)
+    with pytest.raises(RecoveryStateError, match="evidence digest mismatch"):
+        recovery.issue_retry_authorization(
+            LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"],
+            require_source_evidence=True,
+        )
+
+
 def test_retry_rejects_source_receipt_evidence_digest_mismatch(tmp_path):
     state = _state_with_failed_three()
     store = MemoryStore(state)
