@@ -408,7 +408,7 @@ def test_orca_claim_hands_exact_task_to_goal_runtime_and_completes_from_its_row(
         current_sha=lambda: BASE_SHA,
     )
     bridge = OrcaWorkerBridge(runtime=runtime, worker=worker)
-    with pytest.raises(RuntimeError, match="completion_attestation_verifier_unavailable"):
+    with pytest.raises(OrcaWorkerBridgeError, match="completion_attestation_provider_unavailable"):
         bridge.run_one(
             owner="goal-worker",
             run_id="goal-run-1",
