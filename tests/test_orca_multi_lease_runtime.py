@@ -85,6 +85,7 @@ def test_unverified_completion_is_quarantined_without_terminal_queue_transition(
         assert task["orca_lease"]["lease_id"] == lease["lease_id"]
         assert task["orca_lease"]["owner"] == lease["owner"]
         assert task["orca_lease"]["run_id"] == lease["run_id"]
+        assert task["orca_lease"]["run_nonce"] == lease["run_nonce"]
         if verifier_mode == "raise":
             raise RuntimeError("attestor_unavailable")
         return False

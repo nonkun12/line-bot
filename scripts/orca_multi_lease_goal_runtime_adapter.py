@@ -55,6 +55,7 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     from scripts.orca_approval_verifier import build_ed25519_verifier
     from scripts.orca_github_multi_lease_store import GitHubMultiLeaseStateStore
     from scripts.orca_multi_lease_runtime import run_parallel
+    from scripts.orca_completion_attestation import build_orca_completion_attestation_verifier
     from scripts.orca_parallel_goal_runtime import isolated_goal_runtime_worker_factory
 
     token = values.get("GITHUB_TOKEN", "").strip()
@@ -106,6 +107,22 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     if len(queued) < 3:
         raise MultiLeaseAdapterError("three_approved_queued_tasks_required")
 
+    # Logical identity and source SHA are fixed before claim. The queue
+    # transition itself creates and persists the one-use nonce atomically
+    # alongside each lease; it is never accepted from the worker.
+    for task in queued[:3]:
+        if (
+            not isinstance(task.get("logical_task_id"), str)
+            or not task.get("logical_task_id").strip()
+            or task.get("base_sha") != base_sha
+        ):
+            raise MultiLeaseAdapterError("queued_task_attestation_identity_incomplete")
+
+    try:
+        completion_verifier = build_orca_completion_attestation_verifier(values)
+    except Exception:
+        raise MultiLeaseAdapterError("production_completion_attestation_verifier_unavailable") from None
+
     catalog_path = Path(values.get(
         "AUTONOMOUS_LOOP_TASK_CATALOG", ".github/autonomous-loop-task-catalog.json"
     ))
@@ -134,6 +151,7 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
         expected_base_sha=base_sha,
         approval_verifier=build_ed25519_verifier(public_keys),
         worker_factory=factory,
+        completion_attestation_verifier=completion_verifier,
         max_workers=3,
         lease_seconds=900,
     )
