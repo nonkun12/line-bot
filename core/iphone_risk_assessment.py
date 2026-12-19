@@ -73,9 +73,9 @@ def parse_risk_assessment(
     """Validate strict JSON schema and immutable task/base/diff binding."""
     if not isinstance(response_text, str) or len(response_text) > 12000:
         raise IPhoneRiskAssessmentError("response_size_invalid")
-    if not _SHA40.fullmatch(expected_base_sha or ""):
+    if not isinstance(expected_base_sha, str) or not _SHA40.fullmatch(expected_base_sha):
         raise IPhoneRiskAssessmentError("expected_base_sha_invalid")
-    if not _SHA256.fullmatch(expected_diff_sha256 or ""):
+    if not isinstance(expected_diff_sha256, str) or not _SHA256.fullmatch(expected_diff_sha256):
         raise IPhoneRiskAssessmentError("expected_diff_sha256_invalid")
     try:
         value = json.loads(response_text)
@@ -95,9 +95,9 @@ def parse_risk_assessment(
         raise IPhoneRiskAssessmentError("base_sha_mismatch")
     if value["diff_sha256"] != expected_diff_sha256:
         raise IPhoneRiskAssessmentError("diff_sha256_mismatch")
-    if value["risk"] not in _RISKS:
+    if not isinstance(value["risk"], str) or value["risk"] not in _RISKS:
         raise IPhoneRiskAssessmentError("risk_invalid")
-    if value["verdict"] not in _VERDICTS:
+    if not isinstance(value["verdict"], str) or value["verdict"] not in _VERDICTS:
         raise IPhoneRiskAssessmentError("verdict_invalid")
     for field in ("findings", "missing_evidence"):
         items = value[field]
