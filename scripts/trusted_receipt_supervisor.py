@@ -99,6 +99,17 @@ def create_supervisor_envelope(
         raise TrustedAttestationError("supervisor_worker_timed_out")
     if type(worker_exit_code) is not int or worker_exit_code != 0:
         raise TrustedAttestationError("supervisor_worker_exit_not_zero")
+    # Reject absent raw evidence distinctly before parsing or hashing it.
+    for label, raw in (
+        ("worker_result", worker_result_bytes),
+        ("worker_receipt", worker_receipt_bytes),
+        ("rea_evidence", rea_evidence_bytes),
+        ("recovery_decision", recovery_decision_bytes),
+        ("approval", approval_bytes),
+    ):
+        if not isinstance(raw, bytes) or not raw:
+            raise TrustedAttestationError("supervisor_observed_bytes_missing:" + label)
+
     observed_result = _strict_json_object(worker_result_bytes, "worker_result")
     observed_receipt = _strict_json_object(worker_receipt_bytes, "worker_receipt")
     if observed_result.get("task_id") != task_id or observed_result.get("run_nonce") != run_nonce:
