@@ -23,6 +23,7 @@ ALLOWED_ROOT_FILES = frozenset({
     "routes/video_api.py",
     ".github/autonomous-loop-task-catalog.json",
     "docs/security/recovery-ai-trusted-attestation-design.md",
+    "docs/security/trusted-receipt-runtime-integration-map.md",
 })
 
 
