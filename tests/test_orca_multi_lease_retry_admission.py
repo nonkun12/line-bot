@@ -140,7 +140,7 @@ def _signed_approvals(attempt_ids, *, now=NOW, ttl_seconds=600, approval_ids=Non
 
 def _tasks(base_sha=BASE):
     return [
-        {"logical_task_id": logical_id, "attempt_id": attempt_id,
+        {"logical_task_id": logical_id, "source_task_id": logical_id, "attempt_id": attempt_id,
          "base_sha": base_sha, "failing_tests": ["tests/test_retry.py::test_x"]}
         for logical_id, attempt_id in zip(LOGICAL_IDS, ATTEMPT_IDS)
     ]
