@@ -68,6 +68,9 @@ def build_signed_task_approval(
     base_sha = task.get("base_sha")
     paths = task.get("allowed_paths")
     instruction_sha = task.get("instruction_sha256")
+    logical_task = task.get("logical_task_id", task_id)
+    source_task = task.get("source_task_id", "")
+    retry_authorization = task.get("retry_authorization_id", "")
     if not isinstance(task_id, str) or not task_id.strip():
         raise TaskApprovalSigningError("task_id_invalid")
     if not isinstance(base_sha, str) or not _SHA40.fullmatch(base_sha):
@@ -80,6 +83,10 @@ def build_signed_task_approval(
         raise TaskApprovalSigningError("test_scope_only")
     if not isinstance(instruction_sha, str) or not _SHA64.fullmatch(instruction_sha):
         raise TaskApprovalSigningError("instruction_sha256_invalid")
+    if not isinstance(logical_task, str) or not logical_task.strip():
+        raise TaskApprovalSigningError("logical_task_id_invalid")
+    if not isinstance(source_task, str) or not isinstance(retry_authorization, str):
+        raise TaskApprovalSigningError("retry_identity_fields_invalid")
     if not isinstance(key_id, str) or not key_id.strip():
         raise TaskApprovalSigningError("key_id_invalid")
     if type(ttl_seconds) is not int or not 1 <= ttl_seconds <= 3600:
@@ -97,6 +104,9 @@ def build_signed_task_approval(
         "schema_version": 1,
         "approval_id": identifier,
         "task_id": task_id,
+        "logical_task_id": logical_task,
+        "source_task_id": source_task,
+        "retry_authorization_id": retry_authorization,
         "base_sha": base_sha,
         "allowed_paths": list(paths),
         "instruction_sha256": instruction_sha,
