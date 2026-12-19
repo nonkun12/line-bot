@@ -147,6 +147,8 @@ def _tasks(base_sha=BASE):
 
 
 def _admit(store, recovery, approvals, keys, *, catalog=None, tasks=None, now=NOW, expected_base_sha=BASE):
+    # Mirror the durable queue's embedded Recovery AI snapshot as production does.
+    store.state["recovery_ai"] = recovery._read()
     return readmit_failed_batch(
         store=store, recovery_store=recovery, tasks=tasks or _tasks(),
         approvals=approvals, catalog=catalog or _catalog(),
