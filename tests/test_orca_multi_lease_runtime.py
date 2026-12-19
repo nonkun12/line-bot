@@ -58,7 +58,7 @@ class Worker:
 
 
 def workers():
-    return [{"owner": f"worker-{i}", "run_id": str(123456 + i)} for i in range(3)]
+    return [{"owner": f"worker-{i}", "run_id": str(123456 + i), "run_attempt": 2} for i in range(3)]
 
 
 
@@ -78,7 +78,7 @@ def attestation_hooks(now=None, *, fail=False):
             "workflow_ref": "refs/heads/main",
             "source_sha": task["base_sha"],
             "run_id": int(lease["run_id"]),
-            "run_attempt": int(lease["execution_attempt"]),
+            "run_attempt": lease["run_attempt"],
             "task_id": task["task_id"],
             "logical_task_id": task["task_id"],
             "lease_id": lease["lease_id"],
@@ -143,6 +143,7 @@ def test_unverified_completion_is_durably_quarantined_and_cannot_expire_into_rec
         assert task["orca_lease"]["run_id"] == lease["run_id"]
         assert task["orca_lease"]["run_nonce"] == lease["run_nonce"]
         assert task["orca_lease"]["execution_attempt"] == lease["execution_attempt"]
+        assert task["orca_lease"]["run_attempt"] == lease["run_attempt"]
         if verifier_mode == "raise":
             raise RuntimeError("attestor_unavailable")
         return False
@@ -174,7 +175,7 @@ def test_unverified_completion_is_durably_quarantined_and_cannot_expire_into_rec
     with pytest.raises(MultiLeaseError, match="queue_empty"):
         claim_batch(
             store.state, expected_revision=store.state["revision"],
-            workers=[{"owner": "replacement", "run_id": "replacement-run"}],
+            workers=[{"owner": "replacement", "run_id": "replacement-run", "run_attempt": 1}],
             approval_verifier=lambda *_: True, task_validator=lambda *_: True,
             now=datetime(2026, 12, 16, tzinfo=timezone.utc),
         )
