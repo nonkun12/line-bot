@@ -27,6 +27,7 @@ def signed_approval():
     )
     approval = {
         "schema_version": 1, "approval_id": "approval-1", "task_id": "task-1",
+        "logical_task_id": "task-1", "source_task_id": "", "retry_authorization_id": "",
         "base_sha": "a" * 40, "allowed_paths": list(TASK["allowed_paths"]),
         "instruction_sha256": TASK["instruction_sha256"],
         "issued_at": "2026-12-08T11:59:00Z",
