@@ -106,6 +106,8 @@ def validate_state(state):
             raise MultiLeaseError("lease_run_nonce_invalid")
         if type(attempt) is not int or attempt <= 0 or attempt != lease.get("attempt") or attempt != task["attempts"]:
             raise MultiLeaseError("lease_execution_attempt_invalid")
+        if type(lease.get("run_attempt")) is not int or lease["run_attempt"] <= 0:
+            raise MultiLeaseError("lease_run_attempt_invalid")
         _parse(lease["expires_at"])
     # Results are immutable records; no task can have two terminal records for one lease.
     seen = set()
@@ -152,6 +154,8 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
         raise MultiLeaseError("worker_identity_invalid")
     if len(set(identities)) != len(identities) or len({a for a, _ in identities}) != len(identities):
         raise MultiLeaseError("worker_identity_reused")
+    if any(type(w.get("run_attempt")) is not int or w["run_attempt"] <= 0 for w in workers):
+        raise MultiLeaseError("worker_run_attempt_invalid")
     if result["leases"]:
         # Existing leases may coexist; only tasks without an active lease are eligible.
         pass
@@ -188,6 +192,7 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
         lease = {
             "lease_id": lease_id, "task_id": task["task_id"],
             "owner": worker["owner"], "run_id": worker["run_id"],
+            "run_attempt": worker["run_attempt"],
             "base_sha": task["base_sha"], "expires_at": expiry,
             "attempt": task["attempts"],
             "execution_attempt": task["attempts"],
