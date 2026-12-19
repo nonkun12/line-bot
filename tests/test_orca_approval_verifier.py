@@ -93,6 +93,7 @@ def test_retry_source_and_authorization_identity_are_signature_bound():
         "logical_task_id": "logical-task",
         "source_task_id": "failed-attempt",
         "retry_authorization_id": "retry-auth-1",
+        "source_evidence_sha256": "e" * 64,
     }
     private = Ed25519PrivateKey.generate()
     public = private.public_key().public_bytes(
@@ -113,5 +114,10 @@ def test_retry_source_and_authorization_identity_are_signature_bound():
     with pytest.raises(ApprovalVerificationError, match="approval_scope_mismatch"):
         verify_ed25519_approval(
             approval, {**retry_task, "retry_authorization_id": "different-auth"},
+            retry_keys, now=NOW,
+        )
+    with pytest.raises(ApprovalVerificationError, match="approval_scope_mismatch"):
+        verify_ed25519_approval(
+            approval, {**retry_task, "source_evidence_sha256": "f" * 64},
             retry_keys, now=NOW,
         )
