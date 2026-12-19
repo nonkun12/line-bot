@@ -375,3 +375,73 @@ def test_worktree_opencode_client_factory_rejects_symlink_root(tmp_path):
     )
     with pytest.raises(OpenCodeLocalModelError, match="worktree_symlink_rejected"):
         create_worktree_opencode_client(context)
+
+
+@pytest.mark.parametrize(
+    "bad_output",
+    [
+        '["array"]',
+        '"string"',
+        "42",
+        "null",
+        "true",
+        "false",
+        ' ```json\\n{"a":1}\\n``` ',
+        '{"a":1} trailing text',
+        "NaN",
+        "Infinity",
+        "-Infinity",
+    ],
+)
+def test_opencode_client_rejects_non_object_or_nonstandard_json_output(
+    tmp_path, monkeypatch, bad_output
+):
+    import core.opencode_local_model_client as module
+
+    _configured_root(tmp_path)
+    monkeypatch.setattr(module.shutil, "which", lambda name: "/usr/bin/opencode")
+    monkeypatch.setattr(
+        module.subprocess,
+        "run",
+        lambda command, **kwargs: subprocess.CompletedProcess(
+            command, 0, stdout=bad_output, stderr=""
+        ),
+    )
+    client = OpenCodeLocalModelClient(
+        "http://127.0.0.1:11434",
+        "lfm3:1.7b-qad-q4_0",
+        "ollama",
+        repo_root=tmp_path,
+    )
+    with pytest.raises(OpenCodeLocalModelError, match="json_object_invalid"):
+        client.chat.completions.create(
+            model=client.model,
+            messages=[{"role": "user", "content": "test"}],
+            response_format={"type": "json_object"},
+        )
+
+
+def test_opencode_client_rejects_empty_json_object_output(tmp_path, monkeypatch):
+    import core.opencode_local_model_client as module
+
+    _configured_root(tmp_path)
+    monkeypatch.setattr(module.shutil, "which", lambda name: "/usr/bin/opencode")
+    monkeypatch.setattr(
+        module.subprocess,
+        "run",
+        lambda command, **kwargs: subprocess.CompletedProcess(
+            command, 0, stdout="", stderr=""
+        ),
+    )
+    client = OpenCodeLocalModelClient(
+        "http://127.0.0.1:11434",
+        "lfm3:1.7b-qad-q4_0",
+        "ollama",
+        repo_root=tmp_path,
+    )
+    with pytest.raises(OpenCodeLocalModelError, match="opencode_output_empty"):
+        client.chat.completions.create(
+            model=client.model,
+            messages=[{"role": "user", "content": "test"}],
+            response_format={"type": "json_object"},
+        )
