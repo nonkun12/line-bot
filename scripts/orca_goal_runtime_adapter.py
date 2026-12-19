@@ -189,13 +189,21 @@ class GoalRuntimeWorker:
             else:
                 runner = self.runner
             exit_code = runner(args)
-        if type(exit_code) is not int or exit_code != 0:
-            raise GoalRuntimeAdapterError("goal_runtime_exit_not_success")
+        if type(exit_code) is not int or exit_code not in {0, 1}:
+            raise GoalRuntimeAdapterError("goal_runtime_exit_not_supported")
         rows = _read_result_rows(self.results_path)
         matching = [row for row in rows if row.get("task_id") == task_id]
         if len(rows) != 1 or len(matching) != 1:
             raise GoalRuntimeAdapterError("goal_runtime_result_ambiguous")
         result = matching[0]
+        if exit_code == 0 and result.get("status") not in {"PASS", "NO_CHANGE", "BLOCKED"}:
+            raise GoalRuntimeAdapterError("goal_runtime_exit_result_mismatch")
+        if exit_code == 1 and (
+            result.get("status") not in {"FAIL", "TIMEOUT", "STOPPED", "BLOCKED"}
+            or type(result.get("exit_code")) is not int
+            or result.get("exit_code") == 0
+        ):
+            raise GoalRuntimeAdapterError("goal_runtime_failure_result_missing")
         lease = task.get("orca_lease")
         if not isinstance(lease, dict):
             raise GoalRuntimeAdapterError("orca_lease_binding_missing")
