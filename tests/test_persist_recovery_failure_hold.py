@@ -182,7 +182,7 @@ def test_rejects_missing_or_mismatched_orca_receipt_before_persistence(tmp_path)
     durable, local, results, _, row = _fixture(tmp_path)
     lease_id = "f" * 64
     row["orca_lease"] = {"lease_id": lease_id, "run_id": "987654321"}
-    results.write_text(json.dumps(row) + "\\n", encoding="utf-8")
+    results.write_text(json.dumps(row) + "\n", encoding="utf-8")
     queue_path = tmp_path / "orca-queue.json"
     queue_path.write_text(json.dumps({"results": [{
         "task_id": "task-failed", "status": "failed",
