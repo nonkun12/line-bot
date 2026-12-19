@@ -349,5 +349,10 @@ def test_recovery_ai_is_rechecked_after_claim_before_any_worker_is_constructed()
     )
     assert started == []
     assert calls["count"] == 6
-    assert all(row["status"] == "FAILED" for row in result["workers"].values())
-    assert all(task["status"] == "failed" for task in store.state["tasks"])
+    assert all(row["status"] == "BLOCKED_HOLD" for row in result["workers"].values())
+    assert all(row["attempt_consumed"] is False for row in result["workers"].values())
+    assert all(task["status"] == "queued" for task in store.state["tasks"])
+    assert all(task["attempts"] == 0 for task in store.state["tasks"])
+    assert store.state["leases"] == {}
+    assert store.state["results"] == []
+    assert len(store.state["lease_releases"]) == 3
