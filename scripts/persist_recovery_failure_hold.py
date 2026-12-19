@@ -93,13 +93,11 @@ def _validated_failures(
         if (
             not isinstance(control, dict) or control.get("recorded") is not True
             or not isinstance(orchestration, dict)
-            or orchestration.get("phase") != "HOLD"
-            or orchestration.get("next_action") != "HOLD_FOR_REVIEW"
             or orchestration.get("allow_continue") is not False
             or orchestration.get("task_id") != task_id
             or orchestration.get("repair_executed") is not False
         ):
-            raise ValueError("Control Tower HOLD evidence is missing or unsafe")
+            raise ValueError("Control Tower failure evidence is missing or unsafe")
 
         recovery_result = row.get("recovery_ai")
         decision = recovery_result.get("decision") if isinstance(recovery_result, dict) else None
