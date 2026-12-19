@@ -555,6 +555,23 @@ def test_retry_rejects_tampered_persisted_evidence_bundle(tmp_path):
         )
 
 
+def test_retry_rejects_self_consistent_bundle_with_wrong_recovery_fingerprint(tmp_path):
+    recovery = _recovery_store(tmp_path)
+    data = recovery._read()
+    binding = data["tasks"][LOGICAL_IDS[0]]["source_failure_evidence"]
+    binding["evidence_bundle"]["recovery_ai"]["decision"]["fingerprint"] = "f" * 64
+    binding["evidence_bundle_sha256"] = hashlib.sha256(json.dumps(
+        binding["evidence_bundle"], ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"),
+    ).encode()).hexdigest()
+    recovery._write(data)
+    with pytest.raises(RecoveryStateError, match="does not match persisted Recovery AI record"):
+        recovery.issue_retry_authorization(
+            LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"],
+            require_source_evidence=True,
+        )
+
+
 def test_retry_rejects_source_receipt_evidence_digest_mismatch(tmp_path):
     state = _state_with_failed_three()
     store = MemoryStore(state)
