@@ -44,6 +44,8 @@ def build_rea_human_review_receipt(
     review_pr: dict[str, Any],
     review: dict[str, Any],
     reviewer_permission: str,
+    review_history: list[dict[str, Any]],
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     """Validate a maintainer approval on the exact candidate after REA handoff."""
     if not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
@@ -106,8 +108,11 @@ def build_rea_human_review_receipt(
         or not isinstance(lease.get("lease_expires_at"), str)
     ):
         raise ValueError("handoff_lease_binding_invalid")
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        raise ValueError("review_validation_time_timezone_missing")
     lease_expiry = _timestamp(lease["lease_expires_at"], "lease_expires_at")
-    if lease_expiry <= datetime.now(timezone.utc):
+    if lease_expiry <= current:
         raise ValueError("handoff_lease_expired")
     diff_digest = _digest(handoff.get("diff_scan_sha256"), "diff_scan_sha256")
     candidate_digest = _digest(handoff.get("candidate_evidence_sha256"), "candidate_evidence_sha256")
@@ -144,6 +149,16 @@ def build_rea_human_review_receipt(
         or reviewer_permission not in _ALLOWED_PERMISSION
     ):
         raise ValueError("human_review_not_authoritative_or_sha_bound")
+    if not isinstance(review_history, list) or not review_history:
+        raise ValueError("review_history_missing")
+    latest = review_history[-1]
+    if (
+        not isinstance(latest, dict)
+        or latest.get("id") != review.get("id")
+        or latest.get("state") != "APPROVED"
+        or latest.get("commit_id") != candidate_sha
+    ):
+        raise ValueError("approved_review_not_latest_pr_decision")
     submitted = _timestamp(review.get("submitted_at"), "review_submitted_at")
     completed = _timestamp(handoff_run.get("updated_at"), "handoff_completed_at")
     if submitted < completed:
