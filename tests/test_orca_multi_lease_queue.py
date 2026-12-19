@@ -38,7 +38,22 @@ class MultiLeaseQueueTests(unittest.TestCase):
         self.assertEqual(len(state["leases"]), 3)
         self.assertEqual({x["task_id"] for x in leases}, {f"task-{i}" for i in range(3)})
         self.assertEqual({x["owner"] for x in leases}, {f"worker-{i}" for i in range(3)})
+        self.assertEqual(len({x["run_nonce"] for x in leases}), 3)
+        self.assertTrue(all(len(x["run_nonce"]) == 32 for x in leases))
+        self.assertEqual({x["execution_attempt"] for x in leases}, {1})
         validate_state(state)
+
+    def test_lease_nonce_and_attempt_are_required_and_bound_to_task(self):
+        import copy
+        state, _ = claim(new_state(tasks=[task(0)]), n=1)
+        malformed = copy.deepcopy(state)
+        next(iter(malformed["leases"].values()))["run_nonce"] = "z" * 32
+        with self.assertRaisesRegex(MultiLeaseError, "lease_run_nonce_invalid"):
+            validate_state(malformed)
+        malformed = copy.deepcopy(state)
+        next(iter(malformed["leases"].values()))["execution_attempt"] = 2
+        with self.assertRaisesRegex(MultiLeaseError, "lease_execution_attempt_invalid"):
+            validate_state(malformed)
 
     def test_atomic_claim_and_cas_reject_stale_revision(self):
         initial = new_state(tasks=[task(i) for i in range(3)])
