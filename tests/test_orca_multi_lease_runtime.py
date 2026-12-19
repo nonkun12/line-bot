@@ -114,6 +114,27 @@ def test_invalid_worker_count_rejected_before_claim():
     assert store.state["revision"] == 0
 
 
+def test_recovery_ai_hold_blocks_claim_before_any_worker_starts():
+    store = MemoryStore()
+    started = []
+    with pytest.raises(MultiLeaseRuntimeError, match="claim_rejected"):
+        run_parallel(
+            store=store, workers=workers(),
+            catalog={"tasks": [
+                {"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]}
+                for x in TASK_IDS
+            ]},
+            expected_base_sha=BASE,
+            approval_verifier=lambda *_: True,
+            worker_factory=lambda *args: started.append(args),
+            recovery_hold_validator=lambda task: task["task_id"] != "task-b",
+            now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        )
+    assert started == []
+    assert store.state["revision"] == 0
+    assert all(task["status"] == "queued" for task in store.state["tasks"])
+
+
 def test_provisional_rea_receipts_keep_lease_active_and_preserve_patch():
     import base64
     import hashlib
