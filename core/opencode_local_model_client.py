@@ -27,6 +27,10 @@ class OpenCodeLocalModelError(LocalModelError):
     """A sanitized OpenCode CLI/provider failure."""
 
 
+def _reject_nonstandard_json_constant(value: str):
+    raise ValueError(f"non-standard JSON constant: {value}")
+
+
 class _Completions:
     def __init__(self, client: "OpenCodeLocalModelClient") -> None:
         self._client = client
@@ -161,8 +165,10 @@ class _Completions:
             raise OpenCodeLocalModelError("opencode_output_empty")
         if response_format is not None:
             try:
-                parsed_output = json.loads(output.strip())
-            except json.JSONDecodeError:
+                parsed_output = json.loads(
+                    output.strip(), parse_constant=_reject_nonstandard_json_constant
+                )
+            except ValueError:
                 raise OpenCodeLocalModelError("opencode_json_object_invalid") from None
             if not isinstance(parsed_output, dict):
                 raise OpenCodeLocalModelError("opencode_json_object_invalid")
