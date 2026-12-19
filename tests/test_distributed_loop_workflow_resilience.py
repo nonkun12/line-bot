@@ -238,4 +238,3 @@ def test_orca_preexecution_safety_blocks_are_recorded_without_fake_task_failures
     assert "autonomous-loop-pre-execution-blocked" in final
     assert 'result="BLOCKED"' in final
     assert 'result_reason="$(cat /tmp/autonomous-loop-blocked-reason)"' in final
-
