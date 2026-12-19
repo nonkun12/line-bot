@@ -512,6 +512,49 @@ class RecoveryStore:
         return dict(record)
 
 
+
+    def supervisor_task_snapshot(self, task_id: str) -> dict:
+        """Read one consistent task/global safety snapshot for supervisor evidence."""
+        task_id = _safe_id(task_id)
+        data = self._read()
+        updated_at = data.get("state_updated_at")
+        if not isinstance(updated_at, str) or not updated_at.strip():
+            raise RecoveryStateError("recovery state freshness marker missing")
+        try:
+            parsed_updated = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            raise RecoveryStateError("recovery state update timestamp invalid") from None
+        if parsed_updated.tzinfo is None:
+            raise RecoveryStateError("recovery state update timestamp invalid")
+
+        target = data["tasks"].get(task_id, {})
+        if not isinstance(target, dict):
+            raise RecoveryStateError("task recovery record invalid")
+        blocked = False
+        for stored_task_id, record in data["tasks"].items():
+            if not isinstance(stored_task_id, str) or not stored_task_id.strip():
+                raise RecoveryStateError("recovery task state invalid")
+            _safe_id(stored_task_id)
+            if not isinstance(record, dict):
+                raise RecoveryStateError("task recovery record invalid")
+            if "held" not in record or type(record.get("held")) is not bool:
+                raise RecoveryStateError("recovery hold state ambiguous")
+            review = record.get("resume_requires_review", False)
+            if type(review) is not bool:
+                raise RecoveryStateError("recovery resume-review state ambiguous")
+            if stored_task_id == task_id and (record["held"] or review):
+                blocked = True
+            if record.get("hold_category") == "security_violation" or (
+                record["held"] and record.get("last_category") == "security_violation"
+            ):
+                blocked = True
+        return {
+            "task": dict(target),
+            "blocked": blocked,
+            "state_updated_at": updated_at,
+        }
+
+
 def elapsed_seconds(started_at: str, resumed_at: str) -> float:
     """Calculate recovery duration from timezone-aware ISO timestamps."""
     start = datetime.fromisoformat(started_at)
