@@ -176,3 +176,29 @@ def test_accepts_legacy_recovery_record_with_category_matching_failure_code(tmp_
     durable.write_text(json.dumps(durable_data), encoding="utf-8")
 
     assert persist_failure_hold(durable, local, results, verify_only=True) == "task-failed"
+
+
+def test_persists_source_failure_binding_only_for_matching_orca_receipt(tmp_path):
+    durable, local, results, _, row = _fixture(tmp_path)
+    lease_id = "f" * 64
+    run_id = "987654321"
+    row["orca_lease"] = {"lease_id": lease_id, "run_id": run_id}
+    results.write_text(json.dumps(row) + "\\n", encoding="utf-8")
+    queue_path = tmp_path / "orca-queue.json"
+    queue_path.write_text(json.dumps({
+        "results": [{
+            "task_id": "task-failed", "status": "failed",
+            "lease_id": lease_id, "run_id": run_id,
+            "base_sha": "a" * 40, "evidence_sha256": "e" * 64,
+        }]
+    }), encoding="utf-8")
+
+    assert persist_failure_hold(
+        durable, local, results, orca_queue_path=queue_path,
+    ) == "task-failed"
+    saved = json.loads(durable.read_text(encoding="utf-8"))
+    binding = saved["recovery_ai"]["tasks"]["task-failed"]["source_failure_evidence"]
+    assert binding["lease_id"] == lease_id
+    assert binding["run_id"] == run_id
+    assert binding["queue_evidence_sha256"] == "e" * 64
+    assert len(binding["evidence_bundle_sha256"]) == 64
