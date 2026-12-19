@@ -89,12 +89,42 @@ def _state_with_failed_three():
     return state
 
 
+def _source_evidence(logical_id):
+    index = LOGICAL_IDS.index(logical_id)
+    return {
+        "task_id": logical_id,
+        "base_sha": BASE,
+        "lease_id": format(index + 1, "064x"),
+        "run_id": "run-" + str(index),
+        "queue_evidence_sha256": format(index + 0x100, "064x"),
+        "evidence_bundle_sha256": hashlib.sha256(("bundle-" + logical_id).encode()).hexdigest(),
+    }
+
+
+def _retry_authorization_id(logical_id):
+    import tempfile
+    with tempfile.TemporaryDirectory() as directory:
+        store = RecoveryStore(__import__("pathlib").Path(directory) / "recovery.json")
+        store.record_failure(logical_id, "test_regression", ["tests/test_retry.py::test_x"])
+        data = store._read()
+        data["tasks"][logical_id]["source_failure_evidence"] = _source_evidence(logical_id)
+        store._write(data)
+        return store.issue_retry_authorization(
+            logical_id,
+            failing_tests=["tests/test_retry.py::test_x"],
+            require_source_evidence=True,
+        ).authorization_id
+
+
 def _recovery_store(tmp_path):
     store = RecoveryStore(tmp_path / "recovery.json")
     store.ensure_initialized()
     for logical_id in LOGICAL_IDS:
         decision = store.record_failure(logical_id, "test_regression", ["tests/test_retry.py::test_x"])
         assert decision.action == "REPAIR_ONCE"
+        data = store._read()
+        data["tasks"][logical_id]["source_failure_evidence"] = _source_evidence(logical_id)
+        store._write(data)
     return store
 
 
@@ -122,6 +152,9 @@ def _signed_approvals(attempt_ids, *, now=NOW, ttl_seconds=600, approval_ids=Non
             "schema_version": 1,
             "approval_id": approval_ids[index] if approval_ids else "retry-approval-" + str(index),
             "task_id": attempt_id,
+            "logical_task_id": attempt_id.split(".retry-")[0],
+            "source_task_id": attempt_id.split(".retry-")[0],
+            "retry_authorization_id": _retry_authorization_id(attempt_id.split(".retry-")[0]),
             "base_sha": base_sha,
             "allowed_paths": [f"tests/test_retry_{index}.py"],
             "instruction_sha256": hashlib.sha256(INSTRUCTION.encode()).hexdigest(),
@@ -141,6 +174,7 @@ def _signed_approvals(attempt_ids, *, now=NOW, ttl_seconds=600, approval_ids=Non
 def _tasks(base_sha=BASE):
     return [
         {"logical_task_id": logical_id, "source_task_id": logical_id, "attempt_id": attempt_id,
+         "retry_authorization_id": _retry_authorization_id(logical_id),
          "base_sha": base_sha, "failing_tests": ["tests/test_retry.py::test_x"]}
         for logical_id, attempt_id in zip(LOGICAL_IDS, ATTEMPT_IDS)
     ]
@@ -213,7 +247,8 @@ def test_replayed_approval_rejects_batch(tmp_path):
     replay_approvals, replay_keys = _signed_approvals(replay_ids, approval_ids=original_ids)
     replay_tasks = [
         {"logical_task_id": logical_id, "source_task_id": logical_id, "attempt_id": attempt,
-         "base_sha": BASE}
+         "retry_authorization_id": _retry_authorization_id(logical_id),
+         "base_sha": BASE, "failing_tests": ["tests/test_retry.py::test_x"]}
         for logical_id, attempt in zip(LOGICAL_IDS, replay_ids)
     ]
     with pytest.raises(AdmissionError, match="approval_reused"):
@@ -234,6 +269,7 @@ def test_retry_limit_blocks_second_re_admission_of_same_failure(tmp_path):
     new_approvals, new_keys = _signed_approvals(new_ids)
     tasks = [
         {"logical_task_id": logical_id, "source_task_id": logical_id, "attempt_id": attempt,
+         "retry_authorization_id": _retry_authorization_id(logical_id),
          "base_sha": BASE, "failing_tests": ["tests/test_retry.py::test_x"]}
         for logical_id, attempt in zip(LOGICAL_IDS, new_ids)
     ]
