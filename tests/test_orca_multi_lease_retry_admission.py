@@ -80,7 +80,7 @@ def _state_with_failed_three():
             "task_id": logical_id,
             "owner": "worker-" + str(index),
             "run_id": "run-" + str(index),
-            "base_sha": base_sha,
+            "base_sha": BASE,
             "status": "failed",
             "evidence_sha256": format(index + 0x100, "064x"),
             "recorded_at": NOW.isoformat(),
@@ -147,8 +147,8 @@ def _tasks(base_sha=BASE):
 
 
 def _admit(store, recovery, approvals, keys, *, catalog=None, tasks=None, now=NOW, expected_base_sha=BASE):
-    # Mirror the durable queue's embedded Recovery AI snapshot as production does.
-    store.state["recovery_ai"] = recovery._read()
+    # The canonical Recovery AI ledger is separate from the Orca lease queue.
+    store.state.pop("recovery_ai", None)
     return readmit_failed_batch(
         store=store, recovery_store=recovery, tasks=tasks or _tasks(),
         approvals=approvals, catalog=catalog or _catalog(),
