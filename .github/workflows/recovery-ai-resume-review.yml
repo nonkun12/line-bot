@@ -39,7 +39,7 @@ permissions:
 
 concurrency:
   # Keep review confirmation independent from the long-running main Loop lane.
-  group: recovery-ai-resume-review
+  group: recovery-ai-ledger-and-orca-admission
   cancel-in-progress: false
 
 jobs:
