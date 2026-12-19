@@ -93,9 +93,13 @@ def validate_state(state):
             isinstance(lease.get(k), str) and lease[k] for k in ("owner", "run_id", "expires_at", "base_sha")
         ):
             raise MultiLeaseError("lease_binding_invalid")
-        nonce = lease.get("run_nonce")
-        if not isinstance(nonce, str) or len(nonce) != 32 or any(c not in "0123456789abcdef" for c in nonce):
-            raise MultiLeaseError("lease_run_nonce_invalid")
+        # Pre-existing leases created before nonce persistence remain loadable
+        # so the expiry/recovery path can release them. Any nonce that is present
+        # must be valid; all newly claimed leases always receive one below.
+        if "run_nonce" in lease:
+            nonce = lease["run_nonce"]
+            if not isinstance(nonce, str) or len(nonce) != 32 or any(c not in "0123456789abcdef" for c in nonce):
+                raise MultiLeaseError("lease_run_nonce_invalid")
         _parse(lease["expires_at"])
     # Results are immutable records; no task can have two terminal records for one lease.
     seen = set()
