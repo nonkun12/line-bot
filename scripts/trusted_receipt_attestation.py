@@ -143,8 +143,18 @@ def verify_trusted_receipt_attestation(envelope_bytes: bytes, *,
         raise TrustedAttestationError("replay_guard_unavailable") from None
     if fresh is not True:
         raise TrustedAttestationError("attestation_replayed")
-    return {"status": "VERIFIED", "envelope_sha256": envelope_sha256(envelope_bytes),
-        "repository": envelope["repository"], "workflow_path": envelope["workflow_path"],
-        "source_sha": envelope["source_sha"], "run_id": envelope["run_id"],
-        "run_attempt": envelope["run_attempt"], "task_id": envelope["task_id"],
-        "lease_id": envelope["lease_id"]}
+    # OrcaQueueRuntime.complete() consumes these normalized aliases. The
+    # envelope remains the source of truth; base_sha is exactly source_sha.
+    return {
+        "status": "VERIFIED",
+        "envelope_sha256": envelope_sha256(envelope_bytes),
+        "repository": envelope["repository"],
+        "workflow_path": envelope["workflow_path"],
+        "source_sha": envelope["source_sha"],
+        "base_sha": envelope["source_sha"],
+        "run_id": envelope["run_id"],
+        "run_attempt": envelope["run_attempt"],
+        "task_id": envelope["task_id"],
+        "lease_id": envelope["lease_id"],
+        "owner": envelope["owner"],
+    }
