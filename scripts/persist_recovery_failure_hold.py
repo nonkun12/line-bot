@@ -33,16 +33,24 @@ def _read_json(path: Path) -> dict[str, Any]:
     return value
 
 
-def _validated_failure(results_path: Path, recovery: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+def _validated_failures(results_path: Path, recovery: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     lines = [line for line in results_path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    if len(lines) != 1:
-        raise ValueError("failure HOLD persistence requires exactly one task result")
-    try:
-        row = json.loads(lines[0])
-    except json.JSONDecodeError as exc:
-        raise ValueError("task result JSON is invalid") from exc
-    if not isinstance(row, dict) or row.get("status") != "FAIL":
-        raise ValueError("task result is not an exact FAIL record")
+    if not lines or len(lines) > 4:
+        raise ValueError("failure HOLD persistence requires 1–4 task results")
+    rows: list[dict[str, Any]] = []
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError("task result JSON is invalid") from exc
+        if not isinstance(row, dict) or row.get("status") != "FAIL":
+            raise ValueError("every task result must be an exact FAIL record")
+        rows.append(row)
+    task_ids = [row.get("task_id") for row in rows]
+    if len(task_ids) != len(set(task_ids)):
+        raise ValueError("duplicate task IDs are not allowed in a failure batch")
+    validated: list[tuple[str, dict[str, Any]]] = []
+    for row in rows:
     task_id = row.get("task_id")
     if not isinstance(task_id, str) or not _TASK_ID.fullmatch(task_id):
         raise ValueError("task ID is invalid")
@@ -136,13 +144,14 @@ def _validated_failure(results_path: Path, recovery: dict[str, Any]) -> tuple[st
         or record["fingerprints"][-1] != decision.get("fingerprint")
     ):
         raise ValueError("local Recovery AI HOLD does not match exact task result")
-    return task_id, record
+        validated.append((task_id, record))
+    return validated
 
 
 def persist_failure_hold(durable_path: Path, recovery_path: Path, results_path: Path, *, verify_only: bool = False) -> str:
     durable = _read_json(durable_path)
     recovery = _read_json(recovery_path)
-    task_id, incoming = _validated_failure(results_path, recovery)
+    incoming_records = _validated_failures(results_path, recovery)
     durable_recovery = durable.get("recovery_ai")
     if (
         not isinstance(durable_recovery, dict)
@@ -151,33 +160,40 @@ def persist_failure_hold(durable_path: Path, recovery_path: Path, results_path: 
         or "checkpoint" not in durable_recovery
     ):
         raise ValueError("durable Recovery AI state is missing or invalid")
-    previous = durable_recovery["tasks"].get(task_id)
+    # Validate the complete batch against the durable snapshot before mutating
+    # any task record. A single conflict rejects the entire batch.
+    for task_id, incoming in incoming_records:
+        previous = durable_recovery["tasks"].get(task_id)
+        if verify_only:
+            if previous != incoming:
+                raise ValueError(f"durable Recovery AI failure HOLD read-back mismatch: {task_id}")
+            continue
+        if previous is not None:
+            if not isinstance(previous, dict):
+                raise ValueError("existing durable task record is invalid")
+            if previous.get("held") is True and incoming.get("held") is not True:
+                raise ValueError("refusing to clear an existing durable HOLD")
+            old_count = previous.get("consecutive_failures", 0)
+            new_count = incoming.get("consecutive_failures", 0)
+            if type(old_count) is not int or type(new_count) is not int or new_count < old_count:
+                raise ValueError("Recovery AI failure count would move backwards")
+            old_fingerprints = previous.get("fingerprints", [])
+            new_fingerprints = incoming.get("fingerprints", [])
+            if (not isinstance(old_fingerprints, list) or not all(isinstance(x, str) for x in old_fingerprints)
+                    or not isinstance(new_fingerprints, list) or not all(isinstance(x, str) for x in new_fingerprints)):
+                raise ValueError("Recovery AI fingerprint history is invalid")
+            retained = old_fingerprints[-19:]
+            if retained and new_fingerprints[:-1][-len(retained):] != retained:
+                raise ValueError("Recovery AI fingerprint history is not monotonic")
+            for key in ("hold_reason", "hold_category", "resume_requires_review", "resumed_at"):
+                if key in previous and incoming.get(key) != previous[key]:
+                    raise ValueError(f"Recovery AI metadata changed unexpectedly: {key}")
     if verify_only:
-        if previous != incoming:
-            raise ValueError("durable Recovery AI failure HOLD read-back mismatch")
-        return task_id
-    if previous is not None:
-        if not isinstance(previous, dict):
-            raise ValueError("existing durable task record is invalid")
-        if previous.get("held") is True and incoming.get("held") is not True:
-            raise ValueError("refusing to clear an existing durable HOLD")
-        old_count = previous.get("consecutive_failures", 0)
-        new_count = incoming.get("consecutive_failures", 0)
-        if type(old_count) is not int or type(new_count) is not int or new_count < old_count:
-            raise ValueError("Recovery AI failure count would move backwards")
-        old_fingerprints = previous.get("fingerprints", [])
-        new_fingerprints = incoming.get("fingerprints", [])
-        if (not isinstance(old_fingerprints, list) or not all(isinstance(x, str) for x in old_fingerprints)
-                or not isinstance(new_fingerprints, list) or not all(isinstance(x, str) for x in new_fingerprints)):
-            raise ValueError("Recovery AI fingerprint history is invalid")
-        retained = old_fingerprints[-19:]
-        if retained and new_fingerprints[:-1][-len(retained):] != retained:
-            raise ValueError("Recovery AI fingerprint history is not monotonic")
-        for key in ("hold_reason", "hold_category", "resume_requires_review", "resumed_at"):
-            if key in previous and incoming.get(key) != previous[key]:
-                raise ValueError(f"Recovery AI metadata changed unexpectedly: {key}")
+        return ",".join(task_id for task_id, _ in incoming_records)
 
-    durable_recovery["tasks"][task_id] = dict(incoming)
+    # All rows passed; apply them together to the in-memory durable document.
+    for task_id, incoming in incoming_records:
+        durable_recovery["tasks"][task_id] = dict(incoming)
     durable_recovery["state_updated_at"] = datetime.now(timezone.utc).isoformat()
     durable["recovery_ai"] = durable_recovery
     durable_path.parent.mkdir(parents=True, exist_ok=True)
@@ -197,7 +213,7 @@ def persist_failure_hold(durable_path: Path, recovery_path: Path, results_path: 
                 os.unlink(temp_name)
             except OSError:
                 pass
-    return task_id
+    return ",".join(task_id for task_id, _ in incoming_records)
 
 
 def main() -> int:
@@ -207,10 +223,10 @@ def main() -> int:
     parser.add_argument("--results", type=Path, required=True)
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
-    task_id = persist_failure_hold(
+    task_ids = persist_failure_hold(
         args.durable_state, args.local_recovery_state, args.results, verify_only=args.verify_only
     )
-    print(f"RECOVERY_AI_FAILURE_HOLD_{'VERIFIED' if args.verify_only else 'PERSISTED'}={task_id}")
+    print(f"RECOVERY_AI_FAILURE_HOLD_{'VERIFIED' if args.verify_only else 'PERSISTED'}={task_ids}")
     return 0
 
 
