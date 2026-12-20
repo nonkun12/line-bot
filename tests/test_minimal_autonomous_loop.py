@@ -1903,6 +1903,20 @@ def test_final_outcome_does_not_allow_skipped_recovery_persistence_for_mixed_res
     ) == ("FAILED", "post_run_gate_failed:recovery_ai_persistence")
 
 
+def test_final_outcome_pre_execution_blocked_never_downgrades_to_queue_empty():
+    outcome, reason = classify_final_outcome(
+        ["NOT_RUN"],
+        loop_outcome="success",
+        publish_outcome="success",
+        state_outcome="success",
+        sheets_outcome="success",
+        recovery_outcome="skipped",
+        queue_empty=True,
+        pre_execution_blocked=True,
+    )
+    assert (outcome, reason) == ("BLOCKED", "pre_execution_blocked")
+
+
 def test_final_outcome_queue_empty_accepts_skipped_recovery_persistence_as_noop():
     assert loop.classify_final_outcome(
         ["NOT_RUN"],
