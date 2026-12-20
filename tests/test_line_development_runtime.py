@@ -1,3 +1,5 @@
+import pytest
+
 from core import line_development_runtime as runtime
 from core.multi_agent import AgentResult, AgentRole, AgentTask
 from scripts import line_development_worker_v2 as worker
@@ -1892,8 +1894,17 @@ def test_mac_local_review_holds_when_response_is_truncated(monkeypatch, tmp_path
         runtime._run_mac_local_independent_review("a" * 40, "b" * 40)
 
 
-def test_mac_local_review_holds_on_empty_or_verdict_only_response(monkeypatch, tmp_path):
+@pytest.mark.parametrize(
+    ("content", "expected_error"),
+    [
+        ("", "mac_local_independent_review_empty"),
+        ("VERDICT: PASS", "mac_local_independent_review_hold"),
+    ],
+)
+def test_mac_local_review_holds_on_empty_or_verdict_only_response(monkeypatch, content, expected_error):
+    from pathlib import Path
     from types import SimpleNamespace
+    import uuid
     import pytest
 
     class FakeCompletions:
@@ -1908,9 +1919,18 @@ def test_mac_local_review_holds_on_empty_or_verdict_only_response(monkeypatch, t
                 )]
             )
 
+    # Production resolves /tmp to /private/tmp on macOS and always allows that
+    # root; tmp_path may live under a TMPDIR that the workspace guard rejects.
+    report_path = Path("/tmp") / f"mac-local-review-{uuid.uuid4().hex}.txt"
+    # Reproduce the hostile TMPDIR condition that made tmp_path unusable:
+    # the workspace must never become an allowed temp root.
+    monkeypatch.setattr(
+        runtime.tempfile, "gettempdir",
+        lambda: str(Path(runtime.__file__).resolve().parents[1]),
+    )
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
     monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4:12b")
-    monkeypatch.setenv("MAC_LOCAL_REVIEW_REPORT_PATH", str(tmp_path / "review.txt"))
+    monkeypatch.setenv("MAC_LOCAL_REVIEW_REPORT_PATH", str(report_path))
     monkeypatch.setattr(
         runtime.worker,
         "run",
@@ -1918,11 +1938,14 @@ def test_mac_local_review_holds_on_empty_or_verdict_only_response(monkeypatch, t
     )
     monkeypatch.setattr(
         "core.local_model_client.create_local_model_client_from_env",
-        lambda: SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions("VERDICT: PASS"))),
+        lambda: SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions(content))),
     )
 
-    with pytest.raises(RuntimeError, match="mac_local_independent_review_hold"):
-        runtime._run_mac_local_independent_review("a" * 40, "b" * 40)
+    try:
+        with pytest.raises(RuntimeError, match=expected_error):
+            runtime._run_mac_local_independent_review("a" * 40, "b" * 40)
+    finally:
+        report_path.unlink(missing_ok=True)
 
 
 
