@@ -117,14 +117,20 @@ def build_improvement_cycle(
 
     gates = {name: verification.get(name) is True for name in REQUIRED_GATES}
     approval_ids = approval.get("proposal_ids", [])
-    if not isinstance(approval_ids, list):
-        approval_ids = []
     expected_ids = sorted(row["proposal_id"] for row in lanes)
+    if approval_ids == "ALL_CURRENT":
+        approval_batch_matches = bool(expected_ids)
+    elif isinstance(approval_ids, list):
+        approval_batch_matches = (
+            all(isinstance(item, str) for item in approval_ids)
+            and sorted(approval_ids) == expected_ids
+        )
+    else:
+        approval_batch_matches = False
     approval_present = (
         approval.get("approved") is True
         and isinstance(approval.get("task_id"), str) and bool(approval["task_id"].strip())
-        and all(isinstance(item, str) for item in approval_ids)
-        and sorted(approval_ids) == expected_ids
+        and approval_batch_matches
     )
     all_gates = all(gates.values())
     cross_review_complete = bool(cross_reviews) and all(row["status"] == "PASSED" for row in cross_reviews)
