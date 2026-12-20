@@ -123,14 +123,15 @@ class _Completions:
             "model": model,
             "messages": messages,
             "stream": False,
-            "options": {"temperature": float(temperature), "num_predict": token_limit},
+            "temperature": float(temperature),
+            "max_tokens": token_limit,
         }
         try:
             body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
         except (TypeError, ValueError):
             raise IPhoneModelError("iphone_model_messages_invalid") from None
         req = request.Request(
-            self._client.base_url + "/api/chat",
+            self._client.base_url + "/v1/chat/completions",
             data=body,
             method="POST",
             headers={
@@ -156,15 +157,15 @@ class _Completions:
         except (UnicodeDecodeError, json.JSONDecodeError):
             raise IPhoneModelError("iphone_model_response_invalid_json") from None
         try:
-            content = data["message"]["content"]
-        except (KeyError, TypeError):
+            content = data["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError):
             content = None
         if not isinstance(content, str) or not content.strip():
             raise IPhoneModelError("iphone_model_response_content_missing")
         return SimpleNamespace(
             choices=[SimpleNamespace(
                 message=SimpleNamespace(content=content),
-                finish_reason=data.get("done_reason") if isinstance(data, dict) else None,
+                finish_reason=data["choices"][0].get("finish_reason") if isinstance(data, dict) and data.get("choices") else None,
             )]
         )
 
@@ -181,7 +182,7 @@ class IPhoneOnDeviceClient:
         *,
         base_url: str = IPHONE_ONDEVICE_URL,
         model: str = IPHONE_ONDEVICE_MODEL,
-        timeout: float = 45.0,
+        timeout: float = 120.0,
         ca_bundle: str | None = None,
     ):
         self.base_url = _validate_endpoint(base_url)
@@ -220,7 +221,7 @@ def create_iphone_model_client_from_env():
     ca_bundle = os.environ.get("RSI_IPHONE_CA_BUNDLE") or None
     model = os.environ.get("RSI_IPHONE_MODEL", IPHONE_ONDEVICE_MODEL)
     try:
-        timeout = float(os.environ.get("RSI_IPHONE_TIMEOUT", "45"))
+        timeout = float(os.environ.get("RSI_IPHONE_TIMEOUT", "120"))
     except ValueError:
         raise IPhoneModelError("iphone_model_timeout_invalid") from None
     return IPhoneOnDeviceClient(
