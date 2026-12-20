@@ -83,6 +83,10 @@ class LocalCriticError(RuntimeError):
 
 
 class _LoopbackChatClient(Protocol):
+    def verify_model_digest(self, expected_digest: str) -> bool:
+        """Verify the exact approved model digest before inference."""
+        ...
+
     def chat(self, *, system: str, prompt: str) -> str:
         """Return bounded plain text from a loopback-only local model."""
         ...
@@ -224,6 +228,16 @@ def lfm3_model_call(
             max_output_tokens=_CRITIC_MAX_OUTPUT_TOKENS,
             think=False,
         ))
+    expected_digest = os.environ.get("RSI_LFM3_MODEL_DIGEST", "").strip()
+    if not re.fullmatch(r"[0-9a-f]{64}", expected_digest):
+        raise LocalCriticError("lfm3_critic_expected_digest_required")
+    try:
+        verified = active_client.verify_model_digest(expected_digest)
+    except Exception as exc:
+        raise LocalCriticError("lfm3_critic_model_identity_unverified") from exc
+    if verified is not True:
+        raise LocalCriticError("lfm3_critic_model_identity_unverified")
+
     feedback = active_client.chat(system=_CRITIC_INSTRUCTIONS, prompt=prompt)
     if not isinstance(feedback, str) or not feedback.strip():
         raise LocalCriticError("lfm3_critic_output_empty")
