@@ -138,7 +138,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: gemma4-linux-smoke-gemma4-linux-smoke
+          name: gemma4-linux-smoke
           path: |
             artifacts/gemma4-linux/
             /tmp/litert-lm-serve.log
