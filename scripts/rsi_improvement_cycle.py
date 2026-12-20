@@ -10,7 +10,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-REQUIRED_GATES = ("tests_passed", "independent_review_passed", "rea_passed", "approval_present")
+# Verification evidence and human/task-bound approval are distinct gates.
+REQUIRED_GATES = ("tests_passed", "independent_review_passed", "rea_passed")
 
 
 def build_improvement_cycle(efficiency_report: Any, verification: Any, approval: Any) -> dict[str, Any]:
@@ -31,14 +32,15 @@ def build_improvement_cycle(efficiency_report: Any, verification: Any, approval:
     selected = candidates[0] if candidates else None
 
     gates = {name: verification.get(name) is True for name in REQUIRED_GATES}
-    authorized = bool(selected) and all(gates.values()) and approval.get("approved") is True
+    approval_present = approval.get("approved") is True
+    authorized = bool(selected) and all(gates.values()) and approval_present
     if not selected:
         stage = "OBSERVE"
         next_action = "Collect sufficient run history; no confirmed bottleneck is available."
     elif not all(gates.values()):
         stage = "VERIFY"
         next_action = "Complete every required test, independent review, and REA gate; do not reinject yet."
-    elif approval.get("approved") is not True:
+    elif not approval_present:
         stage = "PROPOSE"
         next_action = "Present the evidence-backed improvement proposal for explicit task-bound approval."
     else:
@@ -51,7 +53,7 @@ def build_improvement_cycle(efficiency_report: Any, verification: Any, approval:
         "stage": stage,
         "selected_proposal": selected,
         "verification_gates": gates,
-        "approval_present": approval.get("approved") is True,
+        "approval_present": approval_present,
         "next_action": next_action,
         "reinject_authorized": authorized,
         "patch_authorized": False,
