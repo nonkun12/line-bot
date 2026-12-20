@@ -194,8 +194,21 @@ jobs:
                   raise SystemExit(f"{name}_json_invalid") from exc
               if not isinstance(value, expected[name]):
                   raise SystemExit(f"{name}_shape_invalid")
+              if name == "verification" and any(value.get(k) is True for k in
+                  ("tests_passed", "independent_review_passed", "rea_passed")):
+                  digest = value.get("evidence_sha256")
+                  if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+                      raise SystemExit("verification_evidence_digest_missing_or_invalid")
+              if name == "cross_review":
+                  for row in value:
+                      digest = row.get("evidence_sha256") if isinstance(row, dict) else None
+                      if row.get("status") == "PASSED" and (
+                          not isinstance(digest, str) or len(digest) != 64
+                          or any(c not in "0123456789abcdef" for c in digest)
+                      ):
+                          raise SystemExit("cross_review_evidence_digest_missing_or_invalid")
               Path(f"/tmp/rsi-{name}.json").write_text(
-                  json.dumps(value, ensure_ascii=False) + "\\n", encoding="utf-8"
+                  json.dumps(value, ensure_ascii=False) + "\n", encoding="utf-8"
               )
           PY
 
