@@ -33,7 +33,7 @@ class _FakeRunner:
         return subprocess.CompletedProcess(command, self.returncode, self.stdout, "")
 
 
-def _fake_critic_client(output="Review notes"):
+def _fake_critic_client(output="Review notes", digest_ok=True):
     """A real loopback-pinned client with only its network call stubbed out."""
     client = OllamaLoopbackClient(LocalModelConfig(
         "lfm3:1.7b-qad-q4_0", base_url="http://127.0.0.1:11434"
@@ -45,7 +45,14 @@ def _fake_critic_client(output="Review notes"):
         return output
 
     client.chat = fake_chat
-    return client, calls
+    digest_calls: list[str] = []
+
+    def fake_verify(expected_digest):
+        digest_calls.append(expected_digest)
+        return digest_ok
+
+    client.verify_model_digest = fake_verify
+    return client, calls, digest_calls
 
 
 def test_fm_creator_uses_on_device_model_with_guided_schema():
@@ -130,21 +137,42 @@ def test_fm_creator_fails_closed_on_nonzero_exit_and_timeout():
         runtime.fm_model_call("propose", executable="/usr/bin/fm", runner=_FakeRunner(timeout_error=True))
 
 
-def test_lfm3_critic_uses_injected_loopback_client_only():
-    client, calls = _fake_critic_client("HOLD: supply failing test output")
+def test_lfm3_critic_verifies_digest_before_using_injected_loopback_client(monkeypatch):
+    monkeypatch.setenv("RSI_LFM3_MODEL_DIGEST", "7" * 64)
+    client, calls, digest_calls = _fake_critic_client("HOLD: supply failing test output")
 
     result = runtime.lfm3_model_call("Candidate: x", client=client)
 
     assert result == "HOLD: supply failing test output"
     assert len(calls) == 1
+    assert digest_calls == ["7" * 64]
     assert "Critic" in calls[0][0]
     assert calls[0][1] == "Candidate: x"
 
 
-def test_lfm3_critic_rejects_non_local_model_names_and_empty_output():
+def test_lfm3_critic_fails_closed_without_expected_digest(monkeypatch):
+    monkeypatch.delenv("RSI_LFM3_MODEL_DIGEST", raising=False)
+    client, calls, digest_calls = _fake_critic_client()
+    with pytest.raises(runtime.LocalCriticError, match="expected_digest_required"):
+        runtime.lfm3_model_call("candidate", client=client)
+    assert calls == []
+    assert digest_calls == []
+
+
+def test_lfm3_critic_fails_closed_on_digest_mismatch(monkeypatch):
+    monkeypatch.setenv("RSI_LFM3_MODEL_DIGEST", "7" * 64)
+    client, calls, digest_calls = _fake_critic_client(digest_ok=False)
+    with pytest.raises(runtime.LocalCriticError, match="identity_unverified"):
+        runtime.lfm3_model_call("candidate", client=client)
+    assert calls == []
+    assert digest_calls == ["7" * 64]
+
+
+def test_lfm3_critic_rejects_non_local_model_names_and_empty_output(monkeypatch):
+    monkeypatch.setenv("RSI_LFM3_MODEL_DIGEST", "7" * 64)
     with pytest.raises(runtime.LocalCriticError):
         runtime.lfm3_model_call("x", model="https://remote.example/model")
-    client, _ = _fake_critic_client("")
+    client, _, _ = _fake_critic_client("")
     with pytest.raises(runtime.LocalCriticError):
         runtime.lfm3_model_call("x", client=client)
 
@@ -153,19 +181,19 @@ def test_lfm3_critic_rejects_injected_clients_that_can_bypass_loopback():
     with pytest.raises(runtime.LocalCriticError, match="injected_client_rejected"):
         runtime.lfm3_model_call("x", client=SimpleNamespace(chat=lambda **_k: "notes"))
 
-    remote, _ = _fake_critic_client()
+    remote, _, _ = _fake_critic_client()
     remote.config = SimpleNamespace(
         base_url="http://remote.example:11434", model="lfm3:1.7b-qad-q4_0"
     )
     with pytest.raises(runtime.LocalCriticError, match="injected_client_remote_endpoint"):
         runtime.lfm3_model_call("x", client=remote)
 
-    redirectable, _ = _fake_critic_client()
+    redirectable, _, _ = _fake_critic_client()
     redirectable._opener = build_opener(ProxyHandler({}))
     with pytest.raises(runtime.LocalCriticError, match="redirects_allowed"):
         runtime.lfm3_model_call("x", client=redirectable)
 
-    mismatched, _ = _fake_critic_client()
+    mismatched, _, _ = _fake_critic_client()
     with pytest.raises(runtime.LocalCriticError, match="model_client_mismatch"):
         runtime.lfm3_model_call("x", client=mismatched, model="lfm3:other")
 
