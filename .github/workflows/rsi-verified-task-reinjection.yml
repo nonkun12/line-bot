@@ -130,7 +130,7 @@ jobs:
           ):
               raise SystemExit("rsi_evidence_or_task_bound_approval_invalid")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write("task_id=" + os.environ["TASK_ID"] + "\\n")
+              out.write("task_id=" + os.environ["TASK_ID"] + "\n")
           print("RSI_TASK_BOUND_APPROVAL=PASS")
           PY
 
