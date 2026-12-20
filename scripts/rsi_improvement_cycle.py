@@ -174,10 +174,13 @@ def main() -> int:
         report = json.loads(Path(args.efficiency_report).read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError):
         report = {}
-    try:
-        history = json.loads(Path(args.prior_cycles).read_text(encoding="utf-8")) if args.prior_cycles else []
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        history = []
+    if args.prior_cycles:
+        try:
+            history = json.loads(Path(args.prior_cycles).read_text(encoding="utf-8"))
+            if not isinstance(history, list):
+                raise ValueError("prior_cycle_history_invalid")
+        except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
+            history = [{"invalid_history_record": True}]
     try:
         result = build_improvement_cycle(report, {}, {}, history)
     except ValueError as exc:
