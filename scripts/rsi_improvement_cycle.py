@@ -155,6 +155,8 @@ def build_improvement_cycle(
         "cross_reviews": cross_reviews,
         "verification_gates": gates,
         "approval_present": approval_present,
+        "approval_task_id": approval.get("task_id") if approval_present else None,
+        "approved_proposal_ids": expected_ids if approval_present else [],
         "cross_review_complete": cross_review_complete,
         "reinject_authorized": reinject_ready,
         "rejected_prior_proposals": len(rejected),
@@ -170,27 +172,43 @@ def main() -> int:
     parser.add_argument("--efficiency-report", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--prior-cycles")
+    parser.add_argument("--verification-json")
+    parser.add_argument("--approval-json")
+    parser.add_argument("--cross-review-json")
     args = parser.parse_args()
     try:
         report = json.loads(Path(args.efficiency_report).read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError):
         report = {}
-    if args.prior_cycles:
-        try:
+    history: list[dict[str, Any]] = []
+    verification: dict[str, Any] = {}
+    approval: dict[str, Any] = {}
+    cross_reviews: list[dict[str, Any]] = []
+    try:
+        if args.prior_cycles:
             history = json.loads(Path(args.prior_cycles).read_text(encoding="utf-8"))
             if not isinstance(history, list):
                 raise ValueError("prior_cycle_history_invalid")
-        except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
-            history = [{"invalid_history_record": True}]
-    try:
-        result = build_improvement_cycle(report, {}, {}, history)
-    except ValueError as exc:
+        if args.verification_json:
+            verification = json.loads(Path(args.verification_json).read_text(encoding="utf-8"))
+            if not isinstance(verification, dict):
+                raise ValueError("verification_evidence_invalid")
+        if args.approval_json:
+            approval = json.loads(Path(args.approval_json).read_text(encoding="utf-8"))
+            if not isinstance(approval, dict):
+                raise ValueError("approval_evidence_invalid")
+        if args.cross_review_json:
+            cross_reviews = json.loads(Path(args.cross_review_json).read_text(encoding="utf-8"))
+            if not isinstance(cross_reviews, list):
+                raise ValueError("cross_review_evidence_invalid")
+        result = build_improvement_cycle(report, verification, approval, history, cross_reviews)
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
         result = {
-            "schema_version": 2, "stage": "HISTORY_INVALID",
+            "schema_version": 2, "stage": "EVIDENCE_INVALID",
             "parallelism": 0, "parallel_lanes": [], "cross_reviews": [],
-            "reinject_authorized": False, "patch_authorized": False,
-            "dispatch_allowed": False, "merge_deploy_authorized": False,
-            "failure_reason": str(exc),
+            "reinject_authorized": False, "approval_present": False,
+            "patch_authorized": False, "dispatch_allowed": False,
+            "merge_deploy_authorized": False, "failure_reason": str(exc),
         }
     target = Path(args.output)
     target.parent.mkdir(parents=True, exist_ok=True)
