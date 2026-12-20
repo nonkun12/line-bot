@@ -472,7 +472,7 @@ jobs:
             echo "### Final Recovery AI status"
             echo
             echo "- **$status**"
-            printf '%s\n' "- Reason: `$reason`"
+            printf '%s\n' "- Reason: ${reason}"
             echo "- A green workflow alone does not mean a repair was verified."
             echo "- HOLD release, task resume, merge, and deploy remain unauthorized."
           } >> "$GITHUB_STEP_SUMMARY"
