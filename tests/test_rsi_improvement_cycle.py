@@ -85,3 +85,27 @@ def test_rsi_does_not_invent_proposals_from_empty_or_unknown_evidence():
     assert result["stage"] == "OBSERVE"
     assert result["parallel_lanes"] == []
     assert result["reinject_authorized"] is False
+
+
+
+def test_rsi_rejects_malformed_prior_cycle_history_instead_of_forgetting_it():
+    import pytest
+
+    malformed = [
+        [{"proposal_id": "not-a-digest", "outcome": "rejected"}],
+        [{"proposal_id": "a" * 64, "outcome": "unknown"}],
+        ["invalid-record"],
+    ]
+    for history in malformed:
+        with pytest.raises(ValueError, match="prior_cycle_record_invalid"):
+            build_improvement_cycle(proposal(), {}, {}, prior_cycles=history)
+
+
+def test_rsi_excludes_rejected_and_ineffective_prior_proposals():
+    report = proposal()
+    first = build_improvement_cycle(report, {}, {})
+    rejected_id = first["parallel_lanes"][0]["proposal_id"]
+    history = [{"proposal_id": rejected_id, "outcome": "rejected"}]
+    next_cycle = build_improvement_cycle(report, {}, {}, prior_cycles=history)
+    assert rejected_id not in {row["proposal_id"] for row in next_cycle["parallel_lanes"]}
+    assert next_cycle["rejected_prior_proposals"] == 1
