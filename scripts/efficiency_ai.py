@@ -67,12 +67,13 @@ def analyze_efficiency(payload: Any) -> dict[str, Any]:
             total_seconds.append((finished - started).total_seconds())
             completed += 1
         workflows[name].append(run)
-        conclusion = str(run.get("conclusion") or ("in_progress" if run.get("status") != "completed" else "unknown"))
+        status = str(run.get("status") or "unknown")
+        conclusion = str(run.get("conclusion") or ("BLOCKED_WAITING" if status == "waiting" else ("in_progress" if status != "completed" else "unknown")))
         outcome_counts[conclusion] += 1
         fingerprint = name + ":" + str(run.get("head_sha") or "unknown")[:12]
         if conclusion in {"failure", "timed_out", "startup_failure"}:
             failures[fingerprint] += 1
-        elif conclusion in {"action_required", "stale"}:
+        elif conclusion in {"action_required", "stale", "BLOCKED_WAITING"}:
             blocked[fingerprint] += 1
 
     workflow_stats = []
