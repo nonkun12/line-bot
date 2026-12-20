@@ -183,3 +183,24 @@ def test_rsi_rejects_non_string_ids_in_task_bound_approval():
     )
     assert result["stage"] == "PROPOSE"
     assert result["reinject_authorized"] is False
+
+
+
+def test_rsi_owner_can_approve_exact_current_batch_without_copying_hashes():
+    planned = build_improvement_cycle(proposal(), {}, {})
+    reviews = [
+        {"proposal_id": row["proposal_id"], "status": "PASSED",
+         "reviewer_lanes": [reviewer for reviewer in ("orchestration", "test_efficiency", "reliability_recovery")
+                            if reviewer != row["lane"]][:1]}
+        for row in planned["parallel_lanes"]
+    ]
+    result = build_improvement_cycle(
+        proposal(), gates(),
+        {"approved": True, "task_id": "catalog-task-42", "proposal_ids": "ALL_CURRENT"},
+        cross_review_evidence=reviews,
+    )
+    assert result["stage"] == "REINJECT_READY"
+    assert result["approval_task_id"] == "catalog-task-42"
+    assert result["approved_proposal_ids"] == sorted(
+        row["proposal_id"] for row in planned["parallel_lanes"]
+    )
