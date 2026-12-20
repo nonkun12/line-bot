@@ -87,8 +87,8 @@ class IPhoneEndpointTests(unittest.TestCase):
 
     @patch("core.iphone_model_client.ssl.create_default_context")
     @patch("core.iphone_model_client.request.build_opener")
-    def test_chat_uses_bearer_auth_and_ollama_api(self, build_opener, ssl_context):
-        opener = _Opener(_Response({"message": {"content": "iPhone worker ready"}, "done": True}))
+    def test_chat_uses_bearer_auth_and_openai_compatible_api(self, build_opener, ssl_context):
+        opener = _Opener(_Response({"choices": [{"message": {"content": "iPhone worker ready"}, "finish_reason": "stop"}]}))
         build_opener.return_value = opener
         context = ssl_context.return_value
         context.verify_mode = ssl.CERT_REQUIRED
@@ -98,13 +98,16 @@ class IPhoneEndpointTests(unittest.TestCase):
             messages=[{"role": "user", "content": "ping"}],
         )
         self.assertEqual(result.choices[0].message.content, "iPhone worker ready")
-        self.assertEqual(opener.request.full_url, IPHONE_ONDEVICE_URL + "/api/chat")
+        self.assertEqual(opener.request.full_url, IPHONE_ONDEVICE_URL + "/v1/chat/completions")
         self.assertEqual(opener.request.get_header("Authorization"), "Bearer secret-token")
         payload = json.loads(opener.request.data.decode("utf-8"))
         self.assertEqual(payload["model"], "qwen3-4b")
         self.assertFalse(payload["stream"])
-        self.assertIn("options", payload)
+        self.assertEqual(payload["max_tokens"], 1024)
+        self.assertEqual(payload["temperature"], 0.0)
+        self.assertNotIn("options", payload)
         self.assertNotIn("think", payload)
+        self.assertEqual(opener.timeout, 120.0)
         self.assertFalse(context.check_hostname)
         self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
         ssl_context.assert_called_once_with(cafile=None)
@@ -112,7 +115,7 @@ class IPhoneEndpointTests(unittest.TestCase):
     @patch("core.iphone_model_client.ssl.create_default_context")
     @patch("core.iphone_model_client.request.build_opener")
     def test_tls_ca_bundle_is_passed_and_verification_is_not_disabled(self, build_opener, ssl_context):
-        build_opener.return_value = _Opener(_Response({"message": {"content": "ok"}}))
+        build_opener.return_value = _Opener(_Response({"choices": [{"message": {"content": "ok"}}]}))
         context = ssl_context.return_value
         context.verify_mode = ssl.CERT_REQUIRED
         IPhoneOnDeviceClient("key", ca_bundle="/trusted/iphone-ca.pem")
@@ -159,7 +162,7 @@ class IPhoneEndpointTests(unittest.TestCase):
     @patch("core.iphone_model_client.request.build_opener")
     def test_model_mismatch_is_rejected(self, build_opener, ssl_context):
         ssl_context.return_value.verify_mode = ssl.CERT_REQUIRED
-        build_opener.return_value = _Opener(_Response({"message": {"content": "unused"}}))
+        build_opener.return_value = _Opener(_Response({"choices": [{"message": {"content": "unused"}}]}))
         client = IPhoneOnDeviceClient("key")
         with self.assertRaisesRegex(IPhoneModelError, "name_mismatch"):
             client.chat.completions.create(model="qwen3:14b", messages=[{"role": "user", "content": "x"}])
