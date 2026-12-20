@@ -100,7 +100,10 @@ jobs:
           import json, os, re
           from pathlib import Path
           root = Path(os.environ["RUNNER_TEMP"]) / "rsi-evidence"
+          monitor = json.loads((root / "monitor-report.json").read_text(encoding="utf-8"))
           report = json.loads((root / "rsi-cycle.json").read_text(encoding="utf-8"))
+          if monitor.get("status") != "PASS":
+              raise SystemExit("monitor_health_not_pass")
           try:
               proposal_ids = json.loads(os.environ["PROPOSAL_IDS_JSON"])
           except json.JSONDecodeError as exc:
