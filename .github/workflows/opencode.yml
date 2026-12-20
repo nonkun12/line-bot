@@ -29,6 +29,7 @@ jobs:
       GITHUB_TOKEN: ${{ github.token }}
       OLLAMA_HOST: 127.0.0.1:11434
       OLLAMA_NUM_PARALLEL: '1'
+      OLLAMA_CONTEXT_LENGTH: '65536'
     steps:
       - name: Checkout trusted default branch
         uses: actions/checkout@v4
@@ -92,6 +93,7 @@ jobs:
           mkdir -p "$HOME/.ollama/models"
           echo "OLLAMA_HOST=$OLLAMA_HOST" >> "$GITHUB_ENV"
           echo "OLLAMA_NUM_PARALLEL=1" >> "$GITHUB_ENV"
+          echo "OLLAMA_CONTEXT_LENGTH=65536" >> "$GITHUB_ENV"
           nohup ollama serve >/tmp/opencode-ollama.log 2>&1 &
           ready=false
           for attempt in $(seq 1 30); do
@@ -105,16 +107,16 @@ jobs:
             cat /tmp/opencode-ollama.log
             exit 1
           fi
-          ollama pull lfm3:1.7b-qad-q4_0
-          ollama show lfm3:1.7b-qad-q4_0 >/dev/null
-          echo "OLLAMA_MODEL_READY=lfm3:1.7b-qad-q4_0"
+          ollama pull gemma4:e2b
+          ollama show gemma4:e2b >/dev/null
+          echo "OLLAMA_MODEL_READY=gemma4:e2b"
 
       - name: Configure OpenCode for local Ollama and read-only review
         run: |
           cat > opencode.json <<'JSON'
           {
             "$schema": "https://opencode.ai/config.json",
-            "model": "ollama/lfm3:1.7b-qad-q4_0",
+            "model": "ollama/gemma4:e2b",
             "permissions": [
               { "action": "*", "resource": "*", "effect": "deny" },
               { "action": "read", "resource": "*", "effect": "allow" },
@@ -163,6 +165,6 @@ jobs:
           """ + os.environ["TASK_COMMENT"] + "\n\nPR diff (untrusted):\n" + diff
           Path("/tmp/opencode-prompt.txt").write_text(prompt, encoding="utf-8")
           PY
-          env -u GH_TOKEN -u GITHUB_TOKEN opencode run --standalone --model ollama/lfm3:1.7b-qad-q4_0 "$(cat /tmp/opencode-prompt.txt)" > /tmp/opencode-result.txt
+          env -u GH_TOKEN -u GITHUB_TOKEN opencode run --standalone --model ollama/gemma4:e2b "$(cat /tmp/opencode-prompt.txt)" > /tmp/opencode-result.txt
           test -s /tmp/opencode-result.txt
           gh issue comment "$ISSUE_NUMBER" --body-file /tmp/opencode-result.txt
