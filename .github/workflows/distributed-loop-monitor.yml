@@ -4,6 +4,27 @@ on:
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:
+    inputs:
+      verification_json:
+        description: "JSON with tests_passed, independent_review_passed, rea_passed and evidence_sha256"
+        required: false
+        default: '{}'
+        type: string
+      approval_json:
+        description: "Task-bound approval JSON: approved, task_id, exact proposal_ids"
+        required: false
+        default: '{}'
+        type: string
+      cross_review_json:
+        description: "Independent cross-review evidence JSON array"
+        required: false
+        default: '[]'
+        type: string
+      prior_cycles_json:
+        description: "Validated prior-cycle outcomes JSON array"
+        required: false
+        default: '[]'
+        type: string
 
 permissions:
   actions: read
@@ -144,12 +165,50 @@ jobs:
             --runs-json /tmp/monitor-runs.json \
             --output artifacts/distributed-loop-monitor/efficiency-report.json
 
+      - name: Prepare task-bound RSI evidence inputs
+        if: always()
+        env:
+          ACTOR: ${{ github.actor }}
+          VERIFICATION_JSON: ${{ inputs.verification_json || '{}' }}
+          APPROVAL_JSON: ${{ inputs.approval_json || '{}' }}
+          CROSS_REVIEW_JSON: ${{ inputs.cross_review_json || '[]' }}
+          PRIOR_CYCLES_JSON: ${{ inputs.prior_cycles_json || '[]' }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          # Scheduled runs and non-owner manual runs are observation-only.
+          allow_inputs = os.environ.get("ACTOR") == "nonkun12"
+          values = {
+              "verification": (os.environ["VERIFICATION_JSON"] if allow_inputs else "{}"),
+              "approval": (os.environ["APPROVAL_JSON"] if allow_inputs else "{}"),
+              "cross_review": (os.environ["CROSS_REVIEW_JSON"] if allow_inputs else "[]"),
+              "prior_cycles": (os.environ["PRIOR_CYCLES_JSON"] if allow_inputs else "[]"),
+          }
+          expected = {"verification": dict, "approval": dict, "cross_review": list, "prior_cycles": list}
+          for name, raw in values.items():
+              try:
+                  value = json.loads(raw)
+              except json.JSONDecodeError as exc:
+                  raise SystemExit(f"{name}_json_invalid") from exc
+              if not isinstance(value, expected[name]):
+                  raise SystemExit(f"{name}_shape_invalid")
+              Path(f"/tmp/rsi-{name}.json").write_text(
+                  json.dumps(value, ensure_ascii=False) + "\\n", encoding="utf-8"
+              )
+          PY
+
       - name: Run RSI improvement cycle planner (gated)
         if: always()
         continue-on-error: true
         run: |
           python scripts/rsi_improvement_cycle.py \
             --efficiency-report artifacts/distributed-loop-monitor/efficiency-report.json \
+            --prior-cycles /tmp/rsi-prior_cycles.json \
+            --verification-json /tmp/rsi-verification.json \
+            --approval-json /tmp/rsi-approval.json \
+            --cross-review-json /tmp/rsi-cross_review.json \
             --output artifacts/distributed-loop-monitor/rsi-cycle.json
 
       - name: Publish monitor summary
