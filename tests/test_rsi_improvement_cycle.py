@@ -164,3 +164,22 @@ def test_rsi_cli_without_prior_history_is_observation_only(tmp_path, monkeypatch
     assert result["stage"] == "OBSERVE"
     assert result["reinject_authorized"] is False
     assert result["dispatch_allowed"] is False
+
+
+
+def test_rsi_rejects_non_string_ids_in_task_bound_approval():
+    planned = build_improvement_cycle(proposal(), {}, {})
+    ids = sorted(row["proposal_id"] for row in planned["parallel_lanes"])
+    reviews = [
+        {"proposal_id": row["proposal_id"], "status": "PASSED",
+         "reviewer_lanes": [reviewer for reviewer in ("orchestration", "test_efficiency", "reliability_recovery")
+                            if reviewer != row["lane"]][:1]}
+        for row in planned["parallel_lanes"]
+    ]
+    result = build_improvement_cycle(
+        proposal(), gates(),
+        {"approved": True, "task_id": "catalog-task-42", "proposal_ids": ids + [42]},
+        cross_review_evidence=reviews,
+    )
+    assert result["stage"] == "PROPOSE"
+    assert result["reinject_authorized"] is False
