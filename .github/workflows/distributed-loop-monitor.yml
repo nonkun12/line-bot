@@ -137,6 +137,14 @@ jobs:
             --runs-json /tmp/monitor-runs.json \
             --output artifacts/distributed-loop-monitor/efficiency-report.json
 
+      - name: Run RSI improvement cycle planner (gated)
+        if: always()
+        continue-on-error: true
+        run: |
+          python scripts/rsi_improvement_cycle.py \
+            --efficiency-report artifacts/distributed-loop-monitor/efficiency-report.json \
+            --output artifacts/distributed-loop-monitor/rsi-cycle.json
+
       - name: Publish monitor summary
         if: always()
         run: |
