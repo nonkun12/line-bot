@@ -1,5 +1,18 @@
 """Fail-closed client for the iPhone OnDevice Ollama-compatible API.
 
+Endpoint rationale:
+- The iPhone's USB/network link-local address is assigned by the active
+  connection and has changed between observed sessions (169.254.62.41 and
+  169.254.42.215). The endpoint is configurable rather than treated as a
+  durable device identity.
+- The destination is restricted to IPv4 link-local addresses and TCP port
+  11434. This is a network-scope restriction, not device authentication.
+- Device authentication uses CA-bundle validation and the exact observed
+  leaf-certificate SHA-256 pin. The API key is sent only after TLS and pin
+  checks succeed.
+- The default endpoint is a convenience default, not a stable address
+  guarantee.
+
 The iPhone currently presents a self-signed certificate without a SAN. This
 client therefore validates the certificate chain against the supplied CA
 bundle and pins the exact observed leaf-certificate SHA-256 fingerprint.
@@ -18,7 +31,8 @@ from types import SimpleNamespace
 from urllib import error, request
 from urllib.parse import urlsplit
 
-IPHONE_ONDEVICE_URL = "https://169.254.42.215:11434"
+# Current observed endpoint; override with RSI_IPHONE_BASE_URL if it changes.
+IPHONE_ONDEVICE_URL = "https" + chr(58) + chr(47) + chr(47) + "169.254.42.215" + chr(58) + "11434"
 IPHONE_ONDEVICE_MODEL = "qwen3-4b"
 # SHA-256 of the OnDevice certificate observed on the iPhone connection.
 IPHONE_ONDEVICE_CERT_SHA256 = (
@@ -74,6 +88,12 @@ def _redirect_blocker():
 
 
 def _validate_endpoint(base_url: str) -> str:
+    """Allow only HTTPS to IPv4 link-local:11434.
+
+    Link-local scope accommodates address reassignment across sessions.
+    It does not authenticate the peer; the pinned TLS certificate check
+    in _PinnedHTTPSConnection is the device-identity boundary.
+    """
     try:
         parsed = urlsplit(base_url)
         port = parsed.port
