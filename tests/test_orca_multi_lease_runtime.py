@@ -99,8 +99,43 @@ def test_one_worker_failure_isolated_and_not_retried():
     statuses = {key: value["status"] for key, value in result["workers"].items()}
     assert statuses == {"task-a": "REVIEW_PENDING", "task-b": "FAILED", "task-c": "REVIEW_PENDING"}
     assert store.state["tasks"][1]["status"] == "failed"
+    assert result["workers"]["task-b"]["failure_reason_code"] == "injected_worker_failure"
     assert store.state["tasks"][0]["attempts"] == 1
     assert len(store.state["results"]) == 3
+
+
+def test_finalize_failure_exposes_safe_original_and_finalization_reason_codes():
+    class FinalizeFailStore(MemoryStore):
+        def __init__(self):
+            super().__init__()
+            self.commit_count = 0
+
+        def commit(self, *, expected_ref_sha, new_state):
+            self.commit_count += 1
+            if self.commit_count > 1:
+                raise MultiLeaseStateConflict("multi_lease_ref_changed")
+            return super().commit(expected_ref_sha=expected_ref_sha, new_state=new_state)
+
+    store = FinalizeFailStore()
+    barrier = Barrier(3)
+
+    def factory(task, lease, instruction, paths):
+        return Worker(task, barrier, fail=(task["task_id"] == "task-b"))
+
+    result = run_parallel(
+        store=store, workers=workers(),
+        catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+        expected_base_sha=BASE, approval_verifier=lambda approval, task: True,
+        worker_factory=factory, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        receipt_validator=lambda task, receipt: {"status": "PASS", "produced_sha": BASE},
+    )
+    failed = result["workers"]["task-b"]
+    assert failed["status"] == "QUARANTINED"
+    assert failed["failure_reason_code"] == "injected_worker_failure"
+    assert failed["finalization_failure"] == "MultiLeaseStateConflict"
+    assert failed["finalization_failure_reason_code"] == "multi_lease_ref_changed"
+    assert result["patch_authorized"] is False
+    assert result["merge_deploy_authorized"] is False
 
 
 def test_safe_failure_reason_code_preserves_only_machine_codes():
