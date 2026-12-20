@@ -60,6 +60,11 @@ def test_loopback_url_without_port_uses_ollama_default_port():
     assert client._base_url == "http://127.0.0.1:11434"
 
 
+def test_ipv6_loopback_alias_is_pinned_to_ipv4_loopback():
+    client = OllamaLoopbackClient(LocalModelConfig("lfm3:1.7b-qad-q4_0", "http://[::1]:11434"))
+    assert client._base_url == "http://127.0.0.1:11434"
+
+
 def test_local_model_config_supports_explicit_thinking_control():
     assert LocalModelConfig("lfm3", think=False).think is False
     assert LocalModelConfig("lfm3", think=True).think is True
