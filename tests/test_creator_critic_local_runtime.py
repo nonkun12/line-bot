@@ -130,6 +130,12 @@ def test_fm_creator_fails_closed_on_invalid_output(stdout):
         runtime.fm_model_call("propose", executable="/usr/bin/fm", runner=_FakeRunner(stdout=stdout))
 
 
+def test_fm_creator_fails_closed_when_binary_is_missing(monkeypatch):
+    monkeypatch.setattr(runtime.shutil, "which", lambda _name: None)
+    with pytest.raises(runtime.LocalCreatorError, match="binary_missing"):
+        runtime.fm_model_call("propose", executable=None, runner=_FakeRunner())
+
+
 def test_fm_creator_fails_closed_on_nonzero_exit_and_timeout():
     with pytest.raises(runtime.LocalCreatorError):
         runtime.fm_model_call("propose", executable="/usr/bin/fm", runner=_FakeRunner(returncode=2))
@@ -166,6 +172,16 @@ def test_lfm3_critic_fails_closed_on_digest_mismatch(monkeypatch):
         runtime.lfm3_model_call("candidate", client=client)
     assert calls == []
     assert digest_calls == ["7" * 64]
+
+
+@pytest.mark.parametrize("model", [
+    "lfm3:arbitrary-model",
+    "lfm3:1.7b-qad-q4_0:latest",
+    "lfm3:1.7b-qad-q4_0-malicious",
+])
+def test_lfm3_critic_rejects_unapproved_local_model_tags(model):
+    with pytest.raises(runtime.LocalCriticError, match="model_not_allowed"):
+        runtime.lfm3_model_call("candidate", model=model)
 
 
 def test_lfm3_critic_rejects_non_local_model_names_and_empty_output(monkeypatch):
