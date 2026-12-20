@@ -109,11 +109,16 @@ def test_finalize_failure_exposes_safe_original_and_finalization_reason_codes():
         def __init__(self):
             super().__init__()
             self.commit_count = 0
+            self.commit_count_lock = Lock()
 
         def commit(self, *, expected_ref_sha, new_state):
-            self.commit_count += 1
-            if self.commit_count > 1:
-                raise MultiLeaseStateConflict("multi_lease_ref_changed")
+            with self.commit_count_lock:
+                self.commit_count += 1
+                # The first commit is the atomic claim. Reject every later
+                # commit so every worker's finalization is deterministically
+                # quarantined, independent of thread scheduling.
+                if self.commit_count >= 2:
+                    raise MultiLeaseStateConflict("multi_lease_ref_changed")
             return super().commit(expected_ref_sha=expected_ref_sha, new_state=new_state)
 
     store = FinalizeFailStore()
@@ -134,6 +139,7 @@ def test_finalize_failure_exposes_safe_original_and_finalization_reason_codes():
     assert failed["failure_reason_code"] == "injected_worker_failure"
     assert failed["finalization_failure"] == "MultiLeaseStateConflict"
     assert failed["finalization_failure_reason_code"] == "multi_lease_ref_changed"
+    assert {item["status"] for item in result["workers"].values()} == {"QUARANTINED"}
     assert result["patch_authorized"] is False
     assert result["merge_deploy_authorized"] is False
 
@@ -142,7 +148,10 @@ def test_safe_failure_reason_code_preserves_only_machine_codes():
     from scripts.orca_multi_lease_runtime import _safe_failure_reason_code
 
     assert _safe_failure_reason_code(ValueError("runtime_state_invalid")) == "runtime_state_invalid"
+    assert _safe_failure_reason_code(ValueError("ab")) == "unclassified"
+    assert _safe_failure_reason_code(ValueError("")) == "unclassified"
     assert _safe_failure_reason_code(ValueError("invalid JSON input: /tmp/private.json")) == "unclassified"
+    assert _safe_failure_reason_code(ValueError(None)) == "unclassified"
 
 
 def test_invalid_worker_count_rejected_before_claim():
