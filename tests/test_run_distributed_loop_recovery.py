@@ -235,8 +235,8 @@ def test_workflow_is_main_only_and_keeps_all_control_gates():
     assert "workflow_dispatch:" in workflow
     assert "source_run_id:" in workflow
     assert "source_sha:" in workflow
-    assert "name: minimal-autonomous-loop-${{ inputs.source_run_id }}" in workflow
-    assert "run-id: ${{ inputs.source_run_id }}" in workflow
+    assert "name: minimal-autonomous-loop-${{ steps.source_identity.outputs.source_run_id }}" in workflow
+    assert "run-id: ${{ steps.source_identity.outputs.source_run_id }}" in workflow
     assert "workflow_run:" not in workflow
     assert 'run.get("workflow_id") != workflow.get("id")' in workflow
     assert 'run.get("head_branch") != "main"' in workflow
@@ -354,8 +354,8 @@ def test_end_to_end_recovery_dispatch_binds_upstream_identity_and_terminal_failu
     assert "Wait for exact source Loop run to finish" in recovery
     assert 'if [ "$conclusion" != "failure" ]; then' in recovery
     assert 'if [ "$observed_sha" != "$SOURCE_SHA" ]; then' in recovery
-    assert 'run-id: ${{ inputs.source_run_id }}' in recovery
-    assert 'name: minimal-autonomous-loop-${{ inputs.source_run_id }}' in recovery
+    assert 'run-id: ${{ steps.source_identity.outputs.source_run_id }}' in recovery
+    assert 'name: minimal-autonomous-loop-${{ steps.source_identity.outputs.source_run_id }}' in recovery
 
 
 
