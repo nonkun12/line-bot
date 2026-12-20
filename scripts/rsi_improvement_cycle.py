@@ -215,7 +215,7 @@ def main() -> int:
     target.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"stage": result["stage"], "parallelism": result["parallelism"],
                       "reinject_authorized": result["reinject_authorized"]}))
-    return 0 if result["stage"] != "HISTORY_INVALID" else 2
+    return 0 if result["stage"] not in {"HISTORY_INVALID", "EVIDENCE_INVALID"} else 2
 
 
 if __name__ == "__main__":
