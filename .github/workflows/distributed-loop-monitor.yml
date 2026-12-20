@@ -156,6 +156,17 @@ jobs:
           print(f"- Scheduler safe skips: {len(coverage.get('safe_skips', []))}")
           print(f"- Scheduler held skips: {len(coverage.get('held_slots', []))}")
           print(f"- Scheduler missing/unverified: {len(coverage.get('missing_slots', []))}")
+          efficiency_path = Path("artifacts/distributed-loop-monitor/efficiency-report.json")
+          if efficiency_path.is_file():
+              efficiency = json.loads(efficiency_path.read_text(encoding="utf-8"))
+              print(f"- Efficiency AI: **{efficiency.get('status', 'UNKNOWN')}**")
+              print(f"- Median workflow duration seconds: {efficiency.get('median_duration_seconds')}")
+              print(f"- Median queue wait seconds: {efficiency.get('median_queue_seconds')}")
+              for item in efficiency.get("recommendations", [])[:5]:
+                  evidence = json.dumps(item.get("evidence", {}), ensure_ascii=False, sort_keys=True)
+                  print(f"- Optimization candidate ({item.get('priority')}): {item.get('code')} — {item.get('proposal')} Evidence: {evidence}")
+          else:
+              print("- Efficiency AI: INSUFFICIENT_DATA")
           print("- Dispatch allowed: **false**")
           print(f"- Reason: {report['failure_reason'] or 'none'}")
           PY
