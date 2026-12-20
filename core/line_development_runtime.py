@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -379,6 +380,15 @@ def _load_verified_iphone_advisory_context(task_id: str) -> str | None:
     return context
 
 
+def _workspace_overlaps_temp_root(root: Path) -> bool:
+    """True when a candidate temp root contains, or lies inside, the workspace."""
+    workspace = (Path(__file__).resolve().parents[1], Path.cwd().resolve())
+    return any(
+        candidate == root or candidate.is_relative_to(root) or root.is_relative_to(candidate)
+        for candidate in workspace
+    )
+
+
 def _run_mac_local_independent_review(base_sha: str, target_sha: str) -> str:
     """Require a separate loopback Ollama review before a Mac-created branch is published."""
     if os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower() != "mac-local":
@@ -442,14 +452,24 @@ def _run_mac_local_independent_review(base_sha: str, target_sha: str) -> str:
             "/tmp/mac-local-independent-review.txt",
         )
     ).expanduser()
-    temp_root = Path("/tmp").resolve()
+    # macOS resolves both /tmp and tempfile.gettempdir() into the per-user
+    # /private/var/folders/... tree. Accept only OS-designated temp roots that
+    # do not overlap the workspace: a TMPDIR pointing at (or above) the repo
+    # must not turn repository paths into writable report destinations.
+    temp_roots = set()
+    for candidate in (Path("/tmp"), Path(tempfile.gettempdir())):
+        try:
+            root = candidate.resolve()
+        except OSError:
+            continue
+        if not _workspace_overlaps_temp_root(root):
+            temp_roots.add(root)
+    temp_roots = tuple(temp_roots)
     report_path = requested_report_path.resolve(strict=False)
-    try:
-        report_path.relative_to(temp_root)
-    except ValueError as exc:
-        raise RuntimeError("mac_local_review_report_path_outside_tmp") from exc
-    if report_path == temp_root:
+    if report_path in temp_roots:
         raise RuntimeError("mac_local_review_report_path_invalid")
+    if not any(report_path.is_relative_to(root) for root in temp_roots):
+        raise RuntimeError("mac_local_review_report_path_outside_tmp")
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(review[:12000] + "\n", encoding="utf-8")
     review_lines = review.strip().splitlines()

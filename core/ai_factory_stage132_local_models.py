@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Callable, Mapping, Protocol
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import ProxyHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from .agent_collaboration_pipeline import CollaborationStage
 from .agent_specs import AgentSpec
@@ -23,6 +23,24 @@ _MAX_PROMPT_CHARS = 12_000
 _MAX_RESPONSE_BYTES = 64 * 1024
 _MAX_MODEL_NAME_CHARS = 128
 _ALLOWED_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+class LocalModelRedirectBlocked(RuntimeError):
+    """A loopback model endpoint attempted to redirect to another destination."""
+
+
+class LocalModelNoRedirect(HTTPRedirectHandler):
+    """Refuse every redirect so a loopback client cannot be steered remotely."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise LocalModelRedirectBlocked("local_model_redirect_blocked")
+
+
+def _pinned_loopback_url(base_url: str) -> str:
+    """Collapse an allowed loopback alias (localhost/::1) to 127.0.0.1."""
+    parsed = urlsplit(base_url)
+    port = parsed.port or 80
+    return f"http://127.0.0.1:{port}"
 
 
 @dataclass(frozen=True)
@@ -71,7 +89,10 @@ class OllamaLoopbackClient:
 
     def __init__(self, config: LocalModelConfig) -> None:
         self.config = config
-        self._opener = build_opener(ProxyHandler({}))
+        # Even an allowed localhost/::1 alias is resolved to the numeric
+        # loopback address before any request is built.
+        self._base_url = _pinned_loopback_url(config.base_url)
+        self._opener = build_opener(ProxyHandler({}), LocalModelNoRedirect())
 
     def verify_model_digest(self, expected_digest: str) -> bool:
         """Verify the configured model tag resolves to the exact expected Ollama digest."""
@@ -82,7 +103,7 @@ class OllamaLoopbackClient:
         ):
             raise ValueError("expected model digest must be a lowercase SHA-256 digest")
         request = Request(
-            self.config.base_url.rstrip("/") + "/api/tags",
+            self._base_url + "/api/tags",
             headers={"Accept": "application/json"},
             method="GET",
         )
@@ -128,7 +149,7 @@ class OllamaLoopbackClient:
             request_payload["think"] = self.config.think
         payload = json.dumps(request_payload, ensure_ascii=False).encode("utf-8")
         request = Request(
-            self.config.base_url.rstrip("/") + "/api/chat",
+            self._base_url + "/api/chat",
             data=payload,
             headers={"Content-Type": "application/json"},
             method="POST",
@@ -294,6 +315,8 @@ class OllamaCapabilityGapDesigner(CapabilityGapDesigner):
 __all__ = [
     "LocalModelConfig",
     "LocalModelClient",
+    "LocalModelNoRedirect",
+    "LocalModelRedirectBlocked",
     "OllamaLoopbackClient",
     "LocalModelRoleProducer",
     "TrustedStageGate",
