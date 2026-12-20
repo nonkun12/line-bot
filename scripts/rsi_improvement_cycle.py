@@ -44,11 +44,19 @@ def build_improvement_cycle(
     if not isinstance(recommendations, list):
         recommendations = []
     history = prior_cycles if isinstance(prior_cycles, list) else []
-    rejected = {
-        row.get("proposal_id") for row in history
-        if isinstance(row, dict) and row.get("outcome") in ("rejected", "ineffective")
-        and isinstance(row.get("proposal_id"), str)
-    }
+    # History is decision input: malformed records must never silently become
+    # an empty history, otherwise rejected work can be proposed again.
+    rejected = set()
+    for row in history:
+        if not isinstance(row, dict):
+            raise ValueError("prior_cycle_record_invalid")
+        proposal_id, outcome = row.get("proposal_id"), row.get("outcome")
+        if (not isinstance(proposal_id, str) or len(proposal_id) != 64
+                or any(char not in "0123456789abcdef" for char in proposal_id)
+                or outcome not in ("rejected", "ineffective", "accepted", "effective")):
+            raise ValueError("prior_cycle_record_invalid")
+        if outcome in ("rejected", "ineffective"):
+            rejected.add(proposal_id)
 
     candidates = []
     for item in recommendations:
@@ -170,13 +178,22 @@ def main() -> int:
         history = json.loads(Path(args.prior_cycles).read_text(encoding="utf-8")) if args.prior_cycles else []
     except (OSError, UnicodeError, json.JSONDecodeError):
         history = []
-    result = build_improvement_cycle(report, {}, {}, history)
+    try:
+        result = build_improvement_cycle(report, {}, {}, history)
+    except ValueError as exc:
+        result = {
+            "schema_version": 2, "stage": "HISTORY_INVALID",
+            "parallelism": 0, "parallel_lanes": [], "cross_reviews": [],
+            "reinject_authorized": False, "patch_authorized": False,
+            "dispatch_allowed": False, "merge_deploy_authorized": False,
+            "failure_reason": str(exc),
+        }
     target = Path(args.output)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"stage": result["stage"], "parallelism": result["parallelism"],
                       "reinject_authorized": result["reinject_authorized"]}))
-    return 0
+    return 0 if result["stage"] != "HISTORY_INVALID" else 2
 
 
 if __name__ == "__main__":
