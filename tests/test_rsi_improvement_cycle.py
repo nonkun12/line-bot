@@ -124,3 +124,43 @@ def test_repeated_blocked_gate_creates_dedicated_improvement_lane():
     assert result["parallel_lanes"][0]["lane"] == "admission_reliability"
     assert result["parallel_lanes"][0]["code"] == "REPEATED_BLOCK"
     assert result["dispatch_allowed"] is False
+
+
+
+def test_rsi_approval_output_binds_exact_task_and_proposal_batch():
+    planned = build_improvement_cycle(proposal(), {}, {})
+    ids = sorted(row["proposal_id"] for row in planned["parallel_lanes"])
+    reviews = [
+        {"proposal_id": row["proposal_id"], "status": "PASSED",
+         "reviewer_lanes": [reviewer for reviewer in ("orchestration", "test_efficiency", "reliability_recovery")
+                            if reviewer != row["lane"]][:1]}
+        for row in planned["parallel_lanes"]
+    ]
+    result = build_improvement_cycle(
+        proposal(), gates(),
+        {"approved": True, "task_id": "catalog-task-42", "proposal_ids": ids},
+        cross_review_evidence=reviews,
+    )
+    assert result["stage"] == "REINJECT_READY"
+    assert result["approval_task_id"] == "catalog-task-42"
+    assert result["approved_proposal_ids"] == ids
+
+
+def test_rsi_cli_without_prior_history_is_observation_only(tmp_path, monkeypatch):
+    import json
+    import sys
+    from scripts.rsi_improvement_cycle import main
+
+    report = tmp_path / "efficiency.json"
+    output = tmp_path / "cycle.json"
+    report.write_text(json.dumps({"recommendations": []}), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", [
+        "rsi_improvement_cycle.py",
+        "--efficiency-report", str(report),
+        "--output", str(output),
+    ])
+    assert main() == 0
+    result = json.loads(output.read_text(encoding="utf-8"))
+    assert result["stage"] == "OBSERVE"
+    assert result["reinject_authorized"] is False
+    assert result["dispatch_allowed"] is False
