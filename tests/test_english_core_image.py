@@ -241,3 +241,27 @@ def test_core_image_dictionary_has_no_duplicate_literal_word_keys():
     assert len(keys) == len(set(keys))
     assert len(keys) >= 100
 
+
+
+def test_workflow_vocabulary_entries_are_available_and_explainable():
+    from agents.english.core_image import (
+        explain_core_image,
+        get_core_image_quiz_entries,
+    )
+
+    expected = {
+        "iterate", "refine", "optimize", "diagnose", "verify",
+        "streamline", "delegate", "orchestrate", "scalable", "safeguard",
+    }
+    entries = {entry.word: entry for entry in get_core_image_quiz_entries()}
+    assert expected <= entries.keys()
+
+    for word in expected:
+        entry = entries[word]
+        assert entry.pronunciation
+        assert entry.core_image
+        assert entry.example
+        assert len(entry.related) >= 2
+        explanation = explain_core_image(word)
+        assert word in explanation
+        assert "コアイメージ" in explanation
