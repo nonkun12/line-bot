@@ -1,51 +1,34 @@
 name: RSI Verified Task Reinjection
-run-name: RSI reinjection (source_run_id=${{ inputs.source_run_id }}, task_id=${{ inputs.task_id }})
+run-name: RSI reinjection from monitor run ${{ github.event.workflow_run.id }}
 
 on:
-  workflow_dispatch:
-    inputs:
-      source_run_id:
-        description: "Completed monitor run containing the REINJECT_READY evidence artifact"
-        required: true
-        type: string
-      source_sha:
-        description: "Exact monitor source commit SHA"
-        required: true
-        type: string
-      task_id:
-        description: "Exact task ID approved for the next cycle"
-        required: true
-        type: string
-      proposal_ids_json:
-        description: "Exact approved proposal ID array copied from rsi-cycle.json"
-        required: true
-        type: string
-      confirm_reinject:
-        description: "Confirm one exact-task reinjection after verifying the evidence"
-        required: true
-        default: false
-        type: boolean
+  workflow_run:
+    workflows: ["Distributed Loop Read-Only Monitor"]
+    types: [completed]
 
 permissions:
   actions: write
   contents: read
 
 concurrency:
-  group: rsi-reinject-${{ inputs.task_id }}
+  group: rsi-reinject-monitor-${{ github.event.workflow_run.id }}
   cancel-in-progress: false
 
 jobs:
   validate-and-reinject:
-    if: github.actor == 'nonkun12' && inputs.confirm_reinject == true
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'workflow_dispatch' &&
+      github.event.workflow_run.actor.login == 'nonkun12' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
       REPOSITORY: ${{ github.repository }}
-      SOURCE_RUN_ID: ${{ inputs.source_run_id }}
-      SOURCE_SHA: ${{ inputs.source_sha }}
-      TASK_ID: ${{ inputs.task_id }}
-      PROPOSAL_IDS_JSON: ${{ inputs.proposal_ids_json }}
+      SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+      SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
       - name: Verify exact trusted monitor run
         run: |
@@ -55,13 +38,10 @@ jobs:
           repo = os.environ["REPOSITORY"]
           run_id = os.environ["SOURCE_RUN_ID"]
           sha = os.environ["SOURCE_SHA"]
-          task_id = os.environ["TASK_ID"]
           if not re.fullmatch(r"[1-9][0-9]{0,19}", run_id):
               raise SystemExit("source_run_id_invalid")
           if not re.fullmatch(r"[0-9a-f]{40}", sha):
               raise SystemExit("source_sha_invalid")
-          if not re.fullmatch(r"[A-Za-z0-9._:-]{1,120}", task_id):
-              raise SystemExit("task_id_invalid")
           workflow = json.loads(subprocess.run(
               ["gh", "api", f"repos/{repo}/actions/workflows/distributed-loop-monitor.yml"],
               check=True, capture_output=True, text=True, timeout=20,
@@ -76,18 +56,20 @@ jobs:
               or run.get("head_branch") != "main"
               or head_repo.get("full_name") != repo
               or run.get("head_sha") != sha
+              or run.get("event") != "workflow_dispatch"
               or run.get("status") != "completed"
               or run.get("conclusion") != "success"
+              or (run.get("actor") or {}).get("login") != "nonkun12"
           ):
-              raise SystemExit("source_monitor_run_not_trusted_success")
+              raise SystemExit("source_monitor_run_not_trusted_owner_success")
           print("SOURCE_MONITOR_IDENTITY=PASS")
           PY
 
       - name: Download immutable monitor evidence
         uses: actions/download-artifact@v4
         with:
-          name: distributed-loop-monitor-${{ inputs.source_run_id }}
-          run-id: ${{ inputs.source_run_id }}
+          name: distributed-loop-monitor-${{ github.event.workflow_run.id }}
+          run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           path: ${{ runner.temp }}/rsi-evidence
@@ -102,45 +84,39 @@ jobs:
           root = Path(os.environ["RUNNER_TEMP"]) / "rsi-evidence"
           monitor = json.loads((root / "monitor-report.json").read_text(encoding="utf-8"))
           report = json.loads((root / "rsi-cycle.json").read_text(encoding="utf-8"))
-          if monitor.get("status") != "PASS":
-              raise SystemExit("monitor_health_not_pass")
-          try:
-              proposal_ids = json.loads(os.environ["PROPOSAL_IDS_JSON"])
-          except json.JSONDecodeError as exc:
-              raise SystemExit("proposal_ids_json_invalid") from exc
+          task_id = report.get("approval_task_id")
+          proposal_ids = report.get("approved_proposal_ids")
           if (
-              not isinstance(proposal_ids, list)
-              or not proposal_ids
-              or any(not isinstance(x, str) or not re.fullmatch(r"[0-9a-f]{64}", x) for x in proposal_ids)
-              or len(set(proposal_ids)) != len(proposal_ids)
-          ):
-              raise SystemExit("proposal_ids_invalid")
-          expected = report.get("approved_proposal_ids")
-          if (
-              report.get("schema_version") != 2
+              monitor.get("status") != "PASS"
+              or report.get("schema_version") != 2
               or report.get("stage") != "REINJECT_READY"
               or report.get("reinject_authorized") is not True
               or report.get("approval_present") is not True
-              or report.get("approval_task_id") != os.environ["TASK_ID"]
-              or not isinstance(expected, list)
-              or sorted(expected) != sorted(proposal_ids)
+              or not isinstance(task_id, str)
+              or not re.fullmatch(r"[A-Za-z0-9._:-]{1,120}", task_id)
+              or not isinstance(proposal_ids, list)
+              or not proposal_ids
+              or any(not isinstance(x, str) or not re.fullmatch(r"[0-9a-f]{64}", x) for x in proposal_ids)
+              or len(set(proposal_ids)) != len(proposal_ids)
               or report.get("cross_review_complete") is not True
               or not isinstance(report.get("verification_gates"), dict)
               or any(report["verification_gates"].get(k) is not True
                      for k in ("tests_passed", "independent_review_passed", "rea_passed"))
               or report.get("patch_authorized") is not False
+              or report.get("dispatch_allowed") is not False
               or report.get("merge_deploy_authorized") is not False
           ):
               raise SystemExit("rsi_evidence_or_task_bound_approval_invalid")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write("task_id=" + os.environ["TASK_ID"] + "\n")
+              out.write("task_id=" + task_id + "\n")
           print("RSI_TASK_BOUND_APPROVAL=PASS")
+          print("RSI_PROPOSAL_BATCH=" + ",".join(proposal_ids))
           PY
 
       - name: Reinject exactly one approved task
         env:
           TASK_ID: ${{ steps.validate.outputs.task_id }}
-          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail
           gh workflow run distributed-autonomous-loop.yml \
