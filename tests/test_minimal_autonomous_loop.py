@@ -1901,3 +1901,29 @@ def test_final_outcome_does_not_allow_skipped_recovery_persistence_for_mixed_res
         sheets_outcome="success",
         recovery_outcome="skipped",
     ) == ("FAILED", "post_run_gate_failed:recovery_ai_persistence")
+
+
+def test_final_outcome_queue_empty_accepts_skipped_recovery_persistence_as_noop():
+    assert loop.classify_final_outcome(
+        ["NOT_RUN"],
+        loop_outcome="success",
+        publish_outcome="success",
+        state_outcome="success",
+        sheets_outcome="success",
+        recovery_outcome="skipped",
+        queue_empty=True,
+    ) == ("NOT_RUN", "queue_empty")
+
+
+def test_final_outcome_held_queue_accepts_skipped_recovery_persistence_without_clearing_hold():
+    assert loop.classify_final_outcome(
+        ["NOT_RUN"],
+        loop_outcome="success",
+        publish_outcome="success",
+        state_outcome="success",
+        sheets_outcome="success",
+        recovery_outcome="skipped",
+        all_tasks_held=True,
+        queue_completed=0,
+        queue_total=0,
+    ) == ("BLOCKED", "all_pending_tasks_held")
