@@ -201,7 +201,9 @@ jobs:
                       raise SystemExit("verification_evidence_digest_missing_or_invalid")
               if name == "cross_review":
                   for row in value:
-                      digest = row.get("evidence_sha256") if isinstance(row, dict) else None
+                      if not isinstance(row, dict):
+                          raise SystemExit("cross_review_record_invalid")
+                      digest = row.get("evidence_sha256")
                       if row.get("status") == "PASSED" and (
                           not isinstance(digest, str) or len(digest) != 64
                           or any(c not in "0123456789abcdef" for c in digest)
