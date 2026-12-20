@@ -5,26 +5,50 @@ def proposal():
     return {"recommendations": [
         {"code": "LONG_WORKFLOW_RUNTIME", "priority": "medium", "evidence": {"samples": 5, "median_seconds": 600}},
         {"code": "QUEUE_WAIT", "priority": "high", "evidence": {"samples": 5, "median_seconds": 300}},
+        {"code": "REPEATED_FAILURE", "priority": "high", "evidence": {"fingerprints": [{"workflow_and_commit": "CI:abc", "failures": 3}]}},
     ]}
 
 
-def test_rsi_selects_highest_priority_and_waits_for_verification():
+def gates():
+    return {"tests_passed": True, "independent_review_passed": True, "rea_passed": True}
+
+
+def test_rsi_plans_three_diverse_independent_lanes_in_parallel():
     result = build_improvement_cycle(proposal(), {}, {})
-    assert result["stage"] == "VERIFY"
-    assert result["selected_proposal"]["code"] == "QUEUE_WAIT"
+    assert result["stage"] == "PARALLEL_VERIFY"
+    assert result["parallelism"] == 3
+    assert {lane["lane"] for lane in result["parallel_lanes"]} == {
+        "orchestration", "test_efficiency", "reliability_recovery"
+    }
+    assert all(lane["execution_status"] == "PLANNED_NOT_STARTED" for lane in result["parallel_lanes"])
     assert result["reinject_authorized"] is False
 
 
-def test_rsi_requires_explicit_approval_even_after_all_verification_gates():
-    gates = {"tests_passed": True, "independent_review_passed": True, "rea_passed": True}
-    result = build_improvement_cycle(proposal(), gates, {})
+def test_rsi_requires_verification_and_independent_cross_review():
+    planned = build_improvement_cycle(proposal(), {}, {})
+    reviews = [
+        {"proposal_id": row["proposal_id"], "status": "PASSED",
+         "reviewer_lanes": [reviewer for reviewer in ("orchestration", "test_efficiency", "reliability_recovery")
+                            if reviewer != row["lane"]][:1]}
+        for row in planned["parallel_lanes"]
+    ]
+    result = build_improvement_cycle(proposal(), gates(), {}, cross_review_evidence=reviews)
     assert result["stage"] == "PROPOSE"
+    assert result["cross_review_complete"] is True
     assert result["reinject_authorized"] is False
 
 
-def test_rsi_reinject_ready_requires_all_gates_and_task_approval():
-    gates = {"tests_passed": True, "independent_review_passed": True, "rea_passed": True, "approval_present": True}
-    result = build_improvement_cycle(proposal(), gates, {"approved": True})
+def test_rsi_requires_task_bound_approval_for_exact_proposal_batch():
+    planned = build_improvement_cycle(proposal(), {}, {})
+    ids = sorted(row["proposal_id"] for row in planned["parallel_lanes"])
+    reviews = [
+        {"proposal_id": row["proposal_id"], "status": "PASSED",
+         "reviewer_lanes": [reviewer for reviewer in ("orchestration", "test_efficiency", "reliability_recovery")
+                            if reviewer != row["lane"]][:1]}
+        for row in planned["parallel_lanes"]
+    ]
+    approval = {"approved": True, "task_id": "rsi-cycle-42", "proposal_ids": ids}
+    result = build_improvement_cycle(proposal(), gates(), approval, cross_review_evidence=reviews)
     assert result["stage"] == "REINJECT_READY"
     assert result["reinject_authorized"] is True
     assert result["patch_authorized"] is False
@@ -32,8 +56,32 @@ def test_rsi_reinject_ready_requires_all_gates_and_task_approval():
     assert result["merge_deploy_authorized"] is False
 
 
-def test_rsi_does_not_invent_a_proposal_from_empty_evidence():
-    result = build_improvement_cycle({"recommendations": []}, {}, {})
+def test_rsi_rejects_stale_or_unbound_approval():
+    planned = build_improvement_cycle(proposal(), {}, {})
+    reviews = [
+        {"proposal_id": row["proposal_id"], "status": "PASSED",
+         "reviewer_lanes": [reviewer for reviewer in ("orchestration", "test_efficiency", "reliability_recovery")
+                            if reviewer != row["lane"]][:1]}
+        for row in planned["parallel_lanes"]
+    ]
+    result = build_improvement_cycle(
+        proposal(), gates(), {"approved": True, "task_id": "rsi-cycle-42", "proposal_ids": ["stale"]},
+        cross_review_evidence=reviews,
+    )
+    assert result["stage"] == "PROPOSE"
+    assert result["reinject_authorized"] is False
+
+
+def test_rsi_learns_from_rejected_or_ineffective_prior_proposals():
+    baseline = build_improvement_cycle(proposal(), {}, {})
+    rejected_id = baseline["parallel_lanes"][0]["proposal_id"]
+    result = build_improvement_cycle(proposal(), {}, {}, [{"proposal_id": rejected_id, "outcome": "ineffective"}])
+    assert result["rejected_prior_proposals"] == 1
+    assert all(row["proposal_id"] != rejected_id for row in result["parallel_lanes"])
+
+
+def test_rsi_does_not_invent_proposals_from_empty_or_unknown_evidence():
+    result = build_improvement_cycle({"recommendations": [{"code": "UNKNOWN", "evidence": {}}]}, {}, {})
     assert result["stage"] == "OBSERVE"
-    assert result["selected_proposal"] is None
+    assert result["parallel_lanes"] == []
     assert result["reinject_authorized"] is False
