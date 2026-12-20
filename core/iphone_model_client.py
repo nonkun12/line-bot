@@ -181,6 +181,8 @@ class IPhoneOnDeviceClient:
         *,
         base_url: str = IPHONE_ONDEVICE_URL,
         model: str = IPHONE_ONDEVICE_MODEL,
+        # Bounded allowance for a cold Qwen3-4B load plus local inference.
+        # Operators can lower RSI_IPHONE_TIMEOUT after measuring device latency.
         timeout: float = 120.0,
         ca_bundle: str | None = None,
     ):
