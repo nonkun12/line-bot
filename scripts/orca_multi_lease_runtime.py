@@ -25,6 +25,14 @@ class MultiLeaseRuntimeError(RuntimeError):
     """The parallel queue could not safely claim or finalize work."""
 
 
+def _safe_failure_reason_code(exc: Exception) -> str:
+    """Expose only repository-style error codes, never arbitrary exception text."""
+    message = str(exc)
+    if re.fullmatch(r"[a-z][a-z0-9_]{2,79}", message):
+        return message
+    return "unclassified"
+
+
 def _digest(value: Any) -> str:
     return hashlib.sha256(
         json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -240,6 +248,7 @@ def run_parallel(
                     output[task_id] = {
                         "status": "FAILED", "lease_id": lease["lease_id"],
                         "failure_type": type(exc).__name__,
+                        "failure_reason_code": _safe_failure_reason_code(exc),
                     }
                 except Exception as finalize_exc:
                     output[task_id] = {

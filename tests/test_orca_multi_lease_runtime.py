@@ -103,6 +103,13 @@ def test_one_worker_failure_isolated_and_not_retried():
     assert len(store.state["results"]) == 3
 
 
+def test_safe_failure_reason_code_preserves_only_machine_codes():
+    from scripts.orca_multi_lease_runtime import _safe_failure_reason_code
+
+    assert _safe_failure_reason_code(ValueError("runtime_state_invalid")) == "runtime_state_invalid"
+    assert _safe_failure_reason_code(ValueError("invalid JSON input: /tmp/private.json")) == "unclassified"
+
+
 def test_invalid_worker_count_rejected_before_claim():
     store = MemoryStore()
     with pytest.raises(MultiLeaseRuntimeError, match="exact_worker_count"):
