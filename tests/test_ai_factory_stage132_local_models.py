@@ -7,6 +7,8 @@ from core.agent_collaboration_pipeline import CollaborationStage
 from core.agent_specs import AgentLifecycle
 from core.ai_factory_stage132_local_models import (
     LocalModelConfig,
+    LocalModelNoRedirect,
+    LocalModelRedirectBlocked,
     LocalModelRoleProducer,
     OllamaCapabilityGapDesigner,
     OllamaLoopbackClient,
@@ -51,6 +53,16 @@ def test_local_model_config_accepts_loopback_only():
 def test_local_model_config_rejects_non_loopback_or_ambiguous_urls(url):
     with pytest.raises(ValueError):
         LocalModelConfig("model", url)
+
+
+def test_loopback_url_without_port_uses_ollama_default_port():
+    client = OllamaLoopbackClient(LocalModelConfig("lfm3:1.7b-qad-q4_0", "http://localhost"))
+    assert client._base_url == "http://127.0.0.1:11434"
+
+
+def test_ipv6_loopback_alias_is_pinned_to_ipv4_loopback():
+    client = OllamaLoopbackClient(LocalModelConfig("lfm3:1.7b-qad-q4_0", "http://[::1]:11434"))
+    assert client._base_url == "http://127.0.0.1:11434"
 
 
 def test_local_model_config_supports_explicit_thinking_control():
@@ -268,3 +280,25 @@ def test_ollama_client_rejects_wrong_or_missing_model_digest():
         client.verify_model_digest("7" * 64)
     with pytest.raises(ValueError, match="lowercase SHA-256"):
         client.verify_model_digest("not-a-digest")
+
+
+def test_ollama_client_pins_loopback_aliases_to_127_0_0_1():
+    client = OllamaLoopbackClient(LocalModelConfig("lfm3:1.7b-qad-q4_0", "http://localhost:11434"))
+    assert client._base_url == "http://127.0.0.1:11434"
+    opener = FakeTagsOpener({"models": []})
+    client._opener = opener
+    try:
+        client.verify_model_digest("7" * 64)
+    except ValueError:
+        pass
+    assert opener.request.full_url == "http://127.0.0.1:11434/api/tags"
+
+
+def test_ollama_client_opener_blocks_every_redirect():
+    client = OllamaLoopbackClient(LocalModelConfig("lfm3:1.7b-qad-q4_0"))
+    blockers = [handler for handler in client._opener.handlers if isinstance(handler, LocalModelNoRedirect)]
+    assert blockers
+    with pytest.raises(LocalModelRedirectBlocked, match="local_model_redirect_blocked"):
+        blockers[0].redirect_request(
+            None, None, 302, "Found", {}, "http://remote.example/steal"
+        )
