@@ -11,7 +11,7 @@ on:
         default: '{}'
         type: string
       approval_json:
-        description: "Task-bound approval JSON: approved, task_id, exact proposal_ids"
+        description: "Task-bound approval JSON: approved, task_id, proposal_ids=ALL_CURRENT to approve this exact run batch"
         required: false
         default: '{}'
         type: string
