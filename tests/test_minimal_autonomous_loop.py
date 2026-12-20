@@ -1927,3 +1927,45 @@ def test_final_outcome_held_queue_accepts_skipped_recovery_persistence_without_c
         queue_completed=0,
         queue_total=0,
     ) == ("BLOCKED", "all_pending_tasks_held")
+
+@pytest.mark.parametrize("recovery_outcome", ["failure", "", "unknown"])
+def test_final_outcome_queue_empty_fails_closed_for_non_success_recovery_outcomes(recovery_outcome):
+    assert loop.classify_final_outcome(
+        ["NOT_RUN"],
+        loop_outcome="success",
+        publish_outcome="success",
+        state_outcome="success",
+        sheets_outcome="success",
+        recovery_outcome=recovery_outcome,
+        queue_empty=True,
+    ) == ("BLOCKED", "queue_empty_post_run_gate_failed:recovery_ai_persistence")
+
+
+@pytest.mark.parametrize("recovery_outcome", ["failure", "", "unknown"])
+def test_final_outcome_held_queue_fails_closed_for_non_success_recovery_outcomes(recovery_outcome):
+    assert loop.classify_final_outcome(
+        ["NOT_RUN"],
+        loop_outcome="success",
+        publish_outcome="success",
+        state_outcome="success",
+        sheets_outcome="success",
+        recovery_outcome=recovery_outcome,
+        all_tasks_held=True,
+        queue_completed=0,
+        queue_total=0,
+    ) == ("BLOCKED", "held_queue_post_run_gate_failed:recovery_ai_persistence")
+
+
+def test_final_outcome_all_held_takes_precedence_over_empty_queue():
+    assert loop.classify_final_outcome(
+        ["NOT_RUN"],
+        loop_outcome="success",
+        publish_outcome="success",
+        state_outcome="success",
+        sheets_outcome="success",
+        recovery_outcome="skipped",
+        queue_empty=True,
+        all_tasks_held=True,
+        queue_completed=0,
+        queue_total=0,
+    ) == ("BLOCKED", "all_pending_tasks_held")
