@@ -35,9 +35,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          litert-lm import \\
-            --from-huggingface-repo=litert-community/gemma-4-E2B-it-litert-lm \\
-            gemma-4-E2B-it.litertlm \\
+          litert-lm import \
+            --from-huggingface-repo=litert-community/gemma-4-E2B-it-litert-lm \
+            gemma-4-E2B-it.litertlm \
             gemma4-e2b
 
       - name: Start loopback-only OpenAI-compatible Gemma 4 server
@@ -111,7 +111,7 @@ jobs:
               "paid_api_used": False,
           }
           Path("artifacts/gemma4-linux/evidence.json").write_text(
-              json.dumps(evidence, ensure_ascii=False, indent=2) + "\\n",
+              json.dumps(evidence, ensure_ascii=False, indent=2) + "\n",
               encoding="utf-8",
           )
           PY
@@ -138,7 +138,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: gemma4-linux-smoke-${{ github.run_id }}
+          name: gemma4-linux-smoke-\${{ github.run_id }}
           path: |
             artifacts/gemma4-linux/
             /tmp/litert-lm-serve.log
