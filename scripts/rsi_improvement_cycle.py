@@ -17,6 +17,7 @@ LANE_BY_CODE = {
     "QUEUE_WAIT": "orchestration",
     "LONG_WORKFLOW_RUNTIME": "test_efficiency",
     "REPEATED_FAILURE": "reliability_recovery",
+    "REPEATED_BLOCK": "admission_reliability",
 }
 
 
