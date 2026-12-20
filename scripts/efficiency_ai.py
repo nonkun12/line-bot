@@ -50,6 +50,8 @@ def analyze_efficiency(payload: Any) -> dict[str, Any]:
     runs = _runs(payload)
     workflows: dict[str, list[dict[str, Any]]] = defaultdict(list)
     failures: Counter[str] = Counter()
+    blocked: Counter[str] = Counter()
+    outcome_counts: Counter[str] = Counter()
     queued_seconds: list[float] = []
     total_seconds: list[float] = []
     completed = 0
@@ -65,9 +67,13 @@ def analyze_efficiency(payload: Any) -> dict[str, Any]:
             total_seconds.append((finished - started).total_seconds())
             completed += 1
         workflows[name].append(run)
-        if run.get("conclusion") == "failure":
-            key = name + ":" + str(run.get("head_sha") or "unknown")[:12]
-            failures[key] += 1
+        conclusion = str(run.get("conclusion") or ("in_progress" if run.get("status") != "completed" else "unknown"))
+        outcome_counts[conclusion] += 1
+        fingerprint = name + ":" + str(run.get("head_sha") or "unknown")[:12]
+        if conclusion in {"failure", "timed_out", "startup_failure"}:
+            failures[fingerprint] += 1
+        elif conclusion in {"action_required", "stale"}:
+            blocked[fingerprint] += 1
 
     workflow_stats = []
     for name, items in workflows.items():
@@ -118,6 +124,18 @@ def analyze_efficiency(payload: Any) -> dict[str, Any]:
         {"workflow_and_commit": key, "failures": count}
         for key, count in failures.items() if count >= 2
     ]
+    repeated_blocks = [
+        {"workflow_and_commit": key, "blocks": count}
+        for key, count in blocked.items() if count >= 2
+    ]
+    if repeated_blocks:
+        recommendations.append({
+            "priority": "high",
+            "code": "REPEATED_BLOCK",
+            "evidence": {"fingerprints": sorted(repeated_blocks, key=lambda x: (-x["blocks"], x["workflow_and_commit"]))[:10]},
+            "proposal": "Trace the repeated approval, environment, or policy gate using the exact run evidence; fix configuration or evidence collection without weakening the gate.",
+            "guardrail": "Never reinterpret action_required or stale as approval; do not bypass protected environments.",
+        })
     if repeated:
         recommendations.append({
             "priority": "high",
@@ -140,6 +158,9 @@ def analyze_efficiency(payload: Any) -> dict[str, Any]:
         "status": "ANALYZED" if runs else "INSUFFICIENT_DATA",
         "mode": "READ_ONLY",
         "sampled_runs": len(runs),
+        "outcome_counts": dict(sorted(outcome_counts.items())),
+        "failure_fingerprints": len(failures),
+        "blocked_fingerprints": len(blocked),
         "completed_duration_samples": completed,
         "median_duration_seconds": round(statistics.median(total_seconds), 1) if total_seconds else None,
         "median_queue_seconds": round(statistics.median(queued_seconds), 1) if queued_seconds else None,
