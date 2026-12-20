@@ -69,8 +69,8 @@ jobs:
           if not re.fullmatch(r"[0-9a-f]{40}", source_sha):
               raise SystemExit("source commit SHA is invalid")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("source_run_id=" + run_id + "\\n")
-              output.write("source_sha=" + source_sha + "\\n")
+              output.write("source_run_id=" + run_id + "\n")
+              output.write("source_sha=" + source_sha + "\n")
           run = json.loads(subprocess.run(
               ["gh", "api", f"repos/{repository}/actions/runs/{run_id}"],
               check=True, capture_output=True, text=True, timeout=20,
