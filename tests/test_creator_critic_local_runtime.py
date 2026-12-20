@@ -136,16 +136,20 @@ def test_fm_creator_fails_closed_when_binary_is_missing(monkeypatch):
         runtime.fm_model_call("propose", executable=None, runner=_FakeRunner())
 
 
-def test_fm_timeout_kills_entire_process_group(monkeypatch):
+def test_fm_timeout_kills_entire_process_group_and_reaps_process(monkeypatch):
     events = []
+    communicate_calls = []
 
     class FakeProcess:
         pid = 4242
-        returncode = -9
+        returncode = None
 
         def communicate(self, *, input=None, timeout=None):
+            communicate_calls.append({"input": input, "timeout": timeout})
             if timeout is not None:
                 raise subprocess.TimeoutExpired(["fm"], timeout)
+            self.returncode = -9
+            events.append(("reaped", self.returncode))
             return ("", "")
 
         def kill(self):
@@ -168,7 +172,14 @@ def test_fm_timeout_kills_entire_process_group(monkeypatch):
         runtime.fm_model_call("propose", executable="/usr/bin/fm", timeout=1)
 
     assert captured["kwargs"]["start_new_session"] is True
-    assert events == [("killpg", 4242, runtime.signal.SIGKILL)]
+    assert communicate_calls == [
+        {"input": "propose", "timeout": 1},
+        {"input": None, "timeout": None},
+    ]
+    assert events == [
+        ("killpg", 4242, runtime.signal.SIGKILL),
+        ("reaped", -9),
+    ]
 
 
 def test_fm_creator_fails_closed_on_nonzero_exit_and_timeout():
