@@ -48,7 +48,7 @@ _MAX_PROMPT_CHARS = 12_000
 _MAX_OUTPUT_CHARS = 12_000
 _CRITIC_MAX_OUTPUT_TOKENS = 768
 
-_LFM3_TAG = re.compile(r"^lfm3:[A-Za-z0-9._-]+$")
+_LFM3_TAG = re.compile(r"^lfm3:1\.7b-qad-q4_0$")
 
 _FM_INSTRUCTIONS = (
     "You are the local Creator model. Produce one minimal, testable improvement "
