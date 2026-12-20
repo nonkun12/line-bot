@@ -123,7 +123,8 @@ def build_improvement_cycle(
     approval_present = (
         approval.get("approved") is True
         and isinstance(approval.get("task_id"), str) and bool(approval["task_id"].strip())
-        and sorted(x for x in approval_ids if isinstance(x, str)) == expected_ids
+        and all(isinstance(item, str) for item in approval_ids)
+        and sorted(approval_ids) == expected_ids
     )
     all_gates = all(gates.values())
     cross_review_complete = bool(cross_reviews) and all(row["status"] == "PASSED" for row in cross_reviews)
