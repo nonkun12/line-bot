@@ -129,6 +129,14 @@ jobs:
             --input artifacts/distributed-loop-monitor/monitor-report.json \
             --output artifacts/distributed-loop-monitor/investigation.json
 
+      - name: Run Efficiency AI bottleneck analysis (read-only)
+        if: always()
+        continue-on-error: true
+        run: |
+          python scripts/efficiency_ai.py \
+            --runs-json /tmp/monitor-runs.json \
+            --output artifacts/distributed-loop-monitor/efficiency-report.json
+
       - name: Publish monitor summary
         if: always()
         run: |
