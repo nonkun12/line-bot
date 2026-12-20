@@ -74,6 +74,27 @@ def test_runs_only_catalog_approved_repair_and_sets_review_barrier(tmp_path):
     assert persisted["tasks"][task_id]["resume_requires_review"] is True
 
 
+
+def test_runs_one_catalog_approved_repair_for_timeout(tmp_path):
+    results, state, catalog, _ = _fixtures(tmp_path, status="TIMEOUT", category="timeout")
+    calls = []
+
+    def repair_runner(*args, **kwargs):
+        calls.append((args, kwargs))
+        return {
+            "status": "REPAIR_VERIFIED",
+            "changed_paths": ["tests/test_example.py"],
+            "hold_clear_authorized": False,
+            "resume_authorized": False,
+        }
+
+    result = run_recovery(results, state, catalog, repair_runner=repair_runner)
+    assert result["status"] == "REPAIR_VERIFIED"
+    assert result["recovery_state_review_required"] is True
+    assert result["hold_clear_authorized"] is False
+    assert result["resume_authorized"] is False
+    assert len(calls) == 1
+
 def test_skips_without_separate_repair_approval(tmp_path):
     results, state, catalog, _ = _fixtures(
         tmp_path, task_changes={"repair_approved": False}
@@ -235,8 +256,8 @@ def test_workflow_is_main_only_and_keeps_all_control_gates():
     assert "workflow_dispatch:" in workflow
     assert "source_run_id:" in workflow
     assert "source_sha:" in workflow
-    assert "name: minimal-autonomous-loop-${{ inputs.source_run_id }}" in workflow
-    assert "run-id: ${{ inputs.source_run_id }}" in workflow
+    assert "name: minimal-autonomous-loop-${{ steps.source_identity.outputs.source_run_id }}" in workflow
+    assert "run-id: ${{ steps.source_identity.outputs.source_run_id }}" in workflow
     assert "workflow_run:" not in workflow
     assert 'run.get("workflow_id") != workflow.get("id")' in workflow
     assert 'run.get("head_branch") != "main"' in workflow
@@ -273,7 +294,7 @@ def test_failed_loop_dispatches_recovery_only_after_uploading_exact_evidence():
     dispatch_block = workflow[dispatch:]
     assert "steps.upload_durable_evidence.outcome == 'success'" in dispatch_block
     assert "RECOVERY_DISPATCH=SKIPPED" in dispatch_block
-    assert 'row.get("status") != "FAIL"' in dispatch_block
+    assert 'row.get("status") not in {"FAIL", "TIMEOUT"}' in dispatch_block
     assert 'record.get("last_decision_action") != "REPAIR_ONCE"' in dispatch_block
     assert "source_sha_mismatch" in dispatch_block
     assert "gh workflow run distributed-loop-auto-recovery.yml" in dispatch_block
@@ -333,7 +354,7 @@ def test_end_to_end_recovery_dispatch_binds_upstream_identity_and_terminal_failu
     dispatch_block = upstream[dispatch:]
     assert "env.TRIGGER_MODE == 'normal'" in dispatch_block
     assert "steps.upload_durable_evidence.outcome == 'success'" in dispatch_block
-    assert 'row.get("status") != "FAIL"' in dispatch_block
+    assert 'row.get("status") not in {"FAIL", "TIMEOUT"}' in dispatch_block
     assert 'record.get("last_decision_action") != "REPAIR_ONCE"' in dispatch_block
     assert "gh workflow run distributed-loop-auto-recovery.yml" in dispatch_block
     assert 'SOURCE_RUN_ID: ${{ github.run_id }}' in dispatch_block
@@ -354,8 +375,8 @@ def test_end_to_end_recovery_dispatch_binds_upstream_identity_and_terminal_failu
     assert "Wait for exact source Loop run to finish" in recovery
     assert 'if [ "$conclusion" != "failure" ]; then' in recovery
     assert 'if [ "$observed_sha" != "$SOURCE_SHA" ]; then' in recovery
-    assert 'run-id: ${{ inputs.source_run_id }}' in recovery
-    assert 'name: minimal-autonomous-loop-${{ inputs.source_run_id }}' in recovery
+    assert 'run-id: ${{ steps.source_identity.outputs.source_run_id }}' in recovery
+    assert 'name: minimal-autonomous-loop-${{ steps.source_identity.outputs.source_run_id }}' in recovery
 
 
 

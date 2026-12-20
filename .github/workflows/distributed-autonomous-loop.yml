@@ -2893,7 +2893,7 @@ jobs:
           if len(rows) != 1 or not isinstance(rows[0], dict):
               skip("single_task_result_required")
           row = rows[0]
-          if row.get("status") != "FAIL":
+          if row.get("status") not in {"FAIL", "TIMEOUT"}:
               skip("task_result_not_FAIL")
           task_id = row.get("task_id")
           source_sha = os.environ.get("SOURCE_SHA", "")
