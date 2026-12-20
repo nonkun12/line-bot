@@ -175,6 +175,14 @@ jobs:
                   print(f"- Optimization candidate ({item.get('priority')}): {item.get('code')} — {item.get('proposal')} Evidence: {evidence}")
           else:
               print("- Efficiency AI: INSUFFICIENT_DATA")
+          rsi_path = Path("artifacts/distributed-loop-monitor/rsi-cycle.json")
+          if rsi_path.is_file():
+              rsi = json.loads(rsi_path.read_text(encoding="utf-8"))
+              print(f"- RSI cycle stage: **{rsi.get('stage', 'UNKNOWN')}**")
+              print(f"- RSI next action: {rsi.get('next_action')}")
+              print(f"- RSI reinjection authorized: **{rsi.get('reinject_authorized', False)}**")
+          else:
+              print("- RSI cycle stage: NOT_RUN")
           print("- Dispatch allowed: **false**")
           print(f"- Reason: {report['failure_reason'] or 'none'}")
           PY
