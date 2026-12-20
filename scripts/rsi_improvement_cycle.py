@@ -1,61 +1,141 @@
-"""Bounded RSI cycle planner: turn measured bottlenecks into verified next-loop work.
+"""Bounded recursive-parallel self-improvement planner.
 
-This component plans and records a recursive improvement cycle. It does not
-apply patches, dispatch jobs, release holds, merge, or deploy.
+Creates diverse, independent improvement lanes and cross-review assignments.
+It plans work only: it cannot patch, dispatch, approve, merge, or deploy.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
 
-# Verification evidence and human/task-bound approval are distinct gates.
 REQUIRED_GATES = ("tests_passed", "independent_review_passed", "rea_passed")
+MAX_PARALLEL_LANES = 3
+LANE_BY_CODE = {
+    "QUEUE_WAIT": "orchestration",
+    "LONG_WORKFLOW_RUNTIME": "test_efficiency",
+    "REPEATED_FAILURE": "reliability_recovery",
+}
 
 
-def build_improvement_cycle(efficiency_report: Any, verification: Any, approval: Any) -> dict[str, Any]:
-    report = efficiency_report if isinstance(efficiency_report, dict) else {}
-    verification = verification if isinstance(verification, dict) else {}
-    approval = approval if isinstance(approval, dict) else {}
+def _dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _proposal_id(item: dict[str, Any]) -> str:
+    raw = json.dumps(
+        {"code": item.get("code"), "evidence": item.get("evidence")},
+        sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    )
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def build_improvement_cycle(
+    efficiency_report: Any,
+    verification: Any,
+    approval: Any,
+    prior_cycles: Any = None,
+) -> dict[str, Any]:
+    report, verification, approval = map(_dict, (efficiency_report, verification, approval))
     recommendations = report.get("recommendations")
     if not isinstance(recommendations, list):
         recommendations = []
+    history = prior_cycles if isinstance(prior_cycles, list) else []
+    rejected = {
+        row.get("proposal_id") for row in history
+        if isinstance(row, dict) and row.get("outcome") in ("rejected", "ineffective")
+        and isinstance(row.get("proposal_id"), str)
+    }
 
-    candidates = [
-        item for item in recommendations
-        if isinstance(item, dict)
-        and item.get("code") not in ("NO_CONFIRMED_BOTTLENECK",)
-        and isinstance(item.get("evidence"), dict)
-    ]
-    candidates.sort(key=lambda item: ({"high": 0, "medium": 1, "low": 2}.get(item.get("priority"), 3), str(item.get("code", ""))))
-    selected = candidates[0] if candidates else None
+    candidates = []
+    for item in recommendations:
+        if not isinstance(item, dict) or not isinstance(item.get("evidence"), dict):
+            continue
+        code = item.get("code")
+        if code not in LANE_BY_CODE:
+            continue
+        proposal_id = _proposal_id(item)
+        if proposal_id in rejected:
+            continue
+        candidates.append((item, proposal_id))
+    candidates.sort(key=lambda pair: (
+        {"high": 0, "medium": 1, "low": 2}.get(pair[0].get("priority"), 3),
+        pair[0].get("code", ""),
+        pair[1],
+    ))
+
+    # Keep at most one proposal per independent lane to avoid duplicate work.
+    lanes = []
+    seen_lanes = set()
+    for item, proposal_id in candidates:
+        lane = LANE_BY_CODE[item["code"]]
+        if lane in seen_lanes:
+            continue
+        seen_lanes.add(lane)
+        lanes.append({
+            "lane": lane,
+            "proposal_id": proposal_id,
+            "code": item["code"],
+            "priority": item.get("priority", "unknown"),
+            "proposal": item.get("proposal", ""),
+            "evidence": item["evidence"],
+            "guardrail": item.get("guardrail", ""),
+            "independent": True,
+            "execution_status": "PLANNED_NOT_STARTED",
+        })
+        if len(lanes) == MAX_PARALLEL_LANES:
+            break
+
+    # Each lane is assigned reviewers from the other lanes (never self-review).
+    cross_reviews = []
+    for lane in lanes:
+        reviewers = [other["lane"] for other in lanes if other["lane"] != lane["lane"]]
+        cross_reviews.append({
+            "proposal_id": lane["proposal_id"],
+            "owner_lane": lane["lane"],
+            "reviewer_lanes": reviewers,
+            "review_required": bool(reviewers),
+            "status": "PENDING",
+        })
 
     gates = {name: verification.get(name) is True for name in REQUIRED_GATES}
     approval_present = approval.get("approved") is True
-    authorized = bool(selected) and all(gates.values()) and approval_present
-    if not selected:
+    all_gates = all(gates.values())
+    if not lanes:
         stage = "OBSERVE"
-        next_action = "Collect sufficient run history; no confirmed bottleneck is available."
-    elif not all(gates.values()):
-        stage = "VERIFY"
-        next_action = "Complete every required test, independent review, and REA gate; do not reinject yet."
+        next_action = "Collect more evidence or generate a new candidate; no eligible lane remains."
+    elif not all_gates:
+        stage = "PARALLEL_VERIFY"
+        next_action = "Run independent verification for each lane in parallel; preserve all required checks."
+    elif not all(row["status"] == "PASSED" for row in cross_reviews):
+        stage = "CROSS_REVIEW"
+        next_action = "Obtain cross-review from independent lanes; owners cannot approve their own proposals."
     elif not approval_present:
         stage = "PROPOSE"
-        next_action = "Present the evidence-backed improvement proposal for explicit task-bound approval."
+        next_action = "Request explicit task-bound approval for the selected bounded improvement batch."
     else:
         stage = "REINJECT_READY"
-        next_action = "Create a task-bound next-loop work item from this verified and approved proposal."
+        next_action = "Prepare a signed, task-bound next-cycle work item; dispatch remains separately gated."
 
+    # A single boolean from an untrusted caller is not sufficient to assert a cross-review.
+    cross_review_complete = bool(cross_reviews) and all(row.get("status") == "PASSED" for row in cross_reviews)
+    reinject_ready = bool(lanes) and all_gates and cross_review_complete and approval_present
     return {
-        "schema_version": 1,
-        "cycle": ["OBSERVE", "DIAGNOSE", "PROPOSE", "VERIFY", "LEARN", "REINJECT"],
+        "schema_version": 2,
+        "cycle": ["OBSERVE", "DIAGNOSE", "PARALLEL_PROPOSE", "PARALLEL_VERIFY",
+                  "CROSS_REVIEW", "LEARN", "REINJECT"],
         "stage": stage,
-        "selected_proposal": selected,
+        "parallelism": min(len(lanes), MAX_PARALLEL_LANES),
+        "parallel_lanes": lanes,
+        "cross_reviews": cross_reviews,
         "verification_gates": gates,
         "approval_present": approval_present,
+        "cross_review_complete": cross_review_complete,
+        "reinject_authorized": reinject_ready,
+        "rejected_prior_proposals": len(rejected),
         "next_action": next_action,
-        "reinject_authorized": authorized,
         "patch_authorized": False,
         "dispatch_allowed": False,
         "merge_deploy_authorized": False,
@@ -66,16 +146,25 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--efficiency-report", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--prior-cycles")
     args = parser.parse_args()
     try:
         report = json.loads(Path(args.efficiency_report).read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError):
         report = {}
-    result = build_improvement_cycle(report, {}, {})
+    try:
+        history = json.loads(Path(args.prior_cycles).read_text(encoding="utf-8")) if args.prior_cycles else []
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        history = []
+    result = build_improvement_cycle(report, {}, {}, history)
     target = Path(args.output)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"stage": result["stage"], "reinject_authorized": False}))
+    print(json.dumps({
+        "stage": result["stage"],
+        "parallelism": result["parallelism"],
+        "reinject_authorized": result["reinject_authorized"],
+    }))
     return 0
 
 
