@@ -39,7 +39,7 @@ class LocalModelNoRedirect(HTTPRedirectHandler):
 def _pinned_loopback_url(base_url: str) -> str:
     """Collapse an allowed loopback alias (localhost/::1) to 127.0.0.1."""
     parsed = urlsplit(base_url)
-    port = parsed.port or 80
+    port = parsed.port if parsed.port is not None else 11434
     return f"http://127.0.0.1:{port}"
 
 
