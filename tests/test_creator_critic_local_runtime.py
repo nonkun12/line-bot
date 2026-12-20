@@ -136,6 +136,41 @@ def test_fm_creator_fails_closed_when_binary_is_missing(monkeypatch):
         runtime.fm_model_call("propose", executable=None, runner=_FakeRunner())
 
 
+def test_fm_timeout_kills_entire_process_group(monkeypatch):
+    events = []
+
+    class FakeProcess:
+        pid = 4242
+        returncode = -9
+
+        def communicate(self, *, input=None, timeout=None):
+            if timeout is not None:
+                raise subprocess.TimeoutExpired(["fm"], timeout)
+            return ("", "")
+
+        def kill(self):
+            events.append(("fallback_kill", self.pid))
+
+    captured = {}
+
+    def fake_popen(command, **kwargs):
+        captured["command"] = command
+        captured["kwargs"] = kwargs
+        return FakeProcess()
+
+    monkeypatch.setattr(runtime.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(
+        runtime.os, "killpg",
+        lambda pid, sig: events.append(("killpg", pid, sig)),
+    )
+
+    with pytest.raises(runtime.LocalCreatorError, match="fm_creator_timeout"):
+        runtime.fm_model_call("propose", executable="/usr/bin/fm", timeout=1)
+
+    assert captured["kwargs"]["start_new_session"] is True
+    assert events == [("killpg", 4242, runtime.signal.SIGKILL)]
+
+
 def test_fm_creator_fails_closed_on_nonzero_exit_and_timeout():
     with pytest.raises(runtime.LocalCreatorError):
         runtime.fm_model_call("propose", executable="/usr/bin/fm", runner=_FakeRunner(returncode=2))
