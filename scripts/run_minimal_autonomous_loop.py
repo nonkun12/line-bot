@@ -159,8 +159,11 @@ def classify_final_outcome(
     queue_completed: int | None = None,
     queue_total: int | None = None,
     execution_approval_blocked: bool = False,
+    pre_execution_blocked: bool = False,
 ) -> tuple[str, str]:
     """Fail closed when task evidence, requested work, or a post-run gate is missing."""
+    if pre_execution_blocked:
+        return "BLOCKED", "pre_execution_blocked"
     successful = {"PASS", "NO_CHANGE"}
     # A catalog whose remaining tasks are all held must stay BLOCKED even when
     # the generated runtime queue is empty. Otherwise queue_empty masks the hold gate.
