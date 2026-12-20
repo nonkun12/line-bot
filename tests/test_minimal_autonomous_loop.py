@@ -1904,7 +1904,7 @@ def test_final_outcome_does_not_allow_skipped_recovery_persistence_for_mixed_res
 
 
 def test_final_outcome_pre_execution_blocked_never_downgrades_to_queue_empty():
-    outcome, reason = classify_final_outcome(
+    outcome, reason = loop.classify_final_outcome(
         ["NOT_RUN"],
         loop_outcome="success",
         publish_outcome="success",
