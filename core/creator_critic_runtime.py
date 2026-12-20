@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 from pathlib import Path
@@ -122,6 +123,37 @@ def _validate_critic_client(client: object) -> OllamaLoopbackClient:
     return client
 
 
+def _run_fm_process(
+    command: list[str],
+    *,
+    prompt: str,
+    timeout: float,
+    runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Run FM in an isolated process group and reap the group on timeout."""
+    if runner is not None:
+        return runner(
+            command, input=prompt, capture_output=True, text=True,
+            timeout=timeout, check=False,
+        )
+    process = subprocess.Popen(
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True, start_new_session=True,
+    )
+    try:
+        stdout, stderr = process.communicate(input=prompt, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        except OSError:
+            process.kill()
+        process.communicate()
+        raise
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
 def fm_model_call(
     prompt: str,
     *,
@@ -150,12 +182,11 @@ def fm_model_call(
     if not command:
         raise LocalCreatorError("fm_creator_binary_missing")
 
-    run = runner or subprocess.run
     try:
         with tempfile.TemporaryDirectory(prefix="creator-critic-fm-") as temp_dir:
             schema_path = Path(temp_dir) / "schema.json"
             schema_path.write_text(json.dumps(_FM_PROPOSAL_SCHEMA), encoding="utf-8")
-            completed = run(
+            completed = _run_fm_process(
                 [
                     command, "respond",
                     "--model", _FM_ON_DEVICE_MODEL,
@@ -164,11 +195,9 @@ def fm_model_call(
                     "--schema", str(schema_path),
                     "--instructions", _FM_INSTRUCTIONS,
                 ],
-                input=prompt,
-                capture_output=True,
-                text=True,
+                prompt=prompt,
                 timeout=timeout,
-                check=False,
+                runner=runner,
             )
     except subprocess.TimeoutExpired:
         raise LocalCreatorError("fm_creator_timeout") from None
