@@ -254,7 +254,9 @@ def run_parallel(
                     output[task_id] = {
                         "status": "QUARANTINED", "lease_id": lease["lease_id"],
                         "failure_type": type(exc).__name__,
+                        "failure_reason_code": _safe_failure_reason_code(exc),
                         "finalization_failure": type(finalize_exc).__name__,
+                        "finalization_failure_reason_code": _safe_failure_reason_code(finalize_exc),
                     }
     return {
         "status": "FINISHED_WITH_ISOLATED_RESULTS",
