@@ -59,3 +59,15 @@ def test_reports_repeated_blocked_gate_separately_from_task_failures():
     assert report["outcome_counts"]["failure"] == 1
     assert report["patch_authorized"] is False
     assert report["dispatch_allowed"] is False
+
+
+
+def test_waiting_environment_is_counted_as_blocked_not_failure():
+    runs = [
+        {"name": "Protected environment", "status": "waiting", "conclusion": None, "head_sha": "d" * 40},
+        {"name": "Protected environment", "status": "waiting", "conclusion": None, "head_sha": "d" * 40},
+    ]
+    report = analyze_efficiency({"workflow_runs": runs})
+    assert report["outcome_counts"]["BLOCKED_WAITING"] == 2
+    assert any(item["code"] == "REPEATED_BLOCK" for item in report["recommendations"])
+    assert not any(item["code"] == "REPEATED_FAILURE" for item in report["recommendations"])
