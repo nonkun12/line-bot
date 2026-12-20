@@ -37,6 +37,7 @@ def build_improvement_cycle(
     verification: Any,
     approval: Any,
     prior_cycles: Any = None,
+    cross_review_evidence: Any = None,
 ) -> dict[str, Any]:
     report, verification, approval = map(_dict, (efficiency_report, verification, approval))
     recommendations = report.get("recommendations")
@@ -66,7 +67,6 @@ def build_improvement_cycle(
         pair[1],
     ))
 
-    # Keep at most one proposal per independent lane to avoid duplicate work.
     lanes = []
     seen_lanes = set()
     for item, proposal_id in candidates:
@@ -88,39 +88,53 @@ def build_improvement_cycle(
         if len(lanes) == MAX_PARALLEL_LANES:
             break
 
-    # Each lane is assigned reviewers from the other lanes (never self-review).
+    supplied_reviews = cross_review_evidence if isinstance(cross_review_evidence, list) else []
     cross_reviews = []
     for lane in lanes:
         reviewers = [other["lane"] for other in lanes if other["lane"] != lane["lane"]]
+        matching = next((row for row in supplied_reviews
+                         if isinstance(row, dict) and row.get("proposal_id") == lane["proposal_id"]), {})
+        reviewer_lanes = matching.get("reviewer_lanes", [])
+        if not isinstance(reviewer_lanes, list):
+            reviewer_lanes = []
+        reviewer_lanes = sorted(set(x for x in reviewer_lanes if isinstance(x, str) and x in reviewers))
         cross_reviews.append({
             "proposal_id": lane["proposal_id"],
             "owner_lane": lane["lane"],
-            "reviewer_lanes": reviewers,
+            "reviewer_lanes": reviewer_lanes,
             "review_required": bool(reviewers),
-            "status": "PENDING",
+            "status": "PASSED" if matching.get("status") == "PASSED" and reviewer_lanes else "PENDING",
         })
 
     gates = {name: verification.get(name) is True for name in REQUIRED_GATES}
-    approval_present = approval.get("approved") is True
+    approval_ids = approval.get("proposal_ids", [])
+    if not isinstance(approval_ids, list):
+        approval_ids = []
+    expected_ids = sorted(row["proposal_id"] for row in lanes)
+    approval_present = (
+        approval.get("approved") is True
+        and isinstance(approval.get("task_id"), str) and bool(approval["task_id"].strip())
+        and sorted(x for x in approval_ids if isinstance(x, str)) == expected_ids
+    )
     all_gates = all(gates.values())
+    cross_review_complete = bool(cross_reviews) and all(row["status"] == "PASSED" for row in cross_reviews)
+
     if not lanes:
         stage = "OBSERVE"
         next_action = "Collect more evidence or generate a new candidate; no eligible lane remains."
     elif not all_gates:
         stage = "PARALLEL_VERIFY"
         next_action = "Run independent verification for each lane in parallel; preserve all required checks."
-    elif not all(row["status"] == "PASSED" for row in cross_reviews):
+    elif not cross_review_complete:
         stage = "CROSS_REVIEW"
         next_action = "Obtain cross-review from independent lanes; owners cannot approve their own proposals."
     elif not approval_present:
         stage = "PROPOSE"
-        next_action = "Request explicit task-bound approval for the selected bounded improvement batch."
+        next_action = "Request task-bound approval bound to the exact proposal IDs and task."
     else:
         stage = "REINJECT_READY"
         next_action = "Prepare a signed, task-bound next-cycle work item; dispatch remains separately gated."
 
-    # A single boolean from an untrusted caller is not sufficient to assert a cross-review.
-    cross_review_complete = bool(cross_reviews) and all(row.get("status") == "PASSED" for row in cross_reviews)
     reinject_ready = bool(lanes) and all_gates and cross_review_complete and approval_present
     return {
         "schema_version": 2,
@@ -160,11 +174,8 @@ def main() -> int:
     target = Path(args.output)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({
-        "stage": result["stage"],
-        "parallelism": result["parallelism"],
-        "reinject_authorized": result["reinject_authorized"],
-    }))
+    print(json.dumps({"stage": result["stage"], "parallelism": result["parallelism"],
+                      "reinject_authorized": result["reinject_authorized"]}))
     return 0
 
 
