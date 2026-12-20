@@ -109,3 +109,18 @@ def test_rsi_excludes_rejected_and_ineffective_prior_proposals():
     next_cycle = build_improvement_cycle(report, {}, {}, prior_cycles=history)
     assert rejected_id not in {row["proposal_id"] for row in next_cycle["parallel_lanes"]}
     assert next_cycle["rejected_prior_proposals"] == 1
+
+
+
+def test_repeated_blocked_gate_creates_dedicated_improvement_lane():
+    report = {"recommendations": [{
+        "code": "REPEATED_BLOCK", "priority": "high",
+        "evidence": {"fingerprints": [{"workflow_and_commit": "admission:abc", "blocks": 3}]},
+        "proposal": "Resolve repeated protected-gate blockers without bypassing them.",
+        "guardrail": "Preserve fail-closed admission.",
+    }]}
+    result = build_improvement_cycle(report, {}, {})
+    assert result["parallelism"] == 1
+    assert result["parallel_lanes"][0]["lane"] == "admission_reliability"
+    assert result["parallel_lanes"][0]["code"] == "REPEATED_BLOCK"
+    assert result["dispatch_allowed"] is False
