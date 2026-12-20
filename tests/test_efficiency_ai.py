@@ -42,3 +42,20 @@ def test_empty_or_invalid_history_is_fail_closed():
 def test_pagination_shape_is_supported_and_bounded():
     report = analyze_efficiency([{"workflow_runs": [{"name": "unit", "status": "queued"}]}])
     assert report["sampled_runs"] == 1
+
+
+
+def test_reports_repeated_blocked_gate_separately_from_task_failures():
+    runs = [
+        {"name": "Protected admission", "status": "completed", "conclusion": "action_required", "head_sha": "b" * 40},
+        {"name": "Protected admission", "status": "completed", "conclusion": "action_required", "head_sha": "b" * 40},
+        {"name": "Unit tests", "status": "completed", "conclusion": "failure", "head_sha": "c" * 40},
+    ]
+    report = analyze_efficiency({"workflow_runs": runs})
+    recommendations = {item["code"]: item for item in report["recommendations"]}
+    assert "REPEATED_BLOCK" in recommendations
+    assert "REPEATED_FAILURE" not in recommendations
+    assert report["outcome_counts"]["action_required"] == 2
+    assert report["outcome_counts"]["failure"] == 1
+    assert report["patch_authorized"] is False
+    assert report["dispatch_allowed"] is False
