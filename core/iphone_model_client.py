@@ -123,15 +123,14 @@ class _Completions:
             "model": model,
             "messages": messages,
             "stream": False,
-            "temperature": float(temperature),
-            "max_tokens": token_limit,
+            "options": {"temperature": float(temperature), "num_predict": token_limit},
         }
         try:
             body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
         except (TypeError, ValueError):
             raise IPhoneModelError("iphone_model_messages_invalid") from None
         req = request.Request(
-            self._client.base_url + "/v1/chat/completions",
+            self._client.base_url + "/api/chat",
             data=body,
             method="POST",
             headers={
@@ -157,7 +156,7 @@ class _Completions:
         except (UnicodeDecodeError, json.JSONDecodeError):
             raise IPhoneModelError("iphone_model_response_invalid_json") from None
         try:
-            content = data["choices"][0]["message"]["content"]
+            content = data["message"]["content"]
         except (KeyError, IndexError, TypeError):
             content = None
         if not isinstance(content, str) or not content.strip():
@@ -165,7 +164,7 @@ class _Completions:
         return SimpleNamespace(
             choices=[SimpleNamespace(
                 message=SimpleNamespace(content=content),
-                finish_reason=data["choices"][0].get("finish_reason") if isinstance(data, dict) and data.get("choices") else None,
+                finish_reason=data.get("done_reason") if isinstance(data, dict) else None,
             )]
         )
 
