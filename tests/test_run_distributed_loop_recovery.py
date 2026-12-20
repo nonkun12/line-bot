@@ -76,7 +76,7 @@ def test_runs_only_catalog_approved_repair_and_sets_review_barrier(tmp_path):
 
 
 def test_runs_one_catalog_approved_repair_for_timeout(tmp_path):
-    results, state, catalog, _ = _fixtures(status="TIMEOUT", category="timeout")
+    results, state, catalog, _ = _fixtures(tmp_path, status="TIMEOUT", category="timeout")
     calls = []
 
     def repair_runner(*args, **kwargs):
