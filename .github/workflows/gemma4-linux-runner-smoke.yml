@@ -1,0 +1,100 @@
+name: Gemma 4 Linux Runner Smoke Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gemma4-linux-runner-smoke
+  cancel-in-progress: false
+
+jobs:
+  gemma4-linux-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout trusted source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Add uv tool binaries to PATH
+        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Cache Hugging Face model files
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface/hub
+          key: gemma4-e2b-litertlm-linux-${{ runner.os }}-${{ runner.arch }}-v1
+
+      - name: Install official LiteRT-LM runtime
+        run: uv tool install litert-lm --python 3.12
+
+      - name: Run Gemma 4 E2B locally on the Linux runner
+        id: inference
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/gemma4-linux
+          prompt='「GEMMA4_LINUX_OK」だけを出力してください。説明は不要です。'
+          litert-lm run \
+            --from-huggingface-repo=litert-community/gemma-4-E2B-it-litert-lm \
+            gemma-4-E2B-it.litertlm \
+            --prompt="$prompt" 2>&1 | tee artifacts/gemma4-linux/inference.log
+          if ! grep -Fq 'GEMMA4_LINUX_OK' artifacts/gemma4-linux/inference.log; then
+            echo "::error::Gemma 4 inference completed without the expected verification marker."
+            exit 1
+          fi
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          evidence = {
+              "status": "PASS",
+              "model": "litert-community/gemma-4-E2B-it-litert-lm",
+              "runtime": "LiteRT-LM",
+              "runner": os.environ.get("RUNNER_NAME", "github-hosted"),
+              "os": os.environ.get("RUNNER_OS"),
+              "arch": os.environ.get("RUNNER_ARCH"),
+              "marker": "GEMMA4_LINUX_OK",
+              "mac_required": False,
+              "paid_api_used": False,
+          }
+          Path("artifacts/gemma4-linux/evidence.json").write_text(
+              json.dumps(evidence, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Publish verification summary
+        if: always()
+        run: |
+          {
+            echo "# Gemma 4 Linux Runner Smoke Test"
+            echo "- Runner: ubuntu-24.04"
+            echo "- Model: Gemma 4 E2B (LiteRT-LM)"
+            echo "- Expected marker: GEMMA4_LINUX_OK"
+            if [ -s artifacts/gemma4-linux/evidence.json ]; then
+              echo "- Result: PASS"
+              cat artifacts/gemma4-linux/evidence.json
+            else
+              echo "- Result: NOT VERIFIED"
+              echo "See the inference step logs for the failure reason."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Preserve inference evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-linux-smoke-${{ github.run_id }}
+          path: artifacts/gemma4-linux/
+          if-no-files-found: warn
+          retention-days: 14
