@@ -156,7 +156,9 @@ jobs:
               out.write(f"- Claimed workers: **{data.get('claimed')}**\\n")
               out.write("- Patch application / merge / deploy: **disabled**\\n")
               for task_id, result in sorted(data.get("workers", {}).items()):
-                  out.write(f"- {task_id}: **{result.get('status')}**\\n")
+                  reason = result.get("failure_reason_code")
+                  suffix = f" (reason: {reason})" if reason else ""
+                  out.write(f"- {task_id}: **{result.get('status')}**{suffix}\\n")
           PY
 
       - name: Upload isolated worker evidence
