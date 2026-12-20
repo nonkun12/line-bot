@@ -179,6 +179,10 @@ jobs:
           if rsi_path.is_file():
               rsi = json.loads(rsi_path.read_text(encoding="utf-8"))
               print(f"- RSI cycle stage: **{rsi.get('stage', 'UNKNOWN')}**")
+              print(f"- RSI parallel lanes planned: {rsi.get('parallelism', 0)}")
+              for lane in rsi.get("parallel_lanes", []):
+                  print(f"- RSI lane ({lane.get('lane')}): {lane.get('code')} [{lane.get('execution_status')}]")
+              print(f"- RSI cross-review complete: **{rsi.get('cross_review_complete', False)}**")
               print(f"- RSI next action: {rsi.get('next_action')}")
               print(f"- RSI reinjection authorized: **{rsi.get('reinject_authorized', False)}**")
           else:
