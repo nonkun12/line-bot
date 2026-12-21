@@ -16,7 +16,25 @@ def test_policy_skipped_loop_dispatches_bounded_recovery_diagnosis():
     assert "ELIGIBLE_POLICY_DIAGNOSTIC" in step
     assert "execution_approval_blocked_no_task_ran" not in step
     assert '"POLICY_SKIPPED", "POLICY_BLOCKED"' in step
+    assert "candidate_id_valid" in step
+    assert "candidate_id is None" in step
     assert "held_tasks_resumed" in step
+    assert 'policy.get("execution_queue_cleared") is not False' in step
+    assert 'policy.get("durable_state_modified") is not False' in step
+    assert 'policy.get("persistent_catalog_modified") is not False' in step
+
+
+def test_sandbox_not_provisioned_is_reported_as_blocked_reason():
+    workflow = LOOP.read_text(encoding="utf-8")
+    start = workflow.index("sandbox_blocked = (")
+    end = workflow.index("            )", start) + len("            )")
+    block = workflow[start:end]
+    assert 'policy.get("status") == "POLICY_SKIPPED"' in block
+    assert 'policy.get("reason") == "sandbox_not_provisioned"' in block
+    assert 'policy.get("execution_queue_cleared") is False' in block
+    assert 'policy.get("durable_state_modified") is False' in block
+    assert 'policy.get("persistent_catalog_modified") is False' in block
+    assert 'policy.get("held_tasks_resumed") is False' in block
 
 
 def test_policy_skipped_recovery_records_review_reason_without_authority():
