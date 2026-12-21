@@ -256,8 +256,8 @@ def test_task_bound_approval_heredoc_uses_column_zero_shell_delimiter():
         "2078|review-coverage-gap-b355e388aa|tests/test_english_core_image_auto_batch.py|main",
         "APPROVALS",
     ):
-        assert "\\n          " + line + "\\n" in approval
-        assert "\\n            " + line + "\\n" not in approval
+        assert "\n          " + line + "\n" in approval
+        assert "\n            " + line + "\n" not in approval
 
     assert "done <<'APPROVALS'" in approval
     assert "--approved-candidate-id \\"$candidate_id\\"" in approval
