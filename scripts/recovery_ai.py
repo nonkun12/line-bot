@@ -391,6 +391,7 @@ class RecoveryStore:
             "execution_authorized": False,
             "patch_authorized": False,
             "hold_clear_authorized": False,
+            "recovery_ai_resume_authorized": False,
             "merge_deploy_authorized": False,
         }
         if task_scoped_branch:
