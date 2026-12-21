@@ -1,17 +1,7 @@
 {
   "emergency_stop": false,
   "global_hold": false,
-  "leases": {
-    "4bba4cbc2759f809c40fe4f459828613e4bb1759418286d8b00e5cfb7b4d61e0": {
-      "attempt": 1,
-      "base_sha": "bb93e8efe475d9a1547c89afb20d609168128bc1",
-      "expires_at": "2026-12-21T22:40:14.415655Z",
-      "lease_id": "4bba4cbc2759f809c40fe4f459828613e4bb1759418286d8b00e5cfb7b4d61e0",
-      "owner": "github-actions:nonkun12:worker-1",
-      "run_id": "50913566059:1",
-      "task_id": "task-refill-cli-test-20261102"
-    }
-  },
+  "leases": {},
   "results": [
     {
       "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
@@ -62,9 +52,19 @@
       "run_id": "50913566059:3",
       "status": "failed",
       "task_id": "chain-job-ai-rejects-more-than-max-results-20261127"
+    },
+    {
+      "base_sha": "bb93e8efe475d9a1547c89afb20d609168128bc1",
+      "evidence_sha256": "8aaeb014450d8d160ee0147283b17cc71c74ba63c3d1af39ce9815a06791d4db",
+      "lease_id": "4bba4cbc2759f809c40fe4f459828613e4bb1759418286d8b00e5cfb7b4d61e0",
+      "owner": "github-actions:nonkun12:worker-1",
+      "recorded_at": "2026-12-21T22:25:26.988488Z",
+      "run_id": "50913566059:1",
+      "status": "failed",
+      "task_id": "task-refill-cli-test-20261102"
     }
   ],
-  "revision": 11,
+  "revision": 12,
   "schema_version": 1,
   "tasks": [
     {
@@ -149,7 +149,7 @@
       "updated_at": "2026-12-18T12:23:53.230770Z"
     },
     {
-      "active_lease_id": "4bba4cbc2759f809c40fe4f459828613e4bb1759418286d8b00e5cfb7b4d61e0",
+      "active_lease_id": null,
       "allowed_paths": [
         "tests/test_autonomous_task_refill.py"
       ],
@@ -171,8 +171,9 @@
       "base_sha": "bb93e8efe475d9a1547c89afb20d609168128bc1",
       "instruction_sha256": "df2b6556066ffd6c2860a5323973152c2e963d0543a19575c37b4ddeccc1e52b",
       "max_attempts": 1,
-      "status": "leased",
-      "task_id": "task-refill-cli-test-20261102"
+      "status": "failed",
+      "task_id": "task-refill-cli-test-20261102",
+      "updated_at": "2026-12-21T22:25:26.988488Z"
     },
     {
       "active_lease_id": null,
