@@ -35,3 +35,9 @@ def test_isolated_candidate_publisher_never_embeds_token_in_git_remote_url():
     assert "GIT_CONFIG_VALUE_0" in candidate_step
     assert "base64.b64encode" in candidate_step
     assert "GITHUB_TOKEN: ${{ github.token }}" in candidate_step
+
+
+def test_task_subprocess_strips_orchestration_github_credentials():
+    bridge = (Path(__file__).resolve().parents[1] / "scripts" / "goal_runtime_bridge.py").read_text(encoding="utf-8")
+    assert 'env.pop("GITHUB_TOKEN", None)' in bridge
+    assert 'env.pop("GH_TOKEN", None)' in bridge
