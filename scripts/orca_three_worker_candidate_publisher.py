@@ -73,7 +73,18 @@ def publish_candidate_commits(plan: dict, *, repo_root: str | Path) -> dict:
             candidate_sha = _git(["rev-parse", "HEAD"], worktree)
             if _git(["rev-parse", "HEAD^"], worktree) != base_sha:
                 raise CandidatePublicationError("candidate_commit_parent_mismatch")
-            _git(["push", "origin", f"HEAD:refs/heads/{branch}"], worktree)
+            push_env = os.environ.copy()
+            token = push_env.get("GITHUB_TOKEN")
+            if not token:
+                raise CandidatePublicationError("candidate_publish_token_missing")
+            # Supply credentials only to this git push process. Never persist a
+            # token in the remote URL, repository config, or worker environment.
+            push_env.update({
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "credential.helper",
+                "GIT_CONFIG_VALUE_0": "!f() { echo username=x-access-token; echo \"password=$GITHUB_TOKEN\"; }; f",
+            })
+            _git(["push", "origin", f"HEAD:refs/heads/{branch}"], worktree, env=push_env)
             remote = _git(["ls-remote", "--heads", "origin", f"refs/heads/{branch}"], repo)
             if not remote or remote.split()[0] != candidate_sha:
                 raise CandidatePublicationError("candidate_remote_sha_mismatch")
