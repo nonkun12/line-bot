@@ -370,6 +370,8 @@ def build_policy_admission(
         "persistent_catalog_modified": False,
         "durable_state_modified": False,
         "held_tasks_resumed": False,
+        # Explicit negative authority for downstream Recovery AI verification.
+        "execution_queue_cleared": False,
         "execution_scope": "one_test_file_append_only",
     }
 
