@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone, timedelta
 
 from scripts.orca_queue_engine import (
-    QueueTransitionError, claim, complete, enqueue, expire_lease, fail, mark_review_pending, validate_state,
+    QueueTransitionError, claim, complete, enqueue, expire_lease, fail, mark_review_pending, quarantine, validate_state,
 )
 
 
@@ -76,11 +76,44 @@ class OrcaQueueEngineTests(unittest.TestCase):
         self.assertEqual(task["attempts"], 1)
         with self.assertRaisesRegex(QueueTransitionError, "active_lease_exists"):
             claim(claimed, owner="other", run_id="run-2", now=NOW)
+        lease_id = claimed["active_lease"]["lease_id"]
+        wrong_owner_evidence = {
+            "schema_version": 1, "status": "VERIFIED", "envelope_sha256": "a" * 64,
+            "task_id": "task-1", "base_sha": claimed["tasks"][0]["base_sha"],
+            "lease_id": lease_id, "owner": "other", "run_id": "run-1",
+        }
         with self.assertRaisesRegex(QueueTransitionError, "lease_owner_mismatch"):
-            complete(claimed, task_id="task-1", owner="other", run_id="run-1", now=NOW)
-        done = complete(claimed, task_id="task-1", owner="worker", run_id="run-1", now=NOW)
+            complete(claimed, task_id="task-1", owner="other", run_id="run-1",
+                     completion_evidence=wrong_owner_evidence, now=NOW)
+        evidence = {**wrong_owner_evidence, "owner": "worker"}
+        done = complete(claimed, task_id="task-1", owner="worker", run_id="run-1",
+                        completion_evidence=evidence, now=NOW)
         self.assertEqual(done["tasks"][0]["status"], "done")
         self.assertIsNone(done["active_lease"])
+
+    def test_completion_evidence_requires_exact_schema_and_hex_identities(self):
+        queued = admitted()
+        claimed, _ = claim(queued, owner="worker", run_id="run-1",
+                           approval_verifier=lambda *_: True, now=NOW)
+        lease_id = claimed["active_lease"]["lease_id"]
+        valid = {
+            "schema_version": 1, "status": "VERIFIED", "envelope_sha256": "d" * 64,
+            "task_id": "task-1", "base_sha": BASE, "lease_id": lease_id,
+            "owner": "worker", "run_id": "run-1",
+        }
+        invalid_variants = [
+            {**valid, "base_sha": "g" + BASE[1:]},
+            {**valid, "lease_id": "z" + lease_id[1:]},
+            {**valid, "envelope_sha256": "z" + ("d" * 63)},
+            {**valid, "unexpected": "must-not-be-accepted"},
+        ]
+        for evidence in invalid_variants:
+            with self.subTest(evidence=evidence):
+                with self.assertRaisesRegex(QueueTransitionError, "completion_attestation_evidence_invalid"):
+                    complete(claimed, task_id="task-1", owner="worker", run_id="run-1",
+                             completion_evidence=evidence, now=NOW)
+        self.assertEqual(claimed["tasks"][0]["status"], "claimed")
+        self.assertEqual(claimed["active_lease"]["lease_id"], lease_id)
 
     def test_retry_is_bounded_and_nonretryable_failure_is_terminal(self):
         queued = admitted(max_attempts=2)
@@ -97,30 +130,28 @@ class OrcaQueueEngineTests(unittest.TestCase):
         terminal = fail(held, task_id="task-1", owner="worker", run_id="run-1", retryable=True, now=NOW)
         self.assertEqual(terminal["tasks"][0]["status"], "failed")
 
-    def test_expired_lease_can_be_reclaimed_only_with_remaining_attempts(self):
+    def test_expired_lease_is_quarantined_and_not_reclaimed(self):
         claimed, _ = claim(admitted(), owner="worker", run_id="run-1", lease_seconds=30, approval_verifier=lambda *_: True, now=NOW)
         with self.assertRaisesRegex(QueueTransitionError, "lease_not_expired"):
             expire_lease(claimed, now=NOW + timedelta(seconds=29))
-        recovered = expire_lease(claimed, now=NOW + timedelta(seconds=31))
-        self.assertEqual(recovered["tasks"][0]["status"], "queued")
-        self.assertIsNone(recovered["active_lease"])
+        frozen = expire_lease(claimed, now=NOW + timedelta(seconds=31))
+        self.assertEqual(frozen["tasks"][0]["status"], "quarantined")
+        self.assertEqual(frozen["tasks"][0]["quarantine_reason"], "lease_expired_unresolved")
+        self.assertEqual(frozen["active_lease"], claimed["active_lease"])
+        with self.assertRaisesRegex(QueueTransitionError, "quarantined_lease_requires_manual_recovery"):
+            claim(frozen, owner="worker-2", run_id="run-2", approval_verifier=lambda *_: True,
+                  now=NOW + timedelta(seconds=32))
 
-    def test_claim_recovers_expired_lease_and_preflights_before_new_claim(self):
-        queued = admitted(max_attempts=2)
-        first, _ = claim(queued, owner="worker-1", run_id="run-1",
-                         lease_seconds=30, approval_verifier=lambda *_: True, now=NOW)
-        calls = []
-        recovered, task = claim(
-            first, owner="worker-2", run_id="run-2",
-            approval_verifier=lambda *_: True,
-            task_validator=lambda candidate: calls.append(candidate["task_id"]) or True,
-            now=NOW + timedelta(seconds=31),
+    def test_claim_never_reclaims_expired_lease_inline(self):
+        first, _ = claim(
+            admitted(max_attempts=2), owner="worker-1", run_id="run-1",
+            lease_seconds=30, approval_verifier=lambda *_: True, now=NOW,
         )
-        self.assertEqual(calls, ["task-1"])
-        self.assertEqual(task["attempts"], 2)
-        self.assertEqual(recovered["tasks"][0]["status"], "claimed")
-        self.assertEqual(recovered["active_lease"]["owner"], "worker-2")
-        self.assertEqual(recovered["revision"], first["revision"] + 1)
+        with self.assertRaisesRegex(QueueTransitionError, "quarantined_lease_requires_manual_recovery"):
+            claim(first, owner="worker-2", run_id="run-2",
+                  approval_verifier=lambda *_: True, now=NOW + timedelta(seconds=31))
+        self.assertEqual(first["tasks"][0]["status"], "claimed")
+        self.assertEqual(first["active_lease"]["owner"], "worker-1")
 
     def test_claim_preflight_rejection_does_not_consume_attempt_or_lease(self):
         queued = admitted()
@@ -176,8 +207,15 @@ class OrcaQueueEngineTests(unittest.TestCase):
         self.assertTrue(task["review_evidence"]["human_review_required"])
         self.assertFalse(task["review_evidence"]["completion_authorized"])
         self.assertIsNone(pending["active_lease"])
+        review_lease_id = claimed["active_lease"]["lease_id"]
+        evidence = {
+            "schema_version": 1, "status": "VERIFIED", "envelope_sha256": "a" * 64,
+            "task_id": "task-1", "base_sha": claimed["tasks"][0]["base_sha"],
+            "lease_id": review_lease_id, "owner": "worker", "run_id": "run-1",
+        }
         with self.assertRaisesRegex(QueueTransitionError, "lease_owner_mismatch"):
-            complete(pending, task_id="task-1", owner="worker", run_id="run-1", now=NOW)
+            complete(pending, task_id="task-1", owner="worker", run_id="run-1",
+                     completion_evidence=evidence, now=NOW)
         self.assertEqual(pending["tasks"][0]["status"], "review_pending")
 
     def test_review_pending_requires_exact_unexpired_lease(self):
@@ -222,6 +260,41 @@ class OrcaQueueEngineTests(unittest.TestCase):
         with self.assertRaisesRegex(QueueTransitionError, "review_pending_evidence_missing"):
             validate_state(queued)
 
+
+    def test_quarantine_retains_lease_and_cannot_be_reclaimed_after_expiry(self):
+        claimed, _ = claim(
+            admitted(max_attempts=3), owner="worker", run_id="run-1",
+            lease_seconds=30, approval_verifier=lambda *_: True, now=NOW,
+        )
+        frozen = quarantine(
+            claimed, task_id="task-1", owner="worker", run_id="run-1",
+            reason="completion_attestation_not_verified", now=NOW,
+        )
+        self.assertEqual(frozen["tasks"][0]["status"], "quarantined")
+        self.assertEqual(frozen["tasks"][0]["quarantine_reason"], "completion_attestation_not_verified")
+        self.assertEqual(frozen["active_lease"]["lease_id"], claimed["active_lease"]["lease_id"])
+        with self.assertRaisesRegex(QueueTransitionError, "quarantined_lease_requires_manual_recovery"):
+            expire_lease(frozen, now=NOW + timedelta(seconds=31))
+        with self.assertRaisesRegex(QueueTransitionError, "quarantined_lease_requires_manual_recovery"):
+            claim(
+                frozen, owner="worker-2", run_id="run-2",
+                approval_verifier=lambda *_: True, now=NOW + timedelta(seconds=31),
+            )
+        self.assertEqual(frozen["tasks"][0]["status"], "quarantined")
+        self.assertEqual(frozen["active_lease"]["owner"], "worker")
+
+    def test_attestation_failure_can_quarantine_after_lease_expiry(self):
+        claimed, _ = claim(
+            admitted(max_attempts=3), owner="worker", run_id="run-1",
+            lease_seconds=30, approval_verifier=lambda *_: True, now=NOW,
+        )
+        frozen = quarantine(
+            claimed, task_id="task-1", owner="worker", run_id="run-1",
+            reason="completion_attestation_not_verified", now=NOW + timedelta(seconds=31),
+        )
+        self.assertEqual(frozen["tasks"][0]["status"], "quarantined")
+        self.assertEqual(frozen["tasks"][0]["quarantine_reason"], "completion_attestation_not_verified")
+        self.assertEqual(frozen["active_lease"], claimed["active_lease"])
 
 if __name__ == "__main__":
     unittest.main()

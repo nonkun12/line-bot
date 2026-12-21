@@ -150,20 +150,90 @@ def test_resolve_claimed_instruction_binds_exact_catalog_text_and_paths():
     ) == (INSTRUCTION, ["tests/test_example.py"])
 
 
-def test_bridge_completes_only_after_identity_bound_rea_receipt():
+def test_bridge_fails_closed_until_cryptographic_completion_attestation_is_wired():
     seen = []
     store, _, bridge, catalog = setup_bridge(
         lambda instruction, paths: seen.append((instruction, paths)) or valid_receipt()
+    )
+    with pytest.raises(OrcaWorkerBridgeError, match="completion_attestation_provider_unavailable"):
+        bridge.run_one(
+            owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
+            catalog=catalog, now=NOW,
+        )
+    assert seen == [(INSTRUCTION, ["tests/test_example.py"])]
+    assert store.state["tasks"][0]["status"] == "quarantined"
+    assert store.state["tasks"][0]["quarantine_reason"] == "completion_attestation_provider_unavailable"
+    assert store.state["active_lease"]["task_id"] == "catalog-task-001"
+
+
+def test_bridge_passes_exact_supervisor_attestation_to_runtime():
+    store, runtime, _, catalog = setup_bridge(
+        lambda instruction, paths: valid_receipt()
+    )
+    runtime.completion_attestation_identity = (
+        lambda task, lease, owner, run_id: {
+            "task_id": task["task_id"],
+            "base_sha": task["base_sha"],
+            "lease_id": lease["lease_id"],
+            "owner": owner,
+            "run_id": run_id,
+        }
+    )
+    runtime.completion_attestation_verifier = (
+        lambda raw, *, expected: {
+            "status": "VERIFIED",
+            **expected,
+            "envelope_sha256": "e" * 64,
+        } if raw == b"trusted-supervisor-envelope" else {"status": "REJECTED"}
+    )
+    observed = {}
+
+    def provide_attestation(task, lease, receipt):
+        observed["task_id"] = task["task_id"]
+        observed["lease_id"] = lease["lease_id"]
+        observed["receipt_task_id"] = receipt["task_id"]
+        return b"trusted-supervisor-envelope"
+
+    bridge = OrcaWorkerBridge(
+        runtime=runtime,
+        worker=lambda instruction, paths: valid_receipt(),
+        completion_attestation_provider=provide_attestation,
     )
     result = bridge.run_one(
         owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
         catalog=catalog, now=NOW,
     )
+
     assert result["status"] == "COMPLETED"
-    assert result["produced_sha"] == PRODUCED_SHA
-    assert seen == [(INSTRUCTION, ["tests/test_example.py"])]
-    assert store.state["tasks"][0]["status"] == "done"
-    assert store.state["active_lease"] is None
+    assert observed == {
+        "task_id": "catalog-task-001",
+        "lease_id": store.state["tasks"][0]["completion_evidence"]["lease_id"],
+        "receipt_task_id": "catalog-task-001",
+    }
+    evidence = store.state["tasks"][0]["completion_evidence"]
+    assert evidence["status"] == "VERIFIED"
+    assert evidence["envelope_sha256"] == "e" * 64
+    assert evidence["task_id"] == "catalog-task-001"
+    assert evidence["owner"] == "worker-1"
+    assert evidence["run_id"] == "run-1"
+
+
+def test_bridge_rejects_non_bytes_attestation_provider_output():
+    store, runtime, _, catalog = setup_bridge(
+        lambda instruction, paths: valid_receipt()
+    )
+    bridge = OrcaWorkerBridge(
+        runtime=runtime,
+        worker=lambda instruction, paths: valid_receipt(),
+        completion_attestation_provider=lambda *_: "not-bytes",
+    )
+    with pytest.raises(OrcaWorkerBridgeError, match="completion_attestation_bytes_invalid"):
+        bridge.run_one(
+            owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
+            catalog=catalog, now=NOW,
+        )
+    assert store.state["tasks"][0]["status"] == "quarantined"
+    assert store.state["active_lease"]["task_id"] == "catalog-task-001"
 
 
 def test_bridge_rejects_boolean_success_without_receipt(monkeypatch):
@@ -173,8 +243,8 @@ def test_bridge_rejects_boolean_success_without_receipt(monkeypatch):
             owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
             catalog=catalog, now=NOW,
         )
-    assert store.state["tasks"][0]["status"] == "failed"
-    assert store.state["active_lease"] is None
+    assert store.state["tasks"][0]["status"] == "quarantined"
+    assert store.state["active_lease"]["task_id"] == "catalog-task-001"
 
 
 def test_bridge_rejects_receipt_identity_substitution():
@@ -184,8 +254,8 @@ def test_bridge_rejects_receipt_identity_substitution():
             owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
             catalog=catalog, now=NOW,
         )
-    assert store.state["tasks"][0]["status"] == "failed"
-    assert store.state["active_lease"] is None
+    assert store.state["tasks"][0]["status"] == "quarantined"
+    assert store.state["active_lease"]["task_id"] == "catalog-task-001"
 
 
 @pytest.mark.parametrize(
@@ -213,8 +283,8 @@ def test_bridge_rejects_invalid_real_rea_publication_evidence(mutate, value):
             owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
             catalog=catalog, now=NOW,
         )
-    assert store.state["tasks"][0]["status"] == "failed"
-    assert store.state["active_lease"] is None
+    assert store.state["tasks"][0]["status"] == "quarantined"
+    assert store.state["active_lease"]["task_id"] == "catalog-task-001"
 
 
 def test_bridge_rejects_missing_rea_evidence_and_fails_closed():
@@ -226,8 +296,8 @@ def test_bridge_rejects_missing_rea_evidence_and_fails_closed():
             owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
             catalog=catalog, now=NOW,
         )
-    assert store.state["tasks"][0]["status"] == "failed"
-    assert store.state["active_lease"] is None
+    assert store.state["tasks"][0]["status"] == "quarantined"
+    assert store.state["active_lease"]["task_id"] == "catalog-task-001"
 
 
 def test_bridge_rejects_catalog_instruction_substitution_and_fails_task_closed():
@@ -339,18 +409,16 @@ def test_orca_claim_hands_exact_task_to_goal_runtime_and_completes_from_its_row(
         current_sha=lambda: BASE_SHA,
     )
     bridge = OrcaWorkerBridge(runtime=runtime, worker=worker)
-    result = bridge.run_one(
-        owner="goal-worker",
-        run_id="goal-run-1",
-        expected_base_sha=BASE_SHA,
-        catalog=catalog,
-        now=NOW,
-    )
-    assert result["status"] == "COMPLETED"
-    assert result["task_id"] == "catalog-task-001"
-    assert result["result_status"] == "PASS"
-    assert store.state["tasks"][0]["status"] == "done"
-    assert store.state["active_lease"] is None
+    with pytest.raises(OrcaWorkerBridgeError, match="completion_attestation_provider_unavailable"):
+        bridge.run_one(
+            owner="goal-worker",
+            run_id="goal-run-1",
+            expected_base_sha=BASE_SHA,
+            catalog=catalog,
+            now=NOW,
+        )
+    assert store.state["tasks"][0]["status"] == "quarantined"
+    assert store.state["active_lease"]["task_id"] == "catalog-task-001"
 
 
 def test_goal_runtime_adapter_refuses_claim_without_sandbox_attestation(tmp_path, monkeypatch):
