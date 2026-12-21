@@ -2,15 +2,6 @@
   "emergency_stop": false,
   "global_hold": false,
   "leases": {
-    "046fb5438e7330388495deaaabe5bc3b81e2d2827ad9e04e38c09d4cf36fa587": {
-      "attempt": 1,
-      "base_sha": "bb93e8efe475d9a1547c89afb20d609168128bc1",
-      "expires_at": "2026-12-21T22:40:14.415655Z",
-      "lease_id": "046fb5438e7330388495deaaabe5bc3b81e2d2827ad9e04e38c09d4cf36fa587",
-      "owner": "github-actions:nonkun12:worker-2",
-      "run_id": "50913566059:2",
-      "task_id": "catalog-exhaustion-analyzer-main-fail-closed-20261105"
-    },
     "3770a04553362f3545f5d114696e52ca63a274ddc83c52499de4f3116fc70a85": {
       "attempt": 1,
       "base_sha": "bb93e8efe475d9a1547c89afb20d609168128bc1",
@@ -60,9 +51,19 @@
       "run_id": "50294363944:2",
       "status": "failed",
       "task_id": "recovery-ai-state-isolation"
+    },
+    {
+      "base_sha": "bb93e8efe475d9a1547c89afb20d609168128bc1",
+      "evidence_sha256": "f9274df958e8faa247bac079d6098c749dc3da61d7052414c9332869e96bafb6",
+      "lease_id": "046fb5438e7330388495deaaabe5bc3b81e2d2827ad9e04e38c09d4cf36fa587",
+      "owner": "github-actions:nonkun12:worker-2",
+      "recorded_at": "2026-12-21T22:25:22.458825Z",
+      "run_id": "50913566059:2",
+      "status": "failed",
+      "task_id": "catalog-exhaustion-analyzer-main-fail-closed-20261105"
     }
   ],
-  "revision": 9,
+  "revision": 10,
   "schema_version": 1,
   "tasks": [
     {
@@ -173,7 +174,7 @@
       "task_id": "task-refill-cli-test-20261102"
     },
     {
-      "active_lease_id": "046fb5438e7330388495deaaabe5bc3b81e2d2827ad9e04e38c09d4cf36fa587",
+      "active_lease_id": null,
       "allowed_paths": [
         "tests/test_catalog_exhaustion_analyzer.py"
       ],
@@ -195,8 +196,9 @@
       "base_sha": "bb93e8efe475d9a1547c89afb20d609168128bc1",
       "instruction_sha256": "9e45862946aaa87db8879e0debe260fff4c3bc6ff2898c2f44b1db808a4beab9",
       "max_attempts": 1,
-      "status": "leased",
-      "task_id": "catalog-exhaustion-analyzer-main-fail-closed-20261105"
+      "status": "failed",
+      "task_id": "catalog-exhaustion-analyzer-main-fail-closed-20261105",
+      "updated_at": "2026-12-21T22:25:22.458825Z"
     },
     {
       "active_lease_id": "3770a04553362f3545f5d114696e52ca63a274ddc83c52499de4f3116fc70a85",
