@@ -537,6 +537,10 @@ def run(args: argparse.Namespace) -> int:
                 child_queue = Path(queue_tmp) / "queue.json"
                 child_queue.write_text(json.dumps(one_queue, ensure_ascii=False) + "\n", encoding="utf-8")
                 env = os.environ.copy()
+                # GitHub credentials belong to the trusted orchestration layer;
+                # task code and its pytest subprocess must never inherit them.
+                env.pop("GITHUB_TOKEN", None)
+                env.pop("GH_TOKEN", None)
                 # Resume identity is orchestration-only. Do not leak it into the
                 # child runtime or its pytest suite, where it can alter unrelated
                 # Goal bridge tests and task selection.

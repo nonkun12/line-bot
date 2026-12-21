@@ -30,6 +30,7 @@ def _runtime():
             "status": "PROVISIONAL_PENDING_REA",
             "lease_id": f"{n:064x}",
             "produced_sha": f"{n:040x}",
+            "run_nonce": f"{n:032x}",
             "patch_base64": base64.b64encode(patch).decode(),
             "patch_sha256": hashlib.sha256(patch).hexdigest(),
             "changed_paths": [path],

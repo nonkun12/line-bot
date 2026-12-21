@@ -1167,8 +1167,11 @@ jobs:
                 echo "::error::Three-worker trial requires max_tasks=3."
                 pre_execution_block "three_worker_task_limit_mismatch"
               fi
-              PYTHONPATH=. python -m scripts.orca_multi_lease_goal_runtime_adapter
-              PYTHONPATH=. python - <<'PY'
+              if ! PYTHONPATH=. python -m scripts.orca_multi_lease_goal_runtime_adapter; then
+                echo "::error::Three-worker runtime failed closed."
+                exit 1
+              fi
+              if ! PYTHONPATH=. python - <<'PY'
           import json
           from pathlib import Path
           from scripts.orca_three_worker_candidate_pipeline import build_candidate_plan_from_runtime
@@ -1187,7 +1190,23 @@ jobs:
           )
           print("THREE_WORKER_CANDIDATE_PLAN=" + plan["status"])
           PY
-              echo "Three isolated workers completed. Candidate plan is review-only pending signed publication approvals."
+              then
+                echo "::error::Three-worker candidate plan validation failed."
+                exit 1
+              fi
+              # Convert each validated patch into a separate commit whose direct
+              # parent is the immutable Loop base SHA; no changes reach main.
+              if ! PYTHONPATH=. python -m scripts.orca_three_worker_candidate_publisher; then
+                echo "::error::Three-worker candidate publication failed."
+                exit 1
+              fi
+              # Dispatch and reconcile all three exact-SHA REA runs, then record
+              # task-bound evidence in Recovery AI. Any mismatch fails closed.
+              if ! PYTHONPATH=. python -m scripts.orca_three_worker_rea_finalizer; then
+                echo "::error::Three-worker REA/Recovery AI finalization failed."
+                exit 1
+              fi
+              echo "Three isolated candidates passed exact-SHA REA and are held for human review."
               exit 0
             fi
             PYTHONPATH=. python scripts/orca_goal_runtime_adapter.py \
@@ -1449,6 +1468,10 @@ jobs:
             /tmp/minimal-autonomous-loop.jsonl
             /tmp/orca-multi-lease-results.json
             /tmp/orca-three-worker-candidate-plan.json
+            /tmp/orca-three-worker-published-candidates.json
+            /tmp/orca-three-worker-rea-recovery.json
+            /tmp/orca-three-worker-recovery-ai.json
+            /tmp/rea-*.json
             /tmp/autonomous-loop-refill-report.json
             /tmp/opencode-task-admission.log
             /tmp/opencode-task-admission.json

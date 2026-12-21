@@ -342,17 +342,45 @@ class RecoveryStore:
         candidate_sha = evidence.get("candidate_sha")
         candidate_branch = evidence.get("candidate_branch")
         run_id = evidence.get("verification_run_id")
-        if (
+        legacy_branch = (
+            isinstance(candidate_branch, str)
+            and re.fullmatch(r"rea-candidate/[1-9][0-9]{0,19}", candidate_branch)
+        )
+        task_scoped_branch = (
+            isinstance(candidate_branch, str)
+            and re.fullmatch(r"rea-candidate/[1-9][0-9]{0,19}/[a-z0-9][a-z0-9._-]{2,99}", candidate_branch)
+            and candidate_branch.endswith("/" + task_id)
+        )
+        common_invalid = (
             evidence.get("status") != "VERIFIED_PENDING_REVIEW"
             or not isinstance(candidate_sha, str)
             or not re.fullmatch(r"[0-9a-f]{40}", candidate_sha)
-            or not isinstance(candidate_branch, str)
-            or not re.fullmatch(r"rea-candidate/[0-9]{1,20}", candidate_branch)
             or type(run_id) is not int or run_id <= 0
             or any(evidence.get(key) is not False for key in (
                 "execution_authorized", "patch_authorized", "hold_clear_authorized",
-                "recovery_ai_resume_authorized", "merge_deploy_authorized",
+                "merge_deploy_authorized",
             ))
+        )
+        if common_invalid or not (legacy_branch or task_scoped_branch):
+            raise ValueError("independent verification evidence is invalid")
+        if task_scoped_branch and (
+            not isinstance(evidence.get("base_sha"), str)
+            or not re.fullmatch(r"[0-9a-f]{40}", evidence["base_sha"])
+            or candidate_sha == evidence.get("base_sha")
+            or not isinstance(evidence.get("lease_id"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", evidence["lease_id"])
+            or not isinstance(evidence.get("run_nonce"), str)
+            or not re.fullmatch(r"[0-9a-f]{32}", evidence["run_nonce"])
+            or not isinstance(evidence.get("patch_sha256"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", evidence["patch_sha256"])
+            or not isinstance(evidence.get("worker_produced_sha"), str)
+            or not re.fullmatch(r"[0-9a-f]{40}", evidence["worker_produced_sha"])
+            or evidence.get("test_outcome") != "SUCCESS"
+            or evidence.get("identity_outcome") != "SUCCESS"
+            or evidence.get("risk") not in {"LOW", "MEDIUM"}
+            or not isinstance(evidence.get("rea_diff_sha256"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", evidence["rea_diff_sha256"])
+            or evidence.get("recovery_ai_resume_authorized") is not False
         ):
             raise ValueError("independent verification evidence is invalid")
         normalized = {
@@ -366,6 +394,15 @@ class RecoveryStore:
             "recovery_ai_resume_authorized": False,
             "merge_deploy_authorized": False,
         }
+        if task_scoped_branch:
+            normalized.update({
+                key: evidence[key] for key in (
+                    "base_sha", "lease_id", "run_nonce", "patch_sha256",
+                    "worker_produced_sha", "test_outcome", "identity_outcome",
+                    "risk", "rea_diff_sha256",
+                )
+            })
+            normalized["recovery_ai_resume_authorized"] = False
         data = self._read()
         if task_id not in data["tasks"]:
             # Verification itself is not task completion. Create a dedicated

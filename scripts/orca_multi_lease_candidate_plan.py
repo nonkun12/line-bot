@@ -64,6 +64,7 @@ def build_three_worker_candidate_plan(
             raise CandidatePlanError("worker_not_provisional_pending_rea")
         lease_id = row.get("lease_id")
         produced_sha = row.get("produced_sha")
+        run_nonce = row.get("run_nonce")
         patch_sha = row.get("patch_sha256")
         encoded = row.get("patch_base64")
         changed_paths = row.get("changed_paths")
@@ -72,6 +73,8 @@ def build_three_worker_candidate_plan(
         seen_leases.add(lease_id)
         if not isinstance(produced_sha, str) or not _SHA40.fullmatch(produced_sha):
             raise CandidatePlanError("produced_sha_invalid")
+        if not isinstance(run_nonce, str) or not re.fullmatch(r"[0-9a-f]{32}", run_nonce):
+            raise CandidatePlanError("run_nonce_invalid")
         if not isinstance(patch_sha, str) or not _SHA64.fullmatch(patch_sha):
             raise CandidatePlanError("patch_sha256_invalid")
         if not isinstance(encoded, str):
@@ -115,7 +118,10 @@ def build_three_worker_candidate_plan(
         plans.append({
             "task_id": task_id,
             "lease_id": lease_id,
+            # Worker produced_sha is provenance only; the published candidate
+            # commit is created from this patch and receives a different SHA.
             "worker_produced_sha": produced_sha,
+            "run_nonce": run_nonce,
             "base_sha": base_sha,
             "candidate_branch": f"rea-candidate/{source_run_id}/{task_id}",
             "patch_base64": encoded,
