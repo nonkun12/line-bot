@@ -318,6 +318,13 @@ def build_policy_admission(
     candidate_task_id: str | None = None,
     approved_candidate_ids: list[str] | None = None,
 ) -> dict[str, Any]:
+    if approved_candidate_ids is not None and (
+        not isinstance(approved_candidate_ids, list)
+        or len(approved_candidate_ids) > 4
+        or len(approved_candidate_ids) != len(set(approved_candidate_ids))
+        or not all(isinstance(item, str) and TASK_ID.fullmatch(item) for item in approved_candidate_ids)
+    ):
+        raise ValueError("approved_candidate_ids_invalid")
     if not isinstance(queue, dict) or not isinstance(queue.get("tasks"), list):
         raise ValueError("runtime_queue_invalid")
     if not isinstance(catalog, dict) or not isinstance(catalog.get("tasks"), list):
