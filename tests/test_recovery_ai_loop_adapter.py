@@ -629,3 +629,35 @@ def test_unallowlisted_failure_code_is_never_persisted(tmp_path):
     assert record["last_category"] == "invalid_evidence"
     assert record["last_failure_code"] == "invalid_failure_code_evidence"
     assert "private raw detail" not in json.dumps(record)
+
+
+def test_failure_hold_persists_secret_free_source_run_provenance(tmp_path, monkeypatch):
+    path = tmp_path / "recovery.json"
+    monkeypatch.setenv("GITHUB_RUN_ID", "50730528542")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+    monkeypatch.setenv(
+        "GITHUB_WORKFLOW_REF",
+        "nonkun12/line-bot/.github/workflows/distributed-autonomous-loop.yml@refs/heads/main",
+    )
+
+    outcome = record_loop_outcome(path, {
+        "task_id": "task-provenance",
+        "status": "FAIL",
+        "exit_code": 1,
+        "failure_reason": "private runtime detail must not be persisted",
+        "failure_code": "invalid_change_count",
+        "base_sha": "a" * 40,
+        "produced_sha": "b" * 40,
+    })
+
+    assert outcome["recorded"] is True
+    record = RecoveryStore(path).task_status("task-provenance")
+    provenance = record["failure_provenance"]
+    assert provenance["source_run_id"] == 50730528542
+    assert provenance["source_run_attempt"] == 2
+    assert provenance["result_status"] == "FAIL"
+    assert provenance["failure_code"] == "invalid_change_count"
+    assert provenance["base_sha"] == "a" * 40
+    assert provenance["produced_sha"] == "b" * 40
+    assert len(provenance["failure_reason_sha256"]) == 64
+    assert "private runtime detail" not in json.dumps(record)
