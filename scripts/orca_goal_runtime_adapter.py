@@ -1,8 +1,10 @@
 """Run one claimed Orca task through the existing guarded Goal Runtime.
 
-This adapter deliberately requires explicit workflow attestations for the
-sandbox, policy admission, global HOLD, and budget gates before it invokes the
-worker. It never manufactures execution approval or REA/Recovery evidence.
+This adapter requires explicit workflow attestations for the sandbox, global
+HOLD, and budget gates before it invokes the worker. The candidate-discovery
+policy is not a universal execution gate: existing work must independently
+match an execution-approved catalog entry and the signed Orca lease. The
+adapter never manufactures execution approval or REA/Recovery evidence.
 """
 from __future__ import annotations
 
@@ -25,7 +27,6 @@ class GoalRuntimeAdapterError(RuntimeError):
 _REQUIRED_TRUE = (
     "AUTONOMOUS_LOOP_EXECUTION_ENABLED",
     "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY",
-    "AUTONOMOUS_TEST_ADMISSION_POLICY",
     "ORCA_GLOBAL_HOLD_CLEAR",
     "ORCA_BUDGET_EVIDENCE_VERIFIED",
 )

@@ -1,0 +1,136 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from scripts import orca_goal_runtime_adapter as adapter
+
+
+def _safe_environment(tmp_path: Path, *, policy: str = "false") -> dict[str, str]:
+    attestation = tmp_path / "budget-attestation.json"
+    attestation.write_text("{}", encoding="utf-8")
+    return {
+        "AUTONOMOUS_LOOP_EXECUTION_ENABLED": "true",
+        "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY": "true",
+        "AUTONOMOUS_TEST_ADMISSION_POLICY": policy,
+        "ORCA_GLOBAL_HOLD_CLEAR": "true",
+        "ORCA_BUDGET_EVIDENCE_VERIFIED": "true",
+        "ORCA_BUDGET_ATTESTATION_PATH": str(attestation),
+        "AUTO_APPLY_PATCH": "false",
+        "AUTO_DEPLOY": "false",
+        "CONTROL_TOWER_KILL_SWITCH": "false",
+        "GITHUB_REPOSITORY": "nonkun12/line-bot",
+        "GITHUB_RUN_ID": "12345",
+        "GITHUB_RUN_ATTEMPT": "1",
+        "GITHUB_SHA": "a" * 40,
+    }
+
+
+def test_existing_catalog_approved_task_does_not_require_candidate_policy_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    env = _safe_environment(tmp_path, policy="false")
+    monkeypatch.setattr(adapter, "_validate_budget_attestation", lambda values: None)
+
+    adapter.validate_execution_environment(env)
+
+
+def test_existing_catalog_approved_task_still_requires_sandbox_and_global_gates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    env = _safe_environment(tmp_path, policy="false")
+    monkeypatch.setattr(adapter, "_validate_budget_attestation", lambda values: None)
+
+    for key in ("AUTONOMOUS_LOOP_EXECUTION_ENABLED",
+                "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY",
+                "ORCA_GLOBAL_HOLD_CLEAR",
+                "ORCA_BUDGET_EVIDENCE_VERIFIED"):
+        blocked = dict(env)
+        blocked[key] = "false"
+        with pytest.raises(adapter.GoalRuntimeAdapterError, match="execution_gate_missing"):
+            adapter.validate_execution_environment(blocked)
+
+
+def test_worker_still_requires_exact_execution_approved_catalog_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    env = _safe_environment(tmp_path, policy="false")
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(adapter, "_validate_budget_attestation", lambda values: None)
+
+    task_id = "review-coverage-gap-b355e388aa"
+    instruction = "append one bounded regression test"
+    allowed_paths = ["tests/test_english_core_image_auto_batch.py"]
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps({"tasks": [{
+        "id": task_id,
+        "instruction": instruction,
+        "allowed_paths": allowed_paths,
+        "execution_approved": True,
+    }]}), encoding="utf-8")
+
+    def runner(args):
+        args.results.write_text(
+            json.dumps({"task_id": task_id, "status": "NO_CHANGE"}) + "\n",
+            encoding="utf-8",
+        )
+        return 0
+
+    worker = adapter.GoalRuntimeWorker(
+        catalog_path=catalog_path,
+        state_path=tmp_path / "state.json",
+        stop_file=tmp_path / "stop",
+        goal_state_output=tmp_path / "goal.json",
+        results_path=tmp_path / "results.jsonl",
+        runner=runner,
+        current_sha=lambda: "a" * 40,
+        root=tmp_path,
+    )
+    result = worker.run_claimed_task(
+        task={"task_id": task_id, "base_sha": "a" * 40, "orca_lease": {"lease_id": "lease-1"}},
+        instruction=instruction,
+        allowed_paths=allowed_paths,
+    )
+
+    assert result["task_id"] == task_id
+    assert result["result"]["status"] == "NO_CHANGE"
+
+
+def test_worker_rejects_catalog_entry_without_execution_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    env = _safe_environment(tmp_path, policy="false")
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(adapter, "_validate_budget_attestation", lambda values: None)
+
+    task_id = "review-coverage-gap-b355e388aa"
+    instruction = "append one bounded regression test"
+    allowed_paths = ["tests/test_english_core_image_auto_batch.py"]
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps({"tasks": [{
+        "id": task_id,
+        "instruction": instruction,
+        "allowed_paths": allowed_paths,
+        "execution_approved": False,
+    }]}), encoding="utf-8")
+    worker = adapter.GoalRuntimeWorker(
+        catalog_path=catalog_path,
+        state_path=tmp_path / "state.json",
+        stop_file=tmp_path / "stop",
+        goal_state_output=tmp_path / "goal.json",
+        results_path=tmp_path / "results.jsonl",
+        runner=lambda args: 0,
+        current_sha=lambda: "a" * 40,
+        root=tmp_path,
+    )
+
+    with pytest.raises(adapter.GoalRuntimeAdapterError, match="runtime_catalog_admission_mismatch"):
+        worker.run_claimed_task(
+            task={"task_id": task_id, "base_sha": "a" * 40, "orca_lease": {"lease_id": "lease-1"}},
+            instruction=instruction,
+            allowed_paths=allowed_paths,
+        )
