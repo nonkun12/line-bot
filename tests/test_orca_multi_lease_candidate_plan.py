@@ -26,6 +26,7 @@ def fixture():
             "status": "PROVISIONAL_PENDING_REA",
             "lease_id": f"{index:064x}",
             "produced_sha": f"{index:040x}",
+            "run_nonce": f"{index:032x}",
             "patch_base64": base64.b64encode(patch).decode(),
             "patch_sha256": hashlib.sha256(patch).hexdigest(),
             "changed_paths": [f"tests/test_worker_{index}.py"],
