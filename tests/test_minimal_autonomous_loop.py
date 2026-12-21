@@ -1983,3 +1983,13 @@ def test_final_outcome_all_held_takes_precedence_over_empty_queue():
         queue_completed=0,
         queue_total=0,
     ) == ("BLOCKED", "all_pending_tasks_held")
+
+
+def test_distributed_loop_exit80_sets_pre_execution_blocked_marker():
+    from pathlib import Path
+
+    workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    exit80_block = workflow.split('if [ "$loop_rc" -eq 80 ]', 1)[1].split("fi", 1)[0]
+    assert "touch /tmp/autonomous-loop-pre-execution-blocked" in exit80_block
+    assert 'pre_execution_blocked = Path("/tmp/autonomous-loop-pre-execution-blocked").is_file()' in workflow
+    assert "pre_execution_blocked=pre_execution_blocked" in workflow
