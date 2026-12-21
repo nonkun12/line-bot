@@ -161,6 +161,7 @@ class RecoveryStore:
     def record_failure(
         self, task_id: str, category: str, failing_tests: Iterable[str] = (),
         *, transient_attempt: int = 1, failure_code: str | None = None,
+        failure_provenance: dict[str, object] | None = None,
     ) -> RecoveryDecision:
         task_id = _safe_id(task_id)
         if type(transient_attempt) is not int or transient_attempt < 1:
@@ -169,6 +170,40 @@ class RecoveryStore:
             category = "unknown"
         if failure_code is not None and not is_safe_failure_code(failure_code):
             raise ValueError("failure code is not allowlisted")
+        if failure_provenance is not None:
+            allowed = {
+                "source_run_id", "source_run_attempt", "source_workflow_ref", "result_status",
+                "exit_code", "failure_code", "failure_reason_sha256", "base_sha", "produced_sha",
+            }
+            if not isinstance(failure_provenance, dict) or set(failure_provenance) - allowed:
+                raise ValueError("failure provenance fields are invalid")
+            if (type(failure_provenance.get("source_run_id")) is not int
+                    or failure_provenance["source_run_id"] <= 0
+                    or type(failure_provenance.get("source_run_attempt")) is not int
+                    or failure_provenance["source_run_attempt"] <= 0):
+                raise ValueError("failure provenance run identity is invalid")
+            workflow_ref = failure_provenance.get("source_workflow_ref")
+            if workflow_ref is not None and (not isinstance(workflow_ref, str)
+                    or not re.fullmatch(r"[A-Za-z0-9_./@-]{1,300}", workflow_ref)):
+                raise ValueError("failure provenance workflow ref is invalid")
+            result_status = failure_provenance.get("result_status")
+            if result_status is not None and result_status not in {"FAIL", "BLOCKED", "STOPPED", "TIMEOUT"}:
+                raise ValueError("failure provenance status is invalid")
+            exit_code = failure_provenance.get("exit_code")
+            if exit_code is not None and (type(exit_code) is not int or exit_code == 0):
+                raise ValueError("failure provenance exit code is invalid")
+            provenance_code = failure_provenance.get("failure_code")
+            if provenance_code is not None and not is_safe_failure_code(provenance_code):
+                raise ValueError("failure provenance code is invalid")
+            reason_digest = failure_provenance.get("failure_reason_sha256")
+            if reason_digest is not None and (not isinstance(reason_digest, str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", reason_digest)):
+                raise ValueError("failure provenance reason digest is invalid")
+            for key in ("base_sha", "produced_sha"):
+                value = failure_provenance.get(key)
+                if value is not None and (not isinstance(value, str)
+                        or not re.fullmatch(r"[0-9a-f]{40}", value)):
+                    raise ValueError("failure provenance commit SHA is invalid")
         tests = _normalized_tests(failing_tests)
         fingerprint = failure_fingerprint(task_id, category, tests)
         data = self._read()
@@ -204,6 +239,7 @@ class RecoveryStore:
             "consecutive_failures": count,
             "last_category": category,
             **({"last_failure_code": failure_code} if failure_code is not None else {}),
+            **({"failure_provenance": dict(failure_provenance)} if failure_provenance is not None else {}),
             "last_fingerprint": fingerprint,
             "fingerprints": (history + [fingerprint])[-20:],
             "same_fingerprint_attempts": same_count + 1,
