@@ -659,7 +659,10 @@ def test_failure_hold_persists_secret_free_source_run_provenance(tmp_path, monke
     assert provenance["failure_code"] == "invalid_change_count"
     assert provenance["base_sha"] == "a" * 40
     assert provenance["produced_sha"] == "b" * 40
-    import hashlib\n    assert provenance["failure_reason_sha256"] == hashlib.sha256(\n        "private runtime detail must not be persisted".encode("utf-8")\n    ).hexdigest()
+    import hashlib
+    assert provenance["failure_reason_sha256"] == hashlib.sha256(
+        "private runtime detail must not be persisted".encode("utf-8")
+    ).hexdigest()
     assert "private runtime detail" not in json.dumps(record)
 
 
