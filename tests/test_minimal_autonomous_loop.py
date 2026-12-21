@@ -1556,7 +1556,8 @@ def test_distributed_loop_does_not_inject_metered_model_credentials():
     # OpenCode is selected only after its runner-local LFM3 smoke test passes;
     # otherwise the existing direct Ollama provider remains the fallback.
     assert "RSI_MODEL_PROVIDER:" in run_task
-    assert "steps.opencode_smoke.outcome == 'success' && 'opencode-ollama' || 'ollama'" in run_task
+    assert "RSI_MODEL_PROVIDER: ollama" in run_task
+    assert "opencode-ollama" not in run_task
     assert "OPENCODE_LOCAL_INFERENCE_VERIFIED:" in run_task
     assert "RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434" in run_task
     assert "RSI_LOCAL_MODEL_PROTOCOL: ollama" in run_task
