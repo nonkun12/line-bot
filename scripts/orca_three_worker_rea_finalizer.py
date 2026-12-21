@@ -41,7 +41,7 @@ def finalize_three_worker_candidates(
             raise ThreeWorkerFinalizationError("candidate_identity_missing")
         dispatched_after = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         dispatch = subprocess.run(
-            ["gh", "workflow", "run", "rea-independent-verification.yml", "--ref", branch,
+            ["gh", "workflow", "run", "rea-independent-verification.yml", "--ref", "main",
              "-f", "expected_sha=" + sha, "-f", "candidate_branch=" + branch],
             cwd=repo_root, env=env, capture_output=True, text=True,
         )
