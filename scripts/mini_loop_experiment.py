@@ -190,19 +190,15 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
         thinking = message.get("thinking") or ""
         if not isinstance(generated, str) or not isinstance(thinking, str):
             raise MiniLoopError("model_response_invalid")
-        if generated.strip() and done_reason != "length" and generated.lstrip().startswith("{"):
-            try:
-                structured = json.loads(generated)
-                generated = structured["test_source"]
-                if not isinstance(generated, str):
-                    raise TypeError
-            except (json.JSONDecodeError, KeyError, TypeError):
-                raise MiniLoopError("model_response_format_invalid") from None
-        attempts.append({
+        raw_chars = len(generated)
+        parse_error = None
+        # Record the raw response before parsing so malformed/truncated JSON is
+        # visible in evidence even when the model never emits usable Python.
+        attempt_record = {
             "attempt": attempt,
             "endpoint": "api_chat",
             "response_present": isinstance(message.get("content"), str),
-            "response_chars": len(generated),
+            "response_chars": raw_chars,
             "thinking_chars": len(thinking),
             "done_reason": done_reason,
             "done": result.get("done"),
@@ -212,18 +208,43 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
             "load_duration": result.get("load_duration"),
             "response_keys": sorted(str(key) for key in result.keys())[:30],
             "message_keys": sorted(str(key) for key in message.keys())[:20],
-        })
+        }
         # Ollama can return partial content with done_reason=length. Never
         # pass a truncated response to static validation; use the bounded retry.
         if done_reason == "length":
+            attempt_record["failure_reason"] = "model_response_truncated"
+            attempts.append(attempt_record)
+            metadata.update({"attempts": attempts, "attempt_count": attempt,
+                             "final_response_chars": raw_chars,
+                             "failure_reason": "model_response_truncated"})
             continue
+        if generated.strip() and generated.lstrip().startswith("{"):
+            try:
+                structured = json.loads(generated)
+                generated = structured["test_source"]
+                if not isinstance(generated, str):
+                    raise TypeError
+            except (json.JSONDecodeError, KeyError, TypeError):
+                parse_error = "model_response_format_invalid"
+        attempt_record["parsed_response_chars"] = len(generated) if parse_error is None else 0
+        if parse_error:
+            attempt_record["failure_reason"] = parse_error
+            attempts.append(attempt_record)
+            metadata.update({"attempts": attempts, "attempt_count": attempt,
+                             "final_response_chars": 0, "failure_reason": parse_error})
+            # A malformed structured response is a generation failure, not a
+            # static-validation failure. Retry it through the shorter prompt.
+            continue
+        attempts.append(attempt_record)
         if generated.strip():
             metadata.update({"attempts": attempts, "attempt_count": attempt,
                              "final_response_chars": len(generated.strip()),
                              "failure_reason": None})
             return generated.strip()
-    truncated = any(item["done_reason"] == "length" for item in attempts)
-    failure = "model_response_truncated" if truncated else "model_response_empty"
+    truncated = any(item.get("failure_reason") == "model_response_truncated" for item in attempts)
+    malformed = any(item.get("failure_reason") == "model_response_format_invalid" for item in attempts)
+    failure = ("model_response_format_invalid" if malformed else
+               "model_response_truncated" if truncated else "model_response_empty")
     metadata.update({"attempts": attempts, "attempt_count": len(attempts),
                      "final_response_chars": 0, "failure_reason": failure})
     raise MiniLoopError(failure)
@@ -396,6 +417,14 @@ def run() -> int:
                 if retry_number >= 2:
                     raise
                 retry_metadata = {}
+                if "validation_retries" not in evidence["generation_diagnostics"]:
+                    evidence["generation_diagnostics"]["validation_retries"] = []
+                retry_record = {
+                    "retry_number": retry_number + 1,
+                    "trigger": str(validation_error),
+                    "status": "started",
+                }
+                evidence["generation_diagnostics"]["validation_retries"].append(retry_record)
                 retry_task = (
                     task + "\nPrevious draft rejected by validator: "
                     + str(validation_error)
@@ -404,9 +433,25 @@ def run() -> int:
                       "Do not include helper functions, classes, imports, markdown, "
                       "or prose. Use only simple expressions and meaningful assertions."
                 )
-                generated = generate_test(
-                    retry_task, source, original, state["history"], retry_metadata
-                )
+                try:
+                    generated = generate_test(
+                        retry_task, source, original, state["history"], retry_metadata
+                    )
+                except Exception as retry_error:
+                    retry_record.update({
+                        "status": "generation_failed",
+                        "failure_reason": str(retry_error)[:160],
+                        "attempts": retry_metadata.get("attempts", []),
+                        "attempt_count": retry_metadata.get("attempt_count"),
+                        "response_chars": retry_metadata.get("final_response_chars"),
+                    })
+                    raise
+                retry_record.update({
+                    "status": "generated",
+                    "attempts": retry_metadata.get("attempts", []),
+                    "attempt_count": retry_metadata.get("attempt_count"),
+                    "response_chars": retry_metadata.get("final_response_chars"),
+                })
                 validation_retries.append({
                     "retry_number": retry_number + 1,
                     "trigger": str(validation_error),
