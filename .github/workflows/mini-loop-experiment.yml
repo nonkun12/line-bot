@@ -1,6 +1,15 @@
 name: Mini LOOP Experiment
 
 on:
+  # Run once on main when the Mini LOOP implementation or its workflow changes,
+  # so a merged fix is exercised immediately instead of waiting for the next cron.
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/mini-loop-experiment.yml"
+      - "scripts/mini_loop_experiment.py"
+      - "tests/test_mini_loop_experiment.py"
   schedule:
     - cron: "17,47 * * * *"
   workflow_dispatch:
