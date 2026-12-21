@@ -39,6 +39,9 @@ jobs:
 
       - name: Collect Orca read-only state snapshot
         id: orca_observer
+        # Observation is telemetry only; a transient observer failure must not
+        # suppress the independently gated scheduler decision.
+        continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ORCA_STATE_BRANCH: orca-state
@@ -229,23 +232,37 @@ jobs:
         run: |
           set -euo pipefail
           request_id="$GITHUB_RUN_ID"
-          dispatch_output="$(gh workflow run distributed-autonomous-loop.yml \
+          dispatch_started_epoch="$(date -u +%s)"
+          dispatch_output=""
+          if ! dispatch_output="$(gh workflow run distributed-autonomous-loop.yml \
             --repo "$REPOSITORY" --ref main \
             -f max_tasks=1 \
             -f enable_task_discovery=true \
             -f policy_dispatch=30m_scheduler \
-            -f request_id="$request_id" 2>&1)" || {
-              printf '%s\n' "$dispatch_output"
-              echo "::error::GitHub rejected the child Loop dispatch."
-              exit 1
-            }
-          printf '%s\n' "$dispatch_output"
-          # gh workflow run returns the created run URL immediately. Use that
-          # authoritative ID instead of depending on display_title/run-name,
-          # which may be absent while the run is queued.
-          child_run_id="$(printf '%s\n' "$dispatch_output" | sed -nE 's#.*actions/runs/([0-9]+).*#\1#p' | tail -n 1)"
+            -f request_id="$request_id" 2>&1)"; then
+            printf '%s\\n' "$dispatch_output"
+            echo "::error::GitHub rejected the child Loop dispatch."
+            exit 1
+          fi
+          printf '%s\\n' "$dispatch_output"
+          # gh workflow run confirms event creation, not the resulting run URL.
+          # Resolve the child from the Actions API using its unique request_id.
+          child_run_id=""
+          for attempt in $(seq 1 15); do
+            child_record="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-autonomous-loop.yml/runs?per_page=100" | jq -sr --arg request_id "$request_id" --argjson started "$dispatch_started_epoch" '
+              [.[] | .workflow_runs[]?
+               | select(.event == "workflow_dispatch")
+               | select((.created_at | fromdateiso8601) >= $started)
+               | select((.display_title // .name // "") | contains("request_id=" + $request_id))]
+              | sort_by(.created_at) | last // {}')"
+            child_run_id="$(jq -r '.id // empty' <<< "$child_record")"
+            if [[ "$child_run_id" =~ ^[0-9]+$ ]]; then
+              break
+            fi
+            sleep 2
+          done
           if ! [[ "$child_run_id" =~ ^[0-9]+$ ]]; then
-            echo "::error::Dispatch was accepted but gh did not return a verifiable child Loop Run URL."
+            echo "::error::Dispatch event was accepted but the correlated child Loop run could not be verified."
             echo "DISPATCH_UNCONFIRMED request_id=$request_id" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
