@@ -15,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from .local_model_client import LocalModelError
+from jsonschema.validators import validator_for
 
 ALLOWED_BASE_URL = "http://127.0.0.1:11434"
 ALLOWED_MODEL = "lfm3:1.7b-qad-q4_0"
@@ -60,10 +61,51 @@ class _Completions:
         token_limit = max_tokens if max_tokens is not None else max_completion_tokens
         if not isinstance(token_limit, int) or isinstance(token_limit, bool) or not 1 <= token_limit <= 8192:
             raise OpenCodeLocalModelError("opencode_token_limit_invalid")
+        json_schema = None
         if response_format is not None:
             if not isinstance(response_format, dict):
                 raise OpenCodeLocalModelError("opencode_response_format_invalid")
-            if response_format.get("type") != "json_object":
+            format_type = response_format.get("type")
+            if format_type == "json_schema":
+                wrapper = response_format.get("json_schema")
+                candidate_schema = wrapper.get("schema") if isinstance(wrapper, dict) else None
+                if not isinstance(candidate_schema, dict):
+                    raise OpenCodeLocalModelError("opencode_response_schema_invalid")
+                if "name" in wrapper and (
+                    not isinstance(wrapper["name"], str) or not wrapper["name"].strip()
+                    or len(wrapper["name"]) > 128
+                ):
+                    raise OpenCodeLocalModelError("opencode_response_schema_invalid")
+                if "strict" in wrapper and type(wrapper["strict"]) is not bool:
+                    raise OpenCodeLocalModelError("opencode_response_schema_invalid")
+
+                # OpenCode has no native OpenAI response_format transport. Keep
+                # the contract locally enforceable: prompt with the schema,
+                # reject remote references, then validate the returned object.
+                def reject_remote_refs(value):
+                    if isinstance(value, dict):
+                        for key, item in value.items():
+                            if key in {"$ref", "$dynamicRef", "$recursiveRef"}:
+                                if not isinstance(item, str) or not item.startswith("#"):
+                                    raise OpenCodeLocalModelError(
+                                        "opencode_response_schema_external_ref_not_allowed"
+                                    )
+                            reject_remote_refs(item)
+                    elif isinstance(value, list):
+                        for item in value:
+                            reject_remote_refs(item)
+
+                reject_remote_refs(candidate_schema)
+                try:
+                    validator_type = validator_for(candidate_schema)
+                    validator_type.check_schema(candidate_schema)
+                    json.dumps(candidate_schema, ensure_ascii=False, allow_nan=False)
+                except Exception:
+                    raise OpenCodeLocalModelError(
+                        "opencode_response_schema_invalid"
+                    ) from None
+                json_schema = candidate_schema
+            elif format_type != "json_object":
                 raise OpenCodeLocalModelError("opencode_response_format_not_supported")
 
         sections: list[str] = []
@@ -80,6 +122,18 @@ class _Completions:
                 "[SYSTEM MESSAGE]\n"
                 "Return exactly one syntactically valid JSON object and nothing else. "
                 "Do not use Markdown fences, commentary, or trailing text."
+            )
+        if json_schema is not None:
+            schema_text = json.dumps(
+                json_schema, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+            )
+            if len(schema_text) > 12_000:
+                raise OpenCodeLocalModelError("opencode_response_schema_too_large")
+            sections.append(
+                "[JSON SCHEMA CONTRACT]\n"
+                "The JSON object must satisfy this JSON Schema exactly. "
+                "Do not add properties forbidden by the schema.\n"
+                + schema_text
             )
         prompt = "\n\n".join(sections).strip()
         if not prompt or len(prompt) > MAX_PROMPT_CHARS or len(prompt.encode("utf-8")) > 96_000:
@@ -172,6 +226,13 @@ class _Completions:
                 raise OpenCodeLocalModelError("opencode_json_object_invalid") from None
             if not isinstance(parsed_output, dict):
                 raise OpenCodeLocalModelError("opencode_json_object_invalid")
+            if json_schema is not None:
+                try:
+                    validator_for(json_schema)(json_schema).validate(parsed_output)
+                except Exception:
+                    raise OpenCodeLocalModelError(
+                        "opencode_json_schema_output_invalid"
+                    ) from None
         return SimpleNamespace(
             choices=[
                 SimpleNamespace(

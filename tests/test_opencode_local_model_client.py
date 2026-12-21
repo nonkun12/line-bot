@@ -168,7 +168,91 @@ def test_opencode_client_rejects_invalid_json_object_output(tmp_path, monkeypatc
         )
 
 
-def test_opencode_client_rejects_unsupported_response_schema(tmp_path, monkeypatch):
+def test_opencode_client_enforces_json_schema_response_mode(tmp_path, monkeypatch):
+    import core.opencode_local_model_client as module
+
+    root = _configured_root(tmp_path)
+    monkeypatch.setattr(module.shutil, "which", lambda name: "/usr/bin/opencode")
+    captured = {}
+
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        return subprocess.CompletedProcess(
+            command, 0, stdout='{"decision":"REJECT","reason":"not approved"}', stderr=""
+        )
+
+    monkeypatch.setattr(module.subprocess, "run", fake_run)
+    client = OpenCodeLocalModelClient(
+        "http://127.0.0.1:11434",
+        "lfm3:1.7b-qad-q4_0",
+        "ollama",
+        repo_root=root,
+    )
+    response = client.chat.completions.create(
+        model=client.model,
+        messages=[{"role": "user", "content": "Classify this task."}],
+        response_format={
+            "type": "json_schema",
+            "json_schema": {
+                "name": "admission",
+                "strict": True,
+                "schema": {
+                    "type": "object",
+                    "properties": {
+                        "decision": {"type": "string", "enum": ["APPROVE", "REJECT"]},
+                        "reason": {"type": "string"},
+                    },
+                    "required": ["decision", "reason"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+    )
+
+    assert json.loads(response.choices[0].message.content)["decision"] == "REJECT"
+    assert "[JSON SCHEMA CONTRACT]" in captured["command"][-1]
+    assert '"additionalProperties":false' in captured["command"][-1]
+
+
+def test_opencode_client_rejects_json_schema_output_that_violates_contract(
+    tmp_path, monkeypatch
+):
+    import core.opencode_local_model_client as module
+
+    _configured_root(tmp_path)
+    monkeypatch.setattr(module.shutil, "which", lambda name: "/usr/bin/opencode")
+    monkeypatch.setattr(
+        module.subprocess,
+        "run",
+        lambda command, **kwargs: subprocess.CompletedProcess(
+            command, 0, stdout='{"decision":"MAYBE","extra":true}', stderr=""
+        ),
+    )
+    client = OpenCodeLocalModelClient(
+        "http://127.0.0.1:11434",
+        "lfm3:1.7b-qad-q4_0",
+        "ollama",
+        repo_root=tmp_path,
+    )
+    with pytest.raises(OpenCodeLocalModelError, match="json_schema_output_invalid"):
+        client.chat.completions.create(
+            model=client.model,
+            messages=[{"role": "user", "content": "test"}],
+            response_format={
+                "type": "json_schema",
+                "json_schema": {
+                    "schema": {
+                        "type": "object",
+                        "properties": {"decision": {"type": "string", "enum": ["APPROVE", "REJECT"]}},
+                        "required": ["decision"],
+                        "additionalProperties": False,
+                    }
+                },
+            },
+        )
+
+
+def test_opencode_client_rejects_external_json_schema_refs(tmp_path, monkeypatch):
     import core.opencode_local_model_client as module
 
     _configured_root(tmp_path)
@@ -179,11 +263,14 @@ def test_opencode_client_rejects_unsupported_response_schema(tmp_path, monkeypat
         "ollama",
         repo_root=tmp_path,
     )
-    with pytest.raises(OpenCodeLocalModelError, match="response_format_not_supported"):
+    with pytest.raises(OpenCodeLocalModelError, match="external_ref_not_allowed"):
         client.chat.completions.create(
             model=client.model,
             messages=[{"role": "user", "content": "test"}],
-            response_format={"type": "json_schema", "json_schema": {"schema": {"type": "object"}}},
+            response_format={
+                "type": "json_schema",
+                "json_schema": {"schema": {"$ref": "https://example.invalid/schema.json"}},
+            },
         )
 
 
