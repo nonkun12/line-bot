@@ -283,7 +283,7 @@ def write_pre_execution_diagnostic(
         "patch_authorized": False, "hold_clear_authorized": False,
         "resume_authorized": False, "merge_deploy_authorized": False,
     }
-    path.write_text(json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2) + "\\n", encoding="utf-8")
+    path.write_text(json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     return path
 
 
