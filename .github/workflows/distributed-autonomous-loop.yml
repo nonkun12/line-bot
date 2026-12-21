@@ -1054,6 +1054,7 @@ jobs:
           INCIDENT_JOB_ID: ${{ env.INCIDENT_JOB_ID }}
           REA_DEFER_FINALIZATION: ${{ env.TRIGGER_MODE == 'normal' && 'true' || 'false' }}
           REA_PROVISIONAL_MARKER_PATH: /tmp/rea-provisional-finalization.json
+          ORCA_GOAL_RUNTIME_DIAGNOSTIC_PATH: /tmp/orca-goal-runtime-diagnostic.json
         run: |
           set -euo pipefail
           pre_execution_block() {
@@ -2886,6 +2887,7 @@ jobs:
             /tmp/distributed-final-report.txt
             /tmp/work-finder-discovery-failed.json
             /tmp/work-finder-stderr.txt
+            /tmp/orca-goal-runtime-diagnostic.json
           if-no-files-found: ignore
 
       - name: Dispatch bounded Recovery AI for failed Loop
