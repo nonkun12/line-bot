@@ -39,17 +39,6 @@ def _validate_task(task: Any) -> tuple[str, list[str], str]:
         raise AdmissionError("task_id_invalid")
     if not isinstance(instruction, str) or not instruction.strip() or len(instruction) > 2000:
         raise AdmissionError("instruction_invalid")
-    # The deterministic coverage-gap generator emits one fixed Japanese
-    # prohibition template containing words such as "merge" and "deploy"
-    # only in explicit negative constraints. Defer those terms to the strict
-    # template validator for that exact task shape; all other tasks retain the
-    # original sensitive-operation rejection.
-    policy_template_candidate = (
-        task_id.startswith("review-coverage-gap-")
-        and " の末尾に" in instruction
-    )
-    if _BLOCKED_TERMS.search(instruction) and not policy_template_candidate:
-        raise AdmissionError("instruction_contains_sensitive_operation")
     if not isinstance(paths, list) or not paths:
         raise AdmissionError("allowed_paths_invalid")
     normalized: list[str] = []
@@ -66,6 +55,42 @@ def _validate_task(task: Any) -> tuple[str, list[str], str]:
         normalized.append(path)
     if len(set(normalized)) != len(normalized):
         raise AdmissionError("allowed_paths_duplicate")
+    # One previously human-approved candidate uses a different, compact
+    # English-core test template rather than the generated Japanese suffix
+    # template below. Allow its prohibition vocabulary only when its exact
+    # task ID, sole path, source symbol, boundary input, expected argparse
+    # failure and all no-side-effect restrictions match the catalog contract.
+    manual_contract = {
+        "review-coverage-gap-b355e388aa": {
+            "path": "tests/test_english_core_image_auto_batch.py",
+            "required_fragments": (
+                "人手レビュー・実行承認済みのテスト専用タスクです。",
+                "main (scripts/english_core_image_auto_batch.py:67)",
+                "--batch-size 下限境界",
+                "--batch-size 0",
+                "SystemExit(code=2)",
+                "`--batch-size must be between 1 and 25`",
+                "ファイル末尾に1件だけ追加",
+                "変更は指定テストファイル1つだけ",
+                "実装コード・workflow・catalog・stateは変更禁止",
+                "外部通信・シークレット参照・OS操作・マージ・デプロイは禁止",
+                "重複または安全に追記できない場合は変更せず理由を報告",
+            ),
+        }
+    }.get(task_id)
+    manual_approved_test_candidate = (
+        manual_contract is not None
+        and normalized == [manual_contract["path"]]
+        and all(fragment in instruction for fragment in manual_contract["required_fragments"])
+    )
+    policy_template_candidate = (
+        task_id.startswith("review-coverage-gap-")
+        and " の末尾に" in instruction
+    )
+    if _BLOCKED_TERMS.search(instruction) and not (
+        policy_template_candidate or manual_approved_test_candidate
+    ):
+        raise AdmissionError("instruction_contains_sensitive_operation")
     return task_id, sorted(normalized), instruction
 
 
@@ -144,6 +169,36 @@ def decide_task_admission(queue: dict[str, Any], client: Any) -> dict[str, Any]:
                 "durable-state or any other file edits. No network, secrets, external "
                 "processes, operating-system operations, merge or deploy. Deterministic and "
                 "local only; file operations limited to pytest tmp_path."
+            ),
+            "original_instruction_sha256": hashlib.sha256(instruction.encode("utf-8")).hexdigest(),
+        }
+    elif task_id == "review-coverage-gap-b355e388aa":
+        # This exact task was separately human-approved for one test only.
+        # Keep the model's decision bound to its specified CLI input and exact
+        # argparse outcome; the negative prohibition words are not permissions.
+        task_context = {
+            "task_id": task_id,
+            "task": (
+                "Append exactly one pytest test to tests/test_english_core_image_auto_batch.py "
+                "for main() in scripts/english_core_image_auto_batch.py."
+            ),
+            "allowed_path": paths[0],
+            "boundary_contract": (
+                "Pass --batch-size 0; assert argparse raises SystemExit(code=2) and "
+                "the error contains '--batch-size must be between 1 and 25'."
+            ),
+            "decision_contract": [
+                "Only the exact --batch-size 0 lower-bound case described in the instruction may be tested.",
+                "The test must assert SystemExit(code=2) and the exact documented error text.",
+                "Check existing tests for the same input, condition and expected result; if already covered, return NO_CHANGE.",
+                "If the existing test file cannot safely accept one appended test, REJECT without changes.",
+                "This admission decision is not execution authorization and cannot change the approved task scope.",
+            ],
+            "restrictions": (
+                "Append exactly one pytest test at EOF in the single allowed test file. "
+                "Do not edit existing tests, fixtures, assertions or parametrization. "
+                "No implementation, workflow, catalog, state, network, secrets, OS operations, "
+                "external processes, merge or deploy."
             ),
             "original_instruction_sha256": hashlib.sha256(instruction.encode("utf-8")).hexdigest(),
         }
