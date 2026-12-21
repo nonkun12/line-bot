@@ -629,3 +629,98 @@ def test_unallowlisted_failure_code_is_never_persisted(tmp_path):
     assert record["last_category"] == "invalid_evidence"
     assert record["last_failure_code"] == "invalid_failure_code_evidence"
     assert "private raw detail" not in json.dumps(record)
+
+
+def test_failure_hold_persists_secret_free_source_run_provenance(tmp_path, monkeypatch):
+    path = tmp_path / "recovery.json"
+    monkeypatch.setenv("GITHUB_RUN_ID", "50730528542")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+    monkeypatch.setenv(
+        "GITHUB_WORKFLOW_REF",
+        "nonkun12/line-bot/.github/workflows/distributed-autonomous-loop.yml@refs/heads/main",
+    )
+
+    outcome = record_loop_outcome(path, {
+        "task_id": "task-provenance",
+        "status": "FAIL",
+        "exit_code": 1,
+        "failure_reason": "private runtime detail must not be persisted",
+        "failure_code": "invalid_change_count",
+        "base_sha": "a" * 40,
+        "produced_sha": "b" * 40,
+    })
+
+    assert outcome["recorded"] is True
+    record = RecoveryStore(path).task_status("task-provenance")
+    provenance = record["failure_provenance"]
+    assert provenance["source_run_id"] == 50730528542
+    assert provenance["source_run_attempt"] == 2
+    assert provenance["result_status"] == "FAIL"
+    assert provenance["failure_code"] == "invalid_change_count"
+    assert provenance["base_sha"] == "a" * 40
+    assert provenance["produced_sha"] == "b" * 40
+    import hashlib
+    assert provenance["failure_reason_sha256"] == hashlib.sha256(
+        "private runtime detail must not be persisted".encode("utf-8")
+    ).hexdigest()
+    assert "private runtime detail" not in json.dumps(record)
+
+
+@pytest.mark.parametrize("run_id,attempt", [
+    (None, "1"),
+    ("", "1"),
+    ("0", "1"),
+    ("not-a-run", "1"),
+    ("123", None),
+    ("123", ""),
+    ("123", "0"),
+    ("123", "bad"),
+])
+def test_missing_or_invalid_actions_identity_skips_failure_provenance(
+    tmp_path, monkeypatch, run_id, attempt
+):
+    if run_id is None:
+        monkeypatch.delenv("GITHUB_RUN_ID", raising=False)
+    else:
+        monkeypatch.setenv("GITHUB_RUN_ID", run_id)
+    if attempt is None:
+        monkeypatch.delenv("GITHUB_RUN_ATTEMPT", raising=False)
+    else:
+        monkeypatch.setenv("GITHUB_RUN_ATTEMPT", attempt)
+    monkeypatch.setenv("GITHUB_WORKFLOW_REF", "owner/repo/.github/workflows/loop.yml@refs/heads/main")
+
+    outcome = record_loop_outcome(tmp_path / "recovery.json", {
+        "task_id": "task-no-source-provenance",
+        "status": "FAIL",
+        "exit_code": 1,
+        "failure_reason": "runtime failure",
+    })
+
+    assert outcome["recorded"] is True
+    record = RecoveryStore(tmp_path / "recovery.json").task_status("task-no-source-provenance")
+    assert "failure_provenance" not in record
+
+
+def test_failure_provenance_digest_is_exact_sha256(tmp_path, monkeypatch):
+    import hashlib
+
+    monkeypatch.setenv("GITHUB_RUN_ID", "123")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    monkeypatch.setenv("GITHUB_WORKFLOW_REF", "owner/repo/.github/workflows/loop.yml@refs/heads/main")
+    reason = "private diagnostic text"
+
+    outcome = record_loop_outcome(tmp_path / "recovery.json", {
+        "task_id": "task-provenance-digest",
+        "status": "FAIL",
+        "exit_code": 1,
+        "failure_reason": reason,
+    })
+
+    assert outcome["recorded"] is True
+    provenance = RecoveryStore(tmp_path / "recovery.json").task_status(
+        "task-provenance-digest"
+    )["failure_provenance"]
+    assert provenance["failure_reason_sha256"] == hashlib.sha256(
+        reason.encode("utf-8")
+    ).hexdigest()
+    assert reason not in json.dumps(provenance)

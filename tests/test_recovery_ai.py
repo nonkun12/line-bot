@@ -599,3 +599,83 @@ def test_r01_injected_timeout_persists_one_shot_repair_then_holds_duplicate(tmp_
     assert final["held"] is True
     assert final["same_fingerprint_attempts"] == 2
     assert final["last_decision_action"] == "HOLD"
+
+
+_VALID_FAILURE_PROVENANCE = {
+    "source_run_id": 123,
+    "source_run_attempt": 1,
+    "source_workflow_ref": "owner/repo/.github/workflows/loop.yml@refs/heads/main",
+    "result_status": "FAIL",
+    "exit_code": 1,
+    "failure_code": "invalid_change_count",
+    "failure_reason_sha256": "a" * 64,
+    "base_sha": "b" * 40,
+    "produced_sha": "c" * 40,
+}
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda p: p.update(extra="not-allowed"),
+    lambda p: p.update(source_run_id=0),
+    lambda p: p.update(source_run_id=-1),
+    lambda p: p.update(source_run_id=True),
+    lambda p: p.update(source_run_attempt="2"),
+    lambda p: p.update(source_workflow_ref="bad ref"),
+    lambda p: p.update(result_status="SUCCESS"),
+    lambda p: p.update(result_status=["FAIL"]),
+    lambda p: p.update(exit_code=0),
+    lambda p: p.update(exit_code=True),
+    lambda p: p.update(failure_code="private raw detail"),
+    lambda p: p.update(failure_reason_sha256="d" * 63),
+    lambda p: p.update(base_sha="A" * 40),
+    lambda p: p.update(produced_sha="e" * 39),
+])
+def test_recovery_store_rejects_invalid_failure_provenance(tmp_path, mutate):
+    provenance = dict(_VALID_FAILURE_PROVENANCE)
+    mutate(provenance)
+    store = RecoveryStore(tmp_path / "state.json")
+    with pytest.raises(ValueError, match="failure provenance"):
+        store.record_failure(
+            "task-invalid-provenance", "timeout",
+            failure_provenance=provenance,
+        )
+    assert not (tmp_path / "state.json").exists()
+
+
+def test_recovery_store_preserves_existing_hold_when_recording_provenance(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    initial = store.record_failure("task-held-provenance", "invalid_task")
+    assert initial.action == "HOLD"
+    assert store.task_status("task-held-provenance")["held"] is True
+
+    subsequent = store.record_failure(
+        "task-held-provenance", "timeout",
+        failure_provenance=dict(_VALID_FAILURE_PROVENANCE),
+    )
+    record = store.task_status("task-held-provenance")
+    assert subsequent.action == "HOLD"
+    assert record["held"] is True
+    assert record["last_decision_action"] == "HOLD"
+    assert record["failure_provenance"]["source_run_id"] == 123
+
+
+def test_recovery_store_drops_stale_provenance_when_latest_failure_has_no_source(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    store.record_failure(
+        "task-provenance-stale", "timeout",
+        failure_provenance=dict(_VALID_FAILURE_PROVENANCE),
+    )
+    store.record_failure("task-provenance-stale", "timeout")
+    record = store.task_status("task-provenance-stale")
+    assert "failure_provenance" not in record
+
+
+def test_recovery_store_replaces_provenance_with_latest_failure_source(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    first = dict(_VALID_FAILURE_PROVENANCE)
+    second = dict(_VALID_FAILURE_PROVENANCE, source_run_id=456, source_run_attempt=3)
+    store.record_failure("task-provenance-refresh", "timeout", failure_provenance=first)
+    store.record_failure("task-provenance-refresh", "timeout", failure_provenance=second)
+    record = store.task_status("task-provenance-refresh")
+    assert record["failure_provenance"]["source_run_id"] == 456
+    assert record["failure_provenance"]["source_run_attempt"] == 3
