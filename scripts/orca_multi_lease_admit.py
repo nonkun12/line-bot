@@ -13,9 +13,9 @@ class AdmissionError(ValueError):
 _ALLOWED_TASK_FIELDS = {"task_id", "base_sha", "allowed_paths", "instruction_sha256"}
 _SHA40 = re.compile(r"^[0-9a-f]{40}$")
 _ALLOWED_TRIAL_TASK_IDS = frozenset({
-    "ai-speaker-empty-transcript-no-brain-call",
-    "recovery-ai-state-isolation",
-    "router-regression-general-request-metadata",
+    "task-refill-cli-test-20261102",
+    "catalog-exhaustion-analyzer-main-fail-closed-20261105",
+    "chain-job-ai-rejects-more-than-max-results-20261127",
 })
 
 def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
