@@ -693,3 +693,65 @@ def test_utc_now_returns_iso8601_timestamp_with_utc_offset():
     assert parsed.tzinfo is not None
     assert parsed.utcoffset() == timedelta(0)
     assert timestamp.endswith("+00:00")
+
+
+def test_three_worker_rea_evidence_is_task_bound_and_remains_held(tmp_path):
+    store = RecoveryStore(tmp_path / "recovery.json")
+    evidence = {
+        "status": "VERIFIED_PENDING_REVIEW",
+        "candidate_sha": "a" * 40,
+        "candidate_branch": "rea-candidate/123/task-rea",
+        "verification_run_id": 456,
+        "base_sha": "b" * 40,
+        "lease_id": "c" * 64,
+        "run_nonce": "d" * 32,
+        "patch_sha256": "e" * 64,
+        "worker_produced_sha": "f" * 40,
+        "test_outcome": "SUCCESS",
+        "identity_outcome": "SUCCESS",
+        "risk": "LOW",
+        "rea_diff_sha256": "1" * 64,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+
+    result = store.record_independent_verification_pending_review("task-rea", evidence=evidence)
+    status = store.task_status("task-rea")
+
+    assert result["candidate_sha"] == "a" * 40
+    assert result["base_sha"] == "b" * 40
+    assert result["lease_id"] == "c" * 64
+    assert result["run_nonce"] == "d" * 32
+    assert status["held"] is True
+    assert status["review_state"] == "HUMAN_REVIEW_REQUIRED"
+    assert result["execution_authorized"] is False
+    assert result["recovery_ai_resume_authorized"] is False
+
+
+def test_three_worker_rea_rejects_unbound_or_nonpassing_receipt(tmp_path):
+    store = RecoveryStore(tmp_path / "recovery.json")
+    evidence = {
+        "status": "VERIFIED_PENDING_REVIEW",
+        "candidate_sha": "a" * 40,
+        "candidate_branch": "rea-candidate/123/task-rea",
+        "verification_run_id": 456,
+        "base_sha": "b" * 40,
+        "lease_id": "c" * 64,
+        "run_nonce": "d" * 32,
+        "patch_sha256": "e" * 64,
+        "worker_produced_sha": "f" * 40,
+        "test_outcome": "SUCCESS",
+        "identity_outcome": "SUCCESS",
+        "risk": "HIGH",
+        "rea_diff_sha256": "1" * 64,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+    with pytest.raises(ValueError, match="independent verification evidence is invalid"):
+        store.record_independent_verification_pending_review("task-rea", evidence=evidence)
