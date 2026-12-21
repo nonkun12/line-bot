@@ -513,3 +513,51 @@ def test_generate_test_requests_bounded_json_schema_output(monkeypatch):
     assert captured["format"]["type"] == "object"
     assert captured["format"]["required"] == ["test_source"]
     mini.validate_append(ORIGINAL, generated)
+
+
+def test_generate_test_retries_malformed_json_response_and_records_diagnostics(monkeypatch):
+    import json
+    from scripts import mini_loop_experiment as mini
+    responses = [
+        {"message": {"content": "{"}, "done": True, "done_reason": "stop", "eval_count": 2},
+        {"message": {"content": json.dumps({
+            "test_source": "def test_json_retry():\\n    assert len('loop') == 4"
+        })}, "done": True, "done_reason": "stop", "eval_count": 18},
+    ]
+    class FakeResponse:
+        def __init__(self, value): self.value = value
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self): return json.dumps(self.value).encode()
+    payloads = []
+    def fake_urlopen(request, timeout):
+        payloads.append(json.loads(request.data.decode()))
+        return FakeResponse(responses.pop(0))
+    monkeypatch.setattr(mini.urllib.request, "urlopen", fake_urlopen)
+    diagnostics = {}
+    generated = mini.generate_test("task", "source", ORIGINAL, response_metadata=diagnostics)
+    assert generated == "def test_json_retry():\\n    assert len('loop') == 4"
+    assert len(payloads) == 2
+    assert diagnostics["attempt_count"] == 2
+    assert diagnostics["attempts"][0]["failure_reason"] == "model_response_format_invalid"
+    assert diagnostics["attempts"][0]["response_chars"] == 1
+    assert diagnostics["attempts"][1]["parsed_response_chars"] > 0
+
+
+def test_generate_test_reports_malformed_json_after_bounded_retry(monkeypatch):
+    import json
+    from scripts import mini_loop_experiment as mini
+    class FakeResponse:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self):
+            return json.dumps({"message": {"content": "{"}, "done": True,
+                               "done_reason": "stop"}).encode()
+    monkeypatch.setattr(mini.urllib.request, "urlopen",
+                        lambda *args, **kwargs: FakeResponse())
+    diagnostics = {}
+    with pytest.raises(MiniLoopError, match="model_response_format_invalid"):
+        mini.generate_test("task", "source", ORIGINAL, response_metadata=diagnostics)
+    assert diagnostics["attempt_count"] == 2
+    assert diagnostics["failure_reason"] == "model_response_format_invalid"
+    assert len(diagnostics["attempts"]) == 2
