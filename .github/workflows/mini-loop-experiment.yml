@@ -46,6 +46,16 @@ jobs:
   mini-loop:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      ollama:
+        image: ollama/ollama:latest
+        ports:
+          - 11434:11434
+        options: >-
+          --health-cmd "ollama list || exit 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -68,17 +78,43 @@ jobs:
       - name: Install test dependency
         run: python -m pip install pytest
 
-      - name: Install Ollama and pull free local model
+      - name: Wait for Ollama service and pull free local model
         run: |
           set -euo pipefail
-          curl -fsSL https://ollama.com/install.sh | sh
-          ollama serve >/tmp/mini-loop-ollama.log 2>&1 &
-          for attempt in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then break; fi
+          ready=false
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then
+              ready=true
+              break
+            fi
             sleep 2
           done
-          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
-          ollama pull lfm3:1.7b-qad-q4_0
+          test "$ready" = true
+          python - <<'PY'
+          import json
+          import urllib.request
+
+          payload = json.dumps({
+              "name": "lfm3:1.7b-qad-q4_0",
+              "stream": True,
+          }).encode()
+          request = urllib.request.Request(
+              "http://127.0.0.1:11434/api/pull",
+              data=payload,
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          completed = False
+          with urllib.request.urlopen(request, timeout=1800) as response:
+              for line in response:
+                  event = json.loads(line.decode("utf-8"))
+                  if event.get("error"):
+                      raise SystemExit(f"Ollama model pull failed: {event['error']}")
+                  if event.get("status") == "success":
+                      completed = True
+          if not completed:
+              raise SystemExit("Ollama model pull ended without success status")
+          PY
 
       - name: Validate Mini LOOP safety rules
         run: python -m pytest -q tests/test_mini_loop_experiment.py
