@@ -1458,7 +1458,7 @@ jobs:
             /tmp/orca-three-worker-published-candidates.json
             /tmp/orca-three-worker-rea-recovery.json
             /tmp/orca-three-worker-recovery-ai.json
-            /tmp/rea-task-*.json
+            /tmp/rea-*.json
             /tmp/autonomous-loop-refill-report.json
             /tmp/opencode-task-admission.log
             /tmp/opencode-task-admission.json
