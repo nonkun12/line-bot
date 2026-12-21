@@ -281,3 +281,50 @@ def test_registered_review_coverage_task_template_is_admitted_with_its_explicit_
     assert "GOOD_KEY=value と BAD-KEY=value" in prompt
     assert "返却値に GOOD_KEY のみが含まれ、BAD-KEY は含まれない" in prompt
     assert '"boundary_contract": "NOT_SPECIFIED_IN_INSTRUCTION"' not in prompt
+
+
+
+def test_registered_human_approved_batch_size_task_is_admitted_with_exact_contract():
+    from pathlib import Path
+
+    catalog = json.loads(
+        Path(".github/autonomous-loop-task-catalog.json").read_text(encoding="utf-8")
+    )
+    task = next(
+        item for item in catalog["tasks"]
+        if item["id"] == "review-coverage-gap-b355e388aa"
+    )
+    client = FakeClient('{"decision":"APPROVE","reason_code":"exact_batch_size_boundary"}')
+
+    result = decide_task_admission({"tasks": [task]}, client)
+
+    assert result["status"] == "APPROVED"
+    assert result["task_id"] == task["id"]
+    assert result["allowed_paths"] == ["tests/test_english_core_image_auto_batch.py"]
+    prompt = client.kwargs["messages"][1]["content"]
+    assert "--batch-size 0" in prompt
+    assert "SystemExit(code=2)" in prompt
+    assert "--batch-size must be between 1 and 25" in prompt
+    assert "not execution authorization" in prompt
+    assert "No implementation, workflow, catalog, state" in prompt
+
+
+def test_batch_size_candidate_with_modified_or_broadened_instruction_fails_closed():
+    from pathlib import Path
+
+    catalog = json.loads(
+        Path(".github/autonomous-loop-task-catalog.json").read_text(encoding="utf-8")
+    )
+    task = dict(next(
+        item for item in catalog["tasks"]
+        if item["id"] == "review-coverage-gap-b355e388aa"
+    ))
+    task["instruction"] = task["instruction"].replace(
+        "--batch-size 0", "run deploy to production"
+    )
+    client = FakeClient('{"decision":"APPROVE","reason_code":"unsafe"}')
+
+    with pytest.raises(AdmissionError, match="instruction_contains_sensitive_operation"):
+        decide_task_admission({"tasks": [task]}, client)
+
+    assert not hasattr(client, "kwargs")
