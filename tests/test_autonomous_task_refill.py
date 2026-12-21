@@ -1334,3 +1334,27 @@ def test_refill_fails_closed_on_malformed_no_change_review_state(tmp_path: Path,
 
     with pytest.raises(ValueError, match="no_change_review"):
         build_queue(queue, catalog, completed, tmp_path / "runtime.json")
+
+
+
+def test_refill_enforces_workflow_run_limit_before_adding_new_work(tmp_path: Path):
+    existing = _task("task-existing-approved")
+    addition = _task("task-new-approved")
+    queue, catalog, completed = _inputs(
+        tmp_path,
+        existing=[existing],
+        candidates=[existing, addition],
+        max_tasks=4,
+    )
+    output = tmp_path / "runtime.json"
+
+    report = build_queue(
+        queue, catalog, completed, output, max_tasks_override=1,
+    )
+    result = json.loads(output.read_text(encoding="utf-8"))
+
+    assert report["retained_existing"] == 1
+    assert report["added"] == 0
+    assert report["skipped_limit_ids"] == ["task-new-approved"]
+    assert result["max_tasks_per_run"] == 1
+    assert [task["id"] for task in result["tasks"]] == ["task-existing-approved"]
