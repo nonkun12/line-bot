@@ -134,3 +134,34 @@ def test_worker_rejects_catalog_entry_without_execution_approval(
             instruction=instruction,
             allowed_paths=allowed_paths,
         )
+
+
+
+def test_pre_execution_diagnostic_is_sanitized_and_bound_to_run(tmp_path: Path):
+    path = tmp_path / "diagnostic.json"
+    result = adapter.write_pre_execution_diagnostic(
+        reason_code="orca_goal_runtime_adapter_failed",
+        exception_class="PermissionError",
+        output_path=path,
+        env={"GITHUB_RUN_ID": "12345", "GITHUB_SHA": "a" * 40},
+    )
+    record = json.loads(result.read_text(encoding="utf-8"))
+    assert record["source_run_id"] == "12345"
+    assert record["source_sha"] == "a" * 40
+    assert record["reason_code"] == "orca_goal_runtime_adapter_failed"
+    assert record["exception_class"] == "PermissionError"
+    assert record["status"] == "BLOCKED"
+    assert record["execution_authorized"] is False
+    assert record["patch_authorized"] is False
+    assert record["hold_clear_authorized"] is False
+    assert record["merge_deploy_authorized"] is False
+
+
+def test_pre_execution_diagnostic_rejects_missing_source_identity(tmp_path: Path):
+    with pytest.raises(ValueError, match="pre_execution_source_identity_invalid"):
+        adapter.write_pre_execution_diagnostic(
+            reason_code="orca_goal_runtime_adapter_failed",
+            exception_class="RuntimeError",
+            output_path=tmp_path / "diagnostic.json",
+            env={"GITHUB_RUN_ID": "", "GITHUB_SHA": "a" * 40},
+        )

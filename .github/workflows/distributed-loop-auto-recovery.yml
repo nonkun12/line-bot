@@ -240,8 +240,42 @@ jobs:
           import os
           from pathlib import Path
           evidence_dir = Path(os.environ["RECOVERY_EVIDENCE_DIR"])
+          goal_runtime_path = evidence_dir / "orca-goal-runtime-diagnostic.json"
           diagnostic_path = evidence_dir / "work-finder-discovery-failed.json"
-          if diagnostic_path.is_file():
+          if goal_runtime_path.is_file():
+              raw = goal_runtime_path.read_bytes()
+              diagnostic = json.loads(raw.decode("utf-8"))
+              if (
+                  diagnostic.get("schema_version") != 1
+                  or diagnostic.get("status") != "BLOCKED"
+                  or diagnostic.get("stage") != "goal_runtime_adapter"
+                  or diagnostic.get("source_run_id") != os.environ["SOURCE_RUN_ID"]
+                  or diagnostic.get("source_sha") != os.environ["SOURCE_SHA"]
+                  or any(diagnostic.get(key) is not False for key in (
+                      "repair_executed", "execution_authorized", "patch_authorized",
+                      "hold_clear_authorized", "resume_authorized", "merge_deploy_authorized"
+                  ))
+                  or not isinstance(diagnostic.get("reason_code"), str)
+                  or not diagnostic.get("reason_code")
+                  or not isinstance(diagnostic.get("exception_class"), str)
+                  or not diagnostic.get("exception_class")
+              ):
+                  raise SystemExit("pre-task Goal Runtime diagnostic failed strict validation")
+              result = {
+                  "status": "BLOCKED",
+                  "reason_code": "pre_task_goal_runtime_failure_requires_review",
+                  "source_stage": "goal_runtime_adapter",
+                  "source_failure_reason_code": diagnostic["reason_code"],
+                  "source_exception_class": diagnostic["exception_class"],
+                  "source_diagnostic_sha256": hashlib.sha256(raw).hexdigest(),
+                  "diagnosis_mode": "READ_ONLY",
+                  "repair_executed": False, "repair_authorized": False,
+                  "execution_authorized": False, "patch_authorized": False,
+                  "hold_clear_authorized": False, "resume_authorized": False,
+                  "merge_deploy_authorized": False,
+              }
+              print("AUTO_RECOVERY=BLOCKED reason=pre_task_goal_runtime_failure_requires_review")
+          elif diagnostic_path.is_file():
               raw = diagnostic_path.read_bytes()
               diagnostic = json.loads(raw.decode("utf-8"))
               if (
