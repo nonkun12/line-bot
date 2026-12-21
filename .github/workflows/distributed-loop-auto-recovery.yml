@@ -274,15 +274,49 @@ jobs:
               }
               print("AUTO_RECOVERY=BLOCKED reason=pre_task_discovery_failed_manual_diagnosis_required")
           else:
-              result = {
-                  "status": "SKIPPED",
-                  "reason_code": "source_loop_has_no_task_result_evidence",
-                  "repair_executed": False,
-                  "hold_clear_authorized": False,
-                  "resume_authorized": False,
-                  "merge_deploy_authorized": False,
-              }
-              print("AUTO_RECOVERY=SKIPPED reason=source_loop_has_no_task_result_evidence")
+              policy_path = evidence_dir / "autonomous-loop-policy-admission.json"
+              if policy_path.is_file():
+                  policy_raw = policy_path.read_bytes()
+                  policy = json.loads(policy_raw.decode("utf-8"))
+                  candidate_id = policy.get("review_required_candidate_id")
+                  reason = policy.get("reason")
+                  if (
+                      policy.get("status") not in {"POLICY_SKIPPED", "POLICY_BLOCKED"}
+                      or not isinstance(reason, str)
+                      or not reason
+                      or not isinstance(candidate_id, str)
+                      or not candidate_id
+                      or policy.get("held_tasks_resumed") is not False
+                  ):
+                      raise SystemExit("policy admission evidence failed strict validation")
+                  result = {
+                      "status": "BLOCKED",
+                      "reason_code": "policy_admission_requires_human_review",
+                      "policy_reason": reason,
+                      "review_required_candidate_id": candidate_id,
+                      "source_policy_sha256": hashlib.sha256(policy_raw).hexdigest(),
+                      "source_stage": "task_admission",
+                      "diagnosis_mode": "READ_ONLY",
+                      "repair_executed": False,
+                      "repair_authorized": False,
+                      "execution_authorized": False,
+                      "hold_clear_authorized": False,
+                      "resume_authorized": False,
+                      "merge_deploy_authorized": False,
+                  }
+                  print("AUTO_RECOVERY=BLOCKED reason=policy_admission_requires_human_review candidate=" + candidate_id)
+              else:
+                  result = {
+                      "status": "SKIPPED",
+                      "reason_code": "source_loop_has_no_task_result_evidence",
+                      "repair_executed": False,
+                      "repair_authorized": False,
+                      "execution_authorized": False,
+                      "hold_clear_authorized": False,
+                      "resume_authorized": False,
+                      "merge_deploy_authorized": False,
+                  }
+                  print("AUTO_RECOVERY=SKIPPED reason=source_loop_has_no_task_result_evidence")
           (evidence_dir / "auto-recovery-result.json").write_text(
               json.dumps(result, ensure_ascii=False, indent=2) + "\n",
               encoding="utf-8",
