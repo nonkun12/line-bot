@@ -347,7 +347,22 @@ class RecoveryStore:
             or not isinstance(candidate_sha, str)
             or not re.fullmatch(r"[0-9a-f]{40}", candidate_sha)
             or not isinstance(candidate_branch, str)
-            or not re.fullmatch(r"rea-candidate/[0-9]{1,20}", candidate_branch)
+            or not re.fullmatch(r"rea-candidate/[1-9][0-9]{0,19}/[a-z0-9][a-z0-9._-]{2,99}", candidate_branch)
+            or not isinstance(evidence.get("base_sha"), str)
+            or not re.fullmatch(r"[0-9a-f]{40}", evidence["base_sha"])
+            or not isinstance(evidence.get("lease_id"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", evidence["lease_id"])
+            or not isinstance(evidence.get("run_nonce"), str)
+            or not re.fullmatch(r"[0-9a-f]{32}", evidence["run_nonce"])
+            or not isinstance(evidence.get("patch_sha256"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", evidence["patch_sha256"])
+            or not isinstance(evidence.get("worker_produced_sha"), str)
+            or not re.fullmatch(r"[0-9a-f]{40}", evidence["worker_produced_sha"])
+            or evidence.get("test_outcome") != "SUCCESS"
+            or evidence.get("identity_outcome") != "SUCCESS"
+            or evidence.get("risk") not in {"LOW", "MEDIUM"}
+            or not isinstance(evidence.get("rea_diff_sha256"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", evidence["rea_diff_sha256"])
             or type(run_id) is not int or run_id <= 0
             or any(evidence.get(key) is not False for key in (
                 "execution_authorized", "patch_authorized", "hold_clear_authorized",
@@ -359,6 +374,15 @@ class RecoveryStore:
             "status": "VERIFIED_PENDING_REVIEW",
             "candidate_sha": candidate_sha,
             "candidate_branch": candidate_branch,
+            "base_sha": evidence["base_sha"],
+            "lease_id": evidence["lease_id"],
+            "run_nonce": evidence["run_nonce"],
+            "patch_sha256": evidence["patch_sha256"],
+            "worker_produced_sha": evidence["worker_produced_sha"],
+            "test_outcome": evidence["test_outcome"],
+            "identity_outcome": evidence["identity_outcome"],
+            "risk": evidence["risk"],
+            "rea_diff_sha256": evidence["rea_diff_sha256"],
             "verification_run_id": run_id,
             "execution_authorized": False,
             "patch_authorized": False,
