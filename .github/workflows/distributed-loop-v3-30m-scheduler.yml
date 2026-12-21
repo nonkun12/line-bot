@@ -18,7 +18,7 @@ permissions:
 
 # Never accumulate a backlog of scheduled dispatchers.
 concurrency:
-  group: distributed-loop-dispatch-control
+  group: distributed-loop-dispatch-control-recovery-20261221
   cancel-in-progress: false
 
 jobs:
