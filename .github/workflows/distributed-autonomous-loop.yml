@@ -1187,7 +1187,13 @@ jobs:
           )
           print("THREE_WORKER_CANDIDATE_PLAN=" + plan["status"])
           PY
-              echo "Three isolated workers completed. Candidate plan is review-only pending signed publication approvals."
+              # Convert each validated patch into a separate commit whose direct
+              # parent is the immutable Loop base SHA; no changes reach main.
+              PYTHONPATH=. python -m scripts.orca_three_worker_candidate_publisher
+              # Dispatch and reconcile all three exact-SHA REA runs, then record
+              # task-bound evidence in Recovery AI. Any mismatch fails closed.
+              PYTHONPATH=. python -m scripts.orca_three_worker_rea_finalizer
+              echo "Three isolated candidates passed exact-SHA REA and are held for human review."
               exit 0
             fi
             PYTHONPATH=. python scripts/orca_goal_runtime_adapter.py \
@@ -1449,6 +1455,10 @@ jobs:
             /tmp/minimal-autonomous-loop.jsonl
             /tmp/orca-multi-lease-results.json
             /tmp/orca-three-worker-candidate-plan.json
+            /tmp/orca-three-worker-published-candidates.json
+            /tmp/orca-three-worker-rea-recovery.json
+            /tmp/orca-three-worker-recovery-ai.json
+            /tmp/rea-task-*.json
             /tmp/autonomous-loop-refill-report.json
             /tmp/opencode-task-admission.log
             /tmp/opencode-task-admission.json
