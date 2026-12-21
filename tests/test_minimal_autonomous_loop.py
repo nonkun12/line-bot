@@ -1901,3 +1901,95 @@ def test_final_outcome_does_not_allow_skipped_recovery_persistence_for_mixed_res
         sheets_outcome="success",
         recovery_outcome="skipped",
     ) == ("FAILED", "post_run_gate_failed:recovery_ai_persistence")
+
+
+def test_final_outcome_pre_execution_blocked_never_downgrades_to_queue_empty():
+    outcome, reason = loop.classify_final_outcome(
+        ["NOT_RUN"],
+        loop_outcome="success",
+        publish_outcome="success",
+        state_outcome="success",
+        sheets_outcome="success",
+        recovery_outcome="skipped",
+        queue_empty=True,
+        pre_execution_blocked=True,
+    )
+    assert (outcome, reason) == ("BLOCKED", "pre_execution_blocked")
+
+
+def test_final_outcome_queue_empty_accepts_skipped_recovery_persistence_as_noop():
+    assert loop.classify_final_outcome(
+        ["NOT_RUN"],
+        loop_outcome="success",
+        publish_outcome="success",
+        state_outcome="success",
+        sheets_outcome="success",
+        recovery_outcome="skipped",
+        queue_empty=True,
+    ) == ("NOT_RUN", "queue_empty")
+
+
+def test_final_outcome_held_queue_accepts_skipped_recovery_persistence_without_clearing_hold():
+    assert loop.classify_final_outcome(
+        ["NOT_RUN"],
+        loop_outcome="success",
+        publish_outcome="success",
+        state_outcome="success",
+        sheets_outcome="success",
+        recovery_outcome="skipped",
+        all_tasks_held=True,
+        queue_completed=0,
+        queue_total=0,
+    ) == ("BLOCKED", "all_pending_tasks_held")
+
+@pytest.mark.parametrize("recovery_outcome", ["failure", "", "unknown"])
+def test_final_outcome_queue_empty_fails_closed_for_non_success_recovery_outcomes(recovery_outcome):
+    assert loop.classify_final_outcome(
+        ["NOT_RUN"],
+        loop_outcome="success",
+        publish_outcome="success",
+        state_outcome="success",
+        sheets_outcome="success",
+        recovery_outcome=recovery_outcome,
+        queue_empty=True,
+    ) == ("BLOCKED", "queue_empty_post_run_gate_failed:recovery_ai_persistence")
+
+
+@pytest.mark.parametrize("recovery_outcome", ["failure", "", "unknown"])
+def test_final_outcome_held_queue_fails_closed_for_non_success_recovery_outcomes(recovery_outcome):
+    assert loop.classify_final_outcome(
+        ["NOT_RUN"],
+        loop_outcome="success",
+        publish_outcome="success",
+        state_outcome="success",
+        sheets_outcome="success",
+        recovery_outcome=recovery_outcome,
+        all_tasks_held=True,
+        queue_completed=0,
+        queue_total=0,
+    ) == ("BLOCKED", "held_queue_post_run_gate_failed:recovery_ai_persistence")
+
+
+def test_final_outcome_all_held_takes_precedence_over_empty_queue():
+    assert loop.classify_final_outcome(
+        ["NOT_RUN"],
+        loop_outcome="success",
+        publish_outcome="success",
+        state_outcome="success",
+        sheets_outcome="success",
+        recovery_outcome="skipped",
+        queue_empty=True,
+        all_tasks_held=True,
+        queue_completed=0,
+        queue_total=0,
+    ) == ("BLOCKED", "all_pending_tasks_held")
+
+
+def test_distributed_loop_exit80_sets_pre_execution_blocked_marker():
+    from pathlib import Path
+
+    workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    exit80_block = workflow.split('if [ "$loop_rc" -eq 80 ]', 1)[1].split("fi", 1)[0]
+    assert "touch /tmp/autonomous-loop-pre-execution-blocked" in exit80_block
+    assert 'pre_execution_blocked = Path("/tmp/autonomous-loop-pre-execution-blocked").is_file()' in workflow
+    assert "pre_execution_blocked=pre_execution_blocked" in workflow

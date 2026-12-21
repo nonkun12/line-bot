@@ -1223,6 +1223,7 @@ jobs:
           # attempt to persist a Recovery AI HOLD for a task that never ran.
           if [ "$loop_rc" -eq 80 ] && [ ! -s /tmp/minimal-autonomous-loop.jsonl ]; then
             echo 'pre_execution_blocked_exit_80' > /tmp/autonomous-loop-not-run
+            touch /tmp/autonomous-loop-pre-execution-blocked
             echo 'exit_80_without_task_result' > /tmp/autonomous-loop-blocked-reason
             echo "::warning::Loop was blocked before task execution (exit 80); no task result or Recovery AI HOLD will be fabricated."
             exit 0
@@ -2567,6 +2568,7 @@ jobs:
                   if isinstance(row, dict):
                       statuses.append(str(row.get("status") or ""))
           queue_empty = Path("/tmp/autonomous-loop-not-run").exists()
+          pre_execution_blocked = Path("/tmp/autonomous-loop-pre-execution-blocked").is_file()
           held_queue = Path("/tmp/autonomous-loop-held-tasks").is_file()
           # The runner emits no JSONL row when refill finds no executable task.
           # Normalize both explicit empty-queue and held/review-gated sentinels to
@@ -2619,6 +2621,7 @@ jobs:
                       queue_completed=int(os.getenv("QUEUE_COMPLETED", "0")),
                       queue_total=int(os.getenv("QUEUE_TOTAL", "0")),
                       execution_approval_blocked=Path("/tmp/autonomous-loop-approval-blocked").exists(),
+                      pre_execution_blocked=pre_execution_blocked,
                   )
           except Exception as exc:
               # Do not leak exception messages or environment data into the report.

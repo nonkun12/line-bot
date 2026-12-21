@@ -159,8 +159,11 @@ def classify_final_outcome(
     queue_completed: int | None = None,
     queue_total: int | None = None,
     execution_approval_blocked: bool = False,
+    pre_execution_blocked: bool = False,
 ) -> tuple[str, str]:
     """Fail closed when task evidence, requested work, or a post-run gate is missing."""
+    if pre_execution_blocked:
+        return "BLOCKED", "pre_execution_blocked"
     successful = {"PASS", "NO_CHANGE"}
     # A catalog whose remaining tasks are all held must stay BLOCKED even when
     # the generated runtime queue is empty. Otherwise queue_empty masks the hold gate.
@@ -174,7 +177,7 @@ def classify_final_outcome(
                 ("sheets", sheets_outcome),
                 # Recovery persistence is an additional gate only when it was
                 # actually attempted/reported. Missing is not the same as failure.
-                *([("recovery_ai_persistence", recovery_outcome)] if recovery_outcome is not None else []),
+                *([("recovery_ai_persistence", recovery_outcome)] if recovery_outcome not in (None, "skipped") else []),
             )
             if outcome != "success"
         ]
@@ -204,7 +207,7 @@ def classify_final_outcome(
                 ("sheets", sheets_outcome),
                 # Recovery persistence is an additional gate only when it was
                 # actually attempted/reported. Missing is not the same as failure.
-                *([("recovery_ai_persistence", recovery_outcome)] if recovery_outcome is not None else []),
+                *([("recovery_ai_persistence", recovery_outcome)] if recovery_outcome not in (None, "skipped") else []),
             )
             if outcome != "success"
         ]
