@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
@@ -65,7 +66,7 @@ def validate_state(state):
         if not isinstance(tid, str) or not tid.strip() or tid in task_ids:
             raise MultiLeaseError("task_identity_invalid")
         task_ids.add(tid)
-        if task.get("status") not in {"queued", "leased", "review_pending", "done", "failed"}:
+        if task.get("status") not in {"queued", "leased", "quarantined", "review_pending", "done", "failed"}:
             raise MultiLeaseError("task_status_invalid")
         sha = task.get("base_sha")
         if not isinstance(sha, str) or len(sha) != 40 or any(c not in "0123456789abcdef" for c in sha):
@@ -75,12 +76,18 @@ def validate_state(state):
         if type(task.get("max_attempts")) is not int or not 1 <= task["max_attempts"] <= 3:
             raise MultiLeaseError("task_max_attempts_invalid")
         lease_id = task.get("active_lease_id")
-        if task["status"] == "leased":
+        if task["status"] in {"leased", "quarantined"}:
             if not isinstance(lease_id, str) or lease_id not in state["leases"] or lease_id in active:
                 raise MultiLeaseError("task_lease_binding_invalid")
             active.add(lease_id)
         elif lease_id is not None:
             raise MultiLeaseError("inactive_task_has_lease")
+        if task["status"] == "quarantined":
+            reason = task.get("quarantine_reason")
+            if not isinstance(reason, str) or not reason.strip() or len(reason) > 120:
+                raise MultiLeaseError("quarantine_reason_invalid")
+        elif "quarantine_reason" in task:
+            raise MultiLeaseError("unexpected_quarantine_reason")
     if active != set(state["leases"]):
         raise MultiLeaseError("orphan_or_duplicate_lease")
     for lease_id, lease in state["leases"].items():
@@ -92,6 +99,15 @@ def validate_state(state):
             isinstance(lease.get(k), str) and lease[k] for k in ("owner", "run_id", "expires_at", "base_sha")
         ):
             raise MultiLeaseError("lease_binding_invalid")
+        nonce = lease.get("run_nonce")
+        attempt = lease.get("execution_attempt")
+        task = next(row for row in state["tasks"] if row["task_id"] == lease["task_id"])
+        if not isinstance(nonce, str) or len(nonce) != 32 or any(c not in "0123456789abcdef" for c in nonce):
+            raise MultiLeaseError("lease_run_nonce_invalid")
+        if type(attempt) is not int or attempt <= 0 or attempt != lease.get("attempt") or attempt != task["attempts"]:
+            raise MultiLeaseError("lease_execution_attempt_invalid")
+        if type(lease.get("run_attempt")) is not int or lease["run_attempt"] <= 0:
+            raise MultiLeaseError("lease_run_attempt_invalid")
         _parse(lease["expires_at"])
     # Results are immutable records; no task can have two terminal records for one lease.
     seen = set()
@@ -138,6 +154,10 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
         raise MultiLeaseError("worker_identity_invalid")
     if len(set(identities)) != len(identities) or len({a for a, _ in identities}) != len(identities):
         raise MultiLeaseError("worker_identity_reused")
+    # Low-level queue callers may omit the workflow attempt; the production
+    # runtime separately requires an explicit GitHub-derived value.
+    if any(type(w.get("run_attempt", 1)) is not int or w.get("run_attempt", 1) <= 0 for w in workers):
+        raise MultiLeaseError("worker_run_attempt_invalid")
     if result["leases"]:
         # Existing leases may coexist; only tasks without an active lease are eligible.
         pass
@@ -174,8 +194,11 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
         lease = {
             "lease_id": lease_id, "task_id": task["task_id"],
             "owner": worker["owner"], "run_id": worker["run_id"],
+            "run_attempt": worker.get("run_attempt", 1),
             "base_sha": task["base_sha"], "expires_at": expiry,
             "attempt": task["attempts"],
+            "execution_attempt": task["attempts"],
+            "run_nonce": secrets.token_hex(16),
         }
         task["active_lease_id"] = lease_id
         result["leases"][lease_id] = lease
@@ -185,7 +208,7 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
     return result, claims
 
 
-def _bound_lease(state, lease_id, *, owner, run_id, base_sha, current):
+def _bound_lease(state, lease_id, *, owner, run_id, base_sha, current, allow_expired=False):
     lease = state["leases"].get(lease_id)
     if not isinstance(lease, dict):
         raise MultiLeaseError("lease_not_found")
@@ -193,12 +216,33 @@ def _bound_lease(state, lease_id, *, owner, run_id, base_sha, current):
         raise MultiLeaseError("lease_owner_or_run_mismatch")
     if lease.get("base_sha") != base_sha:
         raise MultiLeaseError("lease_base_sha_mismatch")
-    if _parse(lease["expires_at"]) <= current:
+    if not allow_expired and _parse(lease["expires_at"]) <= current:
         raise MultiLeaseError("lease_expired")
     task = next(t for t in state["tasks"] if t["task_id"] == lease["task_id"])
     if task.get("active_lease_id") != lease_id or task.get("base_sha") != base_sha:
         raise MultiLeaseError("task_lease_or_base_mismatch")
+    if task.get("status") != "leased":
+        raise MultiLeaseError("task_not_in_leased_state")
     return lease, task
+
+
+def quarantine_lease(state, *, expected_revision, lease_id, owner, run_id,
+                     base_sha, reason, now=None):
+    """Freeze an uncertain execution while retaining its lease; no expiry/reclaim."""
+    current = _time(now)
+    result = _cas(state, expected_revision)
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > 120:
+        raise MultiLeaseError("quarantine_reason_invalid")
+    lease, task = _bound_lease(
+        result, lease_id, owner=owner, run_id=run_id,
+        base_sha=base_sha, current=current, allow_expired=True,
+    )
+    task["status"] = "quarantined"
+    task["quarantine_reason"] = reason
+    task["updated_at"] = _iso(current)
+    result["revision"] += 1
+    validate_state(result)
+    return result
 
 
 def _finish(state, *, expected_revision, lease_id, owner, run_id, base_sha,
@@ -242,26 +286,30 @@ def fail_lease(state, *, expected_revision, lease_id, owner, run_id,
 
 
 def expire_leases(state, *, expected_revision, now=None):
-    """Expire all stale leases in one CAS transition and append immutable receipts."""
+    """Quarantine newly expired leases; retain bindings and never mint receipts."""
     current = _time(now)
     result = _cas(state, expected_revision)
     expired = [lease for lease in result["leases"].values() if _parse(lease["expires_at"]) <= current]
     if not expired:
         raise MultiLeaseError("no_expired_leases")
+    # A previously quarantined lease must not block unrelated expired leases
+    # from being quarantined in the same atomic transition.
+    newly_quarantined = []
     for lease in expired:
-        lease_id = lease["lease_id"]
         task = next(t for t in result["tasks"] if t["task_id"] == lease["task_id"])
-        del result["leases"][lease_id]
-        task["active_lease_id"] = None
-        task["status"] = "queued" if task["attempts"] < task["max_attempts"] else "failed"
+        if task.get("status") == "quarantined":
+            continue
+        if task.get("status") != "leased":
+            raise MultiLeaseError("expired_lease_task_state_invalid")
+        newly_quarantined.append((lease, task))
+    if not newly_quarantined:
+        raise MultiLeaseError("quarantined_lease_requires_manual_recovery")
+    # An expired lease is ambiguous: the worker may have completed execution
+    # while its result/attestation was delayed. Never auto-release or re-claim.
+    for lease, task in newly_quarantined:
+        task["status"] = "quarantined"
+        task["quarantine_reason"] = "lease_expired_unresolved"
         task["updated_at"] = _iso(current)
-        digest = hashlib.sha256(("expired:" + lease_id).encode()).hexdigest()
-        result["results"].append({
-            "lease_id": lease_id, "task_id": task["task_id"],
-            "owner": lease["owner"], "run_id": lease["run_id"],
-            "base_sha": lease["base_sha"], "status": "expired",
-            "evidence_sha256": digest, "recorded_at": _iso(current),
-        })
     result["revision"] += 1
     validate_state(result)
     return result
