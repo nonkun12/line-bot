@@ -185,3 +185,30 @@ def test_does_not_replace_active_attempted_or_current_base_trial_task(changes):
         admit(store, tasks, approvals, keys, catalog)
     assert store.commits == 0
     assert store.state["tasks"] == [row]
+
+
+def test_new_trial_batch_admits_without_reusing_legacy_failed_task_ids():
+    tasks, approvals, keys, catalog = make_batch()
+    store = MemoryStore()
+    legacy_ids = [
+        "ai-speaker-empty-transcript-no-brain-call",
+        "recovery-ai-state-isolation",
+        "router-regression-general-request-metadata",
+    ]
+    store.state["tasks"] = [{
+        "task_id": task_id,
+        "base_sha": "8" * 40,
+        "allowed_paths": ["tests/legacy.py"],
+        "instruction_sha256": "0" * 64,
+        "status": "failed",
+        "attempts": 1,
+        "max_attempts": 1,
+        "active_lease_id": None,
+        "approval": {"approval_id": "legacy-" + task_id},
+    } for task_id in legacy_ids]
+
+    admit(store, tasks, approvals, keys, catalog)
+
+    assert store.commits == 1
+    assert {row["task_id"] for row in store.state["tasks"] if row["status"] == "queued"} == set(TASK_IDS)
+    assert {row["task_id"] for row in store.state["tasks"] if row["status"] == "failed"} == set(legacy_ids)
