@@ -30,7 +30,7 @@ def test_distributed_loop_is_not_a_second_scheduled_entrypoint():
 def test_scheduled_loop_is_bounded_to_one_task_and_serialized():
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "github.event_name == 'schedule' && '1'" in text
-    assert "group: distributed-loop-dispatch-control" in text
+    assert "group: distributed-autonomous-loop-execution-recovery-20261221" in text
     assert "cancel-in-progress: false" in text
     assert "AUTO_APPLY_PATCH: 'false'" in text
     assert "AUTO_DEPLOY: 'false'" in text
@@ -118,3 +118,15 @@ def test_read_only_monitor_collects_v3_scheduler_runs():
     assert "distributed-loop-v3-30m-scheduler.yml" in text
     script = (ROOT / "scripts" / "distributed_loop_monitor.py").read_text(encoding="utf-8")
     assert '".github/workflows/distributed-loop-v3-30m-scheduler.yml"' in script
+
+
+def test_recovery_policy_skipped_without_candidate_is_a_safe_skip():
+    recovery = (ROOT / ".github" / "workflows" / "distributed-loop-auto-recovery.yml").read_text(encoding="utf-8")
+    assert 'policy_status == "POLICY_SKIPPED" and candidate_id is None' in recovery
+    assert '"status": "SKIPPED"' in recovery
+    assert '"reason_code": "no_candidate_passed_current_source_and_state_validation"' in recovery
+    assert 'policy_status == "POLICY_BLOCKED"' in recovery
+    assert 'policy.get("held_tasks_resumed") is not False' in recovery
+    assert '"repair_authorized": False' in recovery
+    assert '"execution_authorized": False' in recovery
+    assert '"merge_deploy_authorized": False' in recovery
