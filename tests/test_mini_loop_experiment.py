@@ -350,6 +350,47 @@ def test_run_retries_once_after_multiple_top_level_functions(tmp_path, monkeypat
 
 
 
+def test_run_retries_twice_after_repeated_syntax_errors(tmp_path, monkeypatch):
+    import json
+    from scripts import mini_loop_experiment as mini
+
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "scripts" / "free_deterministic_loop.py").write_text(
+        "def calculate_progress(queue):\n    return len(queue)\n"
+    )
+    target_original = "from scripts.free_deterministic_loop import calculate_progress\n" + ORIGINAL
+    (tmp_path / "tests" / "test_free_deterministic_loop.py").write_text(target_original)
+    monkeypatch.setattr(mini, "ROOT", tmp_path)
+    evidence_path = tmp_path / "evidence.json"
+    state_path = tmp_path / "state.json"
+    monkeypatch.setenv("MINI_LOOP_TASK", "add one boundary test")
+    monkeypatch.setenv("MINI_LOOP_EVIDENCE", str(evidence_path))
+    monkeypatch.setenv("MINI_LOOP_STATE", str(state_path))
+
+    responses = iter([
+        "def test_broken(:\n    assert calculate_progress([]) == 0",
+        "def test_still_broken(:\n    assert calculate_progress([]) == 0",
+        "def test_recovered():\n    assert calculate_progress([]) == 0",
+    ])
+    calls = []
+    def fake_generate(task, source, existing, history, metadata):
+        calls.append(task)
+        return next(responses)
+    monkeypatch.setattr(mini, "generate_test", fake_generate)
+
+    assert mini.run() == 0
+    result = json.loads(evidence_path.read_text())
+    assert len(calls) == 3
+    assert "python_syntax_invalid" in calls[1]
+    assert "python_syntax_invalid" in calls[2]
+    assert result["validation"] == "passed"
+    assert result["status"] == "VALIDATED_NOT_EXECUTED"
+    retries = result["generation_diagnostics"]["validation_retries"]
+    assert len(retries) == 2
+    assert all("python_syntax_invalid" in item["trigger"] for item in retries)
+
+
 
 def test_docker_sandbox_executes_in_real_container_when_available():
     import shutil

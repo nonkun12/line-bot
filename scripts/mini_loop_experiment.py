@@ -386,35 +386,40 @@ def run() -> int:
         evidence["generated_candidate_preview"] = generated[:MAX_GENERATED_CHARS]
         evidence["generated_chars"] = len(generated)
         evidence["generated_sha256"] = hashlib.sha256(generated.encode("utf-8")).hexdigest()
-        try:
-            candidate = validate_append(original, generated, source)
-        except MiniLoopError as first_validation_error:
-            # A model may return helper functions or an otherwise recoverable
-            # shape error even when its response is syntactically valid. Give it
-            # exactly one constrained repair attempt; the same static validator
-            # remains authoritative and a second rejection stays BLOCKED.
-            retry_metadata = {}
-            retry_task = (
-                task + "\nPrevious draft rejected by validator: "
-                + str(first_validation_error)
-                + ". Syntax/validation diagnostic: " + str(first_validation_error)
-                + ". Correct the reported line/offset. Regenerate ONLY ONE top-level pytest function named test_*. "
-                  "Do not include helper functions, classes, imports, markdown, "
-                  "or prose. Use only simple expressions and meaningful assertions."
-            )
-            generated = generate_test(
-                retry_task, source, original, state["history"], retry_metadata
-            )
-            evidence["generation_diagnostics"]["validation_retry"] = {
-                "trigger": str(first_validation_error),
-                "attempts": retry_metadata.get("attempts", []),
-                "attempt_count": retry_metadata.get("attempt_count"),
-                "response_chars": retry_metadata.get("final_response_chars"),
-            }
-            evidence["generated_chars"] = len(generated)
-            evidence["generated_sha256"] = hashlib.sha256(generated.encode("utf-8")).hexdigest()
-            evidence["generated_candidate_preview"] = generated[:MAX_GENERATED_CHARS]
-            candidate = validate_append(original, generated, source)
+        validation_retries = []
+        candidate = None
+        for retry_number in range(3):
+            try:
+                candidate = validate_append(original, generated, source)
+                break
+            except MiniLoopError as validation_error:
+                if retry_number >= 2:
+                    raise
+                retry_metadata = {}
+                retry_task = (
+                    task + "\nPrevious draft rejected by validator: "
+                    + str(validation_error)
+                    + ". Syntax/validation diagnostic: " + str(validation_error)
+                    + ". Correct the reported line/offset. Regenerate ONLY ONE top-level pytest function named test_*. "
+                      "Do not include helper functions, classes, imports, markdown, "
+                      "or prose. Use only simple expressions and meaningful assertions."
+                )
+                generated = generate_test(
+                    retry_task, source, original, state["history"], retry_metadata
+                )
+                validation_retries.append({
+                    "retry_number": retry_number + 1,
+                    "trigger": str(validation_error),
+                    "attempts": retry_metadata.get("attempts", []),
+                    "attempt_count": retry_metadata.get("attempt_count"),
+                    "response_chars": retry_metadata.get("final_response_chars"),
+                })
+                evidence["generated_chars"] = len(generated)
+                evidence["generated_sha256"] = hashlib.sha256(generated.encode("utf-8")).hexdigest()
+                evidence["generated_candidate_preview"] = generated[:MAX_GENERATED_CHARS]
+        if validation_retries:
+            evidence["generation_diagnostics"]["validation_retry"] = validation_retries[0]
+            evidence["generation_diagnostics"]["validation_retries"] = validation_retries
         evidence["validation"] = "passed"
         evidence["generated_test"] = generated
         evidence["candidate_sha256"] = hashlib.sha256(candidate.encode("utf-8")).hexdigest()
