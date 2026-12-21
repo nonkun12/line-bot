@@ -238,6 +238,9 @@ class RecoveryStore:
         same_count = sum(1 for item in history if item == fingerprint)
         now = utc_now()
         was_held = previous.get("held", False)
+        # A missing source identity means this failure has no provenance;
+        # never retain a prior run link and misattribute it to the new failure.
+        previous.pop("failure_provenance", None)
         data["tasks"][task_id] = {
             "consecutive_failures": count,
             "last_category": category,
