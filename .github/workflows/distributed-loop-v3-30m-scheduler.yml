@@ -229,20 +229,23 @@ jobs:
         run: |
           set -euo pipefail
           request_id="$GITHUB_RUN_ID"
-          gh workflow run distributed-autonomous-loop.yml \
+          dispatch_output="$(gh workflow run distributed-autonomous-loop.yml \
             --repo "$REPOSITORY" --ref main \
             -f max_tasks=1 \
             -f enable_task_discovery=true \
             -f policy_dispatch=30m_scheduler \
-            -f request_id="$request_id"
-          child_run_id=""
-          for attempt in $(seq 1 12); do
-            child_run_id="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-autonomous-loop.yml/runs?per_page=100" | jq -sr --arg request_id "$request_id" '[.[] | .workflow_runs[]? | select((.display_title // .name // "") | contains("request_id=" + $request_id)) | .id][0] // empty' | head -n 1 || true)"
-            if [ -n "$child_run_id" ]; then break; fi
-            sleep 5
-          done
-          if [ -z "$child_run_id" ]; then
-            echo "::error::Dispatch was accepted but the child Loop Run ID could not be confirmed."
+            -f request_id="$request_id" 2>&1)" || {
+              printf '%s\n' "$dispatch_output"
+              echo "::error::GitHub rejected the child Loop dispatch."
+              exit 1
+            }
+          printf '%s\n' "$dispatch_output"
+          # gh workflow run returns the created run URL immediately. Use that
+          # authoritative ID instead of depending on display_title/run-name,
+          # which may be absent while the run is queued.
+          child_run_id="$(printf '%s\n' "$dispatch_output" | sed -nE 's#.*actions/runs/([0-9]+).*#\1#p' | tail -n 1)"
+          if ! [[ "$child_run_id" =~ ^[0-9]+$ ]]; then
+            echo "::error::Dispatch was accepted but gh did not return a verifiable child Loop Run URL."
             echo "DISPATCH_UNCONFIRMED request_id=$request_id" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
