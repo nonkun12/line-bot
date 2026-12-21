@@ -199,3 +199,30 @@ def test_execute_local_job_uses_same_safe_path_contract(tmp_path, monkeypatch):
     assert "上書き" in result["reply"]
     assert target.read_text(encoding="utf-8") == "existing"
     assert ObsidianVault(vault).read_note("notes/todo.md") == "existing"
+
+
+
+def test_main_returns_configuration_error_for_invalid_server_url(monkeypatch, capsys):
+    import sys
+
+    from scripts.obsidian_mac_bridge import main
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "obsidian-mac-bridge",
+            "--server-url",
+            "",
+            "--bridge-key",
+            "dummy-secret",
+            "--vault",
+            "/unused",
+        ],
+    )
+
+    assert main() == 2
+
+    stderr = capsys.readouterr().err
+    assert '"category":"configuration_error"' in stderr
+    assert "dummy-secret" not in stderr
