@@ -187,7 +187,10 @@ class RecoveryStore:
                     or not re.fullmatch(r"[A-Za-z0-9_./@-]{1,300}", workflow_ref)):
                 raise ValueError("failure provenance workflow ref is invalid")
             result_status = failure_provenance.get("result_status")
-            if result_status is not None and result_status not in {"FAIL", "BLOCKED", "STOPPED", "TIMEOUT"}:
+            if result_status is not None and (
+                not isinstance(result_status, str)
+                or result_status not in {"FAIL", "BLOCKED", "STOPPED", "TIMEOUT"}
+            ):
                 raise ValueError("failure provenance status is invalid")
             exit_code = failure_provenance.get("exit_code")
             if exit_code is not None and (type(exit_code) is not int or exit_code == 0):
