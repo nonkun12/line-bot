@@ -615,3 +615,41 @@ def test_unreviewed_candidate_never_reaches_opencode_admission(tmp_path):
     assert result["report"]["reason"] == "human_review_required_for_new_candidate"
     assert result["queue"]["tasks"] == []
     assert catalog["tasks"] == []
+
+
+
+def test_exact_task_bound_approval_admits_only_the_approved_candidate(tmp_path):
+    report, queue, catalog, state, task_id, test_path = _inputs(tmp_path)
+    unrelated_id = "review-coverage-gap-0000000000"
+
+    result = build_policy_admission(
+        report, queue, catalog, state, tmp_path,
+        approved_candidate_ids=[task_id, unrelated_id],
+    )
+
+    assert result["report"]["status"] == "POLICY_ADMITTED"
+    assert result["report"]["admitted_task_id"] == task_id
+    assert result["report"]["admitted_allowed_path"] == test_path
+    assert result["queue"]["tasks"] == [{
+        "id": task_id,
+        "instruction": result["catalog"]["tasks"][0]["instruction"],
+        "allowed_paths": [test_path],
+    }]
+    assert result["catalog"]["tasks"][0]["execution_approved"] is True
+    assert result["report"]["persistent_catalog_modified"] is False
+    assert result["report"]["durable_state_modified"] is False
+    assert result["report"]["max_tasks_per_cycle"] == 1
+
+
+def test_unapproved_candidate_is_not_admitted_when_other_id_is_approved(tmp_path):
+    report, queue, catalog, state, task_id, _ = _inputs(tmp_path)
+
+    result = build_policy_admission(
+        report, queue, catalog, state, tmp_path,
+        approved_candidate_ids=["review-coverage-gap-0000000000"],
+    )
+
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["reason"] == "no_candidate_passed_current_source_and_state_validation"
+    assert result["queue"]["tasks"] == []
+    assert result["catalog"]["tasks"] == []

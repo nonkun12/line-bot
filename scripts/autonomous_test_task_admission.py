@@ -316,7 +316,15 @@ def build_policy_admission(
     state: object,
     repo_root: Path,
     candidate_task_id: str | None = None,
+    approved_candidate_ids: list[str] | None = None,
 ) -> dict[str, Any]:
+    if approved_candidate_ids is not None and (
+        not isinstance(approved_candidate_ids, list)
+        or len(approved_candidate_ids) > 4
+        or len(approved_candidate_ids) != len(set(approved_candidate_ids))
+        or not all(isinstance(item, str) and TASK_ID.fullmatch(item) for item in approved_candidate_ids)
+    ):
+        raise ValueError("approved_candidate_ids_invalid")
     if not isinstance(queue, dict) or not isinstance(queue.get("tasks"), list):
         raise ValueError("runtime_queue_invalid")
     if not isinstance(catalog, dict) or not isinstance(catalog.get("tasks"), list):
@@ -456,6 +464,12 @@ def build_policy_admission(
         )
         if candidate_task_id is not None and candidate_id != candidate_task_id:
             continue
+        if (
+            candidate_task_id is None
+            and approved_candidate_ids is not None
+            and candidate_id not in approved_candidate_ids
+        ):
+            continue
         # Invalid/stale candidates are skipped, never partially admitted. Keep
         # only stable reason codes in diagnostics; never emit candidate payloads.
         try:
@@ -489,10 +503,11 @@ def build_policy_admission(
         )
         return {"queue": base_queue, "catalog": base_catalog, "review_report": base_report, "report": result}
 
-    # Analyzer findings are explicitly review-only. Structural validation and
-    # fingerprints do not constitute human approval. Only the separately
-    # verified, exact HOLD re-entry path may reach runtime admission.
-    if candidate_task_id is None:
+    # Analyzer findings remain review-only unless the workflow has verified
+    # an exact task-bound approval comment from the repository owner.
+    if candidate_task_id is None and (
+        approved_candidate_ids is None or validated["id"] not in approved_candidate_ids
+    ):
         result["reason"] = "human_review_required_for_new_candidate"
         result["review_required_candidate_id"] = validated["id"]
         return {"queue": base_queue, "catalog": base_catalog, "review_report": base_report, "report": result}
@@ -547,7 +562,15 @@ def main() -> int:
     parser.add_argument("--output-review-report", type=Path, required=True)
     parser.add_argument("--output-report", type=Path, required=True)
     parser.add_argument("--candidate-task-id")
+    parser.add_argument("--approved-candidate-id", action="append")
     args = parser.parse_args()
+    if args.approved_candidate_id is not None:
+        if (
+            len(args.approved_candidate_id) > 4
+            or len(args.approved_candidate_id) != len(set(args.approved_candidate_id))
+            or not all(isinstance(item, str) and TASK_ID.fullmatch(item) for item in args.approved_candidate_id)
+        ):
+            parser.error("--approved-candidate-id must contain up to four unique candidate IDs")
     try:
         analyzer = read_json(args.report)
         queue = read_json(args.queue)
@@ -556,6 +579,7 @@ def main() -> int:
         result = build_policy_admission(
             analyzer, queue, catalog, state, args.repo_root,
             candidate_task_id=args.candidate_task_id,
+            approved_candidate_ids=args.approved_candidate_id,
         )
         _write_json(args.output_queue, result["queue"])
         _write_json(args.output_catalog, result["catalog"])

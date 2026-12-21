@@ -853,6 +853,28 @@ jobs:
             if [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]resume_task_id=([A-Za-z0-9._-]{1,100})[[:space:]]confirm_cause_fixed=true[[:space:]]reviewed=true$ ]]; then
               admission_args+=(--candidate-task-id "${BASH_REMATCH[1]}")
             fi
+            # Verify the four previously approved task-bound issue comments.
+            # Only the repository owner, exact candidate ID, and exact approved
+            # test-file/function scope can authorize a run-local admission.
+            while IFS='|' read -r issue candidate_id test_path target_function; do
+              comments="$(GH_TOKEN="$GITHUB_TOKEN" gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$issue/comments")"
+              if printf '%s' "$comments" | jq -e --arg owner "$GITHUB_REPOSITORY_OWNER" \
+                --arg candidate "$candidate_id" --arg path "$test_path" --arg target "$target_function" '
+                  any(.[][]; .user.login == $owner
+                    and (.body | contains("## 明示的な実行承認"))
+                    and (.body | contains("Candidate ID: `" + $candidate + "`"))
+                    and (.body | contains("Approved scope: `" + $path + "`"))
+                    and (.body | contains("Target: `" + $target + "`"))
+                    and (.body | contains("Approval is task-bound to the candidate ID"))
+                  )' >/dev/null; then
+                admission_args+=(--approved-candidate-id "$candidate_id")
+              fi
+            done <<'APPROVALS'
+            2208|review-coverage-gap-281166951c|tests/test_recovery_ai.py|utc_now
+            2207|review-coverage-gap-c9ae6f4a3e|tests/test_obsidian_mac_bridge.py|main
+            2206|review-coverage-gap-90e348f039|tests/test_macos_kanban_obsidian_readiness.py|main
+            2078|review-coverage-gap-b355e388aa|tests/test_english_core_image_auto_batch.py|main
+            APPROVALS
             if ! python -m scripts.autonomous_test_task_admission \
               --repo-root . \
               --report /tmp/catalog-exhaustion-report.json \
