@@ -679,3 +679,17 @@ def test_recovery_store_replaces_provenance_with_latest_failure_source(tmp_path)
     record = store.task_status("task-provenance-refresh")
     assert record["failure_provenance"]["source_run_id"] == 456
     assert record["failure_provenance"]["source_run_attempt"] == 3
+
+
+
+def test_utc_now_returns_iso8601_timestamp_with_utc_offset():
+    from datetime import datetime, timedelta
+
+    from scripts.recovery_ai import utc_now
+
+    timestamp = utc_now()
+    parsed = datetime.fromisoformat(timestamp)
+
+    assert parsed.tzinfo is not None
+    assert parsed.utcoffset() == timedelta(0)
+    assert timestamp.endswith("+00:00")
