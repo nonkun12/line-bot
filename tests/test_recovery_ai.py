@@ -622,6 +622,7 @@ _VALID_FAILURE_PROVENANCE = {
     lambda p: p.update(source_run_attempt="2"),
     lambda p: p.update(source_workflow_ref="bad ref"),
     lambda p: p.update(result_status="SUCCESS"),
+    lambda p: p.update(result_status=["FAIL"]),
     lambda p: p.update(exit_code=0),
     lambda p: p.update(exit_code=True),
     lambda p: p.update(failure_code="private raw detail"),
