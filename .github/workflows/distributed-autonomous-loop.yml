@@ -2593,7 +2593,10 @@ jobs:
               sandbox_blocked = (
                   policy.get("status") == "POLICY_SKIPPED"
                   and policy.get("reason") == "sandbox_not_provisioned"
-                  and policy.get("execution_queue_cleared") is True
+                  and policy.get("execution_queue_cleared") is False
+                  and policy.get("durable_state_modified") is False
+                  and policy.get("persistent_catalog_modified") is False
+                  and policy.get("held_tasks_resumed") is False
               )
               work_finder_failed = Path("/tmp/work-finder-discovery-failed.json").is_file()
               if work_finder_failed:
@@ -2903,13 +2906,22 @@ jobs:
                   skip("policy_admission_evidence_unreadable")
               candidate_id = policy.get("review_required_candidate_id")
               reason = policy.get("reason")
+              candidate_id_valid = (
+                  candidate_id is None
+                  or (
+                      isinstance(candidate_id, str)
+                      and re.fullmatch(r"[A-Za-z0-9._-]{1,120}", candidate_id)
+                  )
+              )
               if (
                   policy.get("status") not in {"POLICY_SKIPPED", "POLICY_BLOCKED"}
                   or not isinstance(reason, str)
                   or not re.fullmatch(r"[a-z0-9_]{1,100}", reason)
-                  or not isinstance(candidate_id, str)
-                  or not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", candidate_id)
+                  or not candidate_id_valid
                   or policy.get("held_tasks_resumed") is not False
+                  or policy.get("execution_queue_cleared") is not False
+                  or policy.get("durable_state_modified") is not False
+                  or policy.get("persistent_catalog_modified") is not False
               ):
                   skip("policy_admission_evidence_invalid")
               print("ELIGIBLE_POLICY_DIAGNOSTIC")
