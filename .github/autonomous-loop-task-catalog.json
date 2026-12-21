@@ -608,7 +608,15 @@
       "allowed_paths": [
         "tests/test_macos_kanban_obsidian_readiness.py"
       ],
-      "execution_approved": false
+      "execution_approved": true
+    },
+    {
+      "id": "review-coverage-gap-b355e388aa",
+      "instruction": "人手レビュー・実行承認済みのテスト専用タスクです。tests/test_english_core_image_auto_batch.py に main (scripts/english_core_image_auto_batch.py:67) の --batch-size 下限境界を検証する新しいpytest test関数を1つだけ追記してください。--batch-size 0 を渡し、argparse の SystemExit(code=2) と `--batch-size must be between 1 and 25` のエラーを確認してください。既存テスト・fixture・assert・parametrize・classは変更せず、ファイル末尾に1件だけ追加してください。変更は指定テストファイル1つだけ。実装コード・workflow・catalog・stateは変更禁止。外部通信・シークレット参照・OS操作・マージ・デプロイは禁止。重複または安全に追記できない場合は変更せず理由を報告してください。",
+      "allowed_paths": [
+        "tests/test_english_core_image_auto_batch.py"
+      ],
+      "execution_approved": true
     }
   ]
 }
