@@ -7,6 +7,7 @@ advisory only: it never changes Recovery AI decisions.
 from __future__ import annotations
 
 from dataclasses import asdict
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -14,6 +15,38 @@ from typing import Any
 
 from scripts.recovery_ai import MAX_TRANSIENT_RETRIES, RecoveryStore, failure_fingerprint
 from core.loop_failure_codes import extract_safe_failure_code, failure_code_category, is_safe_failure_code
+
+
+def _failure_provenance(result: dict[str, Any]) -> dict[str, Any] | None:
+    """Build a minimal, secret-free link from a Recovery AI HOLD to its source run."""
+    raw_run_id = os.environ.get("GITHUB_RUN_ID", "")
+    raw_attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")
+    if not re.fullmatch(r"[1-9][0-9]{0,19}", raw_run_id) or not re.fullmatch(r"[1-9][0-9]{0,5}", raw_attempt):
+        return None
+    provenance: dict[str, Any] = {
+        "source_run_id": int(raw_run_id),
+        "source_run_attempt": int(raw_attempt),
+    }
+    workflow_ref = os.environ.get("GITHUB_WORKFLOW_REF", "")
+    if re.fullmatch(r"[A-Za-z0-9_./@-]{1,300}", workflow_ref):
+        provenance["source_workflow_ref"] = workflow_ref
+    status = result.get("status")
+    if isinstance(status, str) and status.upper() in {"FAIL", "BLOCKED", "STOPPED", "TIMEOUT"}:
+        provenance["result_status"] = status.upper()
+    exit_code = result.get("exit_code")
+    if type(exit_code) is int and exit_code != 0:
+        provenance["exit_code"] = exit_code
+    failure_code = result.get("failure_code")
+    if is_safe_failure_code(failure_code):
+        provenance["failure_code"] = failure_code
+    reason = result.get("failure_reason")
+    if isinstance(reason, str) and reason:
+        provenance["failure_reason_sha256"] = hashlib.sha256(reason.encode("utf-8")).hexdigest()
+    for key in ("base_sha", "produced_sha"):
+        value = result.get(key)
+        if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}", value):
+            provenance[key] = value
+    return provenance
 
 
 def _category(result: dict[str, Any]) -> str:
@@ -301,6 +334,7 @@ def record_loop_outcome(
     decision = store.record_failure(
         task_id, category, (), transient_attempt=transient_attempt,
         failure_code=failure_code,
+        failure_provenance=_failure_provenance(result),
     )
     return _attach_rag_advisory(
         {"recorded": True, "status": status, "decision": asdict(decision)},
