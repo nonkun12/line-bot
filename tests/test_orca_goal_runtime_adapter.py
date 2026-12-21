@@ -74,7 +74,7 @@ def test_worker_still_requires_exact_execution_approved_catalog_entry(
 
     def runner(args):
         args.results.write_text(
-            json.dumps({"task_id": task_id, "status": "NO_CHANGE"}) + "\\n",
+            json.dumps({"task_id": task_id, "status": "NO_CHANGE"}) + "\n",
             encoding="utf-8",
         )
         return 0
