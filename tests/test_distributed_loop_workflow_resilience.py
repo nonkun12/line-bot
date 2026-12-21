@@ -239,3 +239,26 @@ def test_orca_preexecution_safety_blocks_are_recorded_without_fake_task_failures
     assert "autonomous-loop-pre-execution-blocked" in final
     assert 'result="BLOCKED"' in final
     assert 'result_reason="$(cat /tmp/autonomous-loop-blocked-reason)"' in final
+
+def test_task_bound_approval_heredoc_uses_column_zero_shell_delimiter():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    start = text.index("# Verify the four previously approved task-bound issue comments.")
+    end = text.index("if ! python -m scripts.autonomous_test_task_admission", start)
+    approval = text[start:end]
+
+    # YAML removes the ten-space block indentation. The heredoc payload and
+    # terminator must therefore use exactly that indentation in the source,
+    # leaving both at column zero in the shell script passed to bash.
+    for line in (
+        "2208|review-coverage-gap-281166951c|tests/test_recovery_ai.py|utc_now",
+        "2207|review-coverage-gap-c9ae6f4a3e|tests/test_obsidian_mac_bridge.py|main",
+        "2206|review-coverage-gap-90e348f039|tests/test_macos_kanban_obsidian_readiness.py|main",
+        "2078|review-coverage-gap-b355e388aa|tests/test_english_core_image_auto_batch.py|main",
+        "APPROVALS",
+    ):
+        assert "\n          " + line + "\n" in approval
+        assert "\n            " + line + "\n" not in approval
+
+    assert "done <<'APPROVALS'" in approval
+    assert "--approved-candidate-id" in approval
+    assert "$candidate_id" in approval
