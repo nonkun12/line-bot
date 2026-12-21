@@ -105,6 +105,8 @@ def main() -> int:
         candidates_path="/tmp/orca-three-worker-published-candidates.json",
         recovery_state_path="/tmp/orca-three-worker-recovery-ai.json",
         output_path="/tmp/orca-three-worker-rea-recovery.json",
+        token=os.environ.get("GITHUB_TOKEN"),
+        run_id=os.environ.get("GITHUB_RUN_ID"),
     )
     print("THREE_WORKER_RECOVERY_AI=" + result["status"])
     return 0
