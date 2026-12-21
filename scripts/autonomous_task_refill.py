@@ -130,7 +130,7 @@ def _is_executable_task(task: dict, deterministic_targets: dict[str, str] | None
 
 
 
-def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, output_path: Path, history_path: Path | None = None, selected_task_id: str | None = None, resume_task_id: str | None = None) -> dict:
+def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, output_path: Path, history_path: Path | None = None, selected_task_id: str | None = None, resume_task_id: str | None = None, max_tasks_override: int | None = None) -> dict:
     if selected_task_id is not None and (not isinstance(selected_task_id, str) or not TASK_ID.fullmatch(selected_task_id)):
         raise ValueError("invalid selected task ID")
     if resume_task_id is not None and (not isinstance(resume_task_id, str) or not TASK_ID.fullmatch(resume_task_id)):
@@ -144,7 +144,8 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
     candidates = catalog.get("tasks")
     completed = state.get("completed", [])
     cap = catalog.get("max_additions_per_run")
-    max_tasks = queue.get("max_tasks_per_run", 4)
+    configured_max_tasks = queue.get("max_tasks_per_run", 4)
+    max_tasks = configured_max_tasks if max_tasks_override is None else max_tasks_override
     if not isinstance(existing, list) or not isinstance(candidates, list):
         raise ValueError("queue and catalog tasks must be lists")
     if not isinstance(completed, list) or not all(isinstance(x, str) and x for x in completed):
@@ -156,8 +157,10 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
         raise ValueError("no_change_review state must be a unique task ID list")
     if not isinstance(cap, int) or isinstance(cap, bool) or not 1 <= cap <= 4:
         raise ValueError("catalog cap must be between 1 and 4")
-    if not isinstance(max_tasks, int) or isinstance(max_tasks, bool) or not 1 <= max_tasks <= 4:
+    if not isinstance(configured_max_tasks, int) or isinstance(configured_max_tasks, bool) or not 1 <= configured_max_tasks <= 4:
         raise ValueError("max_tasks_per_run must be an integer between 1 and 4")
+    if not isinstance(max_tasks, int) or isinstance(max_tasks, bool) or not 1 <= max_tasks <= 4:
+        raise ValueError("effective max_tasks_per_run must be an integer between 1 and 4")
 
     normalized_existing = []
     original_ids: set[str] = set()
@@ -337,27 +340,34 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
     # Stable sort: recurring failures first; ties preserve reviewed catalog order.
     catalog_order = {task["id"]: index for index, task in enumerate(normalized_catalog)}
     eligible_additions.sort(key=lambda task: (-priority_scores.get(task["id"], 0), catalog_order[task["id"]]))
-    additions = eligible_additions[:cap]
     if resume_task_id is not None:
         selected = catalog_by_id.get(resume_task_id)
         if selected is None or selected.get("execution_approved") is not True:
             raise ValueError("resume task is not explicitly approved in the catalog")
         eligible_existing = [task for task in eligible_existing if task["id"] == resume_task_id]
-        additions = [task for task in eligible_additions if task["id"] == resume_task_id]
-        if len(eligible_existing) + len(additions) != 1:
+        eligible_additions = [task for task in eligible_additions if task["id"] == resume_task_id]
+        if len(eligible_existing) + len(eligible_additions) != 1:
             raise ValueError("resume task is blocked, completed, ineligible, or unavailable")
     if selected_task_id is not None:
         selected = catalog_by_id.get(selected_task_id)
         if selected is None or selected.get("execution_approved") is not True:
             raise ValueError("selected task is not explicitly approved in the catalog")
         eligible_existing = [task for task in eligible_existing if task["id"] == selected_task_id]
-        additions = [task for task in eligible_additions if task["id"] == selected_task_id]
-        if len(eligible_existing) + len(additions) != 1:
+        eligible_additions = [task for task in eligible_additions if task["id"] == selected_task_id]
+        if len(eligible_existing) + len(eligible_additions) != 1:
             raise ValueError("selected task is blocked, completed, ineligible, or unavailable")
+    # Enforce the run-level limit before adding new work. Existing approved
+    # tasks retain priority; catalog additions may only consume remaining slots.
+    retained_existing = eligible_existing[:max_tasks]
+    skipped_limit_ids = [task["id"] for task in eligible_existing[max_tasks:]]
+    remaining_capacity = max_tasks - len(retained_existing)
+    eligible_additions_for_run = eligible_additions[:remaining_capacity]
+    additions = eligible_additions_for_run[:cap]
+    skipped_limit_ids.extend(task["id"] for task in eligible_additions[remaining_capacity:])
     # Preserve the stable runtime task schema; approval metadata is catalog-only.
     final_tasks = [
         {"id": task["id"], "instruction": task["instruction"], "allowed_paths": task["allowed_paths"]}
-        for task in eligible_existing + additions
+        for task in retained_existing + additions
     ]
     output = {"version": 1, "max_tasks_per_run": max_tasks, "tasks": final_tasks}
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -390,7 +400,8 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
     return {
         # Keep the original input-count field stable for existing consumers.
         "existing": len(existing),
-        "retained_existing": len(eligible_existing),
+        "retained_existing": len(retained_existing),
+        "skipped_limit_ids": skipped_limit_ids,
         "skipped_held_ids": skipped_held_ids,
         "skipped_unapproved_ids": skipped_unapproved_ids,
         "skipped_model_free_existing_ids": skipped_model_free_existing,
@@ -435,9 +446,13 @@ def main() -> int:
     parser.add_argument("--history", type=Path, default=None)
     parser.add_argument("--task-id", default=None)
     parser.add_argument("--resume-task-id", default=None)
+    parser.add_argument("--max-tasks", type=int, default=None)
     args = parser.parse_args()
     try:
-        result = build_queue(args.queue, args.catalog, args.completed_state, args.output, args.history, args.task_id, args.resume_task_id)
+        result = build_queue(
+            args.queue, args.catalog, args.completed_state, args.output,
+            args.history, args.task_id, args.resume_task_id, args.max_tasks,
+        )
     except RefillBlocked as exc:
         print(f"REFILL_BLOCKED: code={exc.code} task_id={exc.task_id} reason={exc.reason}")
         return 2
