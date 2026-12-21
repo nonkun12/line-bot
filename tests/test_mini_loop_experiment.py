@@ -357,9 +357,9 @@ def test_run_retries_twice_after_repeated_syntax_errors(tmp_path, monkeypatch):
     (tmp_path / "scripts").mkdir()
     (tmp_path / "tests").mkdir()
     (tmp_path / "scripts" / "free_deterministic_loop.py").write_text(
-        "def calculate_progress(queue):\\n    return len(queue)\\n"
+        "def calculate_progress(queue):\n    return len(queue)\n"
     )
-    target_original = "from scripts.free_deterministic_loop import calculate_progress\\n" + ORIGINAL
+    target_original = "from scripts.free_deterministic_loop import calculate_progress\n" + ORIGINAL
     (tmp_path / "tests" / "test_free_deterministic_loop.py").write_text(target_original)
     monkeypatch.setattr(mini, "ROOT", tmp_path)
     evidence_path = tmp_path / "evidence.json"
@@ -369,9 +369,9 @@ def test_run_retries_twice_after_repeated_syntax_errors(tmp_path, monkeypatch):
     monkeypatch.setenv("MINI_LOOP_STATE", str(state_path))
 
     responses = iter([
-        "def test_broken(:\\n    assert calculate_progress([]) == 0",
-        "def test_still_broken(:\\n    assert calculate_progress([]) == 0",
-        "def test_recovered():\\n    assert calculate_progress([]) == 0",
+        "def test_broken(:\n    assert calculate_progress([]) == 0",
+        "def test_still_broken(:\n    assert calculate_progress([]) == 0",
+        "def test_recovered():\n    assert calculate_progress([]) == 0",
     ])
     calls = []
     def fake_generate(task, source, existing, history, metadata):
