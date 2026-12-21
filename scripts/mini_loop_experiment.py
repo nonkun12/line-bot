@@ -418,6 +418,7 @@ def run() -> int:
                 evidence["generated_sha256"] = hashlib.sha256(generated.encode("utf-8")).hexdigest()
                 evidence["generated_candidate_preview"] = generated[:MAX_GENERATED_CHARS]
         if validation_retries:
+            evidence["generation_diagnostics"]["validation_retry"] = validation_retries[0]
             evidence["generation_diagnostics"]["validation_retries"] = validation_retries
         evidence["validation"] = "passed"
         evidence["generated_test"] = generated
