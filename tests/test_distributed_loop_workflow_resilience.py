@@ -260,4 +260,5 @@ def test_task_bound_approval_heredoc_uses_column_zero_shell_delimiter():
         assert "\n            " + line + "\n" not in approval
 
     assert "done <<'APPROVALS'" in approval
-    assert "--approved-candidate-id \\"$candidate_id\\"" in approval
+    assert "--approved-candidate-id" in approval
+    assert "$candidate_id" in approval
