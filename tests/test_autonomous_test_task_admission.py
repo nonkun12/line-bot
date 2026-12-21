@@ -60,6 +60,10 @@ def test_unreviewed_candidate_remains_review_only_and_is_not_admitted(tmp_path):
     assert result["report"]["status"] == "POLICY_SKIPPED"
     assert result["report"]["reason"] == "human_review_required_for_new_candidate"
     assert result["report"]["review_required_candidate_id"] == task_id
+    assert result["report"]["execution_queue_cleared"] is False
+    assert result["report"]["held_tasks_resumed"] is False
+    assert result["report"]["durable_state_modified"] is False
+    assert result["report"]["persistent_catalog_modified"] is False
     assert result["queue"]["tasks"] == []
     assert result["catalog"]["tasks"] == []
     assert result["review_report"]["status"] == "REVIEW_REQUIRED"
