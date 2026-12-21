@@ -9,7 +9,8 @@ RECOVERY = ROOT / ".github" / "workflows" / "distributed-loop-auto-recovery.yml"
 def test_policy_skipped_loop_dispatches_bounded_recovery_diagnosis():
     workflow = LOOP.read_text(encoding="utf-8")
     start = workflow.index("- name: Dispatch bounded Recovery AI for failed Loop")
-    end = workflow.index("- name:", start + 10)
+    next_step = workflow.find("\n      - name:", start + 10)
+    end = next_step if next_step >= 0 else len(workflow)
     step = workflow[start:end]
     assert "autonomous-loop-policy-admission.json" in step
     assert "ELIGIBLE_POLICY_DIAGNOSTIC" in step
