@@ -278,33 +278,58 @@ jobs:
               if policy_path.is_file():
                   policy_raw = policy_path.read_bytes()
                   policy = json.loads(policy_raw.decode("utf-8"))
+                  policy_status = policy.get("status")
                   candidate_id = policy.get("review_required_candidate_id")
                   reason = policy.get("reason")
                   if (
-                      policy.get("status") not in {"POLICY_SKIPPED", "POLICY_BLOCKED"}
+                      policy_status not in {"POLICY_SKIPPED", "POLICY_BLOCKED"}
                       or not isinstance(reason, str)
                       or not reason
-                      or not isinstance(candidate_id, str)
-                      or not candidate_id
                       or policy.get("held_tasks_resumed") is not False
+                      or (
+                          policy_status == "POLICY_BLOCKED"
+                          and (not isinstance(candidate_id, str) or not candidate_id)
+                      )
+                      or (
+                          candidate_id is not None
+                          and (not isinstance(candidate_id, str) or not candidate_id)
+                      )
                   ):
                       raise SystemExit("policy admission evidence failed strict validation")
-                  result = {
-                      "status": "BLOCKED",
-                      "reason_code": "policy_admission_requires_human_review",
-                      "policy_reason": reason,
-                      "review_required_candidate_id": candidate_id,
-                      "source_policy_sha256": hashlib.sha256(policy_raw).hexdigest(),
-                      "source_stage": "task_admission",
-                      "diagnosis_mode": "READ_ONLY",
-                      "repair_executed": False,
-                      "repair_authorized": False,
-                      "execution_authorized": False,
-                      "hold_clear_authorized": False,
-                      "resume_authorized": False,
-                      "merge_deploy_authorized": False,
-                  }
-                  print("AUTO_RECOVERY=BLOCKED reason=policy_admission_requires_human_review candidate=" + candidate_id)
+                  policy_digest = hashlib.sha256(policy_raw).hexdigest()
+                  if policy_status == "POLICY_SKIPPED" and candidate_id is None:
+                      result = {
+                          "status": "SKIPPED",
+                          "reason_code": "no_candidate_passed_current_source_and_state_validation",
+                          "policy_reason": reason,
+                          "source_policy_sha256": policy_digest,
+                          "source_stage": "task_admission",
+                          "diagnosis_mode": "READ_ONLY",
+                          "repair_executed": False,
+                          "repair_authorized": False,
+                          "execution_authorized": False,
+                          "hold_clear_authorized": False,
+                          "resume_authorized": False,
+                          "merge_deploy_authorized": False,
+                      }
+                      print("AUTO_RECOVERY=SKIPPED reason=no_candidate_passed_current_source_and_state_validation")
+                  else:
+                      result = {
+                          "status": "BLOCKED",
+                          "reason_code": "policy_admission_requires_human_review",
+                          "policy_reason": reason,
+                          "review_required_candidate_id": candidate_id,
+                          "source_policy_sha256": policy_digest,
+                          "source_stage": "task_admission",
+                          "diagnosis_mode": "READ_ONLY",
+                          "repair_executed": False,
+                          "repair_authorized": False,
+                          "execution_authorized": False,
+                          "hold_clear_authorized": False,
+                          "resume_authorized": False,
+                          "merge_deploy_authorized": False,
+                      }
+                      print("AUTO_RECOVERY=BLOCKED reason=policy_admission_requires_human_review candidate=" + candidate_id)
               else:
                   result = {
                       "status": "SKIPPED",
