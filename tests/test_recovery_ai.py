@@ -659,6 +659,17 @@ def test_recovery_store_preserves_existing_hold_when_recording_provenance(tmp_pa
     assert record["failure_provenance"]["source_run_id"] == 123
 
 
+def test_recovery_store_drops_stale_provenance_when_latest_failure_has_no_source(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    store.record_failure(
+        "task-provenance-stale", "timeout",
+        failure_provenance=dict(_VALID_FAILURE_PROVENANCE),
+    )
+    store.record_failure("task-provenance-stale", "timeout")
+    record = store.task_status("task-provenance-stale")
+    assert "failure_provenance" not in record
+
+
 def test_recovery_store_replaces_provenance_with_latest_failure_source(tmp_path):
     store = RecoveryStore(tmp_path / "state.json")
     first = dict(_VALID_FAILURE_PROVENANCE)
