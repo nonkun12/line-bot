@@ -340,22 +340,21 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
     # Stable sort: recurring failures first; ties preserve reviewed catalog order.
     catalog_order = {task["id"]: index for index, task in enumerate(normalized_catalog)}
     eligible_additions.sort(key=lambda task: (-priority_scores.get(task["id"], 0), catalog_order[task["id"]]))
-    additions = eligible_additions[:cap]
     if resume_task_id is not None:
         selected = catalog_by_id.get(resume_task_id)
         if selected is None or selected.get("execution_approved") is not True:
             raise ValueError("resume task is not explicitly approved in the catalog")
         eligible_existing = [task for task in eligible_existing if task["id"] == resume_task_id]
-        additions = [task for task in eligible_additions if task["id"] == resume_task_id]
-        if len(eligible_existing) + len(additions) != 1:
+        eligible_additions = [task for task in eligible_additions if task["id"] == resume_task_id]
+        if len(eligible_existing) + len(eligible_additions) != 1:
             raise ValueError("resume task is blocked, completed, ineligible, or unavailable")
     if selected_task_id is not None:
         selected = catalog_by_id.get(selected_task_id)
         if selected is None or selected.get("execution_approved") is not True:
             raise ValueError("selected task is not explicitly approved in the catalog")
         eligible_existing = [task for task in eligible_existing if task["id"] == selected_task_id]
-        additions = [task for task in eligible_additions if task["id"] == selected_task_id]
-        if len(eligible_existing) + len(additions) != 1:
+        eligible_additions = [task for task in eligible_additions if task["id"] == selected_task_id]
+        if len(eligible_existing) + len(eligible_additions) != 1:
             raise ValueError("selected task is blocked, completed, ineligible, or unavailable")
     # Enforce the run-level limit before adding new work. Existing approved
     # tasks retain priority; catalog additions may only consume remaining slots.
