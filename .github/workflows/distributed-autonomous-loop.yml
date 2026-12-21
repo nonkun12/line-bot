@@ -1008,7 +1008,7 @@ jobs:
           ORCA_STATE_PATH: state/queue.json
           FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED || 'false' }}
           RUNNER_LABEL: ubuntu-24.04
-          RSI_MODEL_PROVIDER: ${{ steps.opencode_smoke.outcome == 'success' && 'opencode-ollama' || 'ollama' }}
+          RSI_MODEL_PROVIDER: ollama
           OPENCODE_LOCAL_INFERENCE_VERIFIED: ${{ steps.opencode_smoke.outcome == 'success' && 'true' || 'false' }}
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
           RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
@@ -1382,6 +1382,13 @@ jobs:
           set -euo pipefail
           if [ -f /tmp/autonomous-loop-not-run ] || [ -f /tmp/autonomous-loop-held-tasks ]; then
             echo "No task ran; durable RAG history unchanged."
+            exit 0
+          fi
+          # A review-only or policy-skipped run can legitimately produce no result
+          # rows and no run-local SQLite database. Do not turn that fail-closed
+          # no-execution outcome into a secondary RAG export failure.
+          if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] && [ "${AUTONOMOUS_TEST_ADMISSION_POLICY:-false}" != "true" ]; then
+            echo "No policy-admitted task evidence; durable RAG history unchanged."
             exit 0
           fi
           if [ -s /tmp/minimal-autonomous-loop.jsonl ] && python -c 'import json,sys; from pathlib import Path; rows=[json.loads(line) for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines() if line.strip()]; raise SystemExit(0 if rows and all(isinstance(row,dict) and row.get("status") in {"BLOCKED","NOT_RUN"} for row in rows) else 1)' /tmp/minimal-autonomous-loop.jsonl; then
