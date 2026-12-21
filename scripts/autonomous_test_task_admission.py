@@ -464,7 +464,11 @@ def build_policy_admission(
         )
         if candidate_task_id is not None and candidate_id != candidate_task_id:
             continue
-        if approved_candidate_ids is not None and candidate_id not in approved_candidate_ids:
+        if (
+            candidate_task_id is None
+            and approved_candidate_ids is not None
+            and candidate_id not in approved_candidate_ids
+        ):
             continue
         # Invalid/stale candidates are skipped, never partially admitted. Keep
         # only stable reason codes in diagnostics; never emit candidate payloads.
