@@ -15,6 +15,7 @@ _EVIDENCE_FILES = (
     "recovery-ai-state.json",
     "recovery-ai-state-readback.json",
     "orca-multi-lease-queue.json",
+    "orca-three-worker-failure-evidence.json",
 )
 _MANIFEST = "orca-failure-evidence-manifest.json"
 _SIGNER = "nonkun12/line-bot/.github/workflows/orca-failure-evidence-attestor.yml"
@@ -41,6 +42,9 @@ def validate_evidence_directory(
 ) -> dict[str, Any]:
     """Validate manifest hashes and bind one exact failed task to its queue receipt."""
     manifest = _read_json(root / _MANIFEST)
+    evidence_type = manifest.get("evidence_type", "legacy_v1")
+    if evidence_type not in {"legacy_v1", "three_worker_failure_v1"}:
+        raise FailureEvidenceAttestationError("failure_evidence_type_invalid")
     expected_manifest = {
         "schema_version": 1,
         "source_repository": repository,
@@ -72,29 +76,57 @@ def validate_evidence_directory(
         if subjects.get(name) != digest:
             raise FailureEvidenceAttestationError("failure_evidence_subject_digest_mismatch")
 
-    rows = []
-    try:
-        rows = [
-            json.loads(line)
-            for line in (root / "minimal-autonomous-loop.jsonl").read_text(encoding="utf-8").splitlines()
-            if line.strip()
+    if evidence_type == "legacy_v1":
+        rows = []
+        try:
+            rows = [
+                json.loads(line)
+                for line in (root / "minimal-autonomous-loop.jsonl").read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            raise FailureEvidenceAttestationError("failure_evidence_results_invalid") from None
+        matching_rows = [
+            row for row in rows
+            if isinstance(row, dict) and row.get("task_id") == task_id
+            and row.get("status") in {"FAIL", "TIMEOUT"}
         ]
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        raise FailureEvidenceAttestationError("failure_evidence_results_invalid") from None
-    matching_rows = [
-        row for row in rows
-        if isinstance(row, dict) and row.get("task_id") == task_id
-        and row.get("status") in {"FAIL", "TIMEOUT"}
-    ]
-    if len(matching_rows) != 1:
-        raise FailureEvidenceAttestationError("failure_evidence_task_result_ambiguous")
-    row = matching_rows[0]
-    if row.get("base_sha") != source_run_sha:
-        raise FailureEvidenceAttestationError("failure_evidence_source_sha_mismatch")
-    lease = row.get("orca_lease")
-    if (not isinstance(lease, dict) or lease.get("lease_id") != lease_id
-            or lease.get("run_id") != worker_run_id):
-        raise FailureEvidenceAttestationError("failure_evidence_lease_binding_mismatch")
+        if len(matching_rows) != 1:
+            raise FailureEvidenceAttestationError("failure_evidence_task_result_ambiguous")
+        row = matching_rows[0]
+        if row.get("base_sha") != source_run_sha:
+            raise FailureEvidenceAttestationError("failure_evidence_source_sha_mismatch")
+        lease = row.get("orca_lease")
+        if (not isinstance(lease, dict) or lease.get("lease_id") != lease_id
+                or lease.get("run_id") != worker_run_id):
+            raise FailureEvidenceAttestationError("failure_evidence_lease_binding_mismatch")
+    else:
+        package = _read_json(root / "orca-three-worker-failure-evidence.json")
+        source_rows = package.get("source_failures")
+        if package.get("schema_version") != 1 or not isinstance(source_rows, list):
+            raise FailureEvidenceAttestationError("three_worker_failure_package_invalid")
+        matches = [
+            row for row in source_rows
+            if isinstance(row, dict) and row.get("task_id") == task_id
+        ]
+        if len(matches) != 1:
+            raise FailureEvidenceAttestationError("three_worker_failure_task_ambiguous")
+        binding = matches[0]
+        expected_binding = {
+            "schema_version": 1,
+            "repository": repository,
+            "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
+            "source_run_id": source_run_id,
+            "source_run_attempt": source_run_attempt,
+            "source_run_sha": source_run_sha,
+            "task_id": task_id,
+            "worker_run_id": worker_run_id,
+            "lease_id": lease_id,
+            "queue_evidence_sha256": queue_evidence_sha256,
+        }
+        if binding != expected_binding:
+            raise FailureEvidenceAttestationError("three_worker_failure_binding_mismatch")
+
     if not worker_run_id.startswith(source_run_id + ":"):
         raise FailureEvidenceAttestationError("failure_evidence_run_id_mismatch")
 
@@ -121,6 +153,12 @@ def validate_evidence_directory(
     record = tasks.get(task_id) if isinstance(tasks, dict) else None
     if not isinstance(record, dict):
         raise FailureEvidenceAttestationError("failure_evidence_durable_recovery_record_missing")
+    if evidence_type == "three_worker_failure_v1":
+        local = _read_json(root / "recovery-ai-state.json")
+        local_record = local.get("tasks", {}).get(task_id) if isinstance(local.get("tasks"), dict) else None
+        if (record.get("held") is not True or record.get("last_decision_action") != "HOLD"
+                or not isinstance(local_record, dict) or local_record != record):
+            raise FailureEvidenceAttestationError("three_worker_recovery_hold_not_durable")
     binding = record.get("source_failure_evidence")
     if (not isinstance(binding, dict) or binding.get("lease_id") != lease_id
             or binding.get("worker_run_id") != worker_run_id
