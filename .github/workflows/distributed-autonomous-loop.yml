@@ -182,7 +182,7 @@ jobs:
     timeout-minutes: 40
     env:
       MAX_TASKS: ${{ github.event_name == 'schedule' && '1' || github.event_name == 'workflow_dispatch' && github.event.inputs.max_tasks || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=1' && '1' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=2' && '2' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=3' && '3' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=4' && '4' || github.event_name == 'pull_request_target' && '4' || '1' }}
-      ENABLE_THREE_WORKER_TRIAL: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.enable_three_worker_trial == 'true' && 'true' || 'false' }}
+      ENABLE_THREE_WORKER_TRIAL: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.enable_three_worker_trial == 'true') || (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.comment.author_association == 'OWNER' && github.event.comment.body == '/distributed-loop max_tasks=3') && 'true' || 'false' }}
       TRIGGER_MODE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.mode || 'normal' }}
       # Discovery is enabled only for workflow_dispatch opt-in or the exact trusted issue-comment run commands.
       TASK_DISCOVERY_ENABLED: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.enable_task_discovery == 'true') || (github.event_name == 'issue_comment' && ((github.event.issue.pull_request && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR')) || (!github.event.issue.pull_request && github.event.comment.author_association == 'OWNER')) && (github.event.comment.body == '/distributed-loop' || github.event.comment.body == '/distributed-loop max_tasks=1' || github.event.comment.body == '/distributed-loop max_tasks=2' || github.event.comment.body == '/distributed-loop max_tasks=3' || github.event.comment.body == '/distributed-loop max_tasks=4')) }}
@@ -977,7 +977,7 @@ jobs:
       # Admission uses only the already-verified loopback Ollama endpoint.
       - name: Local LFM3 decides bounded task admission
         id: execution_approval
-        if: success() && env.TRIGGER_MODE == 'normal'
+        if: success() && env.TRIGGER_MODE == 'normal' && env.ENABLE_THREE_WORKER_TRIAL != 'true'
         env:
           APPROVAL_QUEUE_PATH: ${{ env.AUTONOMOUS_LOOP_TASK_QUEUE || '/tmp/autonomous-loop-policy-runtime-queue.json' }}
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
