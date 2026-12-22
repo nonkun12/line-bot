@@ -131,6 +131,7 @@ def test_status_uses_exact_scheduler_and_child_artifacts_to_report_hold(monkeypa
                 "head_branch": "main",
                 "event": "workflow_dispatch",
                 "head_sha": source_sha,
+                "run_attempt": 1,
                 "name": f"Distributed Loop (request_id={scheduler_id})",
                 "repository": {"full_name": "nonkun12/line-bot"},
             }
@@ -161,7 +162,7 @@ def test_status_uses_exact_scheduler_and_child_artifacts_to_report_hold(monkeypa
             },
         }
         return {
-            "minimal-autonomous-loop.jsonl": json.dumps(row) + "\n",
+            "minimal-autonomous-loop-1002-1": json.dumps(row) + "\n",
             "distributed-final-report.txt": (
                 "- REA独立検証: NOT_RUN (candidate_not_published)\n"
             ),
