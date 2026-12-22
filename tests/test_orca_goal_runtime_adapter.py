@@ -184,3 +184,6 @@ def test_other_queue_transition_errors_remain_fail_closed():
     assert classify_adapter_exception(QueueTransitionError("claim_task_validator_invalid")) == (
         "claim_task_validator_invalid", "BLOCKED", 80,
     )
+    assert classify_adapter_exception(QueueTransitionError("queue_has_nonclaimable_tasks")) == (
+        "queue_has_nonclaimable_tasks", "BLOCKED", 80,
+    )
