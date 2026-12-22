@@ -173,7 +173,7 @@ def test_retry_admission_verifier_requires_all_sigstore_attestations(tmp_path, m
     )
 
     verify_calls = [call for call in calls if call[:2] == ["attestation", "verify"]]
-    assert len(verify_calls) == 5
+    assert len(verify_calls) == 6
     assert manifest["source_run_attempt"] == RUN_ATTEMPT
     assert all("--signer-workflow" in call for call in verify_calls)
     assert all("--source-ref" in call and "refs/heads/main" in call for call in verify_calls)
