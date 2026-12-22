@@ -291,7 +291,10 @@ def run_parallel(
     if any(row.get("status") == "PROVISIONAL_PENDING_REA" for row in output.values()):
         # Keep active provisional leases from being re-claimed after expiry if
         # the later durable Recovery AI write/readback fails.
-        queue_global_hold_activated = _activate_global_hold(store)
+        try:
+            queue_global_hold_activated = _activate_global_hold(store)
+        except Exception:
+            queue_global_hold_activated = False
     return {
         "status": "FINISHED_WITH_ISOLATED_RESULTS",
         "claimed": len(leases),
