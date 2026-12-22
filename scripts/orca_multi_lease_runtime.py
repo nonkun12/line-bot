@@ -287,10 +287,16 @@ def run_parallel(
                         "finalization_failure_reason_code": _safe_failure_reason_code(finalize_exc),
                         "global_hold_activated": global_hold_activated,
                     }
+    queue_global_hold_activated = False
+    if any(row.get("status") == "PROVISIONAL_PENDING_REA" for row in output.values()):
+        # Keep active provisional leases from being re-claimed after expiry if
+        # the later durable Recovery AI write/readback fails.
+        queue_global_hold_activated = _activate_global_hold(store)
     return {
         "status": "FINISHED_WITH_ISOLATED_RESULTS",
         "claimed": len(leases),
         "workers": output,
+        "queue_global_hold_activated": queue_global_hold_activated,
         "execution_authorized": False,
         "patch_authorized": False,
         "merge_deploy_authorized": False,
