@@ -1163,7 +1163,7 @@ jobs:
             export ORCA_BUDGET_ATTESTATION_PATH=/tmp/orca-budget-attestation.json
             export ORCA_GLOBAL_HOLD_CLEAR=true
             if [ "${ENABLE_THREE_WORKER_TRIAL:-false}" = "true" ]; then
-              rm -f /tmp/orca-multi-lease-results.json /tmp/orca-three-worker-candidate-plan.json
+              rm -f /tmp/orca-multi-lease-results.json /tmp/orca-three-worker-candidate-plan.json /tmp/orca-three-worker-failure-evidence.json
               if [ "${MAX_TASKS}" != "3" ]; then
                 echo "::error::Three-worker trial requires max_tasks=3."
                 pre_execution_block "three_worker_task_limit_mismatch"
@@ -2875,6 +2875,7 @@ jobs:
             /tmp/recovery-ai-state.json
             /tmp/recovery-ai-state-readback.json
             /tmp/orca-multi-lease-queue.json
+            /tmp/orca-three-worker-failure-evidence.json
             /tmp/rea-artifact-evaluations.jsonl
             /tmp/goal-autopilot-hold-evaluations.jsonl
             /tmp/rea-preflight-evaluations.jsonl
