@@ -20,12 +20,10 @@ not execution authority.
 
 ## Dependency order
 
-The signed verifier is included in this branch so CI checks out a complete,
-self-contained source tree at the exact PR head SHA. This PR targets main and
-does not depend on the PR merge ref for imports. The verifier implementation
-must remain byte-for-byte aligned with PR #2379; after PR #2379 is merged, a
-clean follow-up integration branch should be cut from the updated main before
-merging this CAS wrapper.
+This integration branch is cut directly from current main after PR #2379 and
+PR #2380 were merged. The signed verifier and GitHub CAS replay-store
+implementation are reused from main and are not duplicated in this change.
+CI therefore tests the wrapper against the exact current-main dependencies.
 
 Production workflow integration remains blocked on verified human reviewers
 for the signing environment, a dedicated Recovery signing key, exact
