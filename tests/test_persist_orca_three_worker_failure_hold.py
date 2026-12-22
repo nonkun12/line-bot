@@ -109,8 +109,18 @@ def test_provisional_or_unmapped_worker_is_not_persisted(tmp_path):
 def test_existing_durable_hold_with_different_source_binding_is_not_overwritten(tmp_path):
     paths = _fixture(tmp_path)
     durable = json.loads(paths[4].read_text())
+    prior_fingerprint = "d" * 64
     durable["recovery_ai"]["tasks"][TASK] = {
-        "held": True, "source_failure_evidence": {"schema_version": 1, "task_id": TASK},
+        "held": True,
+        "consecutive_failures": 1,
+        "fingerprints": [prior_fingerprint],
+        "last_fingerprint": prior_fingerprint,
+        "last_category": "unknown",
+        "last_decision_action": "HOLD",
+        "last_decision_reason": "prior_hold",
+        "hold_reason": "prior_hold",
+        "hold_category": "unknown",
+        "source_failure_evidence": {"schema_version": 1, "task_id": TASK},
     }
     _json(paths[4], durable)
     with pytest.raises(ThreeWorkerHoldError, match="existing_durable_hold_binding_conflict"):
