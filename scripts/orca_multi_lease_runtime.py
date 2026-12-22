@@ -221,6 +221,7 @@ def run_parallel(
                     output[task_id] = {
                         "status": "PROVISIONAL_PENDING_REA",
                         "lease_id": lease["lease_id"],
+                        "worker_run_id": lease["run_id"],
                         **provisional,
                         **patch,
                         "rea_verification_required": True,
@@ -233,6 +234,7 @@ def run_parallel(
                 _transition(store, lease, digest, success=True, now=now)
                 output[task_id] = {
                     "status": "REVIEW_PENDING", "lease_id": lease["lease_id"],
+                    "worker_run_id": lease["run_id"],
                     "result_status": result["status"], "produced_sha": result["produced_sha"],
                     "evidence_sha256": digest,
                     **(patch or {}),
@@ -247,12 +249,14 @@ def run_parallel(
                     _transition(store, lease, failure, success=False, now=now)
                     output[task_id] = {
                         "status": "FAILED", "lease_id": lease["lease_id"],
+                        "worker_run_id": lease["run_id"],
                         "failure_type": type(exc).__name__,
                         "failure_reason_code": _safe_failure_reason_code(exc),
                     }
                 except Exception as finalize_exc:
                     output[task_id] = {
                         "status": "QUARANTINED", "lease_id": lease["lease_id"],
+                        "worker_run_id": lease["run_id"],
                         "failure_type": type(exc).__name__,
                         "failure_reason_code": _safe_failure_reason_code(exc),
                         "finalization_failure": type(finalize_exc).__name__,
