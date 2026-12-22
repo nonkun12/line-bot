@@ -211,7 +211,7 @@ jobs:
               (root / "minimal-autonomous-loop.jsonl").write_text("", encoding="utf-8")
           if not (root / "orca-three-worker-failure-evidence.json").exists():
               (root / "orca-three-worker-failure-evidence.json").write_text(
-                  json.dumps({"schema_version": 1, "source_failures": []}, sort_keys=True) + "\\n",
+                  json.dumps({"schema_version": 1, "source_failures": []}, sort_keys=True) + "\n",
                   encoding="utf-8",
               )
           manifest = {
@@ -233,7 +233,7 @@ jobs:
               },
           }
           (root / "orca-failure-evidence-manifest.json").write_text(
-              json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\\n",
+              json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\n",
               encoding="utf-8",
           )
           print("ORCA_FAILURE_EVIDENCE_PACKAGE_VALIDATED=true")
