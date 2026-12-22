@@ -138,3 +138,12 @@ def test_consumption_rejects_full_ledger_before_creating_overflow():
         consume_signed_retry_admission(full, signed, BINDINGS, public, now=NOW)
     assert len(full["consumed_approval_ids"]) == 100000
     assert len(full["consumed_nonces"]) == 100000
+
+
+def test_queue_revision_rejects_integer_outside_jcs_safe_range():
+    private, _ = make_pair()
+    with pytest.raises(SignedRetryAdmissionError, match="queue_revision_invalid"):
+        build_signed_retry_admission(
+            {**BINDINGS, "queue_revision": 9007199254740992},
+            private, key_id="test-key", now=NOW,
+        )
