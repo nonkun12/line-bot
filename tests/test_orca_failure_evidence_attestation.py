@@ -72,6 +72,7 @@ def _evidence_dir(tmp_path: Path) -> Path:
         "source_run_id": int(RUN_ID),
         "source_run_attempt": RUN_ATTEMPT,
         "source_run_name": "Distributed Autonomous Development Loop",
+        "source_workflow_id": 369890295,
         "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
         "source_run_branch": "main",
         "source_run_sha": BASE_SHA,
