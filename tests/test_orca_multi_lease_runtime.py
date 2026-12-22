@@ -211,6 +211,8 @@ def test_provisional_rea_receipts_keep_lease_active_and_preserve_patch():
     assert all(task["status"] == "leased" for task in store.state["tasks"])
     assert len(store.state["leases"]) == 3
     assert store.state["results"] == []
+    assert result["queue_global_hold_activated"] is True
+    assert store.state["global_hold"] is True
 
 
 def _signed_approval(task, private_key, *, now):
