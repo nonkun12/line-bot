@@ -138,3 +138,81 @@ def test_queue_receipt_mismatch_is_rejected(tmp_path):
     _write_json(manifest_path, manifest)
     with pytest.raises(FailureEvidenceAttestationError, match="queue_receipt_mismatch"):
         _validate(root)
+
+
+
+def test_retry_admission_verifier_requires_all_sigstore_attestations(tmp_path, monkeypatch):
+    import shutil
+
+    import scripts.orca_failure_evidence_attestation as attestation
+
+    evidence = _evidence_dir(tmp_path)
+    calls = []
+
+    def fake_run_gh(args, *, env, timeout=120):
+        calls.append(args)
+        if args[:2] == ["api", "--paginate"]:
+            return f"minimal-autonomous-loop-{RUN_ID}-{RUN_ATTEMPT}\\n"
+        if args[:2] == ["run", "download"]:
+            destination = Path(args[args.index("--dir") + 1])
+            shutil.copytree(evidence, destination, dirs_exist_ok=True)
+            return ""
+        if args[:2] == ["attestation", "verify"]:
+            return ""
+        raise AssertionError(f"unexpected gh command: {args}")
+
+    monkeypatch.setattr(attestation, "_run_gh", fake_run_gh)
+    manifest = attestation.verify_source_failure_attestation(
+        repository=REPOSITORY,
+        worker_run_id=WORKER_RUN_ID,
+        task_id=TASK_ID,
+        base_sha=BASE_SHA,
+        lease_id=LEASE_ID,
+        queue_evidence_sha256=QUEUE_DIGEST,
+        gh_token="test-token",
+    )
+
+    verify_calls = [call for call in calls if call[:2] == ["attestation", "verify"]]
+    assert len(verify_calls) == 5
+    assert manifest["source_run_attempt"] == RUN_ATTEMPT
+    assert all("--signer-workflow" in call for call in verify_calls)
+    assert all("--source-ref" in call and "refs/heads/main" in call for call in verify_calls)
+    assert all("--deny-self-hosted-runners" in call for call in verify_calls)
+
+
+def test_retry_admission_verifier_fails_closed_when_sigstore_verification_fails(
+    tmp_path, monkeypatch
+):
+    import shutil
+
+    import scripts.orca_failure_evidence_attestation as attestation
+
+    evidence = _evidence_dir(tmp_path)
+
+    def fake_run_gh(args, *, env, timeout=120):
+        if args[:2] == ["api", "--paginate"]:
+            return f"minimal-autonomous-loop-{RUN_ID}-{RUN_ATTEMPT}\\n"
+        if args[:2] == ["run", "download"]:
+            destination = Path(args[args.index("--dir") + 1])
+            shutil.copytree(evidence, destination, dirs_exist_ok=True)
+            return ""
+        if args[:2] == ["attestation", "verify"]:
+            raise FailureEvidenceAttestationError(
+                "failure_evidence_attestation_verification_failed"
+            )
+        raise AssertionError(f"unexpected gh command: {args}")
+
+    monkeypatch.setattr(attestation, "_run_gh", fake_run_gh)
+    with pytest.raises(
+        FailureEvidenceAttestationError,
+        match="failure_evidence_attestation_missing_or_ambiguous",
+    ):
+        attestation.verify_source_failure_attestation(
+            repository=REPOSITORY,
+            worker_run_id=WORKER_RUN_ID,
+            task_id=TASK_ID,
+            base_sha=BASE_SHA,
+            lease_id=LEASE_ID,
+            queue_evidence_sha256=QUEUE_DIGEST,
+            gh_token="test-token",
+        )
