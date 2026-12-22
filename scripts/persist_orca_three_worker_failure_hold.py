@@ -1,0 +1,205 @@
+"""Persist exact three-worker failures as non-retryable Recovery AI HOLD records."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from scripts.recovery_ai import RecoveryStore
+
+_SHA = re.compile(r"[0-9a-f]{40}")
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+_RUN = re.compile(r"[1-9][0-9]{0,19}")
+
+
+class ThreeWorkerHoldError(ValueError):
+    pass
+
+
+def _read(path: Path) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        raise ThreeWorkerHoldError("three_worker_evidence_unreadable") from None
+    if not isinstance(value, dict):
+        raise ThreeWorkerHoldError("three_worker_evidence_root_invalid")
+    return value
+
+
+def _atomic_write(path: Path, value: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    name = None
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as handle:
+            name = handle.name
+            json.dump(value, handle, ensure_ascii=False, sort_keys=True, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(name, path)
+        name = None
+    finally:
+        if name:
+            try:
+                os.unlink(name)
+            except OSError:
+                pass
+
+
+def persist_three_worker_failure_holds(
+    *, runtime_results_path: Path, queue_path: Path, bindings_path: Path,
+    local_state_path: Path, durable_state_path: Path, repository: str,
+    source_run_id: str, source_run_attempt: int, source_run_sha: str,
+) -> list[str]:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+        raise ThreeWorkerHoldError("source_repository_invalid")
+    if not _RUN.fullmatch(source_run_id) or type(source_run_attempt) is not int or source_run_attempt < 1:
+        raise ThreeWorkerHoldError("source_run_identity_invalid")
+    if not _SHA.fullmatch(source_run_sha):
+        raise ThreeWorkerHoldError("source_run_sha_invalid")
+
+    runtime = _read(runtime_results_path)
+    queue = _read(queue_path)
+    bindings = _read(bindings_path)
+    workers = runtime.get("workers")
+    receipts = queue.get("results")
+    source_rows = bindings.get("source_failures")
+    if runtime.get("status") != "FINISHED_WITH_ISOLATED_RESULTS" or not isinstance(workers, dict):
+        raise ThreeWorkerHoldError("runtime_result_invalid")
+    if not isinstance(receipts, list) or bindings.get("schema_version") != 1 or not isinstance(source_rows, list):
+        raise ThreeWorkerHoldError("failure_evidence_schema_invalid")
+
+    durable = _read(durable_state_path)
+    recovery = durable.get("recovery_ai")
+    if (not isinstance(recovery, dict) or recovery.get("schema_version") != 1
+            or not isinstance(recovery.get("tasks"), dict) or "checkpoint" not in recovery):
+        raise ThreeWorkerHoldError("durable_recovery_ai_invalid")
+    local = {
+        "schema_version": 1,
+        "tasks": dict(recovery["tasks"]),
+        "checkpoint": recovery.get("checkpoint"),
+        **({"state_updated_at": recovery["state_updated_at"]} if isinstance(recovery.get("state_updated_at"), str) else {}),
+    }
+    _atomic_write(local_state_path, local)
+    store = RecoveryStore(local_state_path)
+    persisted: list[str] = []
+    seen: set[str] = set()
+
+    for binding in source_rows:
+        if not isinstance(binding, dict):
+            raise ThreeWorkerHoldError("failure_binding_invalid")
+        task_id = binding.get("task_id")
+        if not isinstance(task_id, str) or task_id in seen:
+            raise ThreeWorkerHoldError("failure_binding_task_ambiguous")
+        seen.add(task_id)
+        expected = {
+            "schema_version": 1,
+            "repository": repository,
+            "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
+            "source_run_id": source_run_id,
+            "source_run_attempt": source_run_attempt,
+            "source_run_sha": source_run_sha,
+            "task_id": task_id,
+        }
+        if any(binding.get(key) != value for key, value in expected.items()):
+            raise ThreeWorkerHoldError("failure_binding_source_mismatch")
+        worker_id = binding.get("worker_run_id")
+        match = re.fullmatch(re.escape(source_run_id) + r":([1-3])", worker_id) if isinstance(worker_id, str) else None
+        lease_id, digest = binding.get("lease_id"), binding.get("queue_evidence_sha256")
+        if not match or not isinstance(lease_id, str) or not _HEX64.fullmatch(lease_id) or not isinstance(digest, str) or not _HEX64.fullmatch(digest):
+            raise ThreeWorkerHoldError("failure_binding_identity_invalid")
+
+        worker = workers.get(task_id)
+        if (not isinstance(worker, dict) or worker.get("status") not in {"FAILED", "QUARANTINED"}
+                or worker.get("lease_id") != lease_id or worker.get("worker_run_id") != worker_id):
+            raise ThreeWorkerHoldError("runtime_failure_binding_mismatch")
+        matches = [
+            row for row in receipts
+            if isinstance(row, dict) and row.get("task_id") == task_id
+            and row.get("status") == "failed" and row.get("lease_id") == lease_id
+            and row.get("run_id") == worker_id and row.get("base_sha") == source_run_sha
+            and row.get("evidence_sha256") == digest
+        ]
+        if len(matches) != 1:
+            raise ThreeWorkerHoldError("durable_queue_receipt_mismatch")
+
+        reason_code = worker.get("failure_reason_code", "unclassified")
+        reason_digest = hashlib.sha256(str(reason_code).encode("utf-8")).hexdigest()
+        decision = store.record_failure(
+            task_id, "unknown",
+            failure_provenance={
+                "source_run_id": int(source_run_id),
+                "source_run_attempt": source_run_attempt,
+                "source_workflow_ref": ".github/workflows/distributed-autonomous-loop.yml@refs/heads/main",
+                "result_status": "FAIL",
+                "exit_code": 1,
+                "failure_reason_sha256": reason_digest,
+                "base_sha": source_run_sha,
+            },
+        )
+        if decision.action != "HOLD" or decision.requires_human is not True:
+            raise ThreeWorkerHoldError("unknown_worker_failure_did_not_hold")
+        local_after = _read(local_state_path)
+        record = local_after["tasks"].get(task_id)
+        if not isinstance(record, dict) or record.get("held") is not True or record.get("last_decision_action") != "HOLD":
+            raise ThreeWorkerHoldError("local_recovery_hold_not_persisted")
+        record["source_failure_evidence"] = {
+            "schema_version": 1, **{key: binding[key] for key in (
+                "repository", "source_workflow_path", "source_run_id", "source_run_attempt",
+                "source_run_sha", "task_id", "worker_run_id", "lease_id", "queue_evidence_sha256",
+            )}
+        }
+        _atomic_write(local_state_path, local_after)
+
+        durable_after = _read(durable_state_path)
+        durable_recovery = durable_after.get("recovery_ai")
+        if (not isinstance(durable_recovery, dict) or durable_recovery.get("schema_version") != 1
+                or not isinstance(durable_recovery.get("tasks"), dict)):
+            raise ThreeWorkerHoldError("durable_recovery_ai_changed")
+        previous = durable_recovery["tasks"].get(task_id)
+        if isinstance(previous, dict) and previous.get("held") is True:
+            if previous.get("source_failure_evidence") not in (None, record["source_failure_evidence"]):
+                raise ThreeWorkerHoldError("existing_durable_hold_binding_conflict")
+        durable_recovery["tasks"][task_id] = dict(record)
+        durable_recovery["state_updated_at"] = local_after.get("state_updated_at")
+        durable_after["recovery_ai"] = durable_recovery
+        _atomic_write(durable_state_path, durable_after)
+
+        readback = _read(durable_state_path)
+        stored = readback["recovery_ai"]["tasks"].get(task_id)
+        if stored != record or stored.get("held") is not True or stored.get("source_failure_evidence") != record["source_failure_evidence"]:
+            raise ThreeWorkerHoldError("durable_recovery_hold_readback_mismatch")
+        persisted.append(task_id)
+    return persisted
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runtime-results", type=Path, required=True)
+    parser.add_argument("--queue", type=Path, required=True)
+    parser.add_argument("--bindings", type=Path, required=True)
+    parser.add_argument("--local-state", type=Path, required=True)
+    parser.add_argument("--durable-state", type=Path, required=True)
+    parser.add_argument("--repository", required=True)
+    parser.add_argument("--source-run-id", required=True)
+    parser.add_argument("--source-run-attempt", type=int, required=True)
+    parser.add_argument("--source-run-sha", required=True)
+    args = parser.parse_args()
+    tasks = persist_three_worker_failure_holds(
+        runtime_results_path=args.runtime_results, queue_path=args.queue,
+        bindings_path=args.bindings, local_state_path=args.local_state,
+        durable_state_path=args.durable_state, repository=args.repository,
+        source_run_id=args.source_run_id, source_run_attempt=args.source_run_attempt,
+        source_run_sha=args.source_run_sha,
+    )
+    print("THREE_WORKER_RECOVERY_HOLD_PERSISTED=" + ",".join(tasks))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
