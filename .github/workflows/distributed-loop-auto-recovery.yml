@@ -1,5 +1,5 @@
 name: Distributed Loop Bounded Auto-Recovery
-run-name: Bounded Recovery AI (source_run_id=${{ inputs.source_run_id }})
+run-name: Bounded Recovery AI (source_run_id=${{ inputs.source_run_id }}, attempt=${{ inputs.source_run_attempt }})
 
 # The source Loop explicitly dispatches this workflow after uploading its
 # evidence. This binds recovery to the exact source run and avoids relying on
@@ -13,6 +13,10 @@ on:
         type: string
       source_sha:
         description: "Exact source Loop commit SHA"
+        required: true
+        type: string
+      source_run_attempt:
+        description: "Exact source Loop run attempt"
         required: true
         type: string
 
@@ -33,7 +37,8 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' &&
       inputs.source_run_id != '' &&
-      inputs.source_sha != ''
+      inputs.source_sha != '' &&
+      inputs.source_run_attempt != ''
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -41,6 +46,7 @@ jobs:
       GITHUB_TOKEN: ${{ github.token }}
       SOURCE_RUN_ID: ${{ inputs.source_run_id }}
       SOURCE_SHA: ${{ inputs.source_sha }}
+      SOURCE_RUN_ATTEMPT: ${{ inputs.source_run_attempt }}
       REPOSITORY: ${{ github.repository }}
       CONTROL_TOWER_KILL_SWITCH: ${{ vars.CONTROL_TOWER_KILL_SWITCH || 'false' }}
       GLOBAL_HOLD_CONTROL_ISSUE: '1786'
@@ -60,10 +66,13 @@ jobs:
           repository = os.environ["REPOSITORY"]
           run_id = os.environ["SOURCE_RUN_ID"].strip()
           source_sha = os.environ["SOURCE_SHA"].strip()
+          expected_attempt = os.environ["SOURCE_RUN_ATTEMPT"].strip()
           if not re.fullmatch(r"[1-9][0-9]{0,19}", run_id):
               raise SystemExit("source run ID is invalid")
           if not re.fullmatch(r"[0-9a-f]{40}", source_sha):
               raise SystemExit("source commit SHA is invalid")
+          if not re.fullmatch(r"[1-9][0-9]{0,5}", expected_attempt):
+              raise SystemExit("source run attempt input is invalid")
           # Only write validated, newline-free canonical values to the runner
           # environment file. Never let untrusted dispatch inputs inject lines.
           if run_id != os.environ["SOURCE_RUN_ID"] or source_sha != os.environ["SOURCE_SHA"]:
@@ -75,8 +84,8 @@ jobs:
               check=True, capture_output=True, text=True, timeout=20,
           ).stdout)
           run_attempt = run.get("run_attempt")
-          if type(run_attempt) is not int or run_attempt < 1:
-              raise SystemExit("source run attempt is invalid")
+          if type(run_attempt) is not int or run_attempt < 1 or str(run_attempt) != expected_attempt:
+              raise SystemExit("source run attempt does not match the requested attempt")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write("source_run_id=" + run_id + "\n")
               output.write("source_sha=" + source_sha + "\n")
@@ -112,8 +121,9 @@ jobs:
                 exit 1
               fi
               observed_sha="$(jq -r '.head_sha // empty' <<< "$run_json")"
-              if [ "$observed_sha" != "$SOURCE_SHA" ]; then
-                echo "::error::Source Loop SHA changed while waiting."
+              observed_attempt="$(jq -r '.run_attempt // empty' <<< "$run_json")"
+              if [ "$observed_sha" != "$SOURCE_SHA" ] || [ "$observed_attempt" != "$SOURCE_RUN_ATTEMPT" ]; then
+                echo "::error::Source Loop SHA or attempt changed while waiting."
                 exit 1
               fi
               echo "SOURCE_LOOP_COMPLETED=FAILURE"
@@ -590,7 +600,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: bounded-auto-recovery-${{ steps.source_identity.outputs.source_run_id }}
+          name: bounded-auto-recovery-${{ steps.source_identity.outputs.source_run_id }}-${{ steps.source_identity.outputs.source_run_attempt }}
           path: ${{ runner.temp }}/recovery-evidence/
           if-no-files-found: ignore
           retention-days: 30
