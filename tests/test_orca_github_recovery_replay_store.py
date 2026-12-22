@@ -89,7 +89,7 @@ def test_commit_persists_and_requires_readback_confirmation():
     commit = make(github).commit(expected_blob_sha=BLOB, new_state=updated)
     assert commit == "c" * 40
     assert github.state == updated
-    assert github.calls == ["GET", "GET", "PUT", "GET"]
+    assert github.calls == ["GET", "PUT", "GET"]
 
 
 def test_stale_blob_fails_before_write():
@@ -138,7 +138,7 @@ def test_replay_state_rejects_limit_overflow_and_duplicate_records():
 def test_readback_mismatch_fails_closed():
     class MutatingReadback(FakeGitHub):
         def __call__(self, request, timeout=15):
-            if request.get_method() == "GET" and len(self.calls) == 3:
+            if request.get_method() == "GET" and len(self.calls) == 2:
                 self.state = {**self.state, "revision": 9}
             return super().__call__(request, timeout=timeout)
 
