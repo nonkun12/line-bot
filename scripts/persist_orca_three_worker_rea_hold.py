@@ -65,11 +65,12 @@ def _validated_tasks(local: dict[str, Any], finalizer: dict[str, Any]) -> dict[s
         if task_id in selected:
             raise ThreeWorkerRecoveryStateError("three_worker_rea_task_duplicated")
         record = local_tasks.get(task_id)
-        verification = row.get("recovery_ai")
-        if (not isinstance(record, dict) or record.get("held") is not True
+        finalizer_record = row.get("recovery_ai")
+        verification = record.get("independent_verification") if isinstance(record, dict) else None
+        if (not isinstance(record, dict) or record != finalizer_record
+                or record.get("held") is not True
                 or record.get("last_decision_action") != "HOLD"
                 or not isinstance(verification, dict)
-                or record.get("independent_verification") != verification
                 or verification.get("status") != "VERIFIED_PENDING_REVIEW"
                 or verification.get("candidate_sha") != row.get("candidate_sha")
                 or verification.get("candidate_branch") != row.get("candidate_branch")
