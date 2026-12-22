@@ -13,9 +13,10 @@ independent review.
 The proposed signer job reuses GitHub Environment `orca-admission` as the
 human approval boundary. The environment must have required reviewers
 configured and tested. Repository source cannot prove that configuration.
-During read-only inspection, the `main` branch protection endpoint reported
-protection disabled; this is a separate governance weakness that should be
-addressed before relying on branch-controlled workflow code.
+During the last successful read-only inspection, the `main` branch protection
+endpoint reported protection disabled. Recheck the current ruleset/branch
+protection state before relying on branch-controlled workflow code; the
+available GitHub connection cannot verify or change this administrative setting.
 
 The existing Ed25519 key ID is `iphone-ed25519-01`. Reusing it avoids
 introducing a second secret, but couples the compromise impact of three-worker
@@ -75,7 +76,9 @@ state; and concurrent CAS conflict. Missing evidence always means HOLD.
 Reusing the current key is operationally simpler but increases blast radius.
 The existing protected environment can gate secret access only if required
 reviewers are actually configured. The GitHub connection used for this
-inspection cannot read environment reviewer settings or secret values.
+inspection cannot read environment reviewer settings or secret values. These
+are external release gates, not conditions that can be inferred from passing
+repository CI.
 
 
 ## Canonical signature profile
@@ -90,3 +93,17 @@ verification. Cross-language implementations must preserve this exact profile.
 The replay ledger rejects a new consumption once either consumed-record list
 already contains 100,000 entries. It does not produce an over-limit state;
 ledger rotation requires a separate reviewed migration.
+
+## Current release gate status (2026-12-22)
+
+- PR #2378 is merged to `main`; its run-attempt evidence binding and empty
+  queue classification changes are now part of the base branch.
+- This PR remains a verifier/design foundation only. Production Recovery
+  dispatch is not wired and `authorized=false` remains mandatory.
+- Do not release signing until `orca-admission` required reviewers are
+  independently verified, a dedicated Recovery Ed25519 key is provisioned
+  and independently verified, the canonicalization profile has independent
+  cross-implementation test evidence, branch protection is confirmed, and
+  ledger rotation/retention is designed and reviewed.
+- Any unavailable or unverified gate means HOLD. No retry, worker, patch,
+  resume, hold-clear, merge, or deploy authority is granted here.
