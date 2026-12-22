@@ -208,7 +208,7 @@ jobs:
           echo "RETRY_ADMISSION=HOLD reason=signed_failure_evidence_gate_not_integrated"
 
       - name: Start and verify provider-free local LFM3 repair runtime
-        if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.authorized == 'true' && steps.retry_admission.outputs.authorized == 'true'
+        if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.authorized == 'true'
         run: |
           set -euo pipefail
           curl -fsSL https://ollama.com/install.sh | sh
@@ -239,7 +239,7 @@ jobs:
 
       - name: Run one catalog-approved recovery attempt
         id: recovery
-        if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success'
+        if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.authorized == 'true'
         env:
           RECOVERY_EVIDENCE_DIR: ${{ runner.temp }}/recovery-evidence
         run: |
