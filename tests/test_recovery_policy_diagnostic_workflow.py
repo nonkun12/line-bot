@@ -50,3 +50,13 @@ def test_policy_skipped_recovery_records_review_reason_without_authority():
     assert '"hold_clear_authorized": False' in step
     assert '"resume_authorized": False' in step
     assert '"merge_deploy_authorized": False' in step
+
+
+def test_recovery_binds_dispatch_and_diagnostic_to_exact_source_attempt():
+    loop = LOOP.read_text(encoding="utf-8")
+    recovery = RECOVERY.read_text(encoding="utf-8")
+    assert '-f source_run_attempt="$GITHUB_RUN_ATTEMPT"' in loop
+    assert 'source_run_attempt:' in recovery
+    assert 'str(run_attempt) != expected_attempt' in recovery
+    assert 'diagnostic.get("source_run_attempt") != int(os.environ["SOURCE_RUN_ATTEMPT"])' in recovery
+    assert 'minimal-autonomous-loop-${{ steps.source_identity.outputs.source_run_id }}-${{ steps.source_identity.outputs.source_run_attempt }}' in recovery
