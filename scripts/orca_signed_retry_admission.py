@@ -30,6 +30,16 @@ _SOURCE_WORKFLOW = ".github/workflows/distributed-autonomous-loop.yml"
 def _canonical(value: dict[str, Any]) -> bytes:
     if not isinstance(value, dict) or set(value) != set(SIGNED_FIELDS) | {"signature"}:
         raise SignedRetryAdmissionError("signed_retry_fields_invalid")
+    # The signed schema is deliberately restricted to ASCII strings and
+    # bounded integers. For this scalar-only profile, sorted compact JSON is
+    # byte-identical to RFC 8785/JCS (no Unicode, floats, or exotic numbers).
+    for field in SIGNED_FIELDS:
+        item = value[field]
+        if isinstance(item, str):
+            if not item.isascii():
+                raise SignedRetryAdmissionError("signed_retry_non_ascii_string")
+        elif type(item) is not int:
+            raise SignedRetryAdmissionError("signed_retry_scalar_type_invalid")
     return json.dumps({k: value[k] for k in SIGNED_FIELDS}, ensure_ascii=False,
                       sort_keys=True, separators=(",", ":")).encode("utf-8")
 
@@ -155,6 +165,8 @@ def consume_signed_retry_admission(state: dict[str, Any], admission: dict[str, A
     verify_signed_retry_admission(admission, expected_bindings, public_keys, now=now)
     if admission["approval_id"] in ids or admission["nonce"] in nonces:
         raise SignedRetryAdmissionError("replay_rejected")
+    if len(ids) >= 100000 or len(nonces) >= 100000:
+        raise SignedRetryAdmissionError("consumption_records_limit_reached")
     updated = copy.deepcopy(state)
     updated["consumed_approval_ids"].append(admission["approval_id"])
     updated["consumed_nonces"].append(admission["nonce"])
