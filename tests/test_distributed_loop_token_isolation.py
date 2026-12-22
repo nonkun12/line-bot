@@ -55,4 +55,3 @@ def test_three_worker_hold_persistence_token_is_scoped_to_dedicated_step():
     task_step = workflow[task_start:task_end]
     assert "GH_TOKEN:" not in task_step
     assert "x-access-token:" not in task_step
-
