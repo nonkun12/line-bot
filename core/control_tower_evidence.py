@@ -87,6 +87,8 @@ def correlate_loop_evidence(
             or child_run.get("head_branch") != "main"
             or child_run.get("event") != "workflow_dispatch"
             or child_run.get("head_sha") != source_sha
+            or type(child_run.get("run_attempt")) is not int
+            or child_run.get("run_attempt") < 1
             or child_run.get("repository", {}).get("full_name") != repository
             or f"request_id={scheduler_id}" not in str(
                 child_run.get("name") or child_run.get("display_title") or ""
@@ -94,8 +96,8 @@ def correlate_loop_evidence(
         ):
             raise ValueError("child_run_identity_mismatch")
 
-        expected_artifact = f"minimal-autonomous-loop-{child_id}"
-        task_artifact = child_artifacts.get(expected_artifact) or child_artifacts.get("minimal-autonomous-loop.jsonl")
+        expected_artifact = f"minimal-autonomous-loop-{child_id}-{child_run['run_attempt']}"
+        task_artifact = child_artifacts.get(expected_artifact)
         if task_artifact is None:
             raise ValueError("child_task_artifact_missing")
         rows = _jsonl_rows(task_artifact)
