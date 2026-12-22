@@ -3,7 +3,7 @@ from threading import Barrier, Lock
 
 import pytest
 
-from scripts.orca_multi_lease_queue import new_state, validate_state
+from scripts.orca_multi_lease_queue import MultiLeaseError, new_state, validate_state
 from scripts.orca_github_multi_lease_store import MultiLeaseStateConflict
 from scripts.orca_multi_lease_runtime import run_parallel, MultiLeaseRuntimeError
 
@@ -304,7 +304,7 @@ def test_unfinalized_lease_failure_activates_global_queue_hold():
     store = MemoryStore()
     assert _activate_global_hold(store) is True
     assert store.state["global_hold"] is True
-    with pytest.raises(Exception):
+    with pytest.raises(MultiLeaseError, match="global_hold_active"):
         # The queue's normal claim transition must now fail closed.
         from scripts.orca_multi_lease_queue import claim_batch
         claim_batch(
