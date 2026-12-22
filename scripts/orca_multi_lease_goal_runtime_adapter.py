@@ -137,6 +137,21 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
         max_workers=3,
         lease_seconds=900,
     )
+    # Export only the canonical queue receipts needed by the independent
+    # failure-evidence attestor. Never export approvals, task instructions, or
+    # other queue state into the run artifact.
+    _, final_state = store.load()
+    evidence_path = Path(values.get(
+        "ORCA_MULTI_LEASE_EVIDENCE_PATH", "/tmp/orca-multi-lease-queue.json"
+    ))
+    evidence_path.parent.mkdir(parents=True, exist_ok=True)
+    receipts = final_state.get("results", [])
+    if not isinstance(receipts, list):
+        raise MultiLeaseAdapterError("multi_lease_receipts_invalid")
+    evidence_path.write_text(
+        json.dumps({"results": receipts}, ensure_ascii=False, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
     return result
 
 
