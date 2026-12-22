@@ -63,7 +63,10 @@ def validate_bindings(value: dict[str, Any]) -> None:
         raise SignedRetryAdmissionError("task_id_invalid")
     if not isinstance(value["lease_id"], str) or not _SHA64.fullmatch(value["lease_id"]):
         raise SignedRetryAdmissionError("lease_id_invalid")
-    if type(value["queue_revision"]) is not int or value["queue_revision"] < 0:
+    # JCS/ECMAScript interoperable integers must remain within the exact
+    # IEEE-754 safe-integer range.
+    if (type(value["queue_revision"]) is not int
+            or not 0 <= value["queue_revision"] <= 9007199254740991):
         raise SignedRetryAdmissionError("queue_revision_invalid")
 
 def build_signed_retry_admission(bindings: dict[str, Any], private_key: Ed25519PrivateKey, *,
