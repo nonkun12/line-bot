@@ -130,7 +130,7 @@ def test_wrong_scheduler_request_id_fails_closed():
 
 def test_malformed_task_jsonl_fails_closed():
     artifacts = child_artifacts()
-    artifacts[f"minimal-autonomous-loop-{CHILD_ID}-1"] = "{broken json}\n"
+    artifacts["minimal-autonomous-loop.jsonl"] = "{broken json}\n"
     result = correlate_loop_evidence(
         scheduler_run(), scheduler_artifacts(), child_run(), artifacts,
         repository=REPOSITORY,
