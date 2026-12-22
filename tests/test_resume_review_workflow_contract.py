@@ -59,3 +59,8 @@ def test_resume_review_comment_requires_exact_sha_bound_evidence_and_owner():
     assert "len({failure_run_id, pytest_run_id, rea_run_id}) != 3" in source
     assert "python scripts/verify_recovery_resume_evidence.py" in source
     assert "python scripts/confirm_recovery_resume_review.py" in source
+
+def test_review_registration_uses_exact_attempt_scoped_artifact_name():
+    source = REVIEW.read_text(encoding="utf-8")
+    assert 'export SOURCE_RUN_ATTEMPT="$attempt"' in source
+    assert 'expected = f"minimal-autonomous-loop-{run_id}-{attempt}"' in source
