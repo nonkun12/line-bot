@@ -43,7 +43,7 @@ def _fixture(tmp_path: Path):
             "candidate_sha": verification["candidate_sha"],
             "candidate_branch": verification["candidate_branch"],
             "verification_run_id": verification["verification_run_id"],
-            "recovery_ai": record,
+            "recovery_ai": verification,
         })
     _write(local, {"schema_version": 1, "tasks": tasks, "checkpoint": None, "state_updated_at": "2026-12-22T10:00:00+00:00"})
     _write(finalizer, {
