@@ -75,7 +75,7 @@ def main() -> int:
         }, sort_keys=True))
         return 0
     except Exception as exc:
-        reason = str(exc) if isinstance(exc, (ValueError, RuntimeError, KeyError, OSError)) else "three_worker_pipeline_failed"
+        reason = "three_worker_pipeline_" + type(exc).__name__.lower()
         print(json.dumps({
             "status": "BLOCKED",
             "reason_code": reason[:120],
