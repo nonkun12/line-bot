@@ -20,6 +20,8 @@ from core.loop_failure_codes import failure_code_category, is_safe_failure_code
 _SHA = re.compile(r"[0-9a-f]{40}")
 _NONCE = re.compile(r"[0-9a-f]{32}")
 _FINGERPRINT = re.compile(r"[0-9a-f]{64}")
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+_RUN_ID = re.compile(r"[1-9][0-9]{0,19}")
 _TASK_ID = re.compile(r"[A-Za-z0-9._-]{1,100}")
 
 
@@ -139,10 +141,52 @@ def _validated_failure(results_path: Path, recovery: dict[str, Any]) -> tuple[st
     return task_id, record
 
 
-def persist_failure_hold(durable_path: Path, recovery_path: Path, results_path: Path, *, verify_only: bool = False) -> str:
+def _source_failure_binding(path: Path, task_id: str) -> dict[str, Any]:
+    package = _read_json(path)
+    rows = package.get("source_failures")
+    if package.get("schema_version") != 1 or not isinstance(rows, list):
+        raise ValueError("three-worker source failure package schema is invalid")
+    matches = [row for row in rows if isinstance(row, dict) and row.get("task_id") == task_id]
+    if len(matches) != 1:
+        raise ValueError("exactly one source failure binding is required for task")
+    row = matches[0]
+    required = (
+        "repository", "source_workflow_path", "source_run_id", "source_run_attempt",
+        "source_run_sha", "task_id", "worker_run_id", "lease_id", "queue_evidence_sha256",
+    )
+    if any(key not in row for key in required):
+        raise ValueError("source failure binding is incomplete")
+    if not isinstance(row["repository"], str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", row["repository"]):
+        raise ValueError("source repository is invalid")
+    if row["source_workflow_path"] != ".github/workflows/distributed-autonomous-loop.yml":
+        raise ValueError("source workflow path is invalid")
+    if not isinstance(row["source_run_id"], str) or not _RUN_ID.fullmatch(row["source_run_id"]):
+        raise ValueError("source run ID is invalid")
+    if type(row["source_run_attempt"]) is not int or row["source_run_attempt"] < 1:
+        raise ValueError("source run attempt is invalid")
+    if not isinstance(row["source_run_sha"], str) or not _SHA.fullmatch(row["source_run_sha"]):
+        raise ValueError("source run SHA is invalid")
+    if not isinstance(row["worker_run_id"], str) or row["worker_run_id"] != row["source_run_id"] + ":" + row["worker_run_id"].rsplit(":", 1)[-1]:
+        raise ValueError("worker run identity is invalid")
+    if row["worker_run_id"].rsplit(":", 1)[-1] not in {"1", "2", "3"}:
+        raise ValueError("worker index is invalid")
+    if not isinstance(row["lease_id"], str) or not _HEX64.fullmatch(row["lease_id"]):
+        raise ValueError("lease ID is invalid")
+    if not isinstance(row["queue_evidence_sha256"], str) or not _HEX64.fullmatch(row["queue_evidence_sha256"]):
+        raise ValueError("queue evidence digest is invalid")
+    return {"schema_version": 1, **{key: row[key] for key in required}}
+
+
+def persist_failure_hold(
+    durable_path: Path, recovery_path: Path, results_path: Path, *,
+    verify_only: bool = False, source_failure_evidence_path: Path | None = None,
+) -> str:
     durable = _read_json(durable_path)
     recovery = _read_json(recovery_path)
     task_id, incoming = _validated_failure(results_path, recovery)
+    if source_failure_evidence_path is not None:
+        incoming = dict(incoming)
+        incoming["source_failure_evidence"] = _source_failure_binding(source_failure_evidence_path, task_id)
     durable_recovery = durable.get("recovery_ai")
     if (
         not isinstance(durable_recovery, dict)
@@ -206,9 +250,11 @@ def main() -> int:
     parser.add_argument("--local-recovery-state", type=Path, required=True)
     parser.add_argument("--results", type=Path, required=True)
     parser.add_argument("--verify-only", action="store_true")
+    parser.add_argument("--source-failure-evidence", type=Path)
     args = parser.parse_args()
     task_id = persist_failure_hold(
-        args.durable_state, args.local_recovery_state, args.results, verify_only=args.verify_only
+        args.durable_state, args.local_recovery_state, args.results, verify_only=args.verify_only,
+        source_failure_evidence_path=args.source_failure_evidence
     )
     print(f"RECOVERY_AI_FAILURE_HOLD_{'VERIFIED' if args.verify_only else 'PERSISTED'}={task_id}")
     return 0

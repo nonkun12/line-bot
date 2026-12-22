@@ -1022,6 +1022,8 @@ jobs:
       - name: Run one bounded autonomous task
         id: run_task
         env:
+          # Used only by the orchestration shell for emergency-stop reads.
+          # goal_runtime_bridge removes both token variables before spawning task processes.
           GITHUB_TOKEN: ${{ github.token }}
           ORCA_WORKER_ENABLED: ${{ vars.ORCA_WORKER_ENABLED || 'false' }}
           ORCA_MULTI_LEASE_ENABLED: ${{ vars.ORCA_MULTI_LEASE_ENABLED || 'false' }}
@@ -1163,7 +1165,7 @@ jobs:
             export ORCA_BUDGET_ATTESTATION_PATH=/tmp/orca-budget-attestation.json
             export ORCA_GLOBAL_HOLD_CLEAR=true
             if [ "${ENABLE_THREE_WORKER_TRIAL:-false}" = "true" ]; then
-              rm -f /tmp/orca-multi-lease-results.json /tmp/orca-three-worker-candidate-plan.json
+              rm -f /tmp/orca-multi-lease-results.json /tmp/orca-three-worker-candidate-plan.json /tmp/orca-three-worker-failure-evidence.json
               if [ "${MAX_TASKS}" != "3" ]; then
                 echo "::error::Three-worker trial requires max_tasks=3."
                 pre_execution_block "three_worker_task_limit_mismatch"
@@ -1207,7 +1209,8 @@ jobs:
                 echo "::error::Three-worker REA/Recovery AI finalization failed."
                 exit 1
               fi
-              echo "Three isolated candidates passed exact-SHA REA and are held for human review."
+              # Durable Recovery AI persistence runs in the following credential-isolated step.
+              echo "Three isolated candidates passed exact-SHA REA; durable HOLD persistence is delegated to the credential-isolated step."
               exit 0
             fi
             PYTHONPATH=. python scripts/orca_goal_runtime_adapter.py \
@@ -1418,6 +1421,128 @@ jobs:
               handle.write("\n".join(summary) + "\n")
           PY
 
+      - name: Persist three-worker Recovery AI HOLDs
+        id: persist_three_worker_holds
+        if: always() && env.TRIGGER_MODE == 'normal'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          state_branch="autonomous-loop-state"
+          prepare_worktree() {
+            git fetch --quiet origin "$state_branch"
+            rm -rf /tmp/orca-three-worker-durable-state
+            git worktree add --detach /tmp/orca-three-worker-durable-state "origin/$state_branch"
+          }
+          push_worktree() {
+            local message="$1" attempt=1
+            git -C /tmp/orca-three-worker-durable-state config user.name "github-actions[bot]"
+            git -C /tmp/orca-three-worker-durable-state config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git -C /tmp/orca-three-worker-durable-state add .autonomous-loop-state.json
+            if git -C /tmp/orca-three-worker-durable-state diff --cached --quiet; then
+              return 0
+            fi
+            git -C /tmp/orca-three-worker-durable-state commit -m "$message"
+            export GIT_CONFIG_COUNT=1
+            export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+            export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+            # A concurrent writer may advance the state branch after our initial fetch.
+            # Rebase onto the latest remote tip and retry a normal fast-forward push.
+            # Conflicts or exhausted retries are hard failures; never force-push state.
+            while [ "$attempt" -le 3 ]; do
+              git fetch --quiet origin "$state_branch"
+              if ! git -C /tmp/orca-three-worker-durable-state rebase "origin/$state_branch"; then
+                git -C /tmp/orca-three-worker-durable-state rebase --abort || true
+                unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+                echo "::error::Recovery state rebase conflict; durable HOLD remains blocked."
+                return 1
+              fi
+              if git -C /tmp/orca-three-worker-durable-state push origin "HEAD:refs/heads/$state_branch"; then
+                unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+                return 0
+              fi
+              echo "::warning::Recovery state push raced with another writer; retrying ($attempt/3)."
+              attempt=$((attempt + 1))
+            done
+            unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+            echo "::error::Recovery state push retries exhausted; durable HOLD readback is not trusted."
+            return 1
+          }
+          if [ -s /tmp/orca-three-worker-failure-evidence.json ]; then
+            failure_count="$(python - <<'PY'
+          import json
+          from pathlib import Path
+          value = json.loads(Path("/tmp/orca-three-worker-failure-evidence.json").read_text(encoding="utf-8"))
+          rows, unbound, review = value.get("source_failures"), value.get("unbound_failures", []), value.get("review_holds", [])
+          if value.get("schema_version") != 1 or not all(isinstance(x, list) for x in (rows, unbound, review)):
+              raise SystemExit("three_worker_failure_evidence_invalid")
+          print(len(rows) + len(unbound) + len(review))
+          PY
+            )"
+            if [ "$failure_count" -gt 0 ]; then
+              prepare_worktree
+              PYTHONPATH=. python -m scripts.persist_orca_three_worker_failure_hold \
+                --runtime-results /tmp/orca-multi-lease-results.json \
+                --queue /tmp/orca-multi-lease-queue.json \
+                --bindings /tmp/orca-three-worker-failure-evidence.json \
+                --local-state /tmp/recovery-ai-state.json \
+                --durable-state /tmp/orca-three-worker-durable-state/.autonomous-loop-state.json \
+                --repository "$GITHUB_REPOSITORY" \
+                --source-run-id "$GITHUB_RUN_ID" \
+                --source-run-attempt "$GITHUB_RUN_ATTEMPT" \
+                --source-run-sha "$GITHUB_SHA"
+              cp /tmp/recovery-ai-state.json /tmp/orca-three-worker-durable-state/recovery-ai-state.json
+              push_worktree "chore(orca): persist three-worker failure HOLD"
+              git fetch --quiet origin "$state_branch"
+              git show "origin/$state_branch:.autonomous-loop-state.json" > /tmp/recovery-ai-state-readback.json
+              python - <<'PY'
+          import json
+          from pathlib import Path
+          local = json.loads(Path("/tmp/recovery-ai-state.json").read_text(encoding="utf-8"))
+          remote = json.loads(Path("/tmp/recovery-ai-state-readback.json").read_text(encoding="utf-8"))
+          package = json.loads(Path("/tmp/orca-three-worker-failure-evidence.json").read_text(encoding="utf-8"))
+          recovery = remote.get("recovery_ai")
+          if not isinstance(recovery, dict) or not isinstance(recovery.get("tasks"), dict):
+              raise SystemExit("durable_recovery_ai_readback_invalid")
+          if recovery.get("state_updated_at") != local.get("state_updated_at"):
+              raise SystemExit("durable_recovery_ai_timestamp_readback_mismatch")
+          for row in package.get("source_failures", []) + package.get("unbound_failures", []) + package.get("review_holds", []):
+              task_id = row["task_id"]
+              local_record, durable_record = local.get("tasks", {}).get(task_id), recovery["tasks"].get(task_id)
+              if not isinstance(local_record, dict) or local_record != durable_record or durable_record.get("held") is not True or durable_record.get("last_decision_action") != "HOLD":
+                  raise SystemExit("durable_recovery_ai_hold_readback_mismatch")
+              if "queue_evidence_sha256" in row:
+                  if durable_record.get("source_failure_evidence") != row:
+                      raise SystemExit("durable_recovery_ai_source_binding_mismatch")
+              elif row.get("reason_code") == "provisional_rea_pending_review":
+                  expected = {"source_run_id": int(row["source_run_id"]), "source_run_attempt": row["source_run_attempt"], "source_workflow_ref": ".github/workflows/distributed-autonomous-loop.yml@refs/heads/main", "base_sha": row["source_run_sha"], "worker_run_id": row["worker_run_id"], "lease_id": row["lease_id"], "candidate_sha": row["candidate_sha"], "run_nonce": row["run_nonce"], "patch_sha256": row["patch_sha256"]}
+                  if durable_record.get("review_hold_provenance") != expected or "source_failure_evidence" in durable_record:
+                      raise SystemExit("provisional_rea_review_hold_mismatch")
+              elif "source_failure_evidence" in durable_record:
+                  raise SystemExit("unbound_failure_must_not_gain_retry_identity")
+          PY
+              git worktree remove --force /tmp/orca-three-worker-durable-state
+              echo "Three-worker Recovery AI HOLD persisted and verified from the remote durable branch."
+            fi
+          fi
+          if [ -s /tmp/orca-three-worker-rea-recovery.json ]; then
+            prepare_worktree
+            PYTHONPATH=. python -m scripts.persist_orca_three_worker_rea_hold \
+              --local-state /tmp/recovery-ai-state.json \
+              --finalizer-result /tmp/orca-three-worker-rea-recovery.json \
+              --durable-state /tmp/orca-three-worker-durable-state/.autonomous-loop-state.json
+            push_worktree "chore(orca): persist three-worker REA review HOLDs"
+            git fetch --quiet origin "$state_branch"
+            git show "origin/$state_branch:.autonomous-loop-state.json" > /tmp/recovery-ai-state-readback.json
+            PYTHONPATH=. python -m scripts.persist_orca_three_worker_rea_hold \
+              --local-state /tmp/recovery-ai-state.json \
+              --finalizer-result /tmp/orca-three-worker-rea-recovery.json \
+              --durable-state /tmp/recovery-ai-state-readback.json \
+              --verify-only
+            git worktree remove --force /tmp/orca-three-worker-durable-state
+            echo "Three-worker REA review HOLDs persisted and verified from the remote durable branch."
+          fi
+
       - name: Export sanitized Recovery RAG history
         if: ${{ !cancelled() && steps.run_task.conclusion != 'skipped' }}
         env:
@@ -1425,6 +1550,10 @@ jobs:
           RECOVERY_RAG_NAMESPACE: distributed-loop
         run: |
           set -euo pipefail
+          if [ -s /tmp/orca-three-worker-failure-evidence.json ] || [ -s /tmp/orca-three-worker-rea-recovery.json ]; then
+            echo "Three-worker Recovery AI state was persisted and read back by its dedicated fail-closed path."
+            exit 0
+          fi
           if [ -f /tmp/autonomous-loop-not-run ] || [ -f /tmp/autonomous-loop-held-tasks ]; then
             echo "No task ran; durable RAG history unchanged."
             exit 0
@@ -2219,6 +2348,13 @@ jobs:
         run: |
           set -euo pipefail
 
+          # The three-worker path has its own queue-bound HOLD persistence and
+          # remote read-back. Never reinterpret its receipts as legacy task JSONL.
+          if [ -s /tmp/orca-three-worker-failure-evidence.json ]; then
+            echo "Three-worker evidence path owns Recovery AI HOLD persistence; legacy failure persistence skipped."
+            exit 0
+          fi
+
           # The persistence helper verifies task-bound approval, REA, Recovery AI,
           # and Control Tower evidence for this exact failed task. The global
           # execution opt-in remains fail-closed and is not an approval credential.
@@ -2875,6 +3011,8 @@ jobs:
             /tmp/recovery-ai-state.json
             /tmp/recovery-ai-state-readback.json
             /tmp/orca-multi-lease-queue.json
+            /tmp/orca-three-worker-failure-evidence.json
+            /tmp/orca-three-worker-rea-recovery.json
             /tmp/rea-artifact-evaluations.jsonl
             /tmp/goal-autopilot-hold-evaluations.jsonl
             /tmp/rea-preflight-evaluations.jsonl

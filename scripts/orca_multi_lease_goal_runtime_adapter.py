@@ -46,6 +46,20 @@ def validate_environment(env: dict[str, str] | None = None) -> None:
         raise MultiLeaseAdapterError("three_worker_dispatch_requires_max_tasks_3")
 
 
+def validate_queued_tasks_not_held(queue_state: dict, durable_loop_state: dict) -> None:
+    """Prevent any Recovery AI HOLD task from being re-claimed after lease expiry."""
+    recovery = durable_loop_state.get("recovery_ai") if isinstance(durable_loop_state, dict) else None
+    tasks = recovery.get("tasks") if isinstance(recovery, dict) else None
+    if (not isinstance(recovery, dict) or recovery.get("schema_version") != 1
+            or not isinstance(tasks, dict) or "checkpoint" not in recovery):
+        raise MultiLeaseAdapterError("durable_recovery_ai_state_missing_or_invalid")
+    queued = [row for row in queue_state.get("tasks", []) if isinstance(row, dict) and row.get("status") == "queued"]
+    for task in queued:
+        record = tasks.get(task.get("task_id"))
+        if isinstance(record, dict) and record.get("held") is True:
+            raise MultiLeaseAdapterError("recovery_ai_hold_blocks_queued_task")
+
+
 def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     values = os.environ if env is None else env
     validate_environment(values)
@@ -102,6 +116,12 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     _, state = store.load()
     if state.get("global_hold") is not False or state.get("emergency_stop") is not False:
         raise MultiLeaseAdapterError("multi_lease_safety_hold_active")
+    durable_loop_path = Path(values.get("AUTONOMOUS_LOOP_STATE_PATH", "/tmp/autonomous-loop-state.json"))
+    try:
+        durable_loop_state = json.loads(durable_loop_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        raise MultiLeaseAdapterError("durable_recovery_ai_state_unavailable") from None
+    validate_queued_tasks_not_held(state, durable_loop_state)
     queued = [task for task in state.get("tasks", []) if task.get("status") == "queued"]
     if len(queued) < 3:
         raise MultiLeaseAdapterError("three_approved_queued_tasks_required")
@@ -148,8 +168,87 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     receipts = final_state.get("results", [])
     if not isinstance(receipts, list):
         raise MultiLeaseAdapterError("multi_lease_receipts_invalid")
-    evidence_path.write_text(
-        json.dumps({"results": receipts}, ensure_ascii=False, sort_keys=True) + "\n",
+    evidence_payload = {"schema_version": 1, "results": receipts}
+    evidence_bytes = (json.dumps(evidence_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    evidence_path.write_bytes(evidence_bytes)
+
+    # Emit only exact FAILED/QUARANTINED task-to-lease bindings. A worker failure
+    # without a matching immutable failed queue receipt remains non-retryable.
+    receipt_by_lease = {
+        row.get("lease_id"): row for row in receipts
+        if isinstance(row, dict) and isinstance(row.get("lease_id"), str)
+    }
+    source_failures = []
+    unbound_failures = []
+    review_holds = []
+    for task_id, worker_result in result.get("workers", {}).items():
+        if not isinstance(worker_result, dict):
+            continue
+        if worker_result.get("status") == "PROVISIONAL_PENDING_REA":
+            review_holds.append({
+                "schema_version": 1,
+                "repository": repository,
+                "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
+                "source_run_id": run_id,
+                "source_run_attempt": int(values.get("GITHUB_RUN_ATTEMPT", "0")),
+                "source_run_sha": base_sha,
+                "task_id": task_id,
+                "worker_run_id": worker_result.get("worker_run_id"),
+                "lease_id": worker_result.get("lease_id"),
+                "candidate_sha": worker_result.get("produced_sha"),
+                "run_nonce": worker_result.get("run_nonce"),
+                "patch_sha256": worker_result.get("patch_sha256"),
+                "reason_code": "provisional_rea_pending_review",
+            })
+            continue
+        if worker_result.get("status") not in {"FAILED", "QUARANTINED"}:
+            continue
+        lease_id = worker_result.get("lease_id")
+        worker_run_id = worker_result.get("worker_run_id")
+        receipt = receipt_by_lease.get(lease_id)
+        common = {
+            "schema_version": 1,
+            "repository": repository,
+            "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
+            "source_run_id": run_id,
+            "source_run_attempt": int(values.get("GITHUB_RUN_ATTEMPT", "0")),
+            "source_run_sha": base_sha,
+            "task_id": task_id,
+            "worker_run_id": worker_run_id,
+            "lease_id": lease_id,
+        }
+        if (
+            isinstance(task_id, str) and isinstance(lease_id, str)
+            and isinstance(worker_run_id, str)
+            and isinstance(receipt, dict) and receipt.get("status") == "failed"
+            and receipt.get("task_id") == task_id
+            and receipt.get("run_id") == worker_run_id
+            and receipt.get("base_sha") == base_sha
+            and isinstance(receipt.get("evidence_sha256"), str)
+            and len(receipt["evidence_sha256"]) == 64
+        ):
+            source_failures.append({
+                **common,
+                "queue_evidence_sha256": receipt["evidence_sha256"],
+            })
+        else:
+            # Preserve the Recovery HOLD, but never mint a retry identity when
+            # the immutable failed queue receipt is missing or ambiguous.
+            unbound_failures.append({
+                **common,
+                "reason_code": "missing_or_mismatched_queue_receipt",
+            })
+    failure_path = Path(values.get(
+        "ORCA_THREE_WORKER_FAILURE_EVIDENCE_PATH", "/tmp/orca-three-worker-failure-evidence.json"
+    ))
+    failure_path.parent.mkdir(parents=True, exist_ok=True)
+    failure_path.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "source_failures": source_failures,
+            "unbound_failures": unbound_failures,
+            "review_holds": review_holds,
+        }, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
         encoding="utf-8",
     )
     return result

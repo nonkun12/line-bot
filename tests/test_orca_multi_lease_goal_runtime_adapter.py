@@ -5,6 +5,7 @@ import pytest
 from scripts.orca_multi_lease_goal_runtime_adapter import (
     MultiLeaseAdapterError,
     validate_environment,
+    validate_queued_tasks_not_held,
 )
 
 
@@ -72,3 +73,35 @@ def test_non_lfm3_or_non_three_worker_configuration_is_rejected(key, value, reas
     env[key] = value
     with pytest.raises(MultiLeaseAdapterError, match=reason):
         validate_environment(env)
+
+
+
+def test_durable_recovery_hold_blocks_queued_task_reclaim():
+    queue_state = {"tasks": [{"task_id": "held-task", "status": "queued"}]}
+    durable_state = {
+        "recovery_ai": {
+            "schema_version": 1,
+            "tasks": {"held-task": {"held": True}},
+            "checkpoint": None,
+        }
+    }
+    with pytest.raises(MultiLeaseAdapterError, match="recovery_ai_hold_blocks_queued_task"):
+        validate_queued_tasks_not_held(queue_state, durable_state)
+
+
+def test_durable_recovery_hold_gate_requires_valid_durable_state():
+    queue_state = {"tasks": [{"task_id": "task-a", "status": "queued"}]}
+    with pytest.raises(MultiLeaseAdapterError, match="durable_recovery_ai_state_missing_or_invalid"):
+        validate_queued_tasks_not_held(queue_state, {})
+
+
+def test_non_held_queued_tasks_pass_recovery_hold_gate():
+    queue_state = {"tasks": [{"task_id": "task-a", "status": "queued"}]}
+    durable_state = {
+        "recovery_ai": {
+            "schema_version": 1,
+            "tasks": {"task-a": {"held": False}},
+            "checkpoint": None,
+        }
+    }
+    validate_queued_tasks_not_held(queue_state, durable_state)

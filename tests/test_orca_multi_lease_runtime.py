@@ -3,7 +3,7 @@ from threading import Barrier, Lock
 
 import pytest
 
-from scripts.orca_multi_lease_queue import new_state, validate_state
+from scripts.orca_multi_lease_queue import MultiLeaseError, new_state, validate_state
 from scripts.orca_github_multi_lease_store import MultiLeaseStateConflict
 from scripts.orca_multi_lease_runtime import run_parallel, MultiLeaseRuntimeError
 
@@ -211,6 +211,8 @@ def test_provisional_rea_receipts_keep_lease_active_and_preserve_patch():
     assert all(task["status"] == "leased" for task in store.state["tasks"])
     assert len(store.state["leases"]) == 3
     assert store.state["results"] == []
+    assert result["queue_global_hold_activated"] is True
+    assert store.state["global_hold"] is True
 
 
 def _signed_approval(task, private_key, *, now):
@@ -295,3 +297,20 @@ def test_three_worker_claims_use_real_ed25519_signatures_before_any_worker_start
         assert all(row["status"] == "REVIEW_PENDING" for row in result["workers"].values())
         assert result["patch_authorized"] is False
         assert result["merge_deploy_authorized"] is False
+
+
+
+def test_unfinalized_lease_failure_activates_global_queue_hold():
+    from scripts.orca_multi_lease_runtime import _activate_global_hold
+
+    store = MemoryStore()
+    assert _activate_global_hold(store) is True
+    assert store.state["global_hold"] is True
+    with pytest.raises(MultiLeaseError, match="global_hold_active"):
+        # The queue's normal claim transition must now fail closed.
+        from scripts.orca_multi_lease_queue import claim_batch
+        claim_batch(
+            store.state, expected_revision=store.state["revision"],
+            workers=workers(), approval_verifier=lambda *_: True,
+            task_validator=lambda *_: True,
+        )

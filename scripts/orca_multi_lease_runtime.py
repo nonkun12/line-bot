@@ -39,6 +39,26 @@ def _digest(value: Any) -> str:
     ).hexdigest()
 
 
+def _activate_global_hold(store, *, max_cas_attempts: int = 3) -> bool:
+    """Fail closed at queue level when a lease failure cannot be finalized."""
+    for attempt in range(max_cas_attempts):
+        ref_sha, state = store.load()
+        if state.get("global_hold") is True:
+            return True
+        if state.get("emergency_stop") is True:
+            return True
+        updated = dict(state)
+        updated["global_hold"] = True
+        updated["revision"] = state["revision"] + 1
+        try:
+            store.commit(expected_ref_sha=ref_sha, new_state=updated)
+            return True
+        except MultiLeaseStateConflict:
+            if attempt + 1 == max_cas_attempts:
+                return False
+    return False
+
+
 def _transition(store, lease: dict, evidence_sha256: str, *, success: bool,
                 now=None, max_cas_attempts: int = 3) -> None:
     """Commit one already-executed lease transition; never rerun worker code."""
@@ -221,6 +241,7 @@ def run_parallel(
                     output[task_id] = {
                         "status": "PROVISIONAL_PENDING_REA",
                         "lease_id": lease["lease_id"],
+                        "worker_run_id": lease["run_id"],
                         **provisional,
                         **patch,
                         "rea_verification_required": True,
@@ -233,6 +254,7 @@ def run_parallel(
                 _transition(store, lease, digest, success=True, now=now)
                 output[task_id] = {
                     "status": "REVIEW_PENDING", "lease_id": lease["lease_id"],
+                    "worker_run_id": lease["run_id"],
                     "result_status": result["status"], "produced_sha": result["produced_sha"],
                     "evidence_sha256": digest,
                     **(patch or {}),
@@ -247,21 +269,37 @@ def run_parallel(
                     _transition(store, lease, failure, success=False, now=now)
                     output[task_id] = {
                         "status": "FAILED", "lease_id": lease["lease_id"],
+                        "worker_run_id": lease["run_id"],
                         "failure_type": type(exc).__name__,
                         "failure_reason_code": _safe_failure_reason_code(exc),
                     }
                 except Exception as finalize_exc:
+                    try:
+                        global_hold_activated = _activate_global_hold(store)
+                    except Exception:
+                        global_hold_activated = False
                     output[task_id] = {
                         "status": "QUARANTINED", "lease_id": lease["lease_id"],
+                        "worker_run_id": lease["run_id"],
                         "failure_type": type(exc).__name__,
                         "failure_reason_code": _safe_failure_reason_code(exc),
                         "finalization_failure": type(finalize_exc).__name__,
                         "finalization_failure_reason_code": _safe_failure_reason_code(finalize_exc),
+                        "global_hold_activated": global_hold_activated,
                     }
+    queue_global_hold_activated = False
+    if any(row.get("status") == "PROVISIONAL_PENDING_REA" for row in output.values()):
+        # Keep active provisional leases from being re-claimed after expiry if
+        # the later durable Recovery AI write/readback fails.
+        try:
+            queue_global_hold_activated = _activate_global_hold(store)
+        except Exception:
+            queue_global_hold_activated = False
     return {
         "status": "FINISHED_WITH_ISOLATED_RESULTS",
         "claimed": len(leases),
         "workers": output,
+        "queue_global_hold_activated": queue_global_hold_activated,
         "execution_authorized": False,
         "patch_authorized": False,
         "merge_deploy_authorized": False,
