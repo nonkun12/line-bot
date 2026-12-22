@@ -29,6 +29,11 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      - name: Checkout trusted verification code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: main
+          persist-credentials: false
       - name: Download evidence from the exact completed source run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -56,8 +61,15 @@ jobs:
           gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --name "minimal-autonomous-loop-$SOURCE_RUN_ID-$SOURCE_RUN_ATTEMPT" --dir "$evidence_dir"
           test -s "$evidence_dir/minimal-autonomous-loop.jsonl"
+          test -s "$evidence_dir/recovery-ai-state.json"
           test -s "$evidence_dir/recovery-ai-state-readback.json"
           test -s "$evidence_dir/orca-multi-lease-queue.json"
+          PYTHONPATH=. python -m scripts.persist_recovery_failure_hold \
+            --durable-state "$evidence_dir/recovery-ai-state-readback.json" \
+            --local-recovery-state "$evidence_dir/recovery-ai-state.json" \
+            --results "$evidence_dir/minimal-autonomous-loop.jsonl" \
+            --orca-queue-state "$evidence_dir/orca-multi-lease-queue.json" \
+            --verify-only
           python - <<'PY'
           import hashlib
           import json
@@ -109,6 +121,7 @@ jobs:
                   raise SystemExit("durable_queue_receipt_digest_invalid")
           names = (
               "minimal-autonomous-loop.jsonl",
+              "recovery-ai-state.json",
               "recovery-ai-state-readback.json",
               "orca-multi-lease-queue.json",
           )
@@ -139,6 +152,7 @@ jobs:
         with:
           subject-path: |
             ${{ runner.temp }}/orca-source-evidence/minimal-autonomous-loop.jsonl
+            ${{ runner.temp }}/orca-source-evidence/recovery-ai-state.json
             ${{ runner.temp }}/orca-source-evidence/recovery-ai-state-readback.json
             ${{ runner.temp }}/orca-source-evidence/orca-multi-lease-queue.json
             ${{ runner.temp }}/orca-source-evidence/orca-failure-evidence-manifest.json
