@@ -8,8 +8,11 @@ CAS write is not execution authorization.
 
 ## Storage contract
 
-- Dedicated file: `state/recovery-retry-replay.json` on the protected
+- Dedicated file: `state/recovery-retry-replay.json` on the existing
   `orca-state` branch.
+- The file is bootstrapped only as the exact empty revision-zero state. The
+  initializer never overwrites an existing file; a create race or ambiguous
+  response is HOLD.
 - State contains schema version, monotonically increasing revision, consumed
   approval IDs, and consumed nonces.
 - The GitHub Contents API blob SHA is the compare-and-swap token. A stale blob
@@ -21,7 +24,8 @@ CAS write is not execution authorization.
 
 ## Caller requirements
 
-1. Load the state and retain its exact blob SHA.
+1. Initialize the ledger once, or load the existing ledger; retain its exact
+   blob SHA. Never reset or replace an existing ledger.
 2. Verify the signed admission against independently fetched source-run,
    artifact, task, lease, queue revision, and Recovery evidence.
 3. Re-check global HOLD and emergency STOP.
