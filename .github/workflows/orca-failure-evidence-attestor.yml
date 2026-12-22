@@ -1,0 +1,164 @@
+name: Orca Failure Evidence Attestor
+
+on:
+  workflow_run:
+    workflows:
+      - Distributed Autonomous Development Loop
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: orca-failure-evidence-attestor-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  attest-failure-evidence:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.event != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout trusted verification code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Download evidence from the exact completed source run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE_RUN_NAME: ${{ github.event.workflow_run.name }}
+          SOURCE_WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          SOURCE_RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SOURCE_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          SOURCE_RUN_EVENT: ${{ github.event.workflow_run.event }}
+          SOURCE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          SOURCE_WORKFLOW_PATH: ${{ github.event.workflow_run.path }}
+          SOURCE_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$SOURCE_RUN_NAME" = "Distributed Autonomous Development Loop"
+          test "$SOURCE_WORKFLOW_ID" = "369890295"
+          test "$SOURCE_RUN_BRANCH" = "main"
+          test "$SOURCE_REPOSITORY" = "$GITHUB_REPOSITORY"
+          test "$SOURCE_RUN_EVENT" != "pull_request"
+          case "$SOURCE_WORKFLOW_PATH" in
+            ".github/workflows/distributed-autonomous-loop.yml"|".github/workflows/distributed-autonomous-loop.yml@refs/heads/main") ;;
+            *) echo "source_workflow_path_invalid" >&2; exit 1 ;;
+          esac
+          [[ "$SOURCE_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$SOURCE_RUN_SHA" =~ ^[0-9a-f]{40}$ ]]
+          evidence_dir="$RUNNER_TEMP/orca-source-evidence"
+          mkdir -p "$evidence_dir"
+          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name "minimal-autonomous-loop-$SOURCE_RUN_ID-$SOURCE_RUN_ATTEMPT" --dir "$evidence_dir"
+          test -s "$evidence_dir/minimal-autonomous-loop.jsonl"
+          test -s "$evidence_dir/recovery-ai-state.json"
+          test -s "$evidence_dir/recovery-ai-state-readback.json"
+          test -s "$evidence_dir/orca-multi-lease-queue.json"
+          PYTHONPATH=. python -m scripts.persist_recovery_failure_hold \
+            --durable-state "$evidence_dir/recovery-ai-state-readback.json" \
+            --local-recovery-state "$evidence_dir/recovery-ai-state.json" \
+            --results "$evidence_dir/minimal-autonomous-loop.jsonl" \
+            --orca-queue-state "$evidence_dir/orca-multi-lease-queue.json" \
+            --verify-only
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "orca-source-evidence"
+          rows = [
+              json.loads(line)
+              for line in (root / "minimal-autonomous-loop.jsonl").read_text(encoding="utf-8").splitlines()
+              if line.strip()
+          ]
+          recovery = json.loads((root / "recovery-ai-state-readback.json").read_text(encoding="utf-8"))
+          queue = json.loads((root / "orca-multi-lease-queue.json").read_text(encoding="utf-8"))
+          if not 1 <= len(rows) <= 4 or any(not isinstance(row, dict) for row in rows):
+              raise SystemExit("failure_evidence_batch_invalid")
+          task_ids = [row.get("task_id") for row in rows]
+          if len(task_ids) != len(set(task_ids)) or any(not isinstance(x, str) or not x for x in task_ids):
+              raise SystemExit("failure_evidence_task_identity_invalid")
+          if any(row.get("status") not in {"FAIL", "TIMEOUT"} for row in rows):
+              raise SystemExit("failure_evidence_status_invalid")
+          if (not isinstance(recovery, dict) or recovery.get("schema_version") != 1
+                  or not isinstance(recovery.get("tasks"), dict)):
+              raise SystemExit("recovery_ai_readback_invalid")
+          if not isinstance(queue, dict) or not isinstance(queue.get("results"), list):
+              raise SystemExit("orca_queue_evidence_invalid")
+          for row in rows:
+              task_id = row["task_id"]
+              record = recovery["tasks"].get(task_id)
+              lease = row.get("orca_lease")
+              if not isinstance(record, dict) or not isinstance(lease, dict):
+                  raise SystemExit("task_recovery_or_lease_binding_missing")
+              lease_id, run_id = lease.get("lease_id"), lease.get("run_id")
+              if not isinstance(lease_id, str) or not re.fullmatch(r"[0-9a-f]{64}", lease_id):
+                  raise SystemExit("lease_id_invalid")
+              if not isinstance(run_id, str) or not run_id.startswith(os.environ["SOURCE_RUN_ID"] + ":"):
+                  raise SystemExit("source_run_binding_mismatch")
+              matches = [
+                  item for item in queue["results"]
+                  if isinstance(item, dict) and item.get("task_id") == task_id
+                  and item.get("status") == "failed" and item.get("lease_id") == lease_id
+                  and item.get("run_id") == run_id and item.get("base_sha") == row.get("base_sha")
+              ]
+              if len(matches) != 1:
+                  raise SystemExit("durable_queue_receipt_binding_invalid")
+              digest = matches[0].get("evidence_sha256")
+              if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                  raise SystemExit("durable_queue_receipt_digest_invalid")
+          names = (
+              "minimal-autonomous-loop.jsonl",
+              "recovery-ai-state.json",
+              "recovery-ai-state-readback.json",
+              "orca-multi-lease-queue.json",
+          )
+          manifest = {
+              "schema_version": 1,
+              "source_repository": os.environ["GITHUB_REPOSITORY"],
+              "source_run_id": int(os.environ["SOURCE_RUN_ID"]),
+              "source_run_attempt": int(os.environ["SOURCE_RUN_ATTEMPT"]),
+              "source_run_name": os.environ["SOURCE_RUN_NAME"],
+              "source_workflow_id": int(os.environ["SOURCE_WORKFLOW_ID"]),
+              "source_run_event": os.environ["SOURCE_RUN_EVENT"],
+              "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
+              "source_run_branch": os.environ["SOURCE_RUN_BRANCH"],
+              "source_run_sha": os.environ["SOURCE_RUN_SHA"],
+              "task_ids": sorted(task_ids),
+              "subjects": {
+                  name: hashlib.sha256((root / name).read_bytes()).hexdigest()
+                  for name in names
+              },
+          }
+          (root / "orca-failure-evidence-manifest.json").write_text(
+              json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\n",
+              encoding="utf-8",
+          )
+          print("ORCA_FAILURE_EVIDENCE_PACKAGE_VALIDATED=true")
+          PY
+      - name: Generate Sigstore provenance for the validated failure evidence
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/orca-source-evidence/minimal-autonomous-loop.jsonl
+            ${{ runner.temp }}/orca-source-evidence/recovery-ai-state.json
+            ${{ runner.temp }}/orca-source-evidence/recovery-ai-state-readback.json
+            ${{ runner.temp }}/orca-source-evidence/orca-multi-lease-queue.json
+            ${{ runner.temp }}/orca-source-evidence/orca-failure-evidence-manifest.json
