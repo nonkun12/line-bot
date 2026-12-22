@@ -180,8 +180,28 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     }
     source_failures = []
     unbound_failures = []
+    review_holds = []
     for task_id, worker_result in result.get("workers", {}).items():
-        if not isinstance(worker_result, dict) or worker_result.get("status") not in {"FAILED", "QUARANTINED"}:
+        if not isinstance(worker_result, dict):
+            continue
+        if worker_result.get("status") == "PROVISIONAL_PENDING_REA":
+            review_holds.append({
+                "schema_version": 1,
+                "repository": repository,
+                "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
+                "source_run_id": run_id,
+                "source_run_attempt": int(values.get("GITHUB_RUN_ATTEMPT", "0")),
+                "source_run_sha": base_sha,
+                "task_id": task_id,
+                "worker_run_id": worker_result.get("worker_run_id"),
+                "lease_id": worker_result.get("lease_id"),
+                "candidate_sha": worker_result.get("produced_sha"),
+                "run_nonce": worker_result.get("run_nonce"),
+                "patch_sha256": worker_result.get("patch_sha256"),
+                "reason_code": "provisional_rea_pending_review",
+            })
+            continue
+        if worker_result.get("status") not in {"FAILED", "QUARANTINED"}:
             continue
         lease_id = worker_result.get("lease_id")
         worker_run_id = worker_result.get("worker_run_id")
@@ -227,6 +247,7 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
             "schema_version": 1,
             "source_failures": source_failures,
             "unbound_failures": unbound_failures,
+            "review_holds": review_holds,
         }, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
         encoding="utf-8",
     )
