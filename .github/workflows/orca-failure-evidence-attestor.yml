@@ -52,7 +52,10 @@ jobs:
           test "$SOURCE_RUN_BRANCH" = "main"
           test "$SOURCE_REPOSITORY" = "$GITHUB_REPOSITORY"
           test "$SOURCE_RUN_EVENT" != "pull_request"
-          test "$SOURCE_WORKFLOW_PATH" = ".github/workflows/distributed-autonomous-loop.yml"
+          case "$SOURCE_WORKFLOW_PATH" in
+            ".github/workflows/distributed-autonomous-loop.yml"|".github/workflows/distributed-autonomous-loop.yml@refs/heads/main") ;;
+            *) echo "source_workflow_path_invalid" >&2; exit 1 ;;
+          esac
           [[ "$SOURCE_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
           [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
           [[ "$SOURCE_RUN_SHA" =~ ^[0-9a-f]{40}$ ]]
