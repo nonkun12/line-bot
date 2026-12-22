@@ -46,6 +46,20 @@ def validate_environment(env: dict[str, str] | None = None) -> None:
         raise MultiLeaseAdapterError("three_worker_dispatch_requires_max_tasks_3")
 
 
+def validate_queued_tasks_not_held(queue_state: dict, durable_loop_state: dict) -> None:
+    """Prevent any Recovery AI HOLD task from being re-claimed after lease expiry."""
+    recovery = durable_loop_state.get("recovery_ai") if isinstance(durable_loop_state, dict) else None
+    tasks = recovery.get("tasks") if isinstance(recovery, dict) else None
+    if (not isinstance(recovery, dict) or recovery.get("schema_version") != 1
+            or not isinstance(tasks, dict) or "checkpoint" not in recovery):
+        raise MultiLeaseAdapterError("durable_recovery_ai_state_missing_or_invalid")
+    queued = [row for row in queue_state.get("tasks", []) if isinstance(row, dict) and row.get("status") == "queued"]
+    for task in queued:
+        record = tasks.get(task.get("task_id"))
+        if isinstance(record, dict) and record.get("held") is True:
+            raise MultiLeaseAdapterError("recovery_ai_hold_blocks_queued_task")
+
+
 def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     values = os.environ if env is None else env
     validate_environment(values)
@@ -102,6 +116,12 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     _, state = store.load()
     if state.get("global_hold") is not False or state.get("emergency_stop") is not False:
         raise MultiLeaseAdapterError("multi_lease_safety_hold_active")
+    durable_loop_path = Path(values.get("AUTONOMOUS_LOOP_STATE_PATH", "/tmp/autonomous-loop-state.json"))
+    try:
+        durable_loop_state = json.loads(durable_loop_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        raise MultiLeaseAdapterError("durable_recovery_ai_state_unavailable") from None
+    validate_queued_tasks_not_held(state, durable_loop_state)
     queued = [task for task in state.get("tasks", []) if task.get("status") == "queued"]
     if len(queued) < 3:
         raise MultiLeaseAdapterError("three_approved_queued_tasks_required")
