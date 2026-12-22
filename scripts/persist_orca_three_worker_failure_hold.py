@@ -240,7 +240,7 @@ def persist_three_worker_failure_holds(
             raise ThreeWorkerHoldError("durable_recovery_ai_changed")
         previous = durable_recovery["tasks"].get(task_id)
         if isinstance(previous, dict) and previous.get("held") is True:
-            if previous.get("source_failure_evidence") not in (None, record["source_failure_evidence"]):
+            if previous.get("source_failure_evidence") not in (None, record.get("source_failure_evidence")):
                 raise ThreeWorkerHoldError("existing_durable_hold_binding_conflict")
         durable_recovery["tasks"][task_id] = dict(record)
         durable_recovery["state_updated_at"] = local_after.get("state_updated_at")
