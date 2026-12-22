@@ -60,6 +60,7 @@ class FakeCASStore(GitHubRecoveryReplayStateStore):
         self.commits += 1
         self.state = new_state
         self.blob = "2" * 40
+        self.load()  # Simulate mandatory exact read-back.
         return "3" * 40
 
 
