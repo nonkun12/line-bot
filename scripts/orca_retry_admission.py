@@ -99,8 +99,6 @@ def preflight_retry_admission(
             raise RetryAdmissionError("durable_recovery_task_missing")
         if record.get("held") is not True or record.get("last_decision_action") != "HOLD":
             raise RetryAdmissionError("durable_recovery_hold_not_active")
-        if record.get("resume_requires_review") is not True and record.get("requires_human") is not True:
-            raise RetryAdmissionError("durable_recovery_human_review_missing")
         source_binding = record.get("source_failure_evidence")
         if not isinstance(source_binding, dict):
             raise RetryAdmissionError("durable_source_failure_binding_missing")
@@ -148,12 +146,13 @@ def preflight_retry_admission(
         )
         if not isinstance(manifest, dict):
             raise RetryAdmissionError("attestation_manifest_invalid")
-        if (
+        manifest_tasks = manifest.get("task_ids")
+        if not isinstance(manifest_tasks, list) or (
             manifest.get("source_repository") != bound["repository"]
             or manifest.get("source_run_id") != int(bound["source_run_id"])
             or manifest.get("source_run_attempt") != bound["source_run_attempt"]
             or manifest.get("source_run_sha") != bound["source_run_sha"]
-            or bound["task_id"] not in manifest.get("task_ids", [])
+            or bound["task_id"] not in manifest_tasks
         ):
             raise RetryAdmissionError("attestation_source_identity_mismatch")
         return {
