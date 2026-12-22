@@ -2996,6 +2996,7 @@ jobs:
             /tmp/recovery-ai-state-readback.json
             /tmp/orca-multi-lease-queue.json
             /tmp/orca-three-worker-failure-evidence.json
+            /tmp/orca-three-worker-rea-recovery.json
             /tmp/rea-artifact-evaluations.jsonl
             /tmp/goal-autopilot-hold-evaluations.jsonl
             /tmp/rea-preflight-evaluations.jsonl
