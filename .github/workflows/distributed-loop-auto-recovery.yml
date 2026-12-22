@@ -280,6 +280,7 @@ jobs:
                   or diagnostic.get("status") != "BLOCKED"
                   or diagnostic.get("stage") != "goal_runtime_adapter"
                   or diagnostic.get("source_run_id") != os.environ["SOURCE_RUN_ID"]
+                  or diagnostic.get("source_run_attempt") != int(os.environ["SOURCE_RUN_ATTEMPT"])
                   or diagnostic.get("source_sha") != os.environ["SOURCE_SHA"]
                   or any(diagnostic.get(key) is not False for key in (
                       "repair_executed", "execution_authorized", "patch_authorized",
