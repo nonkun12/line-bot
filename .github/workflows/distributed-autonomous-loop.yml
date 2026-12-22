@@ -1224,6 +1224,8 @@ jobs:
           recovery = remote.get("recovery_ai")
           if not isinstance(recovery, dict) or not isinstance(recovery.get("tasks"), dict):
               raise SystemExit("durable_recovery_ai_readback_invalid")
+          if recovery.get("state_updated_at") != local.get("state_updated_at"):
+              raise SystemExit("durable_recovery_ai_timestamp_readback_mismatch")
           for row in package.get("source_failures", []) + package.get("unbound_failures", []) + package.get("review_holds", []):
               task_id = row["task_id"]
               local_record = local.get("tasks", {}).get(task_id)
