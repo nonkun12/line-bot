@@ -144,9 +144,16 @@ class GitHubRecoveryReplayStateStore:
             raise RecoveryCASConflict("recovery_state_blob_changed")
         if new_state["revision"] != current_state["revision"] + 1:
             raise RecoveryCASStoreError("recovery_state_revision_not_sequential")
-        if (not set(current_state["consumed_approval_ids"]).issubset(new_state["consumed_approval_ids"])
-                or not set(current_state["consumed_nonces"]).issubset(new_state["consumed_nonces"])):
+        old_approvals = current_state["consumed_approval_ids"]
+        old_nonces = current_state["consumed_nonces"]
+        new_approvals = new_state["consumed_approval_ids"]
+        new_nonces = new_state["consumed_nonces"]
+        if (new_approvals[:len(old_approvals)] != old_approvals
+                or new_nonces[:len(old_nonces)] != old_nonces):
             raise RecoveryCASStoreError("recovery_state_records_not_append_only")
+        if (len(new_approvals) != len(old_approvals) + 1
+                or len(new_nonces) != len(old_nonces) + 1):
+            raise RecoveryCASStoreError("recovery_state_must_append_exactly_one_pair")
         encoded = json.dumps(new_state, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
         payload = {
             "message": f"recovery: consume retry approval revision {new_state['revision']}",
