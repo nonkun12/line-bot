@@ -24,7 +24,7 @@ def _fixture(tmp_path: Path):
         verification = {
             "status": "VERIFIED_PENDING_REVIEW",
             "candidate_sha": f"{index:x}" * 40,
-            "candidate_branch": f"orca/candidate-{index}",
+            "candidate_branch": f"rea-candidate/{50940000000 + index}/task-{index}",
             "verification_run_id": 50940000000 + index,
             "execution_authorized": False,
             "patch_authorized": False,
