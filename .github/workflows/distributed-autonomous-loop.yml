@@ -2286,6 +2286,13 @@ jobs:
         run: |
           set -euo pipefail
 
+          # The three-worker path has its own queue-bound HOLD persistence and
+          # remote read-back. Never reinterpret its receipts as legacy task JSONL.
+          if [ -s /tmp/orca-three-worker-failure-evidence.json ]; then
+            echo "Three-worker evidence path owns Recovery AI HOLD persistence; legacy failure persistence skipped."
+            exit 0
+          fi
+
           # The persistence helper verifies task-bound approval, REA, Recovery AI,
           # and Control Tower evidence for this exact failed task. The global
           # execution opt-in remains fail-closed and is not an approval credential.
