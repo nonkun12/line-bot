@@ -38,12 +38,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           mkdir -p evidence
+          if ! [[ "$RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Source run attempt is invalid."
+            exit 1
+          fi
           gh run download "$RUN_ID" --repo "$REPOSITORY" \
-            --name "minimal-autonomous-loop-$RUN_ID" --dir evidence
+            --name "minimal-autonomous-loop-$RUN_ID-$RUN_ATTEMPT" --dir evidence
           find evidence -maxdepth 3 -type f -print
           echo "downloaded=true" >> "$GITHUB_OUTPUT"
 
