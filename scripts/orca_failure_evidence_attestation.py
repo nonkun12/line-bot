@@ -160,6 +160,8 @@ def validate_evidence_directory(
                 or not isinstance(local_record, dict) or local_record != record):
             raise FailureEvidenceAttestationError("three_worker_recovery_hold_not_durable")
     binding = record.get("source_failure_evidence")
+    if evidence_type == "three_worker_failure_v1" and binding != expected_binding:
+        raise FailureEvidenceAttestationError("three_worker_durable_binding_mismatch")
     if (not isinstance(binding, dict) or binding.get("lease_id") != lease_id
             or binding.get("worker_run_id") != worker_run_id
             or binding.get("queue_evidence_sha256") != queue_evidence_sha256):
