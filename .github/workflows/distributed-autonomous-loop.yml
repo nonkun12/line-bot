@@ -1182,9 +1182,11 @@ jobs:
           value = json.loads(Path("/tmp/orca-three-worker-failure-evidence.json").read_text(encoding="utf-8"))
           rows = value.get("source_failures")
           unbound = value.get("unbound_failures", [])
-          if value.get("schema_version") != 1 or not isinstance(rows, list) or not isinstance(unbound, list):
+          review = value.get("review_holds", [])
+          if (value.get("schema_version") != 1 or not isinstance(rows, list)
+                  or not isinstance(unbound, list) or not isinstance(review, list)):
               raise SystemExit("three_worker_failure_evidence_invalid")
-          print(len(rows) + len(unbound))
+          print(len(rows) + len(unbound) + len(review))
           PY
                 )"
                 if [ "$failure_count" -gt 0 ]; then
@@ -1222,7 +1224,7 @@ jobs:
           recovery = remote.get("recovery_ai")
           if not isinstance(recovery, dict) or not isinstance(recovery.get("tasks"), dict):
               raise SystemExit("durable_recovery_ai_readback_invalid")
-          for row in package.get("source_failures", []) + package.get("unbound_failures", []):
+          for row in package.get("source_failures", []) + package.get("unbound_failures", []) + package.get("review_holds", []):
               task_id = row["task_id"]
               local_record = local.get("tasks", {}).get(task_id)
               durable_record = recovery["tasks"].get(task_id)
@@ -1233,6 +1235,21 @@ jobs:
               if "queue_evidence_sha256" in row:
                   if durable_record.get("source_failure_evidence") != row:
                       raise SystemExit("durable_recovery_ai_source_binding_mismatch")
+              elif row.get("reason_code") == "provisional_rea_pending_review":
+                  expected_review = {
+                      "source_run_id": int(row["source_run_id"]),
+                      "source_run_attempt": row["source_run_attempt"],
+                      "source_workflow_ref": ".github/workflows/distributed-autonomous-loop.yml@refs/heads/main",
+                      "base_sha": row["source_run_sha"],
+                      "worker_run_id": row["worker_run_id"],
+                      "lease_id": row["lease_id"],
+                      "candidate_sha": row["candidate_sha"],
+                      "run_nonce": row["run_nonce"],
+                      "patch_sha256": row["patch_sha256"],
+                  }
+                  if (durable_record.get("review_hold_provenance") != expected_review
+                          or "source_failure_evidence" in durable_record):
+                      raise SystemExit("provisional_rea_review_hold_mismatch")
               elif "source_failure_evidence" in durable_record:
                   raise SystemExit("unbound_failure_must_not_gain_retry_identity")
           PY
