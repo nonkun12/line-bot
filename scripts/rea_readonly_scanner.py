@@ -392,7 +392,7 @@ def scan_commit_diff(
                     suggested_fix="Repair the JSON and validate its schema.",
                     required_tests=["python -m json.tool <reviewed-file>"],
                 ))
-        elif relative.endswith(".js") and not _javascript_syntax_ok(source):
+        elif Path(relative).suffix.lower() == ".js" and not _javascript_syntax_ok(source):
             findings.append(_finding(
                 category="javascript_syntax", severity="HIGH", confidence="HIGH",
                 target_sha=target_sha, path=relative, line=None,
