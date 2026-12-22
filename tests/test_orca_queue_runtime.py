@@ -147,7 +147,7 @@ def test_runtime_claim_recovers_expired_lease_before_reclaim():
     assert store.state["revision"] == previous_revision + 2
 
 
-def test_runtime_persists_expired_terminal_lease_when_queue_is_empty():
+def test_runtime_persists_expired_terminal_lease_as_nonclaimable():
     from datetime import timedelta
 
     store = MemoryStore()
@@ -166,7 +166,7 @@ def test_runtime_persists_expired_terminal_lease_when_queue_is_empty():
     try:
         runtime.claim(owner="worker-2", run_id="run-new", now=NOW + timedelta(seconds=31))
     except ValueError as exc:
-        assert "queue_empty" in str(exc)
+        assert "queue_has_nonclaimable_tasks" in str(exc)
     else:
         raise AssertionError("terminal expired task must not be reclaimed")
 
