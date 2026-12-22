@@ -43,10 +43,16 @@ def validate_replay_state(state: Any) -> dict[str, Any]:
 class GitHubRecoveryReplayStateStore:
     """One-file CAS using GitHub's Contents API blob SHA as the CAS token.
 
+    initialize() creates only the empty revision-zero state and never overwrites.
     load() returns the blob SHA and validated state. commit() uses that exact
     blob SHA in the Contents API PUT, then reads back and verifies the state.
     Any ambiguous response or failed read-back raises an error (HOLD).
     """
+
+    EMPTY_STATE = {
+        "schema_version": 1, "revision": 0,
+        "consumed_approval_ids": [], "consumed_nonces": [],
+    }
 
     def __init__(
         self, *, token: str, repository: str, branch: str = "orca-state",
@@ -78,6 +84,8 @@ class GitHubRecoveryReplayStateStore:
             with self.opener(request, timeout=15) as response:
                 value = json.loads(response.read(1_000_000).decode("utf-8"))
         except urllib.error.HTTPError as exc:
+            if method == "GET" and exc.code == 404:
+                raise RecoveryCASStoreError("recovery_state_not_found") from None
             if method == "PUT" and exc.code in (409, 422):
                 raise RecoveryCASConflict("recovery_state_cas_conflict") from None
             raise RecoveryCASStoreError(f"github_contents_{method.lower()}_http_{exc.code}") from None
@@ -108,6 +116,25 @@ class GitHubRecoveryReplayStateStore:
             raise RecoveryCASStoreError("recovery_state_document_invalid") from None
         return blob_sha, state
 
+    def initialize(self) -> tuple[str, dict[str, Any]]:
+        """Create the empty replay ledger once; never overwrite an existing file."""
+        try:
+            return self.load()
+        except RecoveryCASStoreError as exc:
+            if str(exc) != "recovery_state_not_found":
+                raise
+        encoded = json.dumps(self.EMPTY_STATE, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
+        payload = {
+            "message": "recovery: initialize retry replay ledger",
+            "content": base64.b64encode(encoded.encode("utf-8")).decode("ascii"),
+            "branch": self.branch,
+        }
+        self._request("PUT", self._route(), payload)
+        blob, state = self.load()
+        if state != self.EMPTY_STATE:
+            raise RecoveryCASStoreError("recovery_state_initialization_readback_mismatch")
+        return blob, state
+
     def commit(self, *, expected_blob_sha: str, new_state: dict[str, Any]) -> str:
         if not isinstance(expected_blob_sha, str) or len(expected_blob_sha) != 40:
             raise RecoveryCASStoreError("recovery_expected_blob_sha_invalid")
@@ -117,8 +144,8 @@ class GitHubRecoveryReplayStateStore:
             raise RecoveryCASConflict("recovery_state_blob_changed")
         if new_state["revision"] != current_state["revision"] + 1:
             raise RecoveryCASStoreError("recovery_state_revision_not_sequential")
-        if (set(current_state["consumed_approval_ids"]).issubset(new_state["consumed_approval_ids"]) is False
-                or set(current_state["consumed_nonces"]).issubset(new_state["consumed_nonces"]) is False):
+        if (not set(current_state["consumed_approval_ids"]).issubset(new_state["consumed_approval_ids"])
+                or not set(current_state["consumed_nonces"]).issubset(new_state["consumed_nonces"])):
             raise RecoveryCASStoreError("recovery_state_records_not_append_only")
         encoded = json.dumps(new_state, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
         payload = {
@@ -132,8 +159,6 @@ class GitHubRecoveryReplayStateStore:
         commit_sha = commit.get("sha") if isinstance(commit, dict) else None
         if not isinstance(commit_sha, str) or len(commit_sha) != 40:
             raise RecoveryCASStoreError("recovery_state_write_unconfirmed")
-        # Read-after-write confirmation is mandatory. A lost/ambiguous response
-        # or a later concurrent writer must never be treated as authorization.
         actual_blob, actual_state = self.load()
         if actual_state != new_state or actual_blob == expected_blob_sha:
             raise RecoveryCASStoreError("recovery_state_readback_mismatch")
