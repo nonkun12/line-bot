@@ -2867,13 +2867,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: minimal-autonomous-loop-${{ github.run_id }}
+          name: minimal-autonomous-loop-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: 30
           path: |
             /tmp/minimal-autonomous-loop.jsonl
             /tmp/autonomous-loop-state.json
             /tmp/recovery-ai-state.json
             /tmp/recovery-ai-state-readback.json
+            /tmp/orca-multi-lease-queue.json
             /tmp/rea-artifact-evaluations.jsonl
             /tmp/goal-autopilot-hold-evaluations.jsonl
             /tmp/rea-preflight-evaluations.jsonl
