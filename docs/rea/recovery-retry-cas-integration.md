@@ -18,6 +18,13 @@ Any signature, replay, load, CAS, write, or read-back error must HOLD. A
 successful return means only that the approval was durably consumed; it is
 not execution authority.
 
+## Dependency order
+
+The signed verifier is introduced by PR #2379. This PR is intentionally based
+on feat/signed-recovery-retry-admission-20261222; merge PR #2379 before
+integrating this PR into main. CI must run against that dependency base, not
+against main before the verifier is present.
+
 Production workflow integration remains blocked on verified human reviewers
 for the signing environment, a dedicated Recovery signing key, exact
 run-attempt artifact retrieval and digest verification, trusted task/lease/
