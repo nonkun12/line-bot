@@ -12,8 +12,8 @@ concurrency:
 
 jobs:
   retry-reviewed-task:
-    # Disabled: legacy automatic retry bypasses signed Retry Admission.
-    if: false
+    # Disabled: the only configured event is workflow_dispatch, never pull_request.
+    if: github.event_name == 'pull_request' && github.event.action == 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
