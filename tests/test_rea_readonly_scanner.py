@@ -81,6 +81,56 @@ class ReadonlyScannerTests(unittest.TestCase):
         self.assertNotIn("do-not-print-this-secret", rendered)
         self.assertNotIn("broken(:", rendered)
 
+    def test_repository_scan_checks_valid_and_invalid_javascript_syntax(self) -> None:
+        if shutil.which("node") is None:
+            self.skipTest("Node.js is required for JavaScript syntax validation")
+        oracle = '''"use strict";
+
+let input = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", chunk => { input += chunk; });
+process.stdin.on("end", () => {
+  const value = JSON.parse(input);
+  if (value === null || Array.isArray(value) || typeof value !== "object") {
+    throw new Error("object_required");
+  }
+  const keys = Object.keys(value).sort();
+  const sorted = {};
+  for (const key of keys) {
+    const item = value[key];
+    if (typeof item === "string") {
+      if (!/^[\\x00-\\x7f]*$/.test(item)) throw new Error("ascii_only");
+    } else if (!Number.isSafeInteger(item)) {
+      throw new Error("safe_integer_or_ascii_string_required");
+    }
+    sorted[key] = item;
+  }
+  process.stdout.write(JSON.stringify(sorted));
+});
+'''
+        self._write("tests/jcs_interop_oracle.js", oracle)
+        self._commit()
+        valid = scan_repository(self.root)
+        self.assertEqual(valid["status"], "PASS")
+
+        self._write("tests/invalid_repository.js", "function broken( {\\n")
+        self._commit()
+        invalid = scan_repository(self.root)
+        self.assertEqual(invalid["status"], "FINDINGS")
+        finding = next(
+            item for item in invalid["findings"]
+            if item["category"] == "javascript_syntax"
+        )
+        self.assertEqual(finding["evidence"]["path"], "tests/invalid_repository.js")
+        self.assertEqual(finding["severity"], "HIGH")
+
+    def test_repository_javascript_scan_fails_closed_when_node_is_unavailable(self) -> None:
+        self._write("tests/valid_repository.js", "const answer = 42;\\n")
+        self._commit()
+        with patch("scripts.rea_readonly_scanner.shutil.which", return_value=None):
+            with self.assertRaisesRegex(ScanBlocked, "javascript_parser_unavailable"):
+                scan_repository(self.root)
+
     def test_commit_diff_scans_generated_output_and_binds_hashes(self) -> None:
         base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.root, text=True).strip()
         self._write("scripts/generated.py", "def broken(:\n  pass\n")
