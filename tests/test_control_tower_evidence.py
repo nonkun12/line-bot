@@ -55,7 +55,8 @@ def child_artifacts(action="HOLD", status="FAIL", rea_line="- REA独立検証: N
         },
     }
     return {
-        f"minimal-autonomous-loop-{CHILD_ID}-1": json.dumps(row) + "\n",
+        "__artifact_name__": f"minimal-autonomous-loop-{CHILD_ID}-1",
+        "minimal-autonomous-loop.jsonl": json.dumps(row) + "\n",
         "distributed-final-report.txt": rea_line + "\n",
     }
 
