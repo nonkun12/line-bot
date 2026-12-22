@@ -196,8 +196,19 @@ jobs:
           print("AUTO_RECOVERY_SAFETY=PASS")
           PY
 
+      - name: Fail closed until signed Retry Admission is integrated
+        id: retry_admission
+        run: |
+          set -euo pipefail
+          # The legacy recovery workflow does not yet bind source run_attempt,
+          # task/lease identity, durable Recovery AI readback freshness, and
+          # the Sigstore attestation into one Retry Admission decision.
+          # Never infer authorization from artifact download success.
+          echo "authorized=false" >> "$GITHUB_OUTPUT"
+          echo "RETRY_ADMISSION=HOLD reason=signed_failure_evidence_gate_not_integrated"
+
       - name: Start and verify provider-free local LFM3 repair runtime
-        if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success'
+        if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.authorized == 'true'
         run: |
           set -euo pipefail
           curl -fsSL https://ollama.com/install.sh | sh
