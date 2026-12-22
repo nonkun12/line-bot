@@ -159,22 +159,14 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
         if isinstance(row, dict) and isinstance(row.get("lease_id"), str)
     }
     source_failures = []
+    unbound_failures = []
     for task_id, worker_result in result.get("workers", {}).items():
         if not isinstance(worker_result, dict) or worker_result.get("status") not in {"FAILED", "QUARANTINED"}:
             continue
         lease_id = worker_result.get("lease_id")
+        worker_run_id = worker_result.get("worker_run_id")
         receipt = receipt_by_lease.get(lease_id)
-        if (
-            not isinstance(task_id, str)
-            or not isinstance(lease_id, str)
-            or not isinstance(receipt, dict)
-            or receipt.get("status") != "failed"
-            or receipt.get("task_id") != task_id
-            or receipt.get("run_id") != worker_result.get("worker_run_id")
-            or receipt.get("base_sha") != base_sha
-        ):
-            continue
-        source_failures.append({
+        common = {
             "schema_version": 1,
             "repository": repository,
             "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
@@ -182,16 +174,40 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
             "source_run_attempt": int(values.get("GITHUB_RUN_ATTEMPT", "0")),
             "source_run_sha": base_sha,
             "task_id": task_id,
-            "worker_run_id": receipt["run_id"],
+            "worker_run_id": worker_run_id,
             "lease_id": lease_id,
-            "queue_evidence_sha256": receipt["evidence_sha256"],
-        })
+        }
+        if (
+            isinstance(task_id, str) and isinstance(lease_id, str)
+            and isinstance(worker_run_id, str)
+            and isinstance(receipt, dict) and receipt.get("status") == "failed"
+            and receipt.get("task_id") == task_id
+            and receipt.get("run_id") == worker_run_id
+            and receipt.get("base_sha") == base_sha
+            and isinstance(receipt.get("evidence_sha256"), str)
+            and len(receipt["evidence_sha256"]) == 64
+        ):
+            source_failures.append({
+                **common,
+                "queue_evidence_sha256": receipt["evidence_sha256"],
+            })
+        else:
+            # Preserve the Recovery HOLD, but never mint a retry identity when
+            # the immutable failed queue receipt is missing or ambiguous.
+            unbound_failures.append({
+                **common,
+                "reason_code": "missing_or_mismatched_queue_receipt",
+            })
     failure_path = Path(values.get(
         "ORCA_THREE_WORKER_FAILURE_EVIDENCE_PATH", "/tmp/orca-three-worker-failure-evidence.json"
     ))
     failure_path.parent.mkdir(parents=True, exist_ok=True)
     failure_path.write_text(
-        json.dumps({"schema_version": 1, "source_failures": source_failures}, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+        json.dumps({
+            "schema_version": 1,
+            "source_failures": source_failures,
+            "unbound_failures": unbound_failures,
+        }, ensure_ascii=False, sort_keys=True, indent=2) + "\\n",
         encoding="utf-8",
     )
     return result
