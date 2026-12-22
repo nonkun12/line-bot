@@ -216,3 +216,100 @@ def test_retry_admission_verifier_fails_closed_when_sigstore_verification_fails(
             queue_evidence_sha256=QUEUE_DIGEST,
             gh_token="test-token",
         )
+
+
+
+def _three_worker_evidence_dir(tmp_path: Path) -> Path:
+    root = tmp_path
+    binding = {
+        "schema_version": 1,
+        "repository": REPOSITORY,
+        "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
+        "source_run_id": RUN_ID,
+        "source_run_attempt": RUN_ATTEMPT,
+        "source_run_sha": BASE_SHA,
+        "task_id": TASK_ID,
+        "worker_run_id": WORKER_RUN_ID,
+        "lease_id": LEASE_ID,
+        "queue_evidence_sha256": QUEUE_DIGEST,
+    }
+    record = {
+        "held": True,
+        "last_decision_action": "HOLD",
+        "source_failure_evidence": binding,
+    }
+    _write_json(root / "minimal-autonomous-loop.jsonl", {})  # no legacy FAIL row is consumed
+    _write_json(root / "recovery-ai-state.json", {
+        "schema_version": 1, "tasks": {TASK_ID: record}, "checkpoint": None,
+    })
+    _write_json(root / "recovery-ai-state-readback.json", {
+        "recovery_ai": {
+            "schema_version": 1, "tasks": {TASK_ID: record}, "checkpoint": None,
+            "state_updated_at": "2026-12-22T10:00:00+00:00",
+        }
+    })
+    _write_json(root / "orca-multi-lease-queue.json", {"results": [{
+        "task_id": TASK_ID, "status": "failed", "lease_id": LEASE_ID,
+        "run_id": WORKER_RUN_ID, "base_sha": BASE_SHA,
+        "evidence_sha256": QUEUE_DIGEST,
+    }]})
+    _write_json(root / "orca-three-worker-failure-evidence.json", {
+        "schema_version": 1, "source_failures": [binding], "unbound_failures": [],
+    })
+    names = (
+        "minimal-autonomous-loop.jsonl",
+        "recovery-ai-state.json",
+        "recovery-ai-state-readback.json",
+        "orca-multi-lease-queue.json",
+        "orca-three-worker-failure-evidence.json",
+    )
+    manifest = {
+        "schema_version": 1,
+        "evidence_type": "three_worker_failure_v1",
+        "source_repository": REPOSITORY,
+        "source_run_id": int(RUN_ID),
+        "source_run_attempt": RUN_ATTEMPT,
+        "source_run_name": "Distributed Autonomous Development Loop",
+        "source_workflow_id": 369890295,
+        "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
+        "source_run_branch": "main",
+        "source_run_sha": BASE_SHA,
+        "task_ids": [TASK_ID],
+        "subjects": {
+            name: hashlib.sha256((root / name).read_bytes()).hexdigest()
+            for name in names
+        },
+    }
+    _write_json(root / "orca-failure-evidence-manifest.json", manifest)
+    return root
+
+
+def test_native_three_worker_failure_evidence_is_verified_without_legacy_fail_row(tmp_path):
+    root = _three_worker_evidence_dir(tmp_path)
+    manifest = validate_evidence_directory(
+        root, repository=REPOSITORY, source_run_id=RUN_ID,
+        source_run_attempt=RUN_ATTEMPT, source_run_sha=BASE_SHA,
+        task_id=TASK_ID, worker_run_id=WORKER_RUN_ID, lease_id=LEASE_ID,
+        queue_evidence_sha256=QUEUE_DIGEST,
+    )
+    assert manifest["evidence_type"] == "three_worker_failure_v1"
+
+
+def test_native_three_worker_evidence_rejects_missing_durable_hold(tmp_path):
+    root = _three_worker_evidence_dir(tmp_path)
+    readback = _read_json(root / "recovery-ai-state-readback.json")
+    readback["recovery_ai"]["tasks"][TASK_ID]["held"] = False
+    _write_json(root / "recovery-ai-state-readback.json", readback)
+    manifest_path = root / "orca-failure-evidence-manifest.json"
+    manifest = _read_json(manifest_path)
+    manifest["subjects"]["recovery-ai-state-readback.json"] = hashlib.sha256(
+        (root / "recovery-ai-state-readback.json").read_bytes()
+    ).hexdigest()
+    _write_json(manifest_path, manifest)
+    with pytest.raises(FailureEvidenceAttestationError, match="three_worker_recovery_hold_not_durable"):
+        validate_evidence_directory(
+            root, repository=REPOSITORY, source_run_id=RUN_ID,
+            source_run_attempt=RUN_ATTEMPT, source_run_sha=BASE_SHA,
+            task_id=TASK_ID, worker_run_id=WORKER_RUN_ID, lease_id=LEASE_ID,
+            queue_evidence_sha256=QUEUE_DIGEST,
+        )
