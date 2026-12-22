@@ -83,7 +83,7 @@ class ReadonlyScannerTests(unittest.TestCase):
 
     def test_commit_diff_scans_generated_output_and_binds_hashes(self) -> None:
         base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.root, text=True).strip()
-        self._write("scripts/generated.py", "def broken(:\\n  pass\\n")
+        self._write("scripts/generated.py", "def broken(:\n  pass\n")
         self._commit()
         target = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.root, text=True).strip()
 
@@ -205,7 +205,7 @@ class ReadonlyScannerTests(unittest.TestCase):
             "docs/security/trusted-receipt-runtime-integration-map.md",
         ]
         for allowed_path in allowed_paths:
-            self._write(allowed_path, "# Trusted attestation design\\n")
+            self._write(allowed_path, "# Trusted attestation design\n")
         self._commit()
         target = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
@@ -217,7 +217,7 @@ class ReadonlyScannerTests(unittest.TestCase):
         self.assertEqual(allowed["changed_paths"], allowed_paths)
 
         base = target
-        self._write("docs/security/unreviewed-policy.md", "# Unreviewed policy\\n")
+        self._write("docs/security/unreviewed-policy.md", "# Unreviewed policy\n")
         self._commit()
         target = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
@@ -239,7 +239,7 @@ class ReadonlyScannerTests(unittest.TestCase):
         base = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
         ).strip()
-        self._write("tests/valid.js", "const answer = 42;\\n")
+        self._write("tests/valid.js", "const answer = 42;\n")
         self._commit()
         valid_target = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
@@ -250,7 +250,7 @@ class ReadonlyScannerTests(unittest.TestCase):
         self.assertEqual(valid["status"], "PASS")
         self.assertEqual(valid["files_scanned"], 1)
 
-        self._write("tests/invalid.js", "function broken( {\\n")
+        self._write("tests/invalid.js", "function broken( {\n")
         self._commit()
         invalid_target = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
@@ -267,12 +267,10 @@ class ReadonlyScannerTests(unittest.TestCase):
         self.assertEqual(finding["severity"], "HIGH")
 
     def test_javascript_scan_fails_closed_when_node_is_unavailable(self) -> None:
-        if shutil.which("node") is None:
-            self.skipTest("Node.js is required for this regression test")
         base = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
         ).strip()
-        self._write("tests/valid.js", "const answer = 42;\\n")
+        self._write("tests/valid.js", "const answer = 42;\n")
         self._commit()
         target = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
@@ -311,7 +309,7 @@ class ReadonlyScannerTests(unittest.TestCase):
             ["git", "rm", "-rf", "."], cwd=self.root, check=True,
             capture_output=True,
         )
-        self._write("scripts/unrelated.py", "VALUE = 9\\n")
+        self._write("scripts/unrelated.py", "VALUE = 9\n")
         self._commit()
         target = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
