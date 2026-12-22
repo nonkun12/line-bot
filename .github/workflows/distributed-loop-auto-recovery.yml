@@ -75,10 +75,15 @@ jobs:
               raise SystemExit("source run attempt input is invalid")
           # Only write validated, newline-free canonical values to the runner
           # environment file. Never let untrusted dispatch inputs inject lines.
-          if run_id != os.environ["SOURCE_RUN_ID"] or source_sha != os.environ["SOURCE_SHA"]:
+          if (
+              run_id != os.environ["SOURCE_RUN_ID"]
+              or source_sha != os.environ["SOURCE_SHA"]
+              or expected_attempt != os.environ["SOURCE_RUN_ATTEMPT"]
+          ):
               with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
                   env_file.write("SOURCE_RUN_ID=" + run_id + "\n")
                   env_file.write("SOURCE_SHA=" + source_sha + "\n")
+                  env_file.write("SOURCE_RUN_ATTEMPT=" + expected_attempt + "\n")
           run = json.loads(subprocess.run(
               ["gh", "api", f"repos/{repository}/actions/runs/{run_id}"],
               check=True, capture_output=True, text=True, timeout=20,
