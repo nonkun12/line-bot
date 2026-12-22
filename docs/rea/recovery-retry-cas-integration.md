@@ -20,10 +20,12 @@ not execution authority.
 
 ## Dependency order
 
-The signed verifier is introduced by PR #2379. This PR is intentionally based
-on feat/signed-recovery-retry-admission-20261222; merge PR #2379 before
-integrating this PR into main. CI must run against that dependency base, not
-against main before the verifier is present.
+The signed verifier is included in this branch so CI checks out a complete,
+self-contained source tree at the exact PR head SHA. This PR targets main and
+does not depend on the PR merge ref for imports. The verifier implementation
+must remain byte-for-byte aligned with PR #2379; after PR #2379 is merged, a
+clean follow-up integration branch should be cut from the updated main before
+merging this CAS wrapper.
 
 Production workflow integration remains blocked on verified human reviewers
 for the signing environment, a dedicated Recovery signing key, exact
