@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 from argparse import Namespace
@@ -18,6 +19,7 @@ from typing import Any, Callable
 
 from scripts.orca_budget_attestation import BudgetAttestationError, validate_attestation
 from scripts.orca_state_branch_guard import require_protected_branch
+from scripts.orca_queue_engine import QueueTransitionError
 
 
 class GoalRuntimeAdapterError(RuntimeError):
@@ -287,6 +289,19 @@ def write_pre_execution_diagnostic(
     return path
 
 
+def classify_adapter_exception(exc: Exception) -> tuple[str, str, int]:
+    """Classify an empty signed queue as NOT_RUN; preserve safe queue reasons."""
+    if isinstance(exc, QueueTransitionError):
+        reason = str(exc)
+        if reason == "queue_empty":
+            return "signed_orca_queue_empty", "NOT_RUN", 78
+        if re.fullmatch(r"[a-z0-9_:-]{1,120}", reason):
+            return reason, "BLOCKED", 80
+    if isinstance(exc, GoalRuntimeAdapterError):
+        return str(exc), "BLOCKED", 80
+    return "orca_goal_runtime_adapter_failed", "BLOCKED", 80
+
+
 def main() -> int:
     """Workflow entrypoint; all missing production gates remain fail-closed."""
     import argparse
@@ -354,20 +369,32 @@ def main() -> int:
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
         return 0
     except Exception as exc:
-        reason = str(exc) if isinstance(exc, GoalRuntimeAdapterError) else "orca_goal_runtime_adapter_failed"
+        reason, status, exit_code = classify_adapter_exception(exc)
+        if status == "NOT_RUN":
+            # No signed task is queued in durable ORCA state. This is not a
+            # worker failure and must not create a task-failure diagnostic.
+            print(json.dumps({
+                "status": status,
+                "reason_code": reason,
+                "execution_authorized": False,
+                "patch_authorized": False,
+                "hold_clear_authorized": False,
+                "merge_deploy_authorized": False,
+            }, sort_keys=True))
+            return exit_code
         try:
             write_pre_execution_diagnostic(reason_code=reason, exception_class=type(exc).__name__)
         except Exception:
             print("RECOVERY_DIAGNOSTIC_WRITE=FAILED")
         print(json.dumps({
-            "status": "BLOCKED",
+            "status": status,
             "reason_code": reason[:120],
             "execution_authorized": False,
             "patch_authorized": False,
             "hold_clear_authorized": False,
             "merge_deploy_authorized": False,
         }, sort_keys=True))
-        return 80
+        return exit_code
 
 
 if __name__ == "__main__":
