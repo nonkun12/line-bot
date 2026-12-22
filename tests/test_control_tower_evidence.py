@@ -129,10 +129,22 @@ def test_wrong_scheduler_request_id_fails_closed():
 
 def test_malformed_task_jsonl_fails_closed():
     artifacts = child_artifacts()
-    artifacts[f"minimal-autonomous-loop-{CHILD_ID}"] = "{broken json}\n"
+    artifacts[f"minimal-autonomous-loop-{CHILD_ID}-1"] = "{broken json}\n"
     result = correlate_loop_evidence(
         scheduler_run(), scheduler_artifacts(), child_run(), artifacts,
         repository=REPOSITORY,
     )
     assert result["status"] == "UNKNOWN"
     assert result["reason"] != "correlated"
+
+
+
+def test_missing_child_run_attempt_fails_closed():
+    run = child_run()
+    run.pop("run_attempt")
+    result = correlate_loop_evidence(
+        scheduler_run(), scheduler_artifacts(), run, child_artifacts(),
+        repository=REPOSITORY,
+    )
+    assert result["status"] == "UNKNOWN"
+    assert result["reason"] == "child_run_identity_mismatch"
