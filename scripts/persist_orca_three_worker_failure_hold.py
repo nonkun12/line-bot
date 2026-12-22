@@ -72,7 +72,8 @@ def persist_three_worker_failure_holds(
     unbound_rows = bindings.get("unbound_failures", [])
     if runtime.get("status") != "FINISHED_WITH_ISOLATED_RESULTS" or not isinstance(workers, dict):
         raise ThreeWorkerHoldError("runtime_result_invalid")
-    if not isinstance(receipts, list) or bindings.get("schema_version") != 1 or not isinstance(source_rows, list):
+    if (not isinstance(receipts, list) or bindings.get("schema_version") != 1
+            or not isinstance(source_rows, list) or not isinstance(unbound_rows, list)):
         raise ThreeWorkerHoldError("failure_evidence_schema_invalid")
 
     durable = _read(durable_state_path)
