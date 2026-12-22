@@ -37,6 +37,7 @@ def child_run():
         "head_branch": "main",
         "event": "workflow_dispatch",
         "head_sha": SHA,
+        "run_attempt": 1,
         "name": f"Distributed Loop (policy_dispatch=30m_scheduler, request_id={SCHEDULER_ID})",
         "repository": {"full_name": REPOSITORY},
     }
@@ -54,7 +55,7 @@ def child_artifacts(action="HOLD", status="FAIL", rea_line="- REA独立検証: N
         },
     }
     return {
-        f"minimal-autonomous-loop-{CHILD_ID}": json.dumps(row) + "\n",
+        f"minimal-autonomous-loop-{CHILD_ID}-1": json.dumps(row) + "\n",
         "distributed-final-report.txt": rea_line + "\n",
     }
 
