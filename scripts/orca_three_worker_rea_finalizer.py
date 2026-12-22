@@ -103,7 +103,7 @@ def finalize_three_worker_candidates(
 def main() -> int:
     result = finalize_three_worker_candidates(
         candidates_path="/tmp/orca-three-worker-published-candidates.json",
-        recovery_state_path="/tmp/orca-three-worker-recovery-ai.json",
+        recovery_state_path="/tmp/recovery-ai-state.json",
         output_path="/tmp/orca-three-worker-rea-recovery.json",
         token=os.environ.get("GITHUB_TOKEN"),
         run_id=os.environ.get("GITHUB_RUN_ID"),
