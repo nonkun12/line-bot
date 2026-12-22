@@ -122,6 +122,7 @@ concurrency:
   # Serialize canonical Recovery AI ledger writers and signed retry admission.
   group: recovery-ai-ledger-and-orca-admission
   cancel-in-progress: false
+  queue: max
 
 jobs:
   minimal-loop:
