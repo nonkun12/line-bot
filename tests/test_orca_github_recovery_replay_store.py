@@ -24,7 +24,7 @@ class Response:
 
 class FakeGitHub:
     def __init__(self, state=None, blob=BLOB):
-        self.state = state or dict(STATE)
+        self.state = state if state is not None else dict(STATE)
         self.blob = blob
         self.calls = []
     def __call__(self, request, timeout=15):
@@ -84,10 +84,17 @@ def test_revision_must_advance_once_and_records_are_append_only():
     store = make(github)
     with pytest.raises(RecoveryCASStoreError, match="revision_not_sequential"):
         store.commit(expected_blob_sha=BLOB, new_state={**STATE, "revision": 2})
+
+    prior = {
+        "schema_version": 1, "revision": 4,
+        "consumed_approval_ids": ["approval-old"],
+        "consumed_nonces": ["nonce-old"],
+    }
+    github = FakeGitHub(state=prior)
     with pytest.raises(RecoveryCASStoreError, match="append_only"):
-        store.commit(expected_blob_sha=BLOB, new_state={
-            "schema_version": 1, "revision": 1,
-            "consumed_approval_ids": [], "consumed_nonces": ["nonce-1"],
+        make(github).commit(expected_blob_sha=BLOB, new_state={
+            "schema_version": 1, "revision": 5,
+            "consumed_approval_ids": [], "consumed_nonces": [],
         })
 
 
