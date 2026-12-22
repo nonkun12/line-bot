@@ -1203,7 +1203,6 @@ jobs:
                     --source-run-attempt "$GITHUB_RUN_ATTEMPT" \
                     --source-run-sha "$GITHUB_SHA"
                   cp /tmp/recovery-ai-state.json /tmp/orca-three-worker-durable-state/recovery-ai-state.json
-                  cp /tmp/orca-three-worker-durable-state/.autonomous-loop-state.json /tmp/recovery-ai-state-readback.json
                   git -C /tmp/orca-three-worker-durable-state config user.name "github-actions[bot]"
                   git -C /tmp/orca-three-worker-durable-state config user.email "41898282+github-actions[bot]@users.noreply.github.com"
                   git -C /tmp/orca-three-worker-durable-state add .autonomous-loop-state.json
@@ -1212,7 +1211,32 @@ jobs:
                     auth_url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
                     git -C /tmp/orca-three-worker-durable-state push "$auth_url" HEAD:refs/heads/$state_branch
                   fi
-                  echo "Three-worker Recovery AI HOLD persisted and read back from durable state."
+                  git fetch --quiet origin "$state_branch"
+                  git show "origin/$state_branch:.autonomous-loop-state.json" > /tmp/recovery-ai-state-readback.json
+                  python - <<'PY'
+          import json
+          from pathlib import Path
+          local = json.loads(Path("/tmp/recovery-ai-state.json").read_text(encoding="utf-8"))
+          remote = json.loads(Path("/tmp/recovery-ai-state-readback.json").read_text(encoding="utf-8"))
+          package = json.loads(Path("/tmp/orca-three-worker-failure-evidence.json").read_text(encoding="utf-8"))
+          recovery = remote.get("recovery_ai")
+          if not isinstance(recovery, dict) or not isinstance(recovery.get("tasks"), dict):
+              raise SystemExit("durable_recovery_ai_readback_invalid")
+          for row in package.get("source_failures", []) + package.get("unbound_failures", []):
+              task_id = row["task_id"]
+              local_record = local.get("tasks", {}).get(task_id)
+              durable_record = recovery["tasks"].get(task_id)
+              if (not isinstance(local_record, dict) or local_record != durable_record
+                      or durable_record.get("held") is not True
+                      or durable_record.get("last_decision_action") != "HOLD"):
+                  raise SystemExit("durable_recovery_ai_hold_readback_mismatch")
+              if "queue_evidence_sha256" in row:
+                  if durable_record.get("source_failure_evidence") != row:
+                      raise SystemExit("durable_recovery_ai_source_binding_mismatch")
+              elif "source_failure_evidence" in durable_record:
+                  raise SystemExit("unbound_failure_must_not_gain_retry_identity")
+          PY
+                  echo "Three-worker Recovery AI HOLD persisted and verified from the remote durable branch."
                 fi
               fi
               if ! PYTHONPATH=. python - <<'PY'
