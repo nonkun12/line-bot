@@ -7,6 +7,7 @@ Ollama/LFM3 inference path. It never seeds approvals or applies/merges changes.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -148,8 +149,51 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     receipts = final_state.get("results", [])
     if not isinstance(receipts, list):
         raise MultiLeaseAdapterError("multi_lease_receipts_invalid")
-    evidence_path.write_text(
-        json.dumps({"results": receipts}, ensure_ascii=False, sort_keys=True) + "\n",
+    evidence_payload = {"schema_version": 1, "results": receipts}
+    evidence_bytes = (json.dumps(evidence_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    evidence_path.write_bytes(evidence_bytes)
+    queue_digest = hashlib.sha256(evidence_bytes).hexdigest()
+
+    # Emit only exact FAILED/QUARANTINED task-to-lease bindings. A worker failure
+    # without a matching immutable failed queue receipt remains non-retryable.
+    receipt_by_lease = {
+        row.get("lease_id"): row for row in receipts
+        if isinstance(row, dict) and isinstance(row.get("lease_id"), str)
+    }
+    source_failures = []
+    for task_id, worker_result in result.get("workers", {}).items():
+        if not isinstance(worker_result, dict) or worker_result.get("status") not in {"FAILED", "QUARANTINED"}:
+            continue
+        lease_id = worker_result.get("lease_id")
+        receipt = receipt_by_lease.get(lease_id)
+        if (
+            not isinstance(task_id, str)
+            or not isinstance(lease_id, str)
+            or not isinstance(receipt, dict)
+            or receipt.get("status") != "failed"
+            or receipt.get("task_id") != task_id
+            or receipt.get("run_id") != worker_result.get("worker_run_id")
+            or receipt.get("base_sha") != base_sha
+        ):
+            continue
+        source_failures.append({
+            "schema_version": 1,
+            "repository": repository,
+            "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
+            "source_run_id": run_id,
+            "source_run_attempt": int(values.get("GITHUB_RUN_ATTEMPT", "0")),
+            "source_run_sha": base_sha,
+            "task_id": task_id,
+            "worker_run_id": receipt["run_id"],
+            "lease_id": lease_id,
+            "queue_evidence_sha256": queue_digest,
+        })
+    failure_path = Path(values.get(
+        "ORCA_THREE_WORKER_FAILURE_EVIDENCE_PATH", "/tmp/orca-three-worker-failure-evidence.json"
+    ))
+    failure_path.parent.mkdir(parents=True, exist_ok=True)
+    failure_path.write_text(
+        json.dumps({"schema_version": 1, "source_failures": source_failures}, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
         encoding="utf-8",
     )
     return result
