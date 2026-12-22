@@ -7,7 +7,6 @@ Ollama/LFM3 inference path. It never seeds approvals or applies/merges changes.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -152,7 +151,6 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     evidence_payload = {"schema_version": 1, "results": receipts}
     evidence_bytes = (json.dumps(evidence_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
     evidence_path.write_bytes(evidence_bytes)
-    queue_digest = hashlib.sha256(evidence_bytes).hexdigest()
 
     # Emit only exact FAILED/QUARANTINED task-to-lease bindings. A worker failure
     # without a matching immutable failed queue receipt remains non-retryable.
@@ -186,7 +184,7 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
             "task_id": task_id,
             "worker_run_id": receipt["run_id"],
             "lease_id": lease_id,
-            "queue_evidence_sha256": queue_digest,
+            "queue_evidence_sha256": receipt["evidence_sha256"],
         })
     failure_path = Path(values.get(
         "ORCA_THREE_WORKER_FAILURE_EVIDENCE_PATH", "/tmp/orca-three-worker-failure-evidence.json"
