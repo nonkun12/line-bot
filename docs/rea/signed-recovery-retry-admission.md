@@ -76,3 +76,17 @@ Reusing the current key is operationally simpler but increases blast radius.
 The existing protected environment can gate secret access only if required
 reviewers are actually configured. The GitHub connection used for this
 inspection cannot read environment reviewer settings or secret values.
+
+
+## Canonical signature profile
+
+The signed payload uses a deliberately restricted scalar schema: fixed ASCII
+field names, ASCII-only string values, and integers only (no booleans, floats,
+arrays, or nested objects). Under these constraints, sorted compact JSON
+serialization is byte-identical to RFC 8785/JCS for the signed payload. The
+verifier rejects unknown fields and non-ASCII strings before signature
+verification. Cross-language implementations must preserve this exact profile.
+
+The replay ledger rejects a new consumption once either consumed-record list
+already contains 100,000 entries. It does not produce an over-limit state;
+ledger rotation requires a separate reviewed migration.
