@@ -114,3 +114,27 @@ def test_duplicate_nonce_is_rejected_even_when_approval_id_differs():
     consumed = consume_signed_retry_admission(empty_state(), first, BINDINGS, public, now=NOW)
     with pytest.raises(SignedRetryAdmissionError, match="replay_rejected"):
         consume_signed_retry_admission(consumed, second, BINDINGS, public, now=NOW)
+
+
+def test_signed_payload_rejects_extra_fields_and_non_ascii_values():
+    signed, public = make_admission()
+    with pytest.raises(SignedRetryAdmissionError, match="signed_retry_fields_invalid"):
+        verify_signed_retry_admission({**signed, "unexpected": "field"}, BINDINGS, public, now=NOW)
+    tampered = dict(signed)
+    tampered["task_id"] = "tâsk"
+    with pytest.raises(SignedRetryAdmissionError, match="signed_retry_non_ascii_string"):
+        verify_signed_retry_admission(tampered, BINDINGS, public, now=NOW)
+
+
+def test_consumption_rejects_full_ledger_before_creating_overflow():
+    signed, public = make_admission()
+    full = {
+        "schema_version": 1,
+        "revision": 100000,
+        "consumed_approval_ids": [f"approval-{i}" for i in range(100000)],
+        "consumed_nonces": [f"nonce-{i}" for i in range(100000)],
+    }
+    with pytest.raises(SignedRetryAdmissionError, match="consumption_records_limit_reached"):
+        consume_signed_retry_admission(full, signed, BINDINGS, public, now=NOW)
+    assert len(full["consumed_approval_ids"]) == 100000
+    assert len(full["consumed_nonces"]) == 100000
