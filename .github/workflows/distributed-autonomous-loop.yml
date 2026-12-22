@@ -2810,6 +2810,7 @@ jobs:
             /tmp/autonomous-loop-state.json
             /tmp/recovery-ai-state.json
             /tmp/recovery-ai-state-readback.json
+            /tmp/orca-multi-lease-queue.json
             /tmp/rea-artifact-evaluations.jsonl
             /tmp/goal-autopilot-hold-evaluations.jsonl
             /tmp/rea-preflight-evaluations.jsonl
