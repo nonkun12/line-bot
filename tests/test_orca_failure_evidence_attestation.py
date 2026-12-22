@@ -152,7 +152,7 @@ def test_retry_admission_verifier_requires_all_sigstore_attestations(tmp_path, m
     def fake_run_gh(args, *, env, timeout=120):
         calls.append(args)
         if args[:2] == ["api", "--paginate"]:
-            return f"minimal-autonomous-loop-{RUN_ID}-{RUN_ATTEMPT}\\n"
+            return f"minimal-autonomous-loop-{RUN_ID}-{RUN_ATTEMPT}\n"
         if args[:2] == ["run", "download"]:
             destination = Path(args[args.index("--dir") + 1])
             shutil.copytree(evidence, destination, dirs_exist_ok=True)
@@ -191,7 +191,7 @@ def test_retry_admission_verifier_fails_closed_when_sigstore_verification_fails(
 
     def fake_run_gh(args, *, env, timeout=120):
         if args[:2] == ["api", "--paginate"]:
-            return f"minimal-autonomous-loop-{RUN_ID}-{RUN_ATTEMPT}\\n"
+            return f"minimal-autonomous-loop-{RUN_ID}-{RUN_ATTEMPT}\n"
         if args[:2] == ["run", "download"]:
             destination = Path(args[args.index("--dir") + 1])
             shutil.copytree(evidence, destination, dirs_exist_ok=True)
