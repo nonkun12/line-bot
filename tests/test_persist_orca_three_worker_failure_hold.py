@@ -1,10 +1,12 @@
 import json
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from scripts.persist_orca_three_worker_failure_hold import (
     ThreeWorkerHoldError,
+    _validate_fresh_state_timestamp,
     persist_three_worker_failure_holds,
 )
 
@@ -189,3 +191,30 @@ def test_provisional_rea_candidate_is_persisted_as_review_hold_without_retry_bin
     assert record["review_hold_provenance"]["candidate_sha"] == candidate_sha
     assert "source_failure_evidence" not in record
     assert record["consecutive_failures"] == 0
+
+
+
+def test_recovery_state_timestamp_accepts_fresh_utc_value():
+    now = datetime(2026, 12, 22, 3, 0, tzinfo=timezone.utc)
+    value = (now - timedelta(minutes=4)).isoformat()
+    assert _validate_fresh_state_timestamp(value, now=now).tzinfo is not None
+
+
+@pytest.mark.parametrize("age, expected", [
+    (timedelta(minutes=6), "recovery_state_timestamp_stale"),
+    (timedelta(seconds=-121), "recovery_state_timestamp_in_future"),
+])
+def test_recovery_state_timestamp_rejects_stale_or_future_value(age, expected):
+    now = datetime(2026, 12, 22, 3, 0, tzinfo=timezone.utc)
+    with pytest.raises(ThreeWorkerHoldError, match=expected):
+        _validate_fresh_state_timestamp((now - age).isoformat(), now=now)
+
+
+@pytest.mark.parametrize("value, expected", [
+    ("not-a-timestamp", "recovery_state_timestamp_invalid"),
+    ("2026-12-22T03:00:00", "recovery_state_timestamp_timezone_missing"),
+    (None, "recovery_state_timestamp_missing"),
+])
+def test_recovery_state_timestamp_rejects_invalid_or_timezone_free_values(value, expected):
+    with pytest.raises(ThreeWorkerHoldError, match=expected):
+        _validate_fresh_state_timestamp(value, now=datetime(2026, 12, 22, 3, 0, tzinfo=timezone.utc))
