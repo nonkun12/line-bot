@@ -356,6 +356,7 @@ class RecoveryStore:
                     return dict(record)
                 raise RecoveryStateError("existing Recovery AI HOLD cannot be replaced by review hold")
 
+        record.pop("source_failure_evidence", None)
         record.update({
             "held": True,
             "hold_reason": reason,
