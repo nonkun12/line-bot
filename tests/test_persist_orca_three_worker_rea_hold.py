@@ -79,7 +79,7 @@ def test_three_worker_rea_review_holds_are_persisted_and_verified(tmp_path):
 def test_three_worker_rea_persistence_rejects_authority_escalation(tmp_path):
     local, finalizer, durable = _fixture(tmp_path)
     doc = json.loads(finalizer.read_text())
-    doc["results"][0]["recovery_ai"]["independent_verification"]["merge_deploy_authorized"] = True
+    doc["results"][0]["recovery_ai"]["merge_deploy_authorized"] = True
     _write(finalizer, doc)
     with pytest.raises(ThreeWorkerRecoveryStateError):
         persist_three_worker_recovery_state(
