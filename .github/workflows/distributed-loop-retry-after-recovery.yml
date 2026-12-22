@@ -16,4 +16,6 @@ jobs:
     if: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    steps: []
+    steps:
+      - name: Confirm legacy retry path is disabled
+        run: echo "Legacy recovery retry is disabled pending signed Retry Admission integration."
