@@ -8,6 +8,7 @@ import os
 import re
 import tempfile
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from scripts.recovery_ai import RecoveryStore
@@ -15,6 +16,28 @@ from scripts.recovery_ai import RecoveryStore
 _SHA = re.compile(r"[0-9a-f]{40}")
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 _RUN = re.compile(r"[1-9][0-9]{0,19}")
+_STATE_MAX_AGE = timedelta(minutes=5)
+_STATE_FUTURE_SKEW = timedelta(seconds=120)
+
+
+def _validate_fresh_state_timestamp(value: Any, *, now: datetime | None = None) -> datetime:
+    if not isinstance(value, str) or not value.strip():
+        raise ThreeWorkerHoldError("recovery_state_timestamp_missing")
+    try:
+        updated = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        raise ThreeWorkerHoldError("recovery_state_timestamp_invalid") from None
+    if updated.tzinfo is None or updated.utcoffset() is None:
+        raise ThreeWorkerHoldError("recovery_state_timestamp_timezone_missing")
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None or current.utcoffset() is None:
+        raise ThreeWorkerHoldError("recovery_clock_timezone_missing")
+    age = current.astimezone(timezone.utc) - updated.astimezone(timezone.utc)
+    if age < -_STATE_FUTURE_SKEW:
+        raise ThreeWorkerHoldError("recovery_state_timestamp_in_future")
+    if age > _STATE_MAX_AGE:
+        raise ThreeWorkerHoldError("recovery_state_timestamp_stale")
+    return updated
 
 
 class ThreeWorkerHoldError(ValueError):
@@ -224,6 +247,7 @@ def persist_three_worker_failure_holds(
             if decision.action != "HOLD" or decision.requires_human is not True:
                 raise ThreeWorkerHoldError("unknown_worker_failure_did_not_hold")
         local_after = _read(local_state_path)
+        _validate_fresh_state_timestamp(local_after.get("state_updated_at"))
         record = local_after["tasks"].get(task_id)
         if not isinstance(record, dict) or record.get("held") is not True or record.get("last_decision_action") != "HOLD":
             raise ThreeWorkerHoldError("local_recovery_hold_not_persisted")
@@ -248,6 +272,7 @@ def persist_three_worker_failure_holds(
         _atomic_write(durable_state_path, durable_after)
 
         readback = _read(durable_state_path)
+        _validate_fresh_state_timestamp(readback["recovery_ai"].get("state_updated_at"))
         stored = readback["recovery_ai"]["tasks"].get(task_id)
         if stored != record or stored.get("held") is not True or stored.get("source_failure_evidence") != record.get("source_failure_evidence"):
             raise ThreeWorkerHoldError("durable_recovery_hold_readback_mismatch")
