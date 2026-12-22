@@ -119,8 +119,11 @@ def build_control_tower_status_reply(
                     f"https://api.github.com/repos/{repository}/actions/runs/{child_id}",
                     token=token,
                 )
+                child_attempt = child_run.get("run_attempt") if isinstance(child_run, dict) else None
+                if type(child_attempt) is not int or child_attempt < 1:
+                    raise ValueError("child_run_attempt_invalid")
                 child_artifacts = artifact_getter(
-                    repository, child_id, f"minimal-autonomous-loop-{child_id}", token=token
+                    repository, child_id, f"minimal-autonomous-loop-{child_id}-{child_attempt}", token=token
                 )
                 recovery_payload = getter(
                     "https://api.github.com/repos/"
