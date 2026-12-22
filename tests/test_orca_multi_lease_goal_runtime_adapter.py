@@ -14,7 +14,6 @@ def valid_env():
         "ORCA_WORKER_ENABLED": "true",
         "AUTONOMOUS_LOOP_EXECUTION_ENABLED": "true",
         "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY": "true",
-        "AUTONOMOUS_TEST_ADMISSION_POLICY": "true",
         "ORCA_GLOBAL_HOLD_CLEAR": "true",
         "ORCA_BUDGET_EVIDENCE_VERIFIED": "true",
         "FREE_ONLY_BILLING_GUARD_CONFIRMED": "true",
@@ -37,7 +36,6 @@ def test_three_worker_environment_accepts_only_complete_safe_attestations():
     "ORCA_WORKER_ENABLED",
     "AUTONOMOUS_LOOP_EXECUTION_ENABLED",
     "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY",
-    "AUTONOMOUS_TEST_ADMISSION_POLICY",
     "ORCA_GLOBAL_HOLD_CLEAR",
     "ORCA_BUDGET_EVIDENCE_VERIFIED",
     "FREE_ONLY_BILLING_GUARD_CONFIRMED",
@@ -72,3 +70,21 @@ def test_non_lfm3_or_non_three_worker_configuration_is_rejected(key, value, reas
     env[key] = value
     with pytest.raises(MultiLeaseAdapterError, match=reason):
         validate_environment(env)
+
+
+def test_three_worker_path_is_independent_of_single_task_test_policy_admission():
+    env = valid_env()
+    env["AUTONOMOUS_TEST_ADMISSION_POLICY"] = "false"
+    validate_environment(env)
+
+
+def test_owner_three_worker_comment_selects_signed_multi_lease_path():
+    from pathlib import Path
+
+    workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    assert "github.event.comment.author_association == 'OWNER'" in workflow
+    assert "github.event.comment.body == '/distributed-loop max_tasks=3'" in workflow
+    marker = "- name: Local LFM3 decides bounded task admission"
+    start = workflow.index(marker)
+    end = workflow.index("- name: Run one bounded autonomous task", start)
+    assert "env.ENABLE_THREE_WORKER_TRIAL != 'true'" in workflow[start:end]
