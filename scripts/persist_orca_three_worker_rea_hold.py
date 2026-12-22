@@ -96,6 +96,8 @@ def persist_three_worker_recovery_state(
             or not isinstance(recovery.get("tasks"), dict) or "checkpoint" not in recovery):
         raise ThreeWorkerRecoveryStateError("durable_recovery_ai_invalid")
     if verify_only:
+        if recovery.get("state_updated_at") != local.get("state_updated_at"):
+            raise ThreeWorkerRecoveryStateError("three_worker_rea_remote_timestamp_mismatch")
         for task_id, record in selected.items():
             if recovery["tasks"].get(task_id) != record:
                 raise ThreeWorkerRecoveryStateError("three_worker_rea_remote_readback_mismatch")
