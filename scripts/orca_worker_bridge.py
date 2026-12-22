@@ -9,6 +9,8 @@ import hashlib
 import re
 from typing import Any, Callable
 
+from scripts.orca_multi_lease_queue import logical_task_id
+
 
 class OrcaWorkerBridgeError(RuntimeError):
     """A claimed Orca task cannot safely be handed to the worker."""
@@ -35,12 +37,15 @@ def resolve_claimed_instruction(
     task_id = task.get("task_id")
     if not isinstance(task_id, str) or not task_id:
         raise OrcaWorkerBridgeError("task_id_invalid")
+    # Retries carry a unique attempt identity; catalog binding always uses the
+    # stable logical task id so worker validation cannot be redirected.
+    catalog_task_id = logical_task_id(task)
     entries = catalog.get("tasks")
     if not isinstance(entries, list):
         raise OrcaWorkerBridgeError("catalog_tasks_invalid")
     matches = [
         item for item in entries
-        if isinstance(item, dict) and item.get("id") == task_id
+        if isinstance(item, dict) and item.get("id") == catalog_task_id
     ]
     if len(matches) != 1:
         raise OrcaWorkerBridgeError("catalog_task_missing_or_ambiguous")
@@ -100,13 +105,17 @@ def validate_worker_receipt(
     result = receipt.get("result")
     if not isinstance(result, dict):
         raise OrcaWorkerBridgeError("worker_result_missing")
+    status = result.get("status")
+    exit_code = result.get("exit_code")
     if (
         result.get("task_id") != task_id
-        or result.get("status") not in {"PASS", "NO_CHANGE"}
-        or result.get("exit_code") != 0
+        or status not in {"PASS", "NO_CHANGE", "FAIL", "TIMEOUT"}
+        or type(exit_code) is not int
         or result.get("base_sha") != base_sha
+        or (status in {"PASS", "NO_CHANGE"} and exit_code != 0)
+        or (status in {"FAIL", "TIMEOUT"} and exit_code == 0)
     ):
-        raise OrcaWorkerBridgeError("worker_result_not_successful")
+        raise OrcaWorkerBridgeError("worker_result_status_or_identity_invalid")
     produced_sha = result.get("produced_sha")
     if not isinstance(produced_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", produced_sha):
         raise OrcaWorkerBridgeError("worker_result_identity_invalid")
@@ -117,20 +126,49 @@ def validate_worker_receipt(
     recovery = result.get("recovery_ai")
     tower = result.get("control_tower")
     orchestration = tower.get("orchestration") if isinstance(tower, dict) else None
-    rea_artifact = result.get("rea_artifact")
+    rea = result.get("rea")
     if not isinstance(recovery, dict) or recovery.get("recorded") is not True:
         raise OrcaWorkerBridgeError("worker_recovery_evidence_missing")
-    if not isinstance(orchestration, dict) or orchestration.get("allow_continue") is not True:
-        raise OrcaWorkerBridgeError("worker_control_tower_blocked")
-    if not isinstance(rea_artifact, dict) or rea_artifact.get("status") not in {"PASS", "NO_CHANGE"}:
-        raise OrcaWorkerBridgeError("worker_rea_evidence_missing")
-    try:
-        from scripts.rea_control_tower_adapter import publish_row_has_valid_gates
-        gates_valid = publish_row_has_valid_gates(result, expected_sha=base_sha)
-    except Exception:
-        gates_valid = False
-    if gates_valid is not True:
-        raise OrcaWorkerBridgeError("worker_publish_gates_invalid")
+    if not isinstance(tower, dict) or tower.get("recorded") is not True or not isinstance(orchestration, dict):
+        raise OrcaWorkerBridgeError("worker_control_tower_evidence_missing")
+    if not isinstance(rea, dict) or rea.get("gate") != "PASS" or rea.get("mode") != "OBSERVE_ONLY" or rea.get("target_sha") != base_sha:
+        raise OrcaWorkerBridgeError("worker_read_only_rea_evidence_missing")
+    if any(rea.get(key) is not False for key in (
+        "execution_authorized", "patch_authorized", "hold_clear_authorized", "merge_deploy_authorized"
+    )):
+        raise OrcaWorkerBridgeError("worker_read_only_rea_authority_invalid")
+    if status in {"PASS", "NO_CHANGE"}:
+        if orchestration.get("allow_continue") is not True:
+            raise OrcaWorkerBridgeError("worker_control_tower_blocked")
+        rea_artifact = result.get("rea_artifact")
+        if not isinstance(rea_artifact, dict) or rea_artifact.get("status") not in {"PASS", "NO_CHANGE"}:
+            raise OrcaWorkerBridgeError("worker_rea_evidence_missing")
+    else:
+        if orchestration.get("allow_continue") is not False or orchestration.get("task_id") != task_id:
+            raise OrcaWorkerBridgeError("worker_failure_control_tower_evidence_invalid")
+        approval = result.get("execution_approval")
+        if (
+            not isinstance(approval, dict) or approval.get("gate") != "PASS"
+            or approval.get("execution_authorized") is not True
+            or approval.get("task_id") != task_id or approval.get("base_sha") != base_sha
+        ):
+            raise OrcaWorkerBridgeError("worker_failure_execution_approval_missing")
+        decision = recovery.get("decision")
+        if not isinstance(decision, dict) or decision.get("task_id") != task_id or decision.get("action") not in {"RETRY", "REPAIR_ONCE", "HOLD", "STOP_FAIL_CLOSED"}:
+            raise OrcaWorkerBridgeError("worker_failure_recovery_decision_invalid")
+        if decision.get("action") == "RETRY" and orchestration.get("retry_executed") is not False:
+            raise OrcaWorkerBridgeError("worker_failure_control_tower_evidence_invalid")
+    # Publication gates are terminal-success checks. Failure receipts have
+    # already passed the task-bound read-only REA and Recovery AI/Control Tower
+    # checks above; applying the PASS-only predicate would reject every FAIL.
+    if status in {"PASS", "NO_CHANGE"}:
+        try:
+            from scripts.rea_control_tower_adapter import publish_row_has_valid_gates
+            gates_valid = publish_row_has_valid_gates(result, expected_sha=base_sha)
+        except Exception:
+            gates_valid = False
+        if gates_valid is not True:
+            raise OrcaWorkerBridgeError("worker_publish_gates_invalid")
     return result
 
 
