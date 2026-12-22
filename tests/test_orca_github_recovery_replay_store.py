@@ -150,3 +150,31 @@ def test_readback_mismatch_fails_closed():
     }
     with pytest.raises(RecoveryCASStoreError, match="readback_mismatch"):
         make(github).commit(expected_blob_sha=BLOB, new_state=updated)
+
+
+
+def test_commit_rejects_reordered_existing_replay_records():
+    prior = {
+        "schema_version": 1, "revision": 2,
+        "consumed_approval_ids": ["approval-1", "approval-2"],
+        "consumed_nonces": ["nonce-1", "nonce-2"],
+    }
+    github = FakeGitHub(state=prior)
+    with pytest.raises(RecoveryCASStoreError, match="records_not_append_only"):
+        make(github).commit(expected_blob_sha=BLOB, new_state={
+            "schema_version": 1, "revision": 3,
+            "consumed_approval_ids": ["approval-2", "approval-1", "approval-3"],
+            "consumed_nonces": ["nonce-2", "nonce-1", "nonce-3"],
+        })
+    assert "PUT" not in github.calls
+
+
+def test_commit_requires_exactly_one_approval_nonce_pair_per_revision():
+    github = FakeGitHub()
+    with pytest.raises(RecoveryCASStoreError, match="exactly_one_pair"):
+        make(github).commit(expected_blob_sha=BLOB, new_state={
+            "schema_version": 1, "revision": 1,
+            "consumed_approval_ids": ["approval-1", "approval-2"],
+            "consumed_nonces": ["nonce-1", "nonce-2"],
+        })
+    assert "PUT" not in github.calls
