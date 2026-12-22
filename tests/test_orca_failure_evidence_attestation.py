@@ -43,13 +43,14 @@ def _evidence_dir(tmp_path: Path) -> Path:
                 TASK_ID: {
                     "source_failure_evidence": {
                         "lease_id": LEASE_ID,
-                        "run_id": WORKER_RUN_ID,
+                        "worker_run_id": WORKER_RUN_ID,
                         "queue_evidence_sha256": QUEUE_DIGEST,
                     }
                 }
             },
         }
     })
+    _write_json(root / "orca-three-worker-failure-evidence.json", {"schema_version": 1, "source_failures": [], "unbound_failures": []})
     _write_json(root / "orca-multi-lease-queue.json", {
         "results": [{
             "task_id": TASK_ID,
@@ -65,6 +66,7 @@ def _evidence_dir(tmp_path: Path) -> Path:
         "recovery-ai-state.json",
         "recovery-ai-state-readback.json",
         "orca-multi-lease-queue.json",
+        "orca-three-worker-failure-evidence.json",
     )
     manifest = {
         "schema_version": 1,
