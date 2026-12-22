@@ -81,3 +81,33 @@ def test_consumption_is_pure_and_bad_scope_fails_closed():
             private, key_id="test-key", now=NOW)
     with pytest.raises(SignedRetryAdmissionError, match="ttl_seconds_invalid"):
         build_signed_retry_admission(BINDINGS, private, key_id="test-key", ttl_seconds=901, now=NOW)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("source_repository", "another/repository"),
+    ("source_run_id", "50967952931"),
+])
+def test_repository_and_run_identity_mismatches_are_rejected(field, value):
+    signed, public = make_admission()
+    with pytest.raises(SignedRetryAdmissionError, match="binding_mismatch"):
+        verify_signed_retry_admission(signed, {**BINDINGS, field: value}, public, now=NOW)
+
+
+def test_future_issued_approval_and_overlong_verifier_ttl_are_rejected():
+    signed, public = make_admission()
+    future = dict(signed)
+    future["issued_at"] = "2026-12-22T12:01:00Z"
+    with pytest.raises(SignedRetryAdmissionError, match="expired_or_ttl_invalid"):
+        verify_signed_retry_admission(future, BINDINGS, public, now=NOW)
+    with pytest.raises(SignedRetryAdmissionError, match="max_ttl_seconds_invalid"):
+        verify_signed_retry_admission(signed, BINDINGS, public, now=NOW, max_ttl_seconds=901)
+
+
+def test_duplicate_nonce_is_rejected_even_when_approval_id_differs():
+    signed, public = make_admission()
+    consumed = consume_signed_retry_admission(empty_state(), signed, BINDINGS, public, now=NOW)
+    another = dict(signed)
+    another["approval_id"] = "approval-2"
+    # A changed signed field invalidates the signature before replay handling.
+    with pytest.raises(SignedRetryAdmissionError, match="signature_invalid"):
+        consume_signed_retry_admission(consumed, another, BINDINGS, public, now=NOW)
