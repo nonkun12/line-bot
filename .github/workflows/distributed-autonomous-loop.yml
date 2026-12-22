@@ -3022,7 +3022,8 @@ jobs:
           gh workflow run distributed-loop-auto-recovery.yml \
             --repo "$REPOSITORY" --ref main \
             -f source_run_id="$SOURCE_RUN_ID" \
-            -f source_sha="$SOURCE_SHA"
+            -f source_sha="$SOURCE_SHA" \
+            -f source_run_attempt="$GITHUB_RUN_ATTEMPT"
           recovery_run_id=""
           for attempt in $(seq 1 15); do
             recovery_run_id="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-loop-auto-recovery.yml/runs?per_page=100" | jq -sr --arg source_run "$SOURCE_RUN_ID" '
