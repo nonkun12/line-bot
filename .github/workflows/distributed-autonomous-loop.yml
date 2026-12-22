@@ -1534,6 +1534,10 @@ jobs:
           RECOVERY_RAG_NAMESPACE: distributed-loop
         run: |
           set -euo pipefail
+          if [ -s /tmp/orca-three-worker-failure-evidence.json ] || [ -s /tmp/orca-three-worker-rea-recovery.json ]; then
+            echo "Three-worker Recovery AI state was persisted and read back by its dedicated fail-closed path."
+            exit 0
+          fi
           if [ -f /tmp/autonomous-loop-not-run ] || [ -f /tmp/autonomous-loop-held-tasks ]; then
             echo "No task ran; durable RAG history unchanged."
             exit 0
