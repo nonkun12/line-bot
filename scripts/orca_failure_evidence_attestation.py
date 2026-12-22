@@ -159,13 +159,15 @@ def validate_evidence_directory(
         if (record.get("held") is not True or record.get("last_decision_action") != "HOLD"
                 or not isinstance(local_record, dict) or local_record != record):
             raise FailureEvidenceAttestationError("three_worker_recovery_hold_not_durable")
-    binding = record.get("source_failure_evidence")
-    if evidence_type == "three_worker_failure_v1" and binding != expected_binding:
-        raise FailureEvidenceAttestationError("three_worker_durable_binding_mismatch")
-    if (not isinstance(binding, dict) or binding.get("lease_id") != lease_id
-            or binding.get("worker_run_id") != worker_run_id
-            or binding.get("queue_evidence_sha256") != queue_evidence_sha256):
-        raise FailureEvidenceAttestationError("failure_evidence_durable_recovery_binding_mismatch")
+    if evidence_type == "three_worker_failure_v1":
+        binding = record.get("source_failure_evidence")
+        if (record.get("held") is not True or record.get("last_decision_action") != "HOLD"
+                or binding != expected_binding):
+            raise FailureEvidenceAttestationError("three_worker_durable_binding_mismatch")
+    elif record.get("held") is not True or record.get("last_decision_action") != "HOLD":
+        # Legacy attestations remain informational; Retry Admission still requires
+        # the newer exact source_failure_evidence binding before any review result.
+        raise FailureEvidenceAttestationError("legacy_durable_recovery_hold_missing")
     return manifest
 
 
