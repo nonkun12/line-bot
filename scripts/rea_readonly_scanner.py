@@ -11,6 +11,7 @@ import ast
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -30,7 +31,7 @@ ALLOWED_ROOT_FILES = frozenset({
 def _is_allowed_path(path: str) -> bool:
     """Allow reviewed root entrypoints explicitly; keep other root files blocked."""
     return path in ALLOWED_ROOT_FILES or path.startswith(ALLOWED_ROOTS)
-ALLOWED_SUFFIXES = frozenset({".py", ".json", ".yml", ".yaml", ".md", ".txt"})
+ALLOWED_SUFFIXES = frozenset({".py", ".json", ".js", ".yml", ".yaml", ".md", ".txt"})
 MAX_FILE_BYTES = 512 * 1024
 MAX_FILES = 5000
 DANGEROUS_FLAG_RE = re.compile(
@@ -41,6 +42,28 @@ DANGEROUS_FLAG_RE = re.compile(
 
 class ScanBlocked(RuntimeError):
     """Raised when the scanner cannot establish a complete, safe input set."""
+
+
+def _javascript_syntax_ok(source: str) -> bool:
+    """Parse JavaScript without executing it; fail closed if Node is unavailable."""
+    node = shutil.which("node")
+    if not node:
+        raise ScanBlocked("javascript_parser_unavailable")
+    try:
+        result = subprocess.run(
+            [node, "--check", "-"],
+            input=source,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+    except subprocess.TimeoutExpired:
+        raise ScanBlocked("javascript_syntax_check_timeout") from None
+    except OSError:
+        raise ScanBlocked("javascript_parser_unavailable") from None
+    return result.returncode == 0
 
 
 def _git(root: Path, *args: str) -> str:
@@ -190,6 +213,19 @@ def scan_repository(repo_root: str | Path) -> dict[str, Any]:
                     suggested_fix="Validate the JSON structure against its intended schema.",
                     required_tests=["python -m json.tool <reviewed-file>"],
                 ))
+        elif suffix == ".js" and not _javascript_syntax_ok(source):
+            findings.append(_finding(
+                category="javascript_syntax",
+                severity="HIGH",
+                confidence="HIGH",
+                target_sha=target_sha,
+                path=relative,
+                line=None,
+                evidence_code="node_check_failed",
+                hypothesis="The tracked JavaScript file may contain invalid syntax.",
+                suggested_fix="Repair the syntax and rerun the read-only Node.js parser check.",
+                required_tests=["node --check <reviewed-file>"],
+            ))
 
         if relative.startswith(".github/workflows/"):
             for match in DANGEROUS_FLAG_RE.finditer(source):
@@ -356,6 +392,15 @@ def scan_commit_diff(
                     suggested_fix="Repair the JSON and validate its schema.",
                     required_tests=["python -m json.tool <reviewed-file>"],
                 ))
+        elif relative.endswith(".js") and not _javascript_syntax_ok(source):
+            findings.append(_finding(
+                category="javascript_syntax", severity="HIGH", confidence="HIGH",
+                target_sha=target_sha, path=relative, line=None,
+                evidence_code="node_check_failed",
+                hypothesis="The generated commit contains invalid JavaScript syntax.",
+                suggested_fix="Repair the syntax and rerun the read-only Node.js parser check.",
+                required_tests=["node --check <reviewed-file>"],
+            ))
         if relative.startswith(".github/workflows/"):
             for match in DANGEROUS_FLAG_RE.finditer(source):
                 line = source.count("\n", 0, match.start()) + 1
