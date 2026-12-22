@@ -119,8 +119,11 @@ def build_control_tower_status_reply(
                     f"https://api.github.com/repos/{repository}/actions/runs/{child_id}",
                     token=token,
                 )
+                child_attempt = child_run.get("run_attempt") if isinstance(child_run, dict) else None
+                if type(child_attempt) is not int or child_attempt < 1:
+                    raise ValueError("child_run_attempt_invalid")
                 child_artifacts = artifact_getter(
-                    repository, child_id, f"minimal-autonomous-loop-{child_id}", token=token
+                    repository, child_id, f"minimal-autonomous-loop-{child_id}-{child_attempt}", token=token
                 )
                 recovery_payload = getter(
                     "https://api.github.com/repos/"
@@ -190,7 +193,11 @@ def _get_artifact_files(
     matches = [
         item for item in artifacts
         if isinstance(item, dict)
-        and item.get("name", "").startswith(name_prefix)
+        and (
+            item.get("name") == name_prefix
+            if name_prefix.startswith("minimal-autonomous-loop-")
+            else item.get("name", "").startswith(name_prefix)
+        )
         and item.get("expired") is False
     ]
     if len(matches) != 1 or type(matches[0].get("id")) is not int:
@@ -202,7 +209,7 @@ def _get_artifact_files(
         follow_redirects=True,
     )
     response.raise_for_status()
-    files: dict[str, str] = {}
+    files: dict[str, str] = {"__artifact_name__": str(matches[0].get("name", ""))}
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
         for member in archive.infolist():
             if member.is_dir():

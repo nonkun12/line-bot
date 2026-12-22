@@ -37,6 +37,7 @@ def child_run():
         "head_branch": "main",
         "event": "workflow_dispatch",
         "head_sha": SHA,
+        "run_attempt": 1,
         "name": f"Distributed Loop (policy_dispatch=30m_scheduler, request_id={SCHEDULER_ID})",
         "repository": {"full_name": REPOSITORY},
     }
@@ -54,7 +55,8 @@ def child_artifacts(action="HOLD", status="FAIL", rea_line="- REA独立検証: N
         },
     }
     return {
-        f"minimal-autonomous-loop-{CHILD_ID}": json.dumps(row) + "\n",
+        "__artifact_name__": f"minimal-autonomous-loop-{CHILD_ID}-1",
+        "minimal-autonomous-loop.jsonl": json.dumps(row) + "\n",
         "distributed-final-report.txt": rea_line + "\n",
     }
 
@@ -128,10 +130,33 @@ def test_wrong_scheduler_request_id_fails_closed():
 
 def test_malformed_task_jsonl_fails_closed():
     artifacts = child_artifacts()
-    artifacts[f"minimal-autonomous-loop-{CHILD_ID}"] = "{broken json}\n"
+    artifacts["minimal-autonomous-loop.jsonl"] = "{broken json}\n"
     result = correlate_loop_evidence(
         scheduler_run(), scheduler_artifacts(), child_run(), artifacts,
         repository=REPOSITORY,
     )
     assert result["status"] == "UNKNOWN"
     assert result["reason"] != "correlated"
+
+
+
+def test_missing_child_run_attempt_fails_closed():
+    run = child_run()
+    run.pop("run_attempt")
+    result = correlate_loop_evidence(
+        scheduler_run(), scheduler_artifacts(), run, child_artifacts(),
+        repository=REPOSITORY,
+    )
+    assert result["status"] == "UNKNOWN"
+    assert result["reason"] == "child_run_identity_mismatch"
+
+
+def test_wrong_attempt_artifact_name_fails_closed():
+    artifacts = child_artifacts()
+    artifacts["__artifact_name__"] = f"minimal-autonomous-loop-{CHILD_ID}-2"
+    result = correlate_loop_evidence(
+        scheduler_run(), scheduler_artifacts(), child_run(), artifacts,
+        repository=REPOSITORY,
+    )
+    assert result["status"] == "UNKNOWN"
+    assert result["reason"] == "child_task_artifact_identity_mismatch"

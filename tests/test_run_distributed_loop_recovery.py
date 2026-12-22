@@ -300,6 +300,7 @@ def test_failed_loop_dispatches_recovery_only_after_uploading_exact_evidence():
     assert "gh workflow run distributed-loop-auto-recovery.yml" in dispatch_block
     assert 'source_run_id="$SOURCE_RUN_ID"' in dispatch_block
     assert 'source_sha="$SOURCE_SHA"' in dispatch_block
+    assert 'source_run_attempt="$GITHUB_RUN_ATTEMPT"' in dispatch_block
 
 
 def test_cli_entrypoint_resolves_scripts_package_when_executed_by_path(tmp_path):
@@ -374,9 +375,9 @@ def test_end_to_end_recovery_dispatch_binds_upstream_identity_and_terminal_failu
     assert '(run.get("status") == "completed" and run.get("conclusion") != "failure")' in recovery
     assert "Wait for exact source Loop run to finish" in recovery
     assert 'if [ "$conclusion" != "failure" ]; then' in recovery
-    assert 'if [ "$observed_sha" != "$SOURCE_SHA" ]; then' in recovery
+    assert 'if [ "$observed_sha" != "$SOURCE_SHA" ] || [ "$observed_attempt" != "$SOURCE_RUN_ATTEMPT" ]; then' in recovery
     assert 'run-id: ${{ steps.source_identity.outputs.source_run_id }}' in recovery
-    assert 'name: minimal-autonomous-loop-${{ steps.source_identity.outputs.source_run_id }}' in recovery
+    assert 'name: minimal-autonomous-loop-${{ steps.source_identity.outputs.source_run_id }}-${{ steps.source_identity.outputs.source_run_attempt }}' in recovery
 
 
 

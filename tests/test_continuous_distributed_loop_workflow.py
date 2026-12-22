@@ -235,3 +235,9 @@ def test_scheduled_loop_keeps_task_discovery_out_of_the_execution_lane():
     scheduler = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "distributed-loop-v3-30m-scheduler.yml").read_text(encoding="utf-8")
     assert "-f execution_approval=DENY" not in scheduler
     assert "-f max_tasks=1" in scheduler
+
+
+def test_continuation_download_is_bound_to_exact_source_run_attempt():
+    source = WORKFLOW.read_text(encoding="utf-8")
+    assert "SOURCE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}" in source
+    assert 'minimal-autonomous-loop-$SOURCE_RUN_ID-$SOURCE_RUN_ATTEMPT' in source

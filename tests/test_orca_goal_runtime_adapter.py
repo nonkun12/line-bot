@@ -143,10 +143,11 @@ def test_pre_execution_diagnostic_is_sanitized_and_bound_to_run(tmp_path: Path):
         reason_code="orca_goal_runtime_adapter_failed",
         exception_class="PermissionError",
         output_path=path,
-        env={"GITHUB_RUN_ID": "12345", "GITHUB_SHA": "a" * 40},
+        env={"GITHUB_RUN_ID": "12345", "GITHUB_RUN_ATTEMPT": "2", "GITHUB_SHA": "a" * 40},
     )
     record = json.loads(result.read_text(encoding="utf-8"))
     assert record["source_run_id"] == "12345"
+    assert record["source_run_attempt"] == 2
     assert record["source_sha"] == "a" * 40
     assert record["reason_code"] == "orca_goal_runtime_adapter_failed"
     assert record["exception_class"] == "PermissionError"
@@ -163,5 +164,47 @@ def test_pre_execution_diagnostic_rejects_missing_source_identity(tmp_path: Path
             reason_code="orca_goal_runtime_adapter_failed",
             exception_class="RuntimeError",
             output_path=tmp_path / "diagnostic.json",
-            env={"GITHUB_RUN_ID": "", "GITHUB_SHA": "a" * 40},
+            env={"GITHUB_RUN_ID": "", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_SHA": "a" * 40},
         )
+
+
+
+def test_empty_signed_orca_queue_is_classified_as_not_run():
+    from scripts.orca_goal_runtime_adapter import classify_adapter_exception
+    from scripts.orca_queue_engine import QueueTransitionError
+
+    assert classify_adapter_exception(QueueTransitionError("queue_empty")) == (
+        "signed_orca_queue_empty", "NOT_RUN", 78,
+    )
+
+
+def test_other_queue_transition_errors_remain_fail_closed():
+    from scripts.orca_goal_runtime_adapter import classify_adapter_exception
+    from scripts.orca_queue_engine import QueueTransitionError
+
+    assert classify_adapter_exception(QueueTransitionError("claim_task_validator_invalid")) == (
+        "claim_task_validator_invalid", "BLOCKED", 80,
+    )
+    assert classify_adapter_exception(QueueTransitionError("queue_has_nonclaimable_tasks")) == (
+        "queue_has_nonclaimable_tasks", "BLOCKED", 80,
+    )
+
+
+
+def test_goal_runtime_adapter_error_reason_is_sanitized():
+    from scripts.orca_goal_runtime_adapter import GoalRuntimeAdapterError, classify_adapter_exception
+
+    assert classify_adapter_exception(GoalRuntimeAdapterError("runtime_catalog_invalid")) == (
+        "runtime_catalog_invalid", "BLOCKED", 80,
+    )
+    assert classify_adapter_exception(GoalRuntimeAdapterError("secret\nvalue")) == (
+        "orca_goal_runtime_adapter_failed", "BLOCKED", 80,
+    )
+
+
+def test_unknown_exception_is_fail_closed_without_message_leakage():
+    from scripts.orca_goal_runtime_adapter import classify_adapter_exception
+
+    assert classify_adapter_exception(RuntimeError("token=do-not-leak")) == (
+        "orca_goal_runtime_adapter_failed", "BLOCKED", 80,
+    )

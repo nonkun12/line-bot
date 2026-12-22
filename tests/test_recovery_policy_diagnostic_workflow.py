@@ -6,7 +6,7 @@ LOOP = ROOT / ".github" / "workflows" / "distributed-autonomous-loop.yml"
 RECOVERY = ROOT / ".github" / "workflows" / "distributed-loop-auto-recovery.yml"
 
 
-def test_policy_skipped_loop_dispatches_bounded_recovery_diagnosis():
+def test_policy_skipped_loop_keeps_diagnosis_local_without_recovery_dispatch():
     workflow = LOOP.read_text(encoding="utf-8")
     start = workflow.index("- name: Dispatch bounded Recovery AI for failed Loop")
     next_step = workflow.find("\n      - name:", start + 10)
@@ -14,6 +14,8 @@ def test_policy_skipped_loop_dispatches_bounded_recovery_diagnosis():
     step = workflow[start:end]
     assert "autonomous-loop-policy-admission.json" in step
     assert "ELIGIBLE_POLICY_DIAGNOSTIC" in step
+    assert 'if [ "$decision" != "ELIGIBLE" ]; then' in step
+    assert "no exact failed task" in step
     assert "execution_approval_blocked_no_task_ran" not in step
     assert '"POLICY_SKIPPED", "POLICY_BLOCKED"' in step
     assert "candidate_id_valid" in step
@@ -50,3 +52,24 @@ def test_policy_skipped_recovery_records_review_reason_without_authority():
     assert '"hold_clear_authorized": False' in step
     assert '"resume_authorized": False' in step
     assert '"merge_deploy_authorized": False' in step
+
+
+def test_recovery_binds_dispatch_and_diagnostic_to_exact_source_attempt():
+    loop = LOOP.read_text(encoding="utf-8")
+    recovery = RECOVERY.read_text(encoding="utf-8")
+    assert '-f source_run_attempt="$GITHUB_RUN_ATTEMPT"' in loop
+    assert 'source_run_attempt:' in recovery
+    assert 'str(run_attempt) != expected_attempt' in recovery
+    assert 'diagnostic.get("source_run_attempt") != int(os.environ["SOURCE_RUN_ATTEMPT"])' in recovery
+    assert 'minimal-autonomous-loop-${{ steps.source_identity.outputs.source_run_id }}-${{ steps.source_identity.outputs.source_run_attempt }}' in recovery
+
+
+def test_only_exact_failed_task_can_dispatch_recovery():
+    workflow = LOOP.read_text(encoding="utf-8")
+    start = workflow.index("- name: Dispatch bounded Recovery AI for failed Loop")
+    next_step = workflow.find("\n      - name:", start + 10)
+    step = workflow[start:next_step if next_step >= 0 else len(workflow)]
+    assert 'if [ "$decision" != "ELIGIBLE" ]; then' in step
+    assert 'gh workflow run distributed-loop-auto-recovery.yml' in step
+    assert 'ELIGIBLE_PRE_TASK_DISCOVERY" ] &&' not in step
+    assert 'ELIGIBLE_POLICY_DIAGNOSTIC" ]; then' not in step

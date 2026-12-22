@@ -3013,16 +3013,20 @@ jobs:
           print("ELIGIBLE")
           PY
           decision="$(cat /tmp/recovery-dispatch-decision.txt)"
-          if [ "$decision" != "ELIGIBLE" ] && [ "$decision" != "ELIGIBLE_PRE_TASK_DISCOVERY" ] && [ "$decision" != "ELIGIBLE_POLICY_DIAGNOSTIC" ]; then
-            echo "RECOVERY_DISPATCH=$decision" >> "$GITHUB_STEP_SUMMARY"
-            echo "Recovery AI dispatch skipped: $decision"
+          # Only an exact failed task with a validated Recovery AI record may
+          # dispatch the Recovery workflow. Empty queues and pre-task/policy
+          # diagnostics remain local read-only evidence; they are never retries.
+          if [ "$decision" != "ELIGIBLE" ]; then
+            echo "RECOVERY_DISPATCH=SKIPPED_$decision" >> "$GITHUB_STEP_SUMMARY"
+            echo "Recovery AI dispatch skipped (no exact failed task): $decision"
             exit 0
           fi
           echo "RECOVERY_DISPATCH=$decision" >> "$GITHUB_STEP_SUMMARY"
           gh workflow run distributed-loop-auto-recovery.yml \
             --repo "$REPOSITORY" --ref main \
             -f source_run_id="$SOURCE_RUN_ID" \
-            -f source_sha="$SOURCE_SHA"
+            -f source_sha="$SOURCE_SHA" \
+            -f source_run_attempt="$GITHUB_RUN_ATTEMPT"
           recovery_run_id=""
           for attempt in $(seq 1 15); do
             recovery_run_id="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-loop-auto-recovery.yml/runs?per_page=100" | jq -sr --arg source_run "$SOURCE_RUN_ID" '

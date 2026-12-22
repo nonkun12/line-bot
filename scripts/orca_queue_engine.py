@@ -264,7 +264,12 @@ def claim(
         result["active_lease"] = None
     task = next((item for item in result["tasks"] if item["status"] == "queued"), None)
     if task is None:
-        raise QueueTransitionError("queue_empty")
+        if not result["tasks"]:
+            raise QueueTransitionError("queue_empty")
+        # A non-empty queue with no claimable task is not an empty queue.
+        # Failed, review-pending, done, or otherwise non-queued records must
+        # remain visible as a blocked state rather than being reported NOT_RUN.
+        raise QueueTransitionError("queue_has_nonclaimable_tasks")
     if task_validator is not None:
         if not callable(task_validator):
             raise QueueTransitionError("claim_task_validator_invalid")

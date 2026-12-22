@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 from argparse import Namespace
@@ -18,6 +19,7 @@ from typing import Any, Callable
 
 from scripts.orca_budget_attestation import BudgetAttestationError, validate_attestation
 from scripts.orca_state_branch_guard import require_protected_branch
+from scripts.orca_queue_engine import QueueTransitionError
 
 
 class GoalRuntimeAdapterError(RuntimeError):
@@ -270,14 +272,19 @@ def write_pre_execution_diagnostic(
     safe_reason = reason_code if isinstance(reason_code, str) and re.fullmatch(r"[a-z0-9_:-]{1,120}", reason_code) else "orca_goal_runtime_adapter_failed"
     safe_exception = exception_class if isinstance(exception_class, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,63}", exception_class) else "UnknownError"
     run_id = values.get("GITHUB_RUN_ID", "")
+    run_attempt = values.get("GITHUB_RUN_ATTEMPT", "")
     source_sha = values.get("GITHUB_SHA", "")
-    if not re.fullmatch(r"[1-9][0-9]{0,19}", run_id) or not re.fullmatch(r"[0-9a-f]{40}", source_sha):
+    if (
+        not re.fullmatch(r"[1-9][0-9]{0,19}", run_id)
+        or not re.fullmatch(r"[1-9][0-9]{0,5}", run_attempt)
+        or not re.fullmatch(r"[0-9a-f]{40}", source_sha)
+    ):
         raise ValueError("pre_execution_source_identity_invalid")
     path = Path(output_path or values.get("ORCA_GOAL_RUNTIME_DIAGNOSTIC_PATH", "/tmp/orca-goal-runtime-diagnostic.json"))
     path.parent.mkdir(parents=True, exist_ok=True)
     record = {
         "schema_version": 1, "status": "BLOCKED", "stage": "goal_runtime_adapter",
-        "source_run_id": run_id, "source_sha": source_sha,
+        "source_run_id": run_id, "source_run_attempt": int(run_attempt), "source_sha": source_sha,
         "reason_code": safe_reason, "exception_class": safe_exception,
         "repair_executed": False, "execution_authorized": False,
         "patch_authorized": False, "hold_clear_authorized": False,
@@ -285,6 +292,22 @@ def write_pre_execution_diagnostic(
     }
     path.write_text(json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     return path
+
+
+def classify_adapter_exception(exc: Exception) -> tuple[str, str, int]:
+    """Classify an empty signed queue as NOT_RUN; preserve safe queue reasons."""
+    if isinstance(exc, QueueTransitionError):
+        reason = str(exc)
+        if reason == "queue_empty":
+            return "signed_orca_queue_empty", "NOT_RUN", 78
+        if re.fullmatch(r"[a-z0-9_:-]{1,120}", reason):
+            return reason, "BLOCKED", 80
+    if isinstance(exc, GoalRuntimeAdapterError):
+        reason = str(exc)
+        if re.fullmatch(r"[a-z0-9_:-]{1,120}", reason):
+            return reason, "BLOCKED", 80
+        return "orca_goal_runtime_adapter_failed", "BLOCKED", 80
+    return "orca_goal_runtime_adapter_failed", "BLOCKED", 80
 
 
 def main() -> int:
@@ -354,20 +377,32 @@ def main() -> int:
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
         return 0
     except Exception as exc:
-        reason = str(exc) if isinstance(exc, GoalRuntimeAdapterError) else "orca_goal_runtime_adapter_failed"
+        reason, status, exit_code = classify_adapter_exception(exc)
+        if status == "NOT_RUN":
+            # No signed task is queued in durable ORCA state. This is not a
+            # worker failure and must not create a task-failure diagnostic.
+            print(json.dumps({
+                "status": status,
+                "reason_code": reason,
+                "execution_authorized": False,
+                "patch_authorized": False,
+                "hold_clear_authorized": False,
+                "merge_deploy_authorized": False,
+            }, sort_keys=True))
+            return exit_code
         try:
             write_pre_execution_diagnostic(reason_code=reason, exception_class=type(exc).__name__)
         except Exception:
             print("RECOVERY_DIAGNOSTIC_WRITE=FAILED")
         print(json.dumps({
-            "status": "BLOCKED",
+            "status": status,
             "reason_code": reason[:120],
             "execution_authorized": False,
             "patch_authorized": False,
             "hold_clear_authorized": False,
             "merge_deploy_authorized": False,
         }, sort_keys=True))
-        return 80
+        return exit_code
 
 
 if __name__ == "__main__":
