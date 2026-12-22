@@ -291,6 +291,84 @@ class RecoveryStore:
         self._write(data)
         return RecoveryDecision(action, reason, task_id, fingerprint, count, delay, human)
 
+    def record_review_hold(
+        self, task_id: str, reason: str, *, provenance: dict[str, object]
+    ) -> dict:
+        """Persist a non-failure human HOLD for a provisional REA candidate."""
+        task_id = _safe_id(task_id)
+        if reason != "provisional_rea_pending_review":
+            raise ValueError("review hold reason is not allowlisted")
+        allowed = {
+            "source_run_id", "source_run_attempt", "source_workflow_ref",
+            "base_sha", "worker_run_id", "lease_id", "candidate_sha",
+            "run_nonce", "patch_sha256",
+        }
+        if not isinstance(provenance, dict) or set(provenance) != allowed:
+            raise ValueError("review hold provenance fields are invalid")
+        if (type(provenance.get("source_run_id")) is not int or provenance["source_run_id"] <= 0
+                or type(provenance.get("source_run_attempt")) is not int
+                or provenance["source_run_attempt"] <= 0):
+            raise ValueError("review hold run identity is invalid")
+        source_run = str(provenance["source_run_id"])
+        if provenance.get("source_workflow_ref") != ".github/workflows/distributed-autonomous-loop.yml@refs/heads/main":
+            raise ValueError("review hold workflow identity is invalid")
+        for key in ("base_sha", "candidate_sha"):
+            value = provenance.get(key)
+            if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{40}", value):
+                raise ValueError("review hold commit SHA is invalid")
+        worker_run_id = provenance.get("worker_run_id")
+        if not isinstance(worker_run_id, str) or not re.fullmatch(re.escape(source_run) + r":[1-3]", worker_run_id):
+            raise ValueError("review hold worker identity is invalid")
+        for key, pattern in (
+            ("lease_id", r"[0-9a-f]{64}"),
+            ("run_nonce", r"[0-9a-f]{32}"),
+            ("patch_sha256", r"[0-9a-f]{64}"),
+        ):
+            value = provenance.get(key)
+            if not isinstance(value, str) or not re.fullmatch(pattern, value):
+                raise ValueError("review hold provenance digest is invalid")
+
+        data = self._read()
+        previous = data["tasks"].get(task_id)
+        if previous is not None and not isinstance(previous, dict):
+            raise RecoveryStateError("task recovery record invalid")
+        if previous is None:
+            record = {
+                "consecutive_failures": 0,
+                "same_fingerprint_attempts": 0,
+                "fingerprints": [],
+            }
+        else:
+            record = dict(previous)
+            if "held" not in record or type(record.get("held")) is not bool:
+                raise RecoveryStateError("recovery hold state ambiguous")
+            for key in ("consecutive_failures", "same_fingerprint_attempts"):
+                value = record.get(key, 0)
+                if type(value) is not int or value < 0:
+                    raise RecoveryStateError(f"{key.replace('_', ' ')} invalid")
+            history = record.get("fingerprints", [])
+            if not isinstance(history, list) or not all(
+                isinstance(item, str) and re.fullmatch(r"[0-9a-f]{64}", item) for item in history
+            ):
+                raise RecoveryStateError("failure fingerprint history invalid")
+            if record.get("held") is True:
+                if record.get("review_hold_provenance") == provenance and record.get("hold_reason") == reason:
+                    return dict(record)
+                raise RecoveryStateError("existing Recovery AI HOLD cannot be replaced by review hold")
+
+        record.update({
+            "held": True,
+            "hold_reason": reason,
+            "hold_category": "independent_verification",
+            "last_decision_action": "HOLD",
+            "last_decision_reason": reason,
+            "review_hold_provenance": dict(provenance),
+            "updated_at": utc_now(),
+        })
+        data["tasks"][task_id] = record
+        self._write(data)
+        return dict(record)
+
     def record_success(
         self, task_id: str, *, verified: bool, evidence: dict | None = None
     ) -> None:
