@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts.rea_readonly_scanner import ScanBlocked, scan_commit_diff, scan_repository
 
@@ -230,6 +232,54 @@ class ReadonlyScannerTests(unittest.TestCase):
             finding["evidence"]["path"], "docs/security/unreviewed-policy.md"
         )
         self.assertEqual(finding["severity"], "CRITICAL")
+
+    def test_commit_diff_checks_valid_and_invalid_javascript_syntax(self) -> None:
+        if shutil.which("node") is None:
+            self.skipTest("Node.js is required for JavaScript syntax validation")
+        base = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
+        ).strip()
+        self._write("tests/valid.js", "const answer = 42;\\n")
+        self._commit()
+        valid_target = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
+        ).strip()
+        valid = scan_commit_diff(
+            self.root, base_sha=base, target_sha=valid_target
+        )
+        self.assertEqual(valid["status"], "PASS")
+        self.assertEqual(valid["files_scanned"], 1)
+
+        self._write("tests/invalid.js", "function broken( {\\n")
+        self._commit()
+        invalid_target = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
+        ).strip()
+        invalid = scan_commit_diff(
+            self.root, base_sha=valid_target, target_sha=invalid_target
+        )
+        self.assertEqual(invalid["status"], "FINDINGS")
+        finding = next(
+            item for item in invalid["findings"]
+            if item["category"] == "javascript_syntax"
+        )
+        self.assertEqual(finding["evidence"]["path"], "tests/invalid.js")
+        self.assertEqual(finding["severity"], "HIGH")
+
+    def test_javascript_scan_fails_closed_when_node_is_unavailable(self) -> None:
+        if shutil.which("node") is None:
+            self.skipTest("Node.js is required for this regression test")
+        base = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
+        ).strip()
+        self._write("tests/valid.js", "const answer = 42;\\n")
+        self._commit()
+        target = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
+        ).strip()
+        with patch("scripts.rea_readonly_scanner.shutil.which", return_value=None):
+            with self.assertRaisesRegex(ScanBlocked, "javascript_parser_unavailable"):
+                scan_commit_diff(self.root, base_sha=base, target_sha=target)
 
     def test_commit_diff_blocks_invalid_sha(self) -> None:
         with self.assertRaises(ScanBlocked):
