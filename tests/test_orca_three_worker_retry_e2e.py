@@ -107,3 +107,61 @@ def test_three_worker_failure_to_durable_hold_to_retry_preflight(tmp_path):
     )
     assert blocked["status"] == "HOLD"
     assert blocked["retry_authorized"] is False
+
+
+
+def test_provisional_rea_hold_cannot_pass_retry_admission(tmp_path):
+    runtime = tmp_path / "runtime.json"
+    queue = tmp_path / "queue.json"
+    bindings = tmp_path / "bindings.json"
+    local = tmp_path / "local-recovery.json"
+    durable = tmp_path / "durable-readback.json"
+    candidate_sha, run_nonce, patch_sha = "e" * 40, "f" * 32, "a" * 64
+    _write(runtime, {
+        "status": "FINISHED_WITH_ISOLATED_RESULTS",
+        "workers": {TASK_ID: {
+            "status": "PROVISIONAL_PENDING_REA", "lease_id": LEASE_ID,
+            "worker_run_id": WORKER_RUN_ID, "produced_sha": candidate_sha,
+            "run_nonce": run_nonce, "patch_sha256": patch_sha,
+        }},
+        "execution_authorized": False, "patch_authorized": False,
+        "merge_deploy_authorized": False,
+    })
+    _write(queue, {"results": []})
+    review = {
+        "schema_version": 1, "repository": REPOSITORY,
+        "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
+        "source_run_id": RUN_ID, "source_run_attempt": ATTEMPT,
+        "source_run_sha": SOURCE_SHA, "task_id": TASK_ID,
+        "worker_run_id": WORKER_RUN_ID, "lease_id": LEASE_ID,
+        "candidate_sha": candidate_sha, "run_nonce": run_nonce,
+        "patch_sha256": patch_sha, "reason_code": "provisional_rea_pending_review",
+    }
+    _write(bindings, {
+        "schema_version": 1, "source_failures": [],
+        "unbound_failures": [], "review_holds": [review],
+    })
+    _write(durable, {"schema_version": 1, "recovery_ai": {
+        "schema_version": 1, "tasks": {}, "checkpoint": None,
+    }})
+    assert persist_three_worker_failure_holds(
+        runtime_results_path=runtime, queue_path=queue, bindings_path=bindings,
+        local_state_path=local, durable_state_path=durable,
+        repository=REPOSITORY, source_run_id=RUN_ID,
+        source_run_attempt=ATTEMPT, source_run_sha=SOURCE_SHA,
+    ) == [TASK_ID]
+    identity = {
+        "repository": REPOSITORY,
+        "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
+        "source_run_id": RUN_ID, "source_run_attempt": ATTEMPT,
+        "source_run_sha": SOURCE_SHA, "task_id": TASK_ID,
+        "worker_run_id": WORKER_RUN_ID, "lease_id": LEASE_ID,
+        "queue_evidence_sha256": QUEUE_DIGEST,
+    }
+    result = preflight_retry_admission(
+        durable, identity=identity, verifier=lambda **kwargs: {},
+        now=datetime.now(timezone.utc),
+    )
+    assert result["status"] == "HOLD"
+    assert result["retry_authorized"] is False
+    assert result["dispatch_authorized"] is False
