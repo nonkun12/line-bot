@@ -134,14 +134,6 @@ def persist_three_worker_failure_holds(
         ]
         if is_bound and len(matches) != 1:
             raise ThreeWorkerHoldError("durable_queue_receipt_mismatch")
-        if not is_bound and any(
-            isinstance(row, dict) and row.get("task_id") == task_id
-            and row.get("status") == "failed" and row.get("lease_id") == lease_id
-            and row.get("run_id") == worker_id and row.get("base_sha") == source_run_sha
-            for row in receipts
-        ):
-            raise ThreeWorkerHoldError("unbound_failure_has_matching_queue_receipt")
-
         reason_code = worker.get("failure_reason_code", "unclassified")
         reason_digest = hashlib.sha256(str(reason_code).encode("utf-8")).hexdigest()
         previous_durable = recovery["tasks"].get(task_id)
