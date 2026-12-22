@@ -315,3 +315,26 @@ def test_native_three_worker_evidence_rejects_missing_durable_hold(tmp_path):
             task_id=TASK_ID, worker_run_id=WORKER_RUN_ID, lease_id=LEASE_ID,
             queue_evidence_sha256=QUEUE_DIGEST,
         )
+
+
+
+def test_native_three_worker_evidence_rejects_durable_binding_with_wrong_attempt(tmp_path):
+    root = _three_worker_evidence_dir(tmp_path)
+    for filename in ("recovery-ai-state.json", "recovery-ai-state-readback.json"):
+        path = root / filename
+        value = _read_json(path)
+        record = value.get("tasks", {}).get(TASK_ID) if filename == "recovery-ai-state.json" else value["recovery_ai"]["tasks"][TASK_ID]
+        record["source_failure_evidence"]["source_run_attempt"] = RUN_ATTEMPT + 1
+        _write_json(path, value)
+    manifest_path = root / "orca-failure-evidence-manifest.json"
+    manifest = _read_json(manifest_path)
+    for filename in ("recovery-ai-state.json", "recovery-ai-state-readback.json"):
+        manifest["subjects"][filename] = hashlib.sha256((root / filename).read_bytes()).hexdigest()
+    _write_json(manifest_path, manifest)
+    with pytest.raises(FailureEvidenceAttestationError, match="three_worker_durable_binding_mismatch"):
+        validate_evidence_directory(
+            root, repository=REPOSITORY, source_run_id=RUN_ID,
+            source_run_attempt=RUN_ATTEMPT, source_run_sha=BASE_SHA,
+            task_id=TASK_ID, worker_run_id=WORKER_RUN_ID, lease_id=LEASE_ID,
+            queue_evidence_sha256=QUEUE_DIGEST,
+        )
