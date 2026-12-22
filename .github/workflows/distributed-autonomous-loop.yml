@@ -3013,9 +3013,12 @@ jobs:
           print("ELIGIBLE")
           PY
           decision="$(cat /tmp/recovery-dispatch-decision.txt)"
-          if [ "$decision" != "ELIGIBLE" ] && [ "$decision" != "ELIGIBLE_PRE_TASK_DISCOVERY" ] && [ "$decision" != "ELIGIBLE_POLICY_DIAGNOSTIC" ]; then
-            echo "RECOVERY_DISPATCH=$decision" >> "$GITHUB_STEP_SUMMARY"
-            echo "Recovery AI dispatch skipped: $decision"
+          # Only an exact failed task with a validated Recovery AI record may
+          # dispatch the Recovery workflow. Empty queues and pre-task/policy
+          # diagnostics remain local read-only evidence; they are never retries.
+          if [ "$decision" != "ELIGIBLE" ]; then
+            echo "RECOVERY_DISPATCH=SKIPPED_$decision" >> "$GITHUB_STEP_SUMMARY"
+            echo "Recovery AI dispatch skipped (no exact failed task): $decision"
             exit 0
           fi
           echo "RECOVERY_DISPATCH=$decision" >> "$GITHUB_STEP_SUMMARY"
