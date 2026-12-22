@@ -1,5 +1,8 @@
 import base64
+import io
 import json
+import urllib.error
+
 import pytest
 
 from scripts.orca_github_recovery_replay_store import (
@@ -38,7 +41,8 @@ class FakeGitHub:
             })
         if method == "PUT":
             payload = json.loads(request.data)
-            assert payload["sha"] == self.blob
+            if "sha" in payload:
+                assert payload["sha"] == self.blob
             self.state = json.loads(base64.b64decode(payload["content"]))
             self.blob = "b" * 40
             return Response({"commit": {"sha": "c" * 40}})
@@ -56,6 +60,23 @@ def test_load_validates_and_returns_blob_cas_token():
     blob, state = store.load()
     assert blob == BLOB
     assert state == STATE
+
+
+def test_initialize_creates_empty_ledger_once_and_reads_it_back():
+    class MissingThenCreated(FakeGitHub):
+        def __call__(self, request, timeout=15):
+            if request.get_method() == "GET" and not self.calls:
+                self.calls.append("GET")
+                raise urllib.error.HTTPError(
+                    request.full_url, 404, "Not Found", {}, io.BytesIO(b"{}")
+                )
+            return super().__call__(request, timeout=timeout)
+
+    github = MissingThenCreated()
+    blob, state = make(github).initialize()
+    assert blob == "b" * 40
+    assert state == STATE
+    assert github.calls == ["GET", "PUT", "GET"]
 
 
 def test_commit_persists_and_requires_readback_confirmation():
