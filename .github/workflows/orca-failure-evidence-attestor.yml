@@ -239,4 +239,5 @@ jobs:
             ${{ runner.temp }}/orca-source-evidence/recovery-ai-state.json
             ${{ runner.temp }}/orca-source-evidence/recovery-ai-state-readback.json
             ${{ runner.temp }}/orca-source-evidence/orca-multi-lease-queue.json
+            ${{ runner.temp }}/orca-source-evidence/orca-three-worker-failure-evidence.json
             ${{ runner.temp }}/orca-source-evidence/orca-failure-evidence-manifest.json
