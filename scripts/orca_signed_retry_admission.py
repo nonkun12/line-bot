@@ -24,6 +24,7 @@ _SHA64 = re.compile(r"^[0-9a-f]{64}$")
 _RUN = re.compile(r"^[1-9][0-9]{0,19}$")
 _REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _TASK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+_IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 _SOURCE_WORKFLOW = ".github/workflows/distributed-autonomous-loop.yml"
 
 def _canonical(value: dict[str, Any]) -> bytes:
@@ -62,7 +63,7 @@ def build_signed_retry_admission(bindings: dict[str, Any], private_key: Ed25519P
     validate_bindings(bindings)
     if not isinstance(private_key, Ed25519PrivateKey):
         raise SignedRetryAdmissionError("signing_key_invalid")
-    if not isinstance(key_id, str) or not key_id.strip():
+    if not isinstance(key_id, str) or not _IDENTIFIER.fullmatch(key_id):
         raise SignedRetryAdmissionError("key_id_invalid")
     if type(ttl_seconds) is not int or not 1 <= ttl_seconds <= 900:
         raise SignedRetryAdmissionError("ttl_seconds_invalid")
@@ -72,7 +73,8 @@ def build_signed_retry_admission(bindings: dict[str, Any], private_key: Ed25519P
     current = current.astimezone(timezone.utc)
     approval_id = str(uuid.uuid4()) if approval_id is None else approval_id
     nonce = str(uuid.uuid4()) if nonce is None else nonce
-    if not isinstance(approval_id, str) or not approval_id.strip() or not isinstance(nonce, str) or not nonce.strip():
+    if (not isinstance(approval_id, str) or not _IDENTIFIER.fullmatch(approval_id)
+            or not isinstance(nonce, str) or not _IDENTIFIER.fullmatch(nonce)):
         raise SignedRetryAdmissionError("approval_identifier_invalid")
     result = {
         "schema_version": 1, "approval_id": approval_id, "nonce": nonce,
@@ -102,8 +104,10 @@ def verify_signed_retry_admission(admission: dict[str, Any], expected_bindings: 
     if type(admission["schema_version"]) is not int or admission["schema_version"] != 1:
         raise SignedRetryAdmissionError("schema_version_invalid")
     for field in ("approval_id", "nonce", "key_id"):
-        if not isinstance(admission[field], str) or not admission[field].strip():
+        if not isinstance(admission[field], str) or not _IDENTIFIER.fullmatch(admission[field]):
             raise SignedRetryAdmissionError(field + "_invalid")
+    if type(max_ttl_seconds) is not int or not 1 <= max_ttl_seconds <= 900:
+        raise SignedRetryAdmissionError("max_ttl_seconds_invalid")
     actual = {field: admission[field] for field in BINDINGS}
     validate_bindings(actual)
     validate_bindings(expected_bindings)
@@ -145,7 +149,8 @@ def consume_signed_retry_admission(state: dict[str, Any], admission: dict[str, A
     ids, nonces = state["consumed_approval_ids"], state["consumed_nonces"]
     if (not isinstance(ids, list) or not isinstance(nonces, list)
             or any(not isinstance(x, str) or not x for x in ids + nonces)
-            or len(ids) != len(set(ids)) or len(nonces) != len(set(nonces))):
+            or len(ids) != len(set(ids)) or len(nonces) != len(set(nonces))
+            or len(ids) > 100000 or len(nonces) > 100000):
         raise SignedRetryAdmissionError("consumption_records_invalid")
     verify_signed_retry_admission(admission, expected_bindings, public_keys, now=now)
     if admission["approval_id"] in ids or admission["nonce"] in nonces:
