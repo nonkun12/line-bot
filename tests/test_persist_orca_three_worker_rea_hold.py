@@ -1,8 +1,10 @@
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
+from scripts.orca_retry_admission import preflight_retry_admission
 from scripts.persist_orca_three_worker_rea_hold import (
     ThreeWorkerRecoveryStateError,
     persist_three_worker_recovery_state,
@@ -45,7 +47,7 @@ def _fixture(tmp_path: Path):
             "verification_run_id": verification["verification_run_id"],
             "recovery_ai": verification,
         })
-    _write(local, {"schema_version": 1, "tasks": tasks, "checkpoint": None, "state_updated_at": "2026-12-22T10:00:00+00:00"})
+    _write(local, {"schema_version": 1, "tasks": tasks, "checkpoint": None, "state_updated_at": datetime.now(timezone.utc).isoformat()})
     _write(finalizer, {
         "status": "THREE_TASKS_VERIFIED_PENDING_HUMAN_REVIEW",
         "results": results,
@@ -74,6 +76,24 @@ def test_three_worker_rea_review_holds_are_persisted_and_verified(tmp_path):
         local_state_path=local, finalizer_result_path=finalizer,
         durable_state_path=durable, verify_only=True,
     ) == ["task-1", "task-2", "task-3"]
+    blocked = preflight_retry_admission(
+        durable,
+        identity={
+            "repository": "nonkun12/line-bot",
+            "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
+            "source_run_id": "50940000001",
+            "source_run_attempt": 1,
+            "source_run_sha": "a" * 40,
+            "task_id": "task-1",
+            "worker_run_id": "50940000001:1",
+            "lease_id": "b" * 64,
+            "queue_evidence_sha256": "c" * 64,
+        },
+        verifier=lambda **kwargs: {},
+        now=datetime.now(timezone.utc),
+    )
+    assert blocked["status"] == "HOLD"
+    assert blocked["retry_authorized"] is False
 
 
 def test_three_worker_rea_persistence_rejects_authority_escalation(tmp_path):
