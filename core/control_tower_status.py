@@ -193,7 +193,11 @@ def _get_artifact_files(
     matches = [
         item for item in artifacts
         if isinstance(item, dict)
-        and item.get("name", "").startswith(name_prefix)
+        and (
+            item.get("name") == name_prefix
+            if name_prefix.startswith("minimal-autonomous-loop-")
+            else item.get("name", "").startswith(name_prefix)
+        )
         and item.get("expired") is False
     ]
     if len(matches) != 1 or type(matches[0].get("id")) is not int:
@@ -205,7 +209,7 @@ def _get_artifact_files(
         follow_redirects=True,
     )
     response.raise_for_status()
-    files: dict[str, str] = {}
+    files: dict[str, str] = {"__artifact_name__": str(matches[0].get("name", ""))}
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
         for member in archive.infolist():
             if member.is_dir():
