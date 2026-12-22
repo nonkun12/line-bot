@@ -104,10 +104,13 @@ def test_future_issued_approval_and_overlong_verifier_ttl_are_rejected():
 
 
 def test_duplicate_nonce_is_rejected_even_when_approval_id_differs():
-    signed, public = make_admission()
-    consumed = consume_signed_retry_admission(empty_state(), signed, BINDINGS, public, now=NOW)
-    another = dict(signed)
-    another["approval_id"] = "approval-2"
-    # A changed signed field invalidates the signature before replay handling.
-    with pytest.raises(SignedRetryAdmissionError, match="signature_invalid"):
-        consume_signed_retry_admission(consumed, another, BINDINGS, public, now=NOW)
+    private, public = make_pair()
+    first = build_signed_retry_admission(
+        BINDINGS, private, key_id="test-key", now=NOW, ttl_seconds=600,
+        approval_id="approval-1", nonce="shared-nonce")
+    second = build_signed_retry_admission(
+        BINDINGS, private, key_id="test-key", now=NOW, ttl_seconds=600,
+        approval_id="approval-2", nonce="shared-nonce")
+    consumed = consume_signed_retry_admission(empty_state(), first, BINDINGS, public, now=NOW)
+    with pytest.raises(SignedRetryAdmissionError, match="replay_rejected"):
+        consume_signed_retry_admission(consumed, second, BINDINGS, public, now=NOW)
