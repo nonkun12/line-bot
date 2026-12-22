@@ -69,6 +69,7 @@ def persist_three_worker_failure_holds(
     workers = runtime.get("workers")
     receipts = queue.get("results")
     source_rows = bindings.get("source_failures")
+    unbound_rows = bindings.get("unbound_failures", [])
     if runtime.get("status") != "FINISHED_WITH_ISOLATED_RESULTS" or not isinstance(workers, dict):
         raise ThreeWorkerHoldError("runtime_result_invalid")
     if not isinstance(receipts, list) or bindings.get("schema_version") != 1 or not isinstance(source_rows, list):
@@ -90,7 +91,8 @@ def persist_three_worker_failure_holds(
     persisted: list[str] = []
     seen: set[str] = set()
 
-    for binding in source_rows:
+    all_rows = [(row, True) for row in source_rows] + [(row, False) for row in unbound_rows]
+    for binding, is_bound in all_rows:
         if not isinstance(binding, dict):
             raise ThreeWorkerHoldError("failure_binding_invalid")
         task_id = binding.get("task_id")
@@ -110,9 +112,14 @@ def persist_three_worker_failure_holds(
             raise ThreeWorkerHoldError("failure_binding_source_mismatch")
         worker_id = binding.get("worker_run_id")
         match = re.fullmatch(re.escape(source_run_id) + r":([1-3])", worker_id) if isinstance(worker_id, str) else None
-        lease_id, digest = binding.get("lease_id"), binding.get("queue_evidence_sha256")
-        if not match or not isinstance(lease_id, str) or not _HEX64.fullmatch(lease_id) or not isinstance(digest, str) or not _HEX64.fullmatch(digest):
+        lease_id = binding.get("lease_id")
+        digest = binding.get("queue_evidence_sha256")
+        if not match or not isinstance(lease_id, str) or not _HEX64.fullmatch(lease_id):
             raise ThreeWorkerHoldError("failure_binding_identity_invalid")
+        if is_bound and (not isinstance(digest, str) or not _HEX64.fullmatch(digest)):
+            raise ThreeWorkerHoldError("failure_binding_digest_invalid")
+        if not is_bound and binding.get("reason_code") != "missing_or_mismatched_queue_receipt":
+            raise ThreeWorkerHoldError("unbound_failure_reason_invalid")
 
         worker = workers.get(task_id)
         if (not isinstance(worker, dict) or worker.get("status") not in {"FAILED", "QUARANTINED"}
@@ -125,11 +132,32 @@ def persist_three_worker_failure_holds(
             and row.get("run_id") == worker_id and row.get("base_sha") == source_run_sha
             and row.get("evidence_sha256") == digest
         ]
-        if len(matches) != 1:
+        if is_bound and len(matches) != 1:
             raise ThreeWorkerHoldError("durable_queue_receipt_mismatch")
+        if not is_bound and any(
+            isinstance(row, dict) and row.get("task_id") == task_id
+            and row.get("status") == "failed" and row.get("lease_id") == lease_id
+            and row.get("run_id") == worker_id and row.get("base_sha") == source_run_sha
+            for row in receipts
+        ):
+            raise ThreeWorkerHoldError("unbound_failure_has_matching_queue_receipt")
 
         reason_code = worker.get("failure_reason_code", "unclassified")
         reason_digest = hashlib.sha256(str(reason_code).encode("utf-8")).hexdigest()
+        previous_durable = recovery["tasks"].get(task_id)
+        expected_binding = ({key: binding[key] for key in (
+            "schema_version", "repository", "source_workflow_path", "source_run_id",
+            "source_run_attempt", "source_run_sha", "task_id", "worker_run_id",
+            "lease_id", "queue_evidence_sha256",
+        )} if is_bound else None)
+        if isinstance(previous_durable, dict) and previous_durable.get("held") is True:
+            old_binding = previous_durable.get("source_failure_evidence")
+            if old_binding == expected_binding and expected_binding is not None:
+                persisted.append(task_id)
+                continue
+            if old_binding is not None or expected_binding is not None:
+                raise ThreeWorkerHoldError("existing_durable_hold_binding_conflict")
+
         decision = store.record_failure(
             task_id, "unknown",
             failure_provenance={
@@ -148,12 +176,10 @@ def persist_three_worker_failure_holds(
         record = local_after["tasks"].get(task_id)
         if not isinstance(record, dict) or record.get("held") is not True or record.get("last_decision_action") != "HOLD":
             raise ThreeWorkerHoldError("local_recovery_hold_not_persisted")
-        record["source_failure_evidence"] = {
-            "schema_version": 1, **{key: binding[key] for key in (
-                "repository", "source_workflow_path", "source_run_id", "source_run_attempt",
-                "source_run_sha", "task_id", "worker_run_id", "lease_id", "queue_evidence_sha256",
-            )}
-        }
+        if is_bound:
+            record["source_failure_evidence"] = expected_binding
+        else:
+            record.pop("source_failure_evidence", None)
         _atomic_write(local_state_path, local_after)
 
         durable_after = _read(durable_state_path)
@@ -172,7 +198,7 @@ def persist_three_worker_failure_holds(
 
         readback = _read(durable_state_path)
         stored = readback["recovery_ai"]["tasks"].get(task_id)
-        if stored != record or stored.get("held") is not True or stored.get("source_failure_evidence") != record["source_failure_evidence"]:
+        if stored != record or stored.get("held") is not True or stored.get("source_failure_evidence") != record.get("source_failure_evidence"):
             raise ThreeWorkerHoldError("durable_recovery_hold_readback_mismatch")
         persisted.append(task_id)
     return persisted
