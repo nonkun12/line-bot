@@ -147,6 +147,7 @@ def test_status_uses_exact_scheduler_and_child_artifacts_to_report_hold(monkeypa
                 "head_sha": source_sha,
             })}
         assert run_id == child_id
+        assert name_prefix == f"minimal-autonomous-loop-{child_id}-1"
         row = {
             "task_id": "sample-task",
             "status": "FAIL",
