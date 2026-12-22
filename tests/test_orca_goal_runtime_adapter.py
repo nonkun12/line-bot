@@ -165,3 +165,22 @@ def test_pre_execution_diagnostic_rejects_missing_source_identity(tmp_path: Path
             output_path=tmp_path / "diagnostic.json",
             env={"GITHUB_RUN_ID": "", "GITHUB_SHA": "a" * 40},
         )
+
+
+
+def test_empty_signed_orca_queue_is_classified_as_not_run():
+    from scripts.orca_goal_runtime_adapter import classify_adapter_exception
+    from scripts.orca_queue_engine import QueueTransitionError
+
+    assert classify_adapter_exception(QueueTransitionError("queue_empty")) == (
+        "signed_orca_queue_empty", "NOT_RUN", 78,
+    )
+
+
+def test_other_queue_transition_errors_remain_fail_closed():
+    from scripts.orca_goal_runtime_adapter import classify_adapter_exception
+    from scripts.orca_queue_engine import QueueTransitionError
+
+    assert classify_adapter_exception(QueueTransitionError("claim_task_validator_invalid")) == (
+        "claim_task_validator_invalid", "BLOCKED", 80,
+    )
