@@ -207,7 +207,7 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
             "schema_version": 1,
             "source_failures": source_failures,
             "unbound_failures": unbound_failures,
-        }, ensure_ascii=False, sort_keys=True, indent=2) + "\\n",
+        }, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
         encoding="utf-8",
     )
     return result
