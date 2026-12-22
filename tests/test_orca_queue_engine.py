@@ -60,6 +60,13 @@ class OrcaQueueEngineTests(unittest.TestCase):
             enqueue(once, {**task, "task_id": "t2"}, {**approval, "task_id": "t2"},
                     approval_verifier=lambda *_: True, now=NOW)
 
+    def test_nonempty_queue_without_queued_tasks_is_not_queue_empty(self):
+        failed = admitted()
+        failed["tasks"][0]["status"] = "failed"
+        with self.assertRaisesRegex(QueueTransitionError, "queue_has_nonclaimable_tasks"):
+            claim(failed, owner="worker", run_id="run-1",
+                  approval_verifier=lambda *_: True, now=NOW)
+
     def test_global_hold_and_emergency_stop_block_admission_and_claim(self):
         for flags, reason in [({"global_hold": True}, "global_hold_active"),
                               ({"emergency_stop": True}, "emergency_stop_active")]:
