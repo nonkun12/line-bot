@@ -2,25 +2,18 @@ name: Distributed Loop Retry After Verified Recovery
 run-name: Recovery retry (PR #${{ github.event.pull_request.number }})
 
 on:
-  pull_request:
-    types: [closed]
+  workflow_dispatch:
 
-permissions:
-  actions: write
-  pull-requests: read
-  contents: read
+permissions: {}
 
 concurrency:
-  group: recovery-retry-pr-${{ github.event.pull_request.number }}
+  group: recovery-retry-disabled-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
   retry-reviewed-task:
-    if: >-
-      github.event.pull_request.merged == true &&
-      github.event.pull_request.base.ref == 'main' &&
-      startsWith(github.event.pull_request.head.ref, 'recovery/loop-') &&
-      github.event.pull_request.head.repo.full_name == github.repository
+    # Disabled: legacy automatic retry bypasses signed Retry Admission.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
