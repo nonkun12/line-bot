@@ -55,6 +55,7 @@ def _validated_tasks(local: dict[str, Any], finalizer: dict[str, Any]) -> dict[s
     results = finalizer.get("results")
     local_tasks = local.get("tasks")
     if (local.get("schema_version") != 1 or not isinstance(local_tasks, dict)
+            or not isinstance(local.get("state_updated_at"), str)
             or not isinstance(results, list) or len(results) != 3):
         raise ThreeWorkerRecoveryStateError("three_worker_rea_result_set_invalid")
     selected: dict[str, dict[str, Any]] = {}
