@@ -2227,8 +2227,8 @@ jobs:
           set -euo pipefail
 
           # The persistence helper verifies task-bound approval, REA, Recovery AI,
-          # and Control Tower evidence for this exact failed task. The global
-          # execution opt-in remains fail-closed and is not an approval credential.
+          # and Control Tower evidence for every failed task in this bounded batch.
+          # The global execution opt-in remains fail-closed and is not an approval credential.
 
           if [ ! -s /tmp/minimal-autonomous-loop.jsonl ]; then
             echo "::error::Failed-task result evidence is missing; durable HOLD was not updated."
@@ -2236,7 +2236,7 @@ jobs:
           fi
           # A pre-execution BLOCKED result from OpenCode admission
           # is not a failed task and must never be converted into a Recovery AI HOLD.
-          # The persistence helper intentionally accepts exactly one verified FAIL.
+          # The persistence helper accepts only a bounded batch of 1–4 verified FAIL/TIMEOUT results.
           persistence_kind="$(python - <<'PY'
           import json
           from pathlib import Path
