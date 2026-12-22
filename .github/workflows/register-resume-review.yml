@@ -149,6 +149,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FAILURE_RUN_ID/artifacts?per_page=100" > "$root/run-artifacts.json"
           artifact_id="$(python - $root/run-artifacts.json "$FAILURE_RUN_ID" <<'PY'
           import json
+          import os
           import sys
           data = json.load(open(sys.argv[1], encoding="utf-8"))
           run_id = int(sys.argv[2])
