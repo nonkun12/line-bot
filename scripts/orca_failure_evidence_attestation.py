@@ -123,7 +123,7 @@ def validate_evidence_directory(
         raise FailureEvidenceAttestationError("failure_evidence_durable_recovery_record_missing")
     binding = record.get("source_failure_evidence")
     if (not isinstance(binding, dict) or binding.get("lease_id") != lease_id
-            or binding.get("run_id") != worker_run_id
+            or binding.get("worker_run_id") != worker_run_id
             or binding.get("queue_evidence_sha256") != queue_evidence_sha256):
         raise FailureEvidenceAttestationError("failure_evidence_durable_recovery_binding_mismatch")
     return manifest
