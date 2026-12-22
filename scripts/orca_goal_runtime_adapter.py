@@ -272,14 +272,19 @@ def write_pre_execution_diagnostic(
     safe_reason = reason_code if isinstance(reason_code, str) and re.fullmatch(r"[a-z0-9_:-]{1,120}", reason_code) else "orca_goal_runtime_adapter_failed"
     safe_exception = exception_class if isinstance(exception_class, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,63}", exception_class) else "UnknownError"
     run_id = values.get("GITHUB_RUN_ID", "")
+    run_attempt = values.get("GITHUB_RUN_ATTEMPT", "")
     source_sha = values.get("GITHUB_SHA", "")
-    if not re.fullmatch(r"[1-9][0-9]{0,19}", run_id) or not re.fullmatch(r"[0-9a-f]{40}", source_sha):
+    if (
+        not re.fullmatch(r"[1-9][0-9]{0,19}", run_id)
+        or not re.fullmatch(r"[1-9][0-9]{0,5}", run_attempt)
+        or not re.fullmatch(r"[0-9a-f]{40}", source_sha)
+    ):
         raise ValueError("pre_execution_source_identity_invalid")
     path = Path(output_path or values.get("ORCA_GOAL_RUNTIME_DIAGNOSTIC_PATH", "/tmp/orca-goal-runtime-diagnostic.json"))
     path.parent.mkdir(parents=True, exist_ok=True)
     record = {
         "schema_version": 1, "status": "BLOCKED", "stage": "goal_runtime_adapter",
-        "source_run_id": run_id, "source_sha": source_sha,
+        "source_run_id": run_id, "source_run_attempt": int(run_attempt), "source_sha": source_sha,
         "reason_code": safe_reason, "exception_class": safe_exception,
         "repair_executed": False, "execution_authorized": False,
         "patch_authorized": False, "hold_clear_authorized": False,
@@ -298,7 +303,10 @@ def classify_adapter_exception(exc: Exception) -> tuple[str, str, int]:
         if re.fullmatch(r"[a-z0-9_:-]{1,120}", reason):
             return reason, "BLOCKED", 80
     if isinstance(exc, GoalRuntimeAdapterError):
-        return str(exc), "BLOCKED", 80
+        reason = str(exc)
+        if re.fullmatch(r"[a-z0-9_:-]{1,120}", reason):
+            return reason, "BLOCKED", 80
+        return "orca_goal_runtime_adapter_failed", "BLOCKED", 80
     return "orca_goal_runtime_adapter_failed", "BLOCKED", 80
 
 
