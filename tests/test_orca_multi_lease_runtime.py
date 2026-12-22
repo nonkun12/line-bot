@@ -295,3 +295,20 @@ def test_three_worker_claims_use_real_ed25519_signatures_before_any_worker_start
         assert all(row["status"] == "REVIEW_PENDING" for row in result["workers"].values())
         assert result["patch_authorized"] is False
         assert result["merge_deploy_authorized"] is False
+
+
+
+def test_unfinalized_lease_failure_activates_global_queue_hold():
+    from scripts.orca_multi_lease_runtime import _activate_global_hold
+
+    store = MemoryStore()
+    assert _activate_global_hold(store) is True
+    assert store.state["global_hold"] is True
+    with pytest.raises(Exception):
+        # The queue's normal claim transition must now fail closed.
+        from scripts.orca_multi_lease_queue import claim_batch
+        claim_batch(
+            store.state, expected_revision=store.state["revision"],
+            workers=workers(), approval_verifier=lambda *_: True,
+            task_validator=lambda *_: True,
+        )
