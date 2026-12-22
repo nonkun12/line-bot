@@ -1291,7 +1291,32 @@ jobs:
                 echo "::error::Three-worker REA/Recovery AI finalization failed."
                 exit 1
               fi
-              echo "Three isolated candidates passed exact-SHA REA and are held for human review."
+              # Persist the three exact VERIFIED_PENDING_REVIEW task records to
+              # the shared Recovery AI ledger, then verify the remote branch.
+              state_branch="autonomous-loop-state"
+              git fetch --quiet origin "$state_branch"
+              rm -rf /tmp/orca-three-worker-durable-state
+              git worktree add --detach /tmp/orca-three-worker-durable-state "origin/$state_branch"
+              PYTHONPATH=. python -m scripts.persist_orca_three_worker_rea_hold \
+                --local-state /tmp/recovery-ai-state.json \
+                --finalizer-result /tmp/orca-three-worker-rea-recovery.json \
+                --durable-state /tmp/orca-three-worker-durable-state/.autonomous-loop-state.json
+              git -C /tmp/orca-three-worker-durable-state config user.name "github-actions[bot]"
+              git -C /tmp/orca-three-worker-durable-state config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git -C /tmp/orca-three-worker-durable-state add .autonomous-loop-state.json
+              if ! git -C /tmp/orca-three-worker-durable-state diff --cached --quiet; then
+                git -C /tmp/orca-three-worker-durable-state commit -m "chore(orca): persist three-worker REA review HOLDs"
+                auth_url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+                git -C /tmp/orca-three-worker-durable-state push "$auth_url" HEAD:refs/heads/$state_branch
+              fi
+              git fetch --quiet origin "$state_branch"
+              git show "origin/$state_branch:.autonomous-loop-state.json" > /tmp/recovery-ai-state-readback.json
+              PYTHONPATH=. python -m scripts.persist_orca_three_worker_rea_hold \
+                --local-state /tmp/recovery-ai-state.json \
+                --finalizer-result /tmp/orca-three-worker-rea-recovery.json \
+                --durable-state /tmp/recovery-ai-state-readback.json \
+                --verify-only
+              echo "Three isolated candidates passed exact-SHA REA and durable human-review HOLD readback."
               exit 0
             fi
             PYTHONPATH=. python scripts/orca_goal_runtime_adapter.py \
