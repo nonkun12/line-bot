@@ -27,10 +27,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read
+      attestations: read
       contents: write
     environment: orca-admission
     env:
       GITHUB_TOKEN: ${{ github.token }}
+      GH_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
       GITHUB_SHA: ${{ github.sha }}
       ORCA_STATE_BRANCH: orca-state
@@ -83,6 +86,7 @@ jobs:
           from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
           from scripts.orca_task_approval_signer import build_signed_task_approval
           from scripts.recovery_ai import RecoveryStore
+          from scripts.orca_failure_evidence_attestation import verify_source_failure_attestation
 
           task_ids = (
               "ai-speaker-empty-transcript-no-brain-call",
@@ -174,6 +178,18 @@ jobs:
                           or evidence_binding.get("queue_evidence_sha256") != source_receipts[0].get("evidence_sha256")
                           or evidence_bundle.get("base_sha") != source.get("base_sha")):
                       raise SystemExit("retry_source_receipt_binding_mismatch:" + logical_id)
+                  # Retry is impossible until a separate trusted workflow has
+                  # attested the exact source-run evidence package and every
+                  # subject digest verifies against Sigstore.
+                  verify_source_failure_attestation(
+                      repository=os.environ["GITHUB_REPOSITORY"],
+                      worker_run_id=source_receipts[0].get("run_id", ""),
+                      task_id=source["task_id"],
+                      base_sha=source.get("base_sha", ""),
+                      lease_id=source_receipts[0].get("lease_id", ""),
+                      queue_evidence_sha256=source_receipts[0].get("evidence_sha256", ""),
+                      gh_token=os.environ.get("GH_TOKEN"),
+                  )
                   failing_tests = (
                       recovery_record.get("last_failing_tests")
                       if isinstance(recovery_record, dict) else None
