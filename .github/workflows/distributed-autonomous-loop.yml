@@ -1172,39 +1172,9 @@ jobs:
                 echo "::error::Three-worker runtime failed closed."
                 exit 1
               fi
-              if ! PYTHONPATH=. python - <<'PY'
-          import json
-          from pathlib import Path
-          from scripts.orca_three_worker_candidate_pipeline import build_candidate_plan_from_runtime
-
-          runtime = json.loads(Path("/tmp/orca-multi-lease-results.json").read_text(encoding="utf-8"))
-          catalog = json.loads(Path(".github/autonomous-loop-task-catalog.json").read_text(encoding="utf-8"))
-          plan = build_candidate_plan_from_runtime(
-              runtime_result=runtime,
-              catalog=catalog,
-              source_run_id=int(__import__("os").environ["GITHUB_RUN_ID"]),
-              base_sha=__import__("os").environ["GITHUB_SHA"],
-          )
-          Path("/tmp/orca-three-worker-candidate-plan.json").write_text(
-              json.dumps(plan, ensure_ascii=False, sort_keys=True, indent=2) + "\\n",
-              encoding="utf-8",
-          )
-          print("THREE_WORKER_CANDIDATE_PLAN=" + plan["status"])
-          PY
-              then
-                echo "::error::Three-worker candidate plan validation failed."
-                exit 1
-              fi
-              # Convert each validated patch into a separate commit whose direct
-              # parent is the immutable Loop base SHA; no changes reach main.
-              if ! PYTHONPATH=. python -m scripts.orca_three_worker_candidate_publisher; then
-                echo "::error::Three-worker candidate publication failed."
-                exit 1
-              fi
-              # Dispatch and reconcile all three exact-SHA REA runs, then record
-              # task-bound evidence in Recovery AI. Any mismatch fails closed.
-              if ! PYTHONPATH=. python -m scripts.orca_three_worker_rea_finalizer; then
-                echo "::error::Three-worker REA/Recovery AI finalization failed."
+              # One entrypoint owns plan, immutable candidate publication, and REA/HOLD finalization.
+              if ! PYTHONPATH=. python -m scripts.orca_three_worker_trial; then
+                echo "::error::Three-worker result pipeline failed closed."
                 exit 1
               fi
               echo "Three isolated candidates passed exact-SHA REA and are held for human review."
