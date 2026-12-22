@@ -8,7 +8,7 @@ WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "dist
 def test_task_runtime_does_not_receive_github_token():
     workflow = WORKFLOW.read_text(encoding="utf-8")
     start = workflow.index("      - name: Run one bounded autonomous task\n")
-    end = workflow.index("\\n      - name:", start + 1)
+    end = workflow.index("\n      - name:", start + 1)
     task_step = workflow[start:end]
     assert not any(line.strip().startswith("GH_TOKEN:") for line in task_step.splitlines())
     assert "git remote set-url origin" not in task_step
@@ -44,14 +44,14 @@ def test_task_subprocess_strips_orchestration_github_credentials():
 
 def test_three_worker_hold_persistence_token_is_scoped_to_dedicated_step():
     workflow = WORKFLOW.read_text(encoding="utf-8")
-    start = workflow.index("      - name: Persist three-worker Recovery AI HOLDs\\n")
-    end = workflow.index("\\n      - name:", start + 1)
+    start = workflow.index("      - name: Persist three-worker Recovery AI HOLDs\n")
+    end = workflow.index("\n      - name:", start + 1)
     persistence_step = workflow[start:end]
     assert "GH_TOKEN: ${{ github.token }}" in persistence_step
     assert "GIT_CONFIG_VALUE_0" in persistence_step
-    assert "git -C \"/tmp/orca-three-worker-durable-state\" push origin" in persistence_step
-    task_start = workflow.index("      - name: Run one bounded autonomous task\\n")
-    task_end = workflow.index("\\n      - name:", task_start + 1)
+    assert "git -C /tmp/orca-three-worker-durable-state push origin" in persistence_step
+    task_start = workflow.index("      - name: Run one bounded autonomous task\n")
+    task_end = workflow.index("\n      - name:", task_start + 1)
     task_step = workflow[task_start:task_end]
     assert "GH_TOKEN:" not in task_step
     assert "x-access-token:" not in task_step
