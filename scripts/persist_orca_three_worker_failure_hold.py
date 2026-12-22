@@ -72,6 +72,10 @@ def persist_three_worker_failure_holds(
     unbound_rows = bindings.get("unbound_failures", [])
     if runtime.get("status") != "FINISHED_WITH_ISOLATED_RESULTS" or not isinstance(workers, dict):
         raise ThreeWorkerHoldError("runtime_result_invalid")
+    if any(runtime.get(flag) is not False for flag in (
+        "execution_authorized", "patch_authorized", "merge_deploy_authorized",
+    )):
+        raise ThreeWorkerHoldError("runtime_authority_flag_not_false")
     if (not isinstance(receipts, list) or bindings.get("schema_version") != 1
             or not isinstance(source_rows, list) or not isinstance(unbound_rows, list)):
         raise ThreeWorkerHoldError("failure_evidence_schema_invalid")
@@ -146,6 +150,14 @@ def persist_three_worker_failure_holds(
         if isinstance(previous_durable, dict) and previous_durable.get("held") is True:
             old_binding = previous_durable.get("source_failure_evidence")
             if old_binding == expected_binding and expected_binding is not None:
+                persisted.append(task_id)
+                continue
+            old_provenance = previous_durable.get("failure_provenance")
+            if expected_binding is None and isinstance(old_provenance, dict) and (
+                old_provenance.get("source_run_id") == int(source_run_id)
+                and old_provenance.get("source_run_attempt") == source_run_attempt
+                and old_provenance.get("base_sha") == source_run_sha
+            ):
                 persisted.append(task_id)
                 continue
             if old_binding is not None or expected_binding is not None:
