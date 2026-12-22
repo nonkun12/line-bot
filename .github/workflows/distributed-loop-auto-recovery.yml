@@ -70,10 +70,6 @@ jobs:
               with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
                   env_file.write("SOURCE_RUN_ID=" + run_id + "\n")
                   env_file.write("SOURCE_SHA=" + source_sha + "\n")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("source_run_id=" + run_id + "\n")
-              output.write("source_sha=" + source_sha + "\n")
-              output.write("source_run_attempt=" + str(run_attempt) + "\n")
           run = json.loads(subprocess.run(
               ["gh", "api", f"repos/{repository}/actions/runs/{run_id}"],
               check=True, capture_output=True, text=True, timeout=20,
@@ -81,6 +77,10 @@ jobs:
           run_attempt = run.get("run_attempt")
           if type(run_attempt) is not int or run_attempt < 1:
               raise SystemExit("source run attempt is invalid")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("source_run_id=" + run_id + "\n")
+              output.write("source_sha=" + source_sha + "\n")
+              output.write("source_run_attempt=" + str(run_attempt) + "\n")
           workflow = json.loads(subprocess.run(
               ["gh", "api", f"repos/{repository}/actions/workflows/distributed-autonomous-loop.yml"],
               check=True, capture_output=True, text=True, timeout=20,
