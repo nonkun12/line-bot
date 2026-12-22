@@ -280,7 +280,13 @@ jobs:
       - name: Start and verify local LFM3 inference
         run: |
           set -euo pipefail
-          curl -fsSL https://ollama.com/install.sh | sh
+          # Install the documented Linux tar.zst package directly. The install.sh
+          # legacy .tgz fallback returned HTTP 404 on runner 51188140680.
+          curl -fsSL https://ollama.com/download/ollama-linux-amd64.tar.zst \\
+            | zstd -d \\
+            | sudo tar -xf - -C /usr
+          command -v ollama
+          ollama --version
           # The installer may create a system service; use one runner-user daemon
           # so the model cache path is deterministic and loopback-only.
           if command -v systemctl >/dev/null 2>&1; then
