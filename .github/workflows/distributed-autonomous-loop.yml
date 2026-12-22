@@ -1022,6 +1022,8 @@ jobs:
       - name: Run one bounded autonomous task
         id: run_task
         env:
+          # Used only by the orchestration shell for emergency-stop reads.
+          # goal_runtime_bridge removes both token variables before spawning task processes.
           GITHUB_TOKEN: ${{ github.token }}
           ORCA_WORKER_ENABLED: ${{ vars.ORCA_WORKER_ENABLED || 'false' }}
           ORCA_MULTI_LEASE_ENABLED: ${{ vars.ORCA_MULTI_LEASE_ENABLED || 'false' }}
@@ -1433,18 +1435,38 @@ jobs:
             git worktree add --detach /tmp/orca-three-worker-durable-state "origin/$state_branch"
           }
           push_worktree() {
-            local message="$1"
+            local message="$1" attempt=1
             git -C /tmp/orca-three-worker-durable-state config user.name "github-actions[bot]"
             git -C /tmp/orca-three-worker-durable-state config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git -C /tmp/orca-three-worker-durable-state add .autonomous-loop-state.json
-            if ! git -C /tmp/orca-three-worker-durable-state diff --cached --quiet; then
-              git -C /tmp/orca-three-worker-durable-state commit -m "$message"
-              export GIT_CONFIG_COUNT=1
-              export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
-              export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-              git -C /tmp/orca-three-worker-durable-state push origin "HEAD:refs/heads/$state_branch"
-              unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+            if git -C /tmp/orca-three-worker-durable-state diff --cached --quiet; then
+              return 0
             fi
+            git -C /tmp/orca-three-worker-durable-state commit -m "$message"
+            export GIT_CONFIG_COUNT=1
+            export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+            export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+            # A concurrent writer may advance the state branch after our initial fetch.
+            # Rebase onto the latest remote tip and retry a normal fast-forward push.
+            # Conflicts or exhausted retries are hard failures; never force-push state.
+            while [ "$attempt" -le 3 ]; do
+              git fetch --quiet origin "$state_branch"
+              if ! git -C /tmp/orca-three-worker-durable-state rebase "origin/$state_branch"; then
+                git -C /tmp/orca-three-worker-durable-state rebase --abort || true
+                unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+                echo "::error::Recovery state rebase conflict; durable HOLD remains blocked."
+                return 1
+              fi
+              if git -C /tmp/orca-three-worker-durable-state push origin "HEAD:refs/heads/$state_branch"; then
+                unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+                return 0
+              fi
+              echo "::warning::Recovery state push raced with another writer; retrying ($attempt/3)."
+              attempt=$((attempt + 1))
+            done
+            unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+            echo "::error::Recovery state push retries exhausted; durable HOLD readback is not trusted."
+            return 1
           }
           if [ -s /tmp/orca-three-worker-failure-evidence.json ]; then
             failure_count="$(python - <<'PY'
