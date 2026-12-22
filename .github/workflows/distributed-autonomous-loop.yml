@@ -1253,7 +1253,8 @@ jobs:
               elif "source_failure_evidence" in durable_record:
                   raise SystemExit("unbound_failure_must_not_gain_retry_identity")
           PY
-                  echo "Three-worker Recovery AI HOLD persisted and verified from the remote durable branch."
+                  git worktree remove --force /tmp/orca-three-worker-durable-state
+          echo "Three-worker Recovery AI HOLD persisted and verified from the remote durable branch."
                 fi
               fi
               if ! PYTHONPATH=. python - <<'PY'
@@ -1316,6 +1317,7 @@ jobs:
                 --finalizer-result /tmp/orca-three-worker-rea-recovery.json \
                 --durable-state /tmp/recovery-ai-state-readback.json \
                 --verify-only
+              git worktree remove --force /tmp/orca-three-worker-durable-state
               echo "Three isolated candidates passed exact-SHA REA and durable human-review HOLD readback."
               exit 0
             fi
