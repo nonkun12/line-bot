@@ -131,8 +131,8 @@ def test_consumption_rejects_full_ledger_before_creating_overflow():
     full = {
         "schema_version": 1,
         "revision": 100000,
-        "consumed_approval_ids": [f"approval-{i}" for i in range(100000)],
-        "consumed_nonces": [f"nonce-{i}" for i in range(100000)],
+        "consumed_approval_ids": [f"prior-approval-{i}" for i in range(100000)],
+        "consumed_nonces": [f"prior-nonce-{i}" for i in range(100000)],
     }
     with pytest.raises(SignedRetryAdmissionError, match="consumption_records_limit_reached"):
         consume_signed_retry_admission(full, signed, BINDINGS, public, now=NOW)
