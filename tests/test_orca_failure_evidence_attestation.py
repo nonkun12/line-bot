@@ -41,6 +41,8 @@ def _evidence_dir(tmp_path: Path) -> Path:
             "schema_version": 1,
             "tasks": {
                 TASK_ID: {
+                    "held": True,
+                    "last_decision_action": "HOLD",
                     "source_failure_evidence": {
                         "lease_id": LEASE_ID,
                         "worker_run_id": WORKER_RUN_ID,
