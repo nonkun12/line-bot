@@ -125,3 +125,27 @@ def test_existing_durable_hold_with_different_source_binding_is_not_overwritten(
     _json(paths[4], durable)
     with pytest.raises(ThreeWorkerHoldError, match="existing_durable_hold_binding_conflict"):
         _persist(paths)
+
+
+
+def test_unbound_quarantined_worker_still_gets_non_retryable_hold(tmp_path):
+    paths = _fixture(tmp_path)
+    runtime = json.loads(paths[0].read_text())
+    runtime["workers"][TASK]["status"] = "QUARANTINED"
+    _json(paths[0], runtime)
+    _json(paths[1], {"results": []})
+    binding = {
+        "schema_version": 1, "repository": REPO,
+        "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
+        "source_run_id": RUN, "source_run_attempt": ATTEMPT,
+        "source_run_sha": SHA, "task_id": TASK, "worker_run_id": WORKER,
+        "lease_id": LEASE, "reason_code": "missing_or_mismatched_queue_receipt",
+    }
+    _json(paths[2], {
+        "schema_version": 1, "source_failures": [], "unbound_failures": [binding],
+    })
+    assert _persist(paths) == [TASK]
+    record = json.loads(paths[4].read_text())["recovery_ai"]["tasks"][TASK]
+    assert record["held"] is True
+    assert record["last_decision_action"] == "HOLD"
+    assert "source_failure_evidence" not in record
