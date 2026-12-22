@@ -1180,9 +1180,10 @@ jobs:
           from pathlib import Path
           value = json.loads(Path("/tmp/orca-three-worker-failure-evidence.json").read_text(encoding="utf-8"))
           rows = value.get("source_failures")
-          if value.get("schema_version") != 1 or not isinstance(rows, list):
+          unbound = value.get("unbound_failures", [])
+          if value.get("schema_version") != 1 or not isinstance(rows, list) or not isinstance(unbound, list):
               raise SystemExit("three_worker_failure_evidence_invalid")
-          print(len(rows))
+          print(len(rows) + len(unbound))
           PY
                 )"
                 if [ "$failure_count" -gt 0 ]; then
