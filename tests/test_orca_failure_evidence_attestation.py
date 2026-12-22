@@ -344,3 +344,11 @@ def test_native_three_worker_evidence_rejects_durable_binding_with_wrong_attempt
             task_id=TASK_ID, worker_run_id=WORKER_RUN_ID, lease_id=LEASE_ID,
             queue_evidence_sha256=QUEUE_DIGEST,
         )
+
+
+def test_attestor_inspects_successful_and_failed_parent_runs_without_pr_runs():
+    workflow = Path(".github/workflows/orca-failure-evidence-attestor.yml").read_text(encoding="utf-8")
+    assert "conclusion == 'success'" in workflow
+    assert "conclusion == 'failure'" in workflow
+    assert "head_branch == 'main'" in workflow
+    assert "event != 'pull_request'" in workflow
