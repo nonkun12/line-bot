@@ -27,6 +27,7 @@ def signed_approval():
     )
     approval = {
         "schema_version": 1, "approval_id": "approval-1", "task_id": "task-1",
+        "logical_task_id": "task-1", "source_task_id": "", "retry_authorization_id": "",
         "base_sha": "a" * 40, "allowed_paths": list(TASK["allowed_paths"]),
         "instruction_sha256": TASK["instruction_sha256"],
         "issued_at": "2026-12-08T11:59:00Z",
@@ -83,3 +84,74 @@ def test_malformed_signature_is_rejected():
     approval, keys = signed_approval()
     with pytest.raises(ApprovalVerificationError, match="approval_signature_invalid"):
         verify_ed25519_approval({**approval, "signature": "not-base64"}, TASK, keys, now=NOW)
+
+
+def test_retry_source_and_authorization_identity_are_signature_bound():
+    approval, keys = signed_approval()
+    retry_task = {
+        **TASK,
+        "logical_task_id": "logical-task",
+        "source_task_id": "failed-attempt",
+        "retry_authorization_id": "retry-auth-1",
+        "source_evidence_sha256": "e" * 64,
+    }
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    from scripts.orca_task_approval_signer import build_signed_task_approval
+    approval = build_signed_task_approval(
+        retry_task, private, key_id="retry-key", now=NOW,
+    )
+    retry_keys = {"retry-key": base64.b64encode(public).decode("ascii")}
+    assert verify_ed25519_approval(approval, retry_task, retry_keys, now=NOW) is True
+    with pytest.raises(ApprovalVerificationError, match="approval_scope_mismatch"):
+        verify_ed25519_approval(
+            approval, {**retry_task, "source_task_id": "different-source"},
+            retry_keys, now=NOW,
+        )
+    with pytest.raises(ApprovalVerificationError, match="approval_scope_mismatch"):
+        verify_ed25519_approval(
+            approval, {**retry_task, "retry_authorization_id": "different-auth"},
+            retry_keys, now=NOW,
+        )
+    with pytest.raises(ApprovalVerificationError, match="approval_scope_mismatch"):
+        verify_ed25519_approval(
+            approval, {**retry_task, "source_evidence_sha256": "f" * 64},
+            retry_keys, now=NOW,
+        )
+
+
+
+def test_source_evidence_digest_is_cryptographically_signed_end_to_end():
+    from scripts.orca_task_approval_signer import build_signed_task_approval
+
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    retry_task = {
+        **TASK,
+        "logical_task_id": "logical-task",
+        "source_task_id": "failed-attempt",
+        "retry_authorization_id": "retry-auth-1",
+        "source_evidence_sha256": "e" * 64,
+    }
+    approval = build_signed_task_approval(
+        retry_task, private, key_id="retry-key", now=NOW,
+    )
+    keys = {"retry-key": base64.b64encode(public).decode("ascii")}
+
+    assert verify_ed25519_approval(approval, retry_task, keys, now=NOW) is True
+
+    # Change both the signed field and the task descriptor so scope validation
+    # passes; the original signature must still fail cryptographic verification.
+    altered_digest = "f" * 64
+    altered_approval = {**approval, "source_evidence_sha256": altered_digest}
+    altered_task = {**retry_task, "source_evidence_sha256": altered_digest}
+    with pytest.raises(ApprovalVerificationError, match="approval_signature_invalid"):
+        verify_ed25519_approval(
+            altered_approval, altered_task, keys, now=NOW,
+        )
