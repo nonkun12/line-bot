@@ -39,6 +39,26 @@ def _digest(value: Any) -> str:
     ).hexdigest()
 
 
+def _activate_global_hold(store, *, max_cas_attempts: int = 3) -> bool:
+    """Fail closed at queue level when a lease failure cannot be finalized."""
+    for attempt in range(max_cas_attempts):
+        ref_sha, state = store.load()
+        if state.get("global_hold") is True:
+            return True
+        if state.get("emergency_stop") is True:
+            return True
+        updated = dict(state)
+        updated["global_hold"] = True
+        updated["revision"] = state["revision"] + 1
+        try:
+            store.commit(expected_ref_sha=ref_sha, new_state=updated)
+            return True
+        except MultiLeaseStateConflict:
+            if attempt + 1 == max_cas_attempts:
+                return False
+    return False
+
+
 def _transition(store, lease: dict, evidence_sha256: str, *, success: bool,
                 now=None, max_cas_attempts: int = 3) -> None:
     """Commit one already-executed lease transition; never rerun worker code."""
@@ -254,6 +274,10 @@ def run_parallel(
                         "failure_reason_code": _safe_failure_reason_code(exc),
                     }
                 except Exception as finalize_exc:
+                    try:
+                        global_hold_activated = _activate_global_hold(store)
+                    except Exception:
+                        global_hold_activated = False
                     output[task_id] = {
                         "status": "QUARANTINED", "lease_id": lease["lease_id"],
                         "worker_run_id": lease["run_id"],
@@ -261,6 +285,7 @@ def run_parallel(
                         "failure_reason_code": _safe_failure_reason_code(exc),
                         "finalization_failure": type(finalize_exc).__name__,
                         "finalization_failure_reason_code": _safe_failure_reason_code(finalize_exc),
+                        "global_hold_activated": global_hold_activated,
                     }
     return {
         "status": "FINISHED_WITH_ISOLATED_RESULTS",
