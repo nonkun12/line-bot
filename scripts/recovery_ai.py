@@ -309,7 +309,13 @@ class RecoveryStore:
         age = (current.astimezone(timezone.utc) - updated_at.astimezone(timezone.utc)).total_seconds()
         if age < -MAX_RETRY_FUTURE_SKEW_SECONDS or age > MAX_RETRY_STATE_AGE_SECONDS:
             raise RecoveryStateError("recovery state stale or future-dated")
-        hold = self.task_hold_status(task_id)
+        # Recheck both the ledger timestamp and this exact task record at the
+        # authorization boundary. A fresh document must not make an old task
+        # failure eligible for retry (and future-dated task records fail closed).
+        hold = self.task_hold_status(
+            task_id, require_task_record=True,
+            max_age_seconds=MAX_RETRY_STATE_AGE_SECONDS, now=current,
+        )
         if hold.get("state") != "CLEAR":
             raise RecoveryStateError("recovery_ai_global_or_task_hold_active")
         record = data["tasks"].get(task_id)
