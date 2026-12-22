@@ -73,10 +73,14 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write("source_run_id=" + run_id + "\n")
               output.write("source_sha=" + source_sha + "\n")
+              output.write("source_run_attempt=" + str(run_attempt) + "\n")
           run = json.loads(subprocess.run(
               ["gh", "api", f"repos/{repository}/actions/runs/{run_id}"],
               check=True, capture_output=True, text=True, timeout=20,
           ).stdout)
+          run_attempt = run.get("run_attempt")
+          if type(run_attempt) is not int or run_attempt < 1:
+              raise SystemExit("source run attempt is invalid")
           workflow = json.loads(subprocess.run(
               ["gh", "api", f"repos/{repository}/actions/workflows/distributed-autonomous-loop.yml"],
               check=True, capture_output=True, text=True, timeout=20,
@@ -132,7 +136,7 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
-          name: minimal-autonomous-loop-${{ steps.source_identity.outputs.source_run_id }}
+          name: minimal-autonomous-loop-${{ steps.source_identity.outputs.source_run_id }}-${{ steps.source_identity.outputs.source_run_attempt }}
           run-id: ${{ steps.source_identity.outputs.source_run_id }}
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
