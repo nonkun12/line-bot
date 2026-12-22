@@ -39,11 +39,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           set -euo pipefail
           mkdir -p evidence
+          if ! [[ "$SOURCE_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Source run attempt is invalid."
+            exit 1
+          fi
           gh run download "$SOURCE_RUN_ID" --repo "$REPOSITORY" \
-            --name "minimal-autonomous-loop-$SOURCE_RUN_ID" --dir evidence
+            --name "minimal-autonomous-loop-$SOURCE_RUN_ID-$SOURCE_RUN_ATTEMPT" --dir evidence
           test -s evidence/minimal-autonomous-loop.jsonl
           test -s evidence/autonomous-loop-state.json
 
