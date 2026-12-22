@@ -119,16 +119,17 @@ permissions:
   issues: write
 
 concurrency:
-  # Keep child execution separate from the scheduler dispatcher. A stale
-  # dispatcher must not hold the execution queue while waiting for its child.
-  group: distributed-autonomous-loop-execution-recovery-20261221
+  # Serialize canonical Recovery AI ledger writers and signed retry admission.
+  group: recovery-ai-ledger-and-orca-admission
   cancel-in-progress: false
-  # Preserve multiple requests instead of replacing the latest pending run.
-  # LINE dispatch is separately capped at two outstanding runs.
-  queue: max
 
 jobs:
   minimal-loop:
+    # Keep actual worker execution in its own queue; the workflow-level lock
+    # separately serializes shared Recovery AI ledger mutations.
+    concurrency:
+      group: distributed-autonomous-loop-execution-recovery-20261221
+      cancel-in-progress: false
     if: >-
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.resume_task_id == '') ||
@@ -1028,6 +1029,7 @@ jobs:
           LOCAL_MODEL_PROVIDER: ollama
           ORCA_MULTI_LEASE_STATE_PATH: state/multi-lease-queue.json
           ORCA_MULTI_LEASE_RESULTS_PATH: /tmp/orca-multi-lease-results.json
+          ORCA_RECOVERY_AI_STATE_PATH: /tmp/recovery-ai-state.json
           ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
           ORCA_STATE_BRANCH: orca-state
           ORCA_STATE_PATH: state/queue.json
@@ -1169,7 +1171,7 @@ jobs:
                 pre_execution_block "three_worker_task_limit_mismatch"
               fi
               if ! PYTHONPATH=. python -m scripts.orca_multi_lease_goal_runtime_adapter; then
-                echo "::error::Three-worker runtime failed closed."
+                echo "::error::Three-worker runtime failed closed; task-bound Recovery AI evidence will be persisted."
                 exit 1
               fi
               if ! PYTHONPATH=. python - <<'PY'
@@ -1440,6 +1442,10 @@ jobs:
             echo "Pre-execution BLOCKED/NOT_RUN evidence; no task ran and durable RAG history remains unchanged."
             exit 0
           fi
+          if [ -s /tmp/minimal-autonomous-loop.jsonl ] && python -c 'import json,sys; from pathlib import Path; rows=[json.loads(line) for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines() if line.strip()]; raise SystemExit(0 if rows and all(isinstance(row,dict) and row.get("status") in {"BLOCKED","NOT_RUN"} for row in rows) else 1)' /tmp/minimal-autonomous-loop.jsonl; then
+            echo "Pre-execution BLOCKED/NOT_RUN evidence; no task ran and durable RAG history remains unchanged."
+            exit 0
+          fi
           if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] || [ ! -f "$RECOVERY_RAG_DB_PATH" ]; then
             echo "::error::RAG export evidence is missing."
             exit 1
@@ -1460,7 +1466,7 @@ jobs:
 
       - name: Archive bounded policy and execution evidence
         if: always() && env.TRIGGER_MODE == 'normal'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: autonomous-loop-policy-evidence-${{ github.run_id }}
           path: |
@@ -2041,7 +2047,7 @@ jobs:
         # Candidate-bearing runs export only the final BLOCKED/HOLD or
         # VERIFIED_PENDING_REVIEW state written by the guarded finalizer.
         # No provisional RecoveryStore state is exported before that boundary.
-        if: ${{ !cancelled() && steps.run_task.conclusion != 'skipped' && (env.TRIGGER_MODE != 'normal' || (steps.finalize_rea_task.outputs.provisional == 'true' && steps.finalize_rea_task.outcome == 'success') || (steps.finalize_rea_task.outputs.provisional != 'true' && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success' && steps.reconcile_rea_task.outcome == 'success')) }}
+        if: ${{ !cancelled() && steps.run_task.conclusion != 'skipped' && (env.TRIGGER_MODE != 'normal' || (steps.run_task.conclusion != 'failure' && ((steps.finalize_rea_task.outputs.provisional == 'true' && steps.finalize_rea_task.outcome == 'success') || (steps.finalize_rea_task.outputs.provisional != 'true' && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success' && steps.reconcile_rea_task.outcome == 'success')))) }}
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: .
@@ -2210,9 +2216,9 @@ jobs:
           print('Recovery AI, RAG, self-improvement, and Goal Autopilot durable state read-back verified.')
           PY
 
-      - name: Persist failed task Recovery AI HOLD only
+      - name: Persist failed task Recovery AI evidence with Orca receipt
         id: persist_failed_recovery_hold
-        if: always() && !cancelled() && env.TRIGGER_MODE == 'normal' && steps.run_task.conclusion == 'failure' && steps.persist_recovery_ai.conclusion == 'skipped'
+        if: always() && !cancelled() && env.TRIGGER_MODE == 'normal' && steps.run_task.conclusion == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: .
@@ -2242,10 +2248,15 @@ jobs:
               raise SystemExit("invalid task result evidence")
           if all(row.get("status") in {"BLOCKED", "NOT_RUN"} for row in rows):
               print("SKIP")
-          elif len(rows) == 1 and rows[0].get("status") == "FAIL":
+          elif 1 <= len(rows) <= 4 and all(row.get("status") in {"FAIL", "TIMEOUT"} for row in rows):
+              task_ids = [row.get("task_id") for row in rows]
+              if not all(isinstance(task_id, str) and task_id for task_id in task_ids):
+                  raise SystemExit("invalid task identity in failure batch; refusing HOLD persistence")
+              if len(task_ids) != len(set(task_ids)):
+                  raise SystemExit("duplicate task identity in failure batch; refusing HOLD persistence")
               print("PERSIST")
           else:
-              raise SystemExit("ambiguous or mixed task result evidence; refusing HOLD persistence")
+              raise SystemExit("ambiguous, mixed, or oversized task result evidence; refusing HOLD persistence")
           PY
           )"
           if [ "$persistence_kind" = "SKIP" ]; then
@@ -2258,13 +2269,16 @@ jobs:
           fi
           state_branch="autonomous-loop-state"
           auth_url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          git fetch --quiet origin orca-state
+          git show "origin/orca-state:state/multi-lease-queue.json" > /tmp/orca-multi-lease-queue.json
           git fetch --quiet origin "$state_branch"
           rm -rf /tmp/recovery-ai-failure-state-worktree
           git worktree add --detach /tmp/recovery-ai-failure-state-worktree "origin/$state_branch"
           python -m scripts.persist_recovery_failure_hold \
             --durable-state /tmp/recovery-ai-failure-state-worktree/.autonomous-loop-state.json \
             --local-recovery-state /tmp/recovery-ai-state.json \
-            --results /tmp/minimal-autonomous-loop.jsonl
+            --results /tmp/minimal-autonomous-loop.jsonl \
+            --orca-queue-state /tmp/orca-multi-lease-queue.json
           git -C /tmp/recovery-ai-failure-state-worktree config user.name "github-actions[bot]"
           git -C /tmp/recovery-ai-failure-state-worktree config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C /tmp/recovery-ai-failure-state-worktree add .autonomous-loop-state.json
@@ -2278,6 +2292,7 @@ jobs:
             --durable-state /tmp/recovery-ai-failure-readback.json \
             --local-recovery-state /tmp/recovery-ai-state.json \
             --results /tmp/minimal-autonomous-loop.jsonl \
+            --orca-queue-state /tmp/orca-multi-lease-queue.json \
             --verify-only
           # Candidate discovery reads this canonical path only after the failure
           # record has passed its independent durable-state read-back.
@@ -2867,13 +2882,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: minimal-autonomous-loop-${{ github.run_id }}
+          name: minimal-autonomous-loop-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: 30
           path: |
             /tmp/minimal-autonomous-loop.jsonl
             /tmp/autonomous-loop-state.json
             /tmp/recovery-ai-state.json
             /tmp/recovery-ai-state-readback.json
+            /tmp/orca-multi-lease-queue.json
             /tmp/rea-artifact-evaluations.jsonl
             /tmp/goal-autopilot-hold-evaluations.jsonl
             /tmp/rea-preflight-evaluations.jsonl
