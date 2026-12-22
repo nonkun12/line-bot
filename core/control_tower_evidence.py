@@ -97,7 +97,9 @@ def correlate_loop_evidence(
             raise ValueError("child_run_identity_mismatch")
 
         expected_artifact = f"minimal-autonomous-loop-{child_id}-{child_run['run_attempt']}"
-        task_artifact = child_artifacts.get(expected_artifact)
+        if child_artifacts.get("__artifact_name__") != expected_artifact:
+            raise ValueError("child_task_artifact_identity_mismatch")
+        task_artifact = child_artifacts.get("minimal-autonomous-loop.jsonl")
         if task_artifact is None:
             raise ValueError("child_task_artifact_missing")
         rows = _jsonl_rows(task_artifact)
