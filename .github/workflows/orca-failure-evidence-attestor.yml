@@ -65,16 +65,26 @@ jobs:
           mkdir -p "$evidence_dir"
           gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --name "minimal-autonomous-loop-$SOURCE_RUN_ID-$SOURCE_RUN_ATTEMPT" --dir "$evidence_dir"
-          test -s "$evidence_dir/minimal-autonomous-loop.jsonl"
-          test -s "$evidence_dir/recovery-ai-state.json"
-          test -s "$evidence_dir/recovery-ai-state-readback.json"
-          test -s "$evidence_dir/orca-multi-lease-queue.json"
-          PYTHONPATH=. python -m scripts.persist_recovery_failure_hold \
-            --durable-state "$evidence_dir/recovery-ai-state-readback.json" \
-            --local-recovery-state "$evidence_dir/recovery-ai-state.json" \
-            --results "$evidence_dir/minimal-autonomous-loop.jsonl" \
-            --orca-queue-state "$evidence_dir/orca-multi-lease-queue.json" \
-            --verify-only
+          if [ -s "$evidence_dir/orca-three-worker-failure-evidence.json" ] && \
+             python -c 'import json,sys; x=json.load(open(sys.argv[1])); sys.exit(0 if x.get("schema_version")==1 and isinstance(x.get("source_failures"),list) and x["source_failures"] else 1)' \
+             "$evidence_dir/orca-three-worker-failure-evidence.json"; then
+            evidence_type="three_worker_failure_v1"
+            for name in recovery-ai-state.json recovery-ai-state-readback.json orca-multi-lease-queue.json; do
+              test -s "$evidence_dir/$name"
+            done
+          else
+            evidence_type="legacy_v1"
+            test -s "$evidence_dir/minimal-autonomous-loop.jsonl"
+            test -s "$evidence_dir/recovery-ai-state.json"
+            test -s "$evidence_dir/recovery-ai-state-readback.json"
+            test -s "$evidence_dir/orca-multi-lease-queue.json"
+            PYTHONPATH=. python -m scripts.persist_recovery_failure_hold \
+              --durable-state "$evidence_dir/recovery-ai-state-readback.json" \
+              --local-recovery-state "$evidence_dir/recovery-ai-state.json" \
+              --results "$evidence_dir/minimal-autonomous-loop.jsonl" \
+              --verify-only
+          fi
+          export EVIDENCE_TYPE="$evidence_type"
           python - <<'PY'
           import hashlib
           import json
@@ -83,55 +93,123 @@ jobs:
           from pathlib import Path
 
           root = Path(os.environ["RUNNER_TEMP"]) / "orca-source-evidence"
-          rows = [
-              json.loads(line)
-              for line in (root / "minimal-autonomous-loop.jsonl").read_text(encoding="utf-8").splitlines()
-              if line.strip()
-          ]
-          recovery = json.loads((root / "recovery-ai-state-readback.json").read_text(encoding="utf-8"))
+          evidence_type = os.environ["EVIDENCE_TYPE"]
           queue = json.loads((root / "orca-multi-lease-queue.json").read_text(encoding="utf-8"))
-          if not 1 <= len(rows) <= 4 or any(not isinstance(row, dict) for row in rows):
-              raise SystemExit("failure_evidence_batch_invalid")
-          task_ids = [row.get("task_id") for row in rows]
-          if len(task_ids) != len(set(task_ids)) or any(not isinstance(x, str) or not x for x in task_ids):
-              raise SystemExit("failure_evidence_task_identity_invalid")
-          if any(row.get("status") not in {"FAIL", "TIMEOUT"} for row in rows):
-              raise SystemExit("failure_evidence_status_invalid")
-          if (not isinstance(recovery, dict) or recovery.get("schema_version") != 1
-                  or not isinstance(recovery.get("tasks"), dict)):
-              raise SystemExit("recovery_ai_readback_invalid")
           if not isinstance(queue, dict) or not isinstance(queue.get("results"), list):
               raise SystemExit("orca_queue_evidence_invalid")
-          for row in rows:
-              task_id = row["task_id"]
-              record = recovery["tasks"].get(task_id)
-              lease = row.get("orca_lease")
-              if not isinstance(record, dict) or not isinstance(lease, dict):
-                  raise SystemExit("task_recovery_or_lease_binding_missing")
-              lease_id, run_id = lease.get("lease_id"), lease.get("run_id")
-              if not isinstance(lease_id, str) or not re.fullmatch(r"[0-9a-f]{64}", lease_id):
-                  raise SystemExit("lease_id_invalid")
-              if not isinstance(run_id, str) or not run_id.startswith(os.environ["SOURCE_RUN_ID"] + ":"):
-                  raise SystemExit("source_run_binding_mismatch")
-              matches = [
-                  item for item in queue["results"]
-                  if isinstance(item, dict) and item.get("task_id") == task_id
-                  and item.get("status") == "failed" and item.get("lease_id") == lease_id
-                  and item.get("run_id") == run_id and item.get("base_sha") == row.get("base_sha")
+          if evidence_type == "three_worker_failure_v1":
+              package = json.loads((root / "orca-three-worker-failure-evidence.json").read_text(encoding="utf-8"))
+              local = json.loads((root / "recovery-ai-state.json").read_text(encoding="utf-8"))
+              durable = json.loads((root / "recovery-ai-state-readback.json").read_text(encoding="utf-8"))
+              recovery = durable.get("recovery_ai")
+              rows = package.get("source_failures")
+              if package.get("schema_version") != 1 or not isinstance(rows, list) or not rows:
+                  raise SystemExit("three_worker_failure_package_invalid")
+              if not isinstance(recovery, dict) or not isinstance(recovery.get("tasks"), dict):
+                  raise SystemExit("durable_recovery_ai_invalid")
+              if not isinstance(local.get("tasks"), dict):
+                  raise SystemExit("local_recovery_ai_invalid")
+              task_ids = []
+              for row in rows:
+                  if not isinstance(row, dict):
+                      raise SystemExit("three_worker_failure_row_invalid")
+                  task_id = row.get("task_id")
+                  if not isinstance(task_id, str) or task_id in task_ids:
+                      raise SystemExit("three_worker_task_identity_invalid")
+                  task_ids.append(task_id)
+                  expected = {
+                      "schema_version": 1,
+                      "repository": os.environ["SOURCE_REPOSITORY"],
+                      "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
+                      "source_run_id": os.environ["SOURCE_RUN_ID"],
+                      "source_run_attempt": int(os.environ["SOURCE_RUN_ATTEMPT"]),
+                      "source_run_sha": os.environ["SOURCE_RUN_SHA"],
+                      "task_id": task_id,
+                  }
+                  if any(row.get(key) != value for key, value in expected.items()):
+                      raise SystemExit("three_worker_source_identity_mismatch")
+                  worker = row.get("worker_run_id")
+                  lease = row.get("lease_id")
+                  digest = row.get("queue_evidence_sha256")
+                  if (not isinstance(worker, str) or not re.fullmatch(re.escape(os.environ["SOURCE_RUN_ID"]) + r":[1-3]", worker)
+                          or not isinstance(lease, str) or not re.fullmatch(r"[0-9a-f]{64}", lease)
+                          or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+                      raise SystemExit("three_worker_binding_invalid")
+                  matches = [
+                      item for item in queue["results"]
+                      if isinstance(item, dict) and item.get("task_id") == task_id
+                      and item.get("status") == "failed" and item.get("lease_id") == lease
+                      and item.get("run_id") == worker and item.get("base_sha") == os.environ["SOURCE_RUN_SHA"]
+                      and item.get("evidence_sha256") == digest
+                  ]
+                  if len(matches) != 1:
+                      raise SystemExit("three_worker_queue_receipt_mismatch")
+                  local_record = local["tasks"].get(task_id)
+                  durable_record = recovery["tasks"].get(task_id)
+                  if (not isinstance(local_record, dict) or local_record != durable_record
+                          or durable_record.get("held") is not True
+                          or durable_record.get("last_decision_action") != "HOLD"
+                          or durable_record.get("source_failure_evidence") != row):
+                      raise SystemExit("three_worker_durable_hold_mismatch")
+              if len(task_ids) != len(set(task_ids)):
+                  raise SystemExit("three_worker_duplicate_task")
+          else:
+              rows = [
+                  json.loads(line)
+                  for line in (root / "minimal-autonomous-loop.jsonl").read_text(encoding="utf-8").splitlines()
+                  if line.strip()
               ]
-              if len(matches) != 1:
-                  raise SystemExit("durable_queue_receipt_binding_invalid")
-              digest = matches[0].get("evidence_sha256")
-              if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
-                  raise SystemExit("durable_queue_receipt_digest_invalid")
+              if not 1 <= len(rows) <= 4 or any(not isinstance(row, dict) for row in rows):
+                  raise SystemExit("failure_evidence_batch_invalid")
+              task_ids = [row.get("task_id") for row in rows]
+              if len(task_ids) != len(set(task_ids)) or any(not isinstance(x, str) or not x for x in task_ids):
+                  raise SystemExit("failure_evidence_task_identity_invalid")
+              if any(row.get("status") not in {"FAIL", "TIMEOUT"} for row in rows):
+                  raise SystemExit("failure_evidence_status_invalid")
+              recovery = json.loads((root / "recovery-ai-state-readback.json").read_text(encoding="utf-8"))
+              recovery = recovery.get("recovery_ai", recovery)
+              if not isinstance(recovery, dict) or not isinstance(recovery.get("tasks"), dict):
+                  raise SystemExit("recovery_ai_readback_invalid")
+              for row in rows:
+                  task_id = row["task_id"]
+                  record = recovery["tasks"].get(task_id)
+                  lease = row.get("orca_lease")
+                  if not isinstance(record, dict) or not isinstance(lease, dict):
+                      raise SystemExit("task_recovery_or_lease_binding_missing")
+                  lease_id, run_id = lease.get("lease_id"), lease.get("run_id")
+                  if not isinstance(lease_id, str) or not re.fullmatch(r"[0-9a-f]{64}", lease_id):
+                      raise SystemExit("lease_id_invalid")
+                  if not isinstance(run_id, str) or not run_id.startswith(os.environ["SOURCE_RUN_ID"] + ":"):
+                      raise SystemExit("source_run_binding_mismatch")
+                  matches = [
+                      item for item in queue["results"]
+                      if isinstance(item, dict) and item.get("task_id") == task_id
+                      and item.get("status") == "failed" and item.get("lease_id") == lease_id
+                      and item.get("run_id") == run_id and item.get("base_sha") == row.get("base_sha")
+                  ]
+                  if len(matches) != 1:
+                      raise SystemExit("durable_queue_receipt_binding_invalid")
+                  digest = matches[0].get("evidence_sha256")
+                  if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                      raise SystemExit("durable_queue_receipt_digest_invalid")
+
           names = (
               "minimal-autonomous-loop.jsonl",
               "recovery-ai-state.json",
               "recovery-ai-state-readback.json",
               "orca-multi-lease-queue.json",
+              "orca-three-worker-failure-evidence.json",
           )
+          if not (root / "minimal-autonomous-loop.jsonl").exists():
+              (root / "minimal-autonomous-loop.jsonl").write_text("", encoding="utf-8")
+          if not (root / "orca-three-worker-failure-evidence.json").exists():
+              (root / "orca-three-worker-failure-evidence.json").write_text(
+                  json.dumps({"schema_version": 1, "source_failures": []}, sort_keys=True) + "\\n",
+                  encoding="utf-8",
+              )
           manifest = {
               "schema_version": 1,
+              "evidence_type": evidence_type,
               "source_repository": os.environ["GITHUB_REPOSITORY"],
               "source_run_id": int(os.environ["SOURCE_RUN_ID"]),
               "source_run_attempt": int(os.environ["SOURCE_RUN_ATTEMPT"]),
@@ -148,7 +226,7 @@ jobs:
               },
           }
           (root / "orca-failure-evidence-manifest.json").write_text(
-              json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\n",
+              json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\\n",
               encoding="utf-8",
           )
           print("ORCA_FAILURE_EVIDENCE_PACKAGE_VALIDATED=true")
