@@ -47,6 +47,7 @@ def validate_evidence_directory(
         "source_run_id": int(source_run_id),
         "source_run_attempt": source_run_attempt,
         "source_run_name": "Distributed Autonomous Development Loop",
+        "source_workflow_id": 369890295,
         "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
         "source_run_branch": "main",
         "source_run_sha": source_run_sha,
@@ -54,7 +55,10 @@ def validate_evidence_directory(
     for key, expected in expected_manifest.items():
         if manifest.get(key) != expected:
             raise FailureEvidenceAttestationError("failure_evidence_manifest_binding_mismatch")
-    if task_id not in manifest.get("task_ids", []):
+    task_ids = manifest.get("task_ids")
+    if (not isinstance(task_ids, list) or not task_ids
+            or any(not isinstance(value, str) or not value for value in task_ids)
+            or len(task_ids) != len(set(task_ids)) or task_id not in task_ids):
         raise FailureEvidenceAttestationError("failure_evidence_task_not_in_manifest")
 
     subjects = manifest.get("subjects")
@@ -105,7 +109,8 @@ def validate_evidence_directory(
         and receipt.get("run_id") == worker_run_id and receipt.get("base_sha") == source_run_sha
         and receipt.get("evidence_sha256") == queue_evidence_sha256
     ]
-    if len(receipts) != 1 or not re.fullmatch(r"[0-9a-f]{64}", queue_evidence_sha256):
+    if (not isinstance(queue_evidence_sha256, str)
+            or len(receipts) != 1 or not re.fullmatch(r"[0-9a-f]{64}", queue_evidence_sha256)):
         raise FailureEvidenceAttestationError("failure_evidence_queue_receipt_mismatch")
 
     durable = _read_json(root / "recovery-ai-state-readback.json")
