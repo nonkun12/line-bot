@@ -149,3 +149,14 @@ def test_missing_child_run_attempt_fails_closed():
     )
     assert result["status"] == "UNKNOWN"
     assert result["reason"] == "child_run_identity_mismatch"
+
+
+def test_wrong_attempt_artifact_name_fails_closed():
+    artifacts = child_artifacts()
+    artifacts["__artifact_name__"] = f"minimal-autonomous-loop-{CHILD_ID}-2"
+    result = correlate_loop_evidence(
+        scheduler_run(), scheduler_artifacts(), child_run(), artifacts,
+        repository=REPOSITORY,
+    )
+    assert result["status"] == "UNKNOWN"
+    assert result["reason"] == "child_task_artifact_identity_mismatch"
