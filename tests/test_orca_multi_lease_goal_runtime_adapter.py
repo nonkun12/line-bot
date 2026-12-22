@@ -5,6 +5,7 @@ import pytest
 from scripts.orca_multi_lease_goal_runtime_adapter import (
     MultiLeaseAdapterError,
     validate_environment,
+    validate_queued_tasks_not_held,
 )
 
 
