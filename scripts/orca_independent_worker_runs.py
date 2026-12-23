@@ -43,8 +43,8 @@ def validate_three_child_runs(
         raw_id = row.get("id")
         run_id = str(raw_id) if type(raw_id) is int or isinstance(raw_id, str) else ""
         attempt = row.get("run_attempt")
-        raw_name = row.get("run_name")
-        task_id = raw_name[len("ASDI Worker: "):] if isinstance(raw_name, str) and raw_name.startswith("ASDI Worker: ") else ""
+        display_title = row.get("display_title")
+        task_id = display_title[len("ASDI Worker: "):] if isinstance(display_title, str) and display_title.startswith("ASDI Worker: ") else ""
         repository_row = row.get("repository")
         head_repository = row.get("head_repository")
         if (not _RUN_ID.fullmatch(run_id) or run_id in seen_ids
