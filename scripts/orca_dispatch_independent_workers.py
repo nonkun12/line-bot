@@ -9,6 +9,9 @@ import json
 import os
 import re
 import secrets
+import subprocess
+import tempfile
+from pathlib import Path
 import time
 import urllib.error
 import urllib.parse
@@ -128,11 +131,58 @@ def dispatch_and_wait(
                         )
                     except (KeyError, ValueError, ChildWorkerCorrelationError):
                         raise ChildDispatchError("child_run_proof_rejected") from None
+                    verified_children = {}
+                    with tempfile.TemporaryDirectory(prefix="orca-child-evidence-") as temp:
+                        for slot, child in proof.items():
+                            child_id = child["run_id"]
+                            child_attempt = child["run_attempt"]
+                            if not isinstance(child.get("run_started_at"), str) or not isinstance(child.get("updated_at"), str):
+                                raise ChildDispatchError("child_run_timing_metadata_missing")
+                            target = Path(temp) / slot
+                            target.mkdir(parents=True, exist_ok=True)
+                            artifact_name = f"orca-child-{child_id}-{child_attempt}"
+                            downloaded = False
+                            for download_attempt in range(3):
+                                result = runner(
+                                    ["gh", "run", "download", child_id, "--repo", repository,
+                                     "--name", artifact_name, "--dir", str(target)],
+                                    capture_output=True, text=True, check=False,
+                                    timeout=180, env={**os.environ, "GH_TOKEN": token},
+                                )
+                                if result.returncode == 0:
+                                    downloaded = True
+                                    break
+                                sleep(5 * (download_attempt + 1))
+                            if not downloaded:
+                                raise ChildDispatchError("child_evidence_artifact_download_failed")
+                            archives = list(target.rglob("orca-child-evidence.tar.gz"))
+                            if len(archives) != 1:
+                                raise ChildDispatchError("child_evidence_archive_missing_or_ambiguous")
+                            try:
+                                evidence = verify_child_evidence_attestation(
+                                    archives[0], repository=repository,
+                                    repository_id=int(values["GITHUB_REPOSITORY_ID"]),
+                                    child_run_id=child_id,
+                                    child_run_attempt=child_attempt, child_sha=sha,
+                                    parent_run_id=parent_id, correlation_id=nonce,
+                                    slot=slot, started_at=child["run_started_at"],
+                                    completed_at=child["updated_at"], token=token,
+                                    runner=runner,
+                                )
+                            except ChildEvidenceAttestationError:
+                                raise ChildDispatchError("child_evidence_attestation_rejected") from None
+                            verified_children[slot] = {
+                                **child, "task_id": evidence["task_id"],
+                                "lease_id": evidence["lease_id"],
+                                "worker_status": evidence["worker_status"],
+                            }
+                    task_ids = [row["task_id"] for row in verified_children.values()]
+                    if len(set(task_ids)) != 3:
+                        raise ChildDispatchError("child_task_identity_reused")
                     return {
                         "schema_version": 1, "correlation_id": nonce,
                         "parent_run_id": parent_id, "parent_run_attempt": int(attempt),
-                        "head_sha": sha,
-                        "children": proof,
+                        "head_sha": sha, "children": verified_children,
                     }
             sleep(poll_seconds)
         raise ChildDispatchError("child_runs_completion_timeout")
