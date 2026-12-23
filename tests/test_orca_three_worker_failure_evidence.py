@@ -226,3 +226,17 @@ def test_synthetic_parent_slot_worker_id_is_rejected(tmp_path):
             source_run_attempt=ATTEMPT, source_run_sha=SHA,
             source_run_started_at=STARTED, source_run_observed_at=OBSERVED,
         )
+
+
+def test_child_archive_digest_and_run_attempt_are_bound_to_each_worker_row(tmp_path):
+    _bundle(tmp_path)
+    results_path = tmp_path / "orca-multi-lease-results.json"
+    results = json.loads(results_path.read_text())
+    results["child_archive_sha256_by_task"]["task-a"] = "f" * 64
+    _put(results_path, results)
+    with pytest.raises(ThreeWorkerEvidenceError, match="three_worker_lease_identity_invalid"):
+        validate_three_worker_bundle(
+            tmp_path, repository="nonkun12/line-bot", source_run_id=RUN,
+            source_run_attempt=ATTEMPT, source_run_sha=SHA,
+            source_run_started_at=STARTED, source_run_observed_at=OBSERVED,
+        )
