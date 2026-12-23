@@ -24,6 +24,7 @@ _RETRY_IDENTITY_FIELDS = (
 )
 _SIGNED_FIELDS = _BASE_SIGNED_FIELDS + _RETRY_IDENTITY_FIELDS
 _EVIDENCE_SIGNED_FIELDS = _SIGNED_FIELDS + ("source_evidence_sha256",)
+_WORKER_EVIDENCE_SIGNED_FIELDS = _EVIDENCE_SIGNED_FIELDS + ("source_worker_run_id",)
 
 
 def canonical_payload(approval: dict[str, Any]) -> bytes:
@@ -36,6 +37,8 @@ def canonical_payload(approval: dict[str, Any]) -> bytes:
         fields = _SIGNED_FIELDS
     elif keys == set(_EVIDENCE_SIGNED_FIELDS) | {"signature"}:
         fields = _EVIDENCE_SIGNED_FIELDS
+    elif keys == set(_WORKER_EVIDENCE_SIGNED_FIELDS) | {"signature"}:
+        fields = _WORKER_EVIDENCE_SIGNED_FIELDS
     else:
         raise ApprovalVerificationError("approval_fields_invalid")
     unsigned = {key: approval[key] for key in fields}
@@ -119,6 +122,12 @@ def verify_ed25519_approval(
         if (not isinstance(digest, str) or len(digest) != 64
                 or any(char not in "0123456789abcdef" for char in digest)):
             raise ApprovalVerificationError("source_evidence_sha256_invalid")
+    worker_run_bound = "source_worker_run_id" in approval
+    if worker_run_bound and (
+        not isinstance(approval["source_worker_run_id"], str)
+        or not __import__("re").fullmatch(r"[1-9][0-9]{0,19}:[1-3]", approval["source_worker_run_id"])
+    ):
+        raise ApprovalVerificationError("source_worker_run_id_invalid")
     identity_mismatch = False
     if extended_identity:
         identity_mismatch = (
@@ -129,6 +138,10 @@ def verify_ed25519_approval(
     if evidence_bound:
         identity_mismatch = identity_mismatch or (
             approval["source_evidence_sha256"] != task.get("source_evidence_sha256")
+        )
+    if worker_run_bound:
+        identity_mismatch = identity_mismatch or (
+            approval["source_worker_run_id"] != task.get("source_worker_run_id")
         )
     if (approval["task_id"] != task_id
             or identity_mismatch
