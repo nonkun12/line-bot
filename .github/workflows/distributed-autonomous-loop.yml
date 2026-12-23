@@ -284,7 +284,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/bin:$PATH"
           command -v litert-lm
-          litert-lm --version
+          litert-lm --help >/dev/null
           # CPU backend on GitHub-hosted Ubuntu: no Mac, Apple NPU, Ollama,
           # hosted inference provider, or paid API is required.
           litert-lm import \
@@ -994,7 +994,7 @@ jobs:
           RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b-32k
           RSI_LOCAL_MODEL_NAME: gemma4-e2b
           RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
-          # Bound the local Ollama request; a stalled inference fails closed.
+          # Bound the runner-local LiteRT-LM request; a stalled inference fails closed.
           RSI_LOCAL_MODEL_TIMEOUT: "240"
           GITHUB_WORKSPACE: ${{ github.workspace }}
         run: |
@@ -1017,7 +1017,7 @@ jobs:
             exit 0
           fi
           if [ "${LOCAL_MODEL_INFERENCE_VERIFIED}" != "true" ] || [ "${LOCAL_MODEL_PROVIDER}" != "litert-local" ]; then
-            echo "::error::Loopback Ollama inference is not verified; task admission denied."
+            echo "::error::Runner-local LiteRT-LM inference is not verified; task admission denied."
             exit 1
           fi
           # Preserve the admission program's sanitized reason even when it fails.
@@ -1173,7 +1173,7 @@ jobs:
               echo "::error::Free-only billing guard failed; Orca claim refused."
               pre_execution_block "free_only_billing_guard_blocked"
             fi
-            # Produce a run/attempt/SHA-bound local Ollama budget attestation.
+            # Produce a run/attempt/SHA-bound local Gemma 4 E2B budget attestation.
             PYTHONPATH=. python scripts/orca_budget_attestation.py
             export ORCA_BUDGET_EVIDENCE_VERIFIED=true
             export ORCA_BUDGET_ATTESTATION_PATH=/tmp/orca-budget-attestation.json
