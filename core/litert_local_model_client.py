@@ -92,7 +92,7 @@ class LiteRTLocalModelClient:
             import litert_lm
             self.engine = litert_lm.Engine(
                 model_path,
-                backend=litert_lm.Backend.CPU,
+                backend=litert_lm.Backend.CPU(),
             )
         except Exception as exc:
             raise LiteRTLocalModelError(
