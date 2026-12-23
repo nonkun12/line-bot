@@ -189,13 +189,13 @@ def test_distributed_loop_posts_final_report_to_issue_or_pull_request_by_event_t
 
 def test_opencode_admission_failure_reason_is_archived_without_widening_execution():
     text = WORKFLOW.read_text(encoding="utf-8")
-    start = text.index("- name: Local LFM3 decides bounded task admission")
+    start = text.index("- name: Local Gemma 4 E2B decides bounded task admission")
     end = text.index("- name: Run one bounded autonomous task", start)
     step = text[start:end]
     assert "tee /tmp/opencode-task-admission.log" in step
     assert "admission_rc=${PIPESTATUS[0]}" in step
     assert 'exit "$admission_rc"' in step
-    assert "Local LFM3 admission failed closed" in step
+    assert "Local Gemma 4 E2B admission failed closed" in step
     artifact = text[text.index("- name: Archive bounded policy and execution evidence"):]
     assert "/tmp/opencode-task-admission.log" in artifact
     assert "/tmp/opencode-task-admission.json" in artifact
@@ -208,10 +208,18 @@ def test_opencode_admission_failure_reason_is_archived_without_widening_executio
     assert "if: failure()" not in runner
 
 
-def test_distributed_loop_uses_pinned_opencode_cli_version():
+def test_distributed_loop_verifies_opencode_against_hosted_gemma():
     text = WORKFLOW.read_text(encoding="utf-8")
-    assert "@opencode/cli@2.5.1" in text
-    assert "@opencode/cli@latest" not in text
+    start = text.index("- name: Install and verify Gemma 4 E2B on hosted CPU")
+    end = text.index("- name: Collect Orca read-only state snapshot", start)
+    steps = text[start:end]
+    assert "litert-lm import" in steps
+    assert "litert-lm serve --host 127.0.0.1 --port 9379" in steps
+    assert "npm install --global @opencode/cli@latest" in steps
+    assert "scripts.opencode_local_model_smoke_test" in steps
+    assert "OPENCODE_LOCAL_INFERENCE_VERIFIED=true" in steps
+    assert "127.0.0.1:9379" in steps
+    assert "0.0.0.0" not in steps
 
 def test_orca_preexecution_safety_blocks_are_recorded_without_fake_task_failures():
     text = WORKFLOW.read_text(encoding="utf-8")

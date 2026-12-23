@@ -253,13 +253,22 @@ class LocalModelClient:
 
 
 def create_local_model_client_from_env():
-    base_url = os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "").strip()
     model = os.environ.get("RSI_LOCAL_MODEL_NAME", "").strip()
     protocol = os.environ.get("RSI_LOCAL_MODEL_PROTOCOL", "").strip().lower()
-    if not base_url or not model or not protocol:
-        raise LocalModelError("local_model_configuration_missing")
     try:
         timeout = float(os.environ.get("RSI_LOCAL_MODEL_TIMEOUT", "60"))
     except ValueError:
         raise LocalModelError("local_model_timeout_invalid") from None
+    if protocol == "litert-local":
+        model_path = os.environ.get("RSI_LOCAL_MODEL_PATH", "").strip()
+        if not model or not model_path:
+            raise LocalModelError("local_model_configuration_missing")
+        from .litert_local_model_client import LiteRTLocalModelClient, LiteRTLocalModelError
+        try:
+            return LiteRTLocalModelClient(model_path, model, timeout)
+        except LiteRTLocalModelError as exc:
+            raise LocalModelError(str(exc)) from None
+    base_url = os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "").strip()
+    if not base_url or not model or not protocol:
+        raise LocalModelError("local_model_configuration_missing")
     return LocalModelClient(base_url, model, protocol, timeout)

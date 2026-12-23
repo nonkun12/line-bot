@@ -17,9 +17,9 @@ from types import SimpleNamespace
 from .local_model_client import LocalModelError
 from jsonschema.validators import validator_for
 
-ALLOWED_BASE_URL = "http://127.0.0.1:11434"
-ALLOWED_MODEL = "lfm3:1.7b-qad-q4_0"
-ALLOWED_PROTOCOL = "ollama"
+ALLOWED_BASE_URL = "http://127.0.0.1:9379"
+ALLOWED_MODEL = "gemma4-e2b-32k"
+ALLOWED_PROTOCOL = "openai-compatible"
 MAX_PROMPT_CHARS = 24_000
 MAX_OUTPUT_CHARS = 2_000_000
 
@@ -153,7 +153,7 @@ class _Completions:
         if not isinstance(config, dict) or agent not in config.get("agents", {}):
             raise OpenCodeLocalModelError("opencode_guarded_agent_missing")
 
-        model_ref = f"ollama/{self._client.model}"
+        model_ref = f"litert-local/{self._client.model}"
         if agent == "loop-admission":
             # OpenCode's per-model output limit is the supported request cap.
             # Give admission its own model alias so the developer agent keeps
@@ -161,19 +161,19 @@ class _Completions:
             if token_limit > 128:
                 raise OpenCodeLocalModelError("opencode_admission_token_limit_invalid")
             providers = config.get("providers")
-            ollama = providers.get("ollama") if isinstance(providers, dict) else None
-            models = ollama.get("models") if isinstance(ollama, dict) else None
+            provider_config = providers.get("litert-local") if isinstance(providers, dict) else None
+            models = provider_config.get("models") if isinstance(provider_config, dict) else None
             base_model = models.get(self._client.model) if isinstance(models, dict) else None
             if not isinstance(base_model, dict):
                 raise OpenCodeLocalModelError("opencode_guarded_model_config_missing")
-            admission_model_id = "lfm3-admission-bounded"
+            admission_model_id = "gemma4-admission-bounded"
             admission_model = json.loads(json.dumps(base_model))
             admission_model["modelID"] = self._client.model
             admission_model["limit"] = dict(admission_model.get("limit") or {})
             admission_model["limit"]["output"] = token_limit
             models[admission_model_id] = admission_model
-            config["agents"][agent]["model"] = f"ollama/{admission_model_id}"
-            model_ref = f"ollama/{admission_model_id}"
+            config["agents"][agent]["model"] = f"litert-local/{admission_model_id}"
+            model_ref = f"litert-local/{admission_model_id}"
 
         env = os.environ.copy()
         # Supply the reviewed config as an inline OpenCode v2 runtime override.
@@ -249,7 +249,7 @@ class _Chat:
 
 
 class OpenCodeLocalModelClient:
-    """OpenCode CLI wrapper constrained to the exact runner-local LFM3 lane."""
+    """OpenCode CLI wrapper constrained to the exact hosted Gemma 4 E2B LiteRT lane."""
 
     def edit_file_candidate(self, *, path: str, instruction: str, failure_context: str = "") -> str:
         """Let OpenCode edit one exact test file; shell and all other edits stay denied."""
@@ -279,7 +279,7 @@ class OpenCodeLocalModelClient:
             raise OpenCodeLocalModelError("opencode_timeout_invalid")
         self.base_url = base_url
         self.model = model
-        self.protocol = "opencode-ollama"
+        self.protocol = "opencode-litert-local"
         self.timeout = float(timeout)
         self.repo_root = (repo_root or Path.cwd()).resolve()
         self.chat = _Chat(self)
@@ -380,7 +380,7 @@ def _edit_file_candidate(client: OpenCodeLocalModelClient, *, path: str, instruc
     env["NO_COLOR"] = "1"
     command = [
         binary, "run", "--standalone", "--agent", "loop-editor",
-        "--model", f"ollama/{client.model}", prompt,
+        "--model", f"litert-local/{client.model}", prompt,
     ]
     try:
         completed = subprocess.run(

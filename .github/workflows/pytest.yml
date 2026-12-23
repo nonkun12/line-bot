@@ -25,6 +25,120 @@ permissions:
   contents: read
 
 jobs:
+  hosted-gemma-inference-smoke:
+    # Real inference is isolated to this feature branch. It never invokes the
+    # Distributed Loop, task admission, worker dispatch, patching, or deployment.
+    if: >-
+      (github.event_name == 'push' && github.ref_name == 'fix/hosted-gemma4-litert-loop-20261223') ||
+      (github.event_name == 'pull_request' && github.head_ref == 'fix/hosted-gemma4-litert-loop-20261223')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout exact PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install project and LiteRT-LM dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install --user 'litert-lm==0.21.0'
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Cache Gemma 4 E2B model
+        uses: actions/cache@v4
+        with:
+          path: ~/.litert-lm/models/gemma4-e2b-32k
+          key: gemma4-e2b-litert-${{ runner.os }}-v2
+
+      - name: Import and verify hosted Gemma 4 E2B
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+          litert-lm import --from-huggingface-repo=litert-community/gemma-4-E2B-it-litert-lm \
+            gemma-4-E2B-it.litertlm \
+            gemma4-e2b-32k
+          model_path="$HOME/.litert-lm/models/gemma4-e2b-32k/model.litertlm"
+          test -s "$model_path"
+          echo "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415  $model_path" | sha256sum --check
+          echo "RSI_LOCAL_MODEL_PATH=$model_path" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_NAME=gemma4-e2b-32k" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_PROTOCOL=litert-local" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_TIMEOUT=240" >> "$GITHUB_ENV"
+
+      - name: Verify direct LiteRT-LM Gemma inference
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. RSI_LOCAL_MODEL_PATH="$RSI_LOCAL_MODEL_PATH" \
+            RSI_LOCAL_MODEL_NAME=gemma4-e2b-32k \
+            RSI_LOCAL_MODEL_PROTOCOL=litert-local \
+            RSI_LOCAL_MODEL_TIMEOUT=240 \
+            python -m scripts.local_model_smoke_test
+
+      - name: Verify three isolated Gemma workers concurrently
+        env:
+          RSI_LOCAL_MODEL_NAME: gemma4-e2b-32k
+          RSI_LOCAL_MODEL_PROTOCOL: litert-local
+          RSI_LOCAL_MODEL_TIMEOUT: "240"
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. python -m scripts.litert_parallel_capacity_smoke_test
+
+      - name: Start loopback-only LiteRT-LM server
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+          nohup litert-lm serve --host 127.0.0.1 --port 9379 > /tmp/litert-lm-serve.log 2>&1 </dev/null &
+          echo "$!" > /tmp/litert-lm-serve.pid
+          ready=false
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:9379/v1/models > /tmp/litert-lm-models.json &&
+               grep -q 'gemma4-e2b-32k' /tmp/litert-lm-models.json; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then
+            cat /tmp/litert-lm-serve.log
+            echo "::error::LiteRT-LM server did not expose Gemma 4 E2B."
+            exit 1
+          fi
+          echo "LiteRT-LM server ready on 127.0.0.1:9379 only."
+
+      - name: Install OpenCode CLI
+        run: |
+          set -euo pipefail
+          npm install --global @opencode/cli@latest
+          opencode --version
+
+      - name: Verify OpenCode to hosted Gemma inference
+        env:
+          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379
+          RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b-32k
+          RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
+          RSI_LOCAL_MODEL_TIMEOUT: "240"
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. python -m scripts.opencode_local_model_smoke_test
+          {
+            echo "### Hosted Gemma 4 E2B real inference"
+            echo "- Direct LiteRT-LM Engine: PASS"
+            echo "- OpenCode -> LiteRT-LM loopback -> Gemma 4 E2B: PASS"
+            echo "- Endpoint: 127.0.0.1:9379 only"
+            echo "- Distributed Loop / task dispatch / patch / deploy: NOT RUN"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   test:
     runs-on: ubuntu-latest
     steps:

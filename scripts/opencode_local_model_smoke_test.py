@@ -1,4 +1,4 @@
-"""Read-only smoke test for OpenCode using the runner-local LFM3 model."""
+"""Read-only smoke test for OpenCode using hosted Gemma 4 E2B through LiteRT-LM."""
 from __future__ import annotations
 
 from core.opencode_local_model_client import (
@@ -28,7 +28,7 @@ def main() -> int:
             return 1
         print(
             "OPENCODE_LOCAL_MODEL=PASS "
-            f"provider=ollama model={client.model} response_chars={len(content)}"
+            f"provider=litert-local model={client.model} response_chars={len(content)}"
         )
         return 0
     except OpenCodeLocalModelError as exc:

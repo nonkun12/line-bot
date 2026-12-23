@@ -17,9 +17,9 @@ def _configured_root(tmp_path):
     config = {
         "default_agent": "loop-developer",
         "providers": {
-            "ollama": {
+            "litert-local": {
                 "models": {
-                    "lfm3:1.7b-qad-q4_0": {
+                    "gemma4-e2b-32k": {
                         "limit": {"context": 32768, "output": 2500}
                     }
                 }
@@ -45,9 +45,9 @@ def test_opencode_client_invokes_only_the_configured_local_agent(monkeypatch, tm
 
     monkeypatch.setattr(module.subprocess, "run", fake_run)
     client = OpenCodeLocalModelClient(
-        "http://127.0.0.1:11434",
-        "lfm3:1.7b-qad-q4_0",
-        "ollama",
+        "http://127.0.0.1:9379",
+        "gemma4-e2b-32k",
+        "openai-compatible",
         timeout=90,
         repo_root=root,
     )
@@ -67,7 +67,7 @@ def test_opencode_client_invokes_only_the_configured_local_agent(monkeypatch, tm
         "run", "--standalone", "--agent", "loop-developer"
     ]
     assert captured["command"][5:7] == [
-        "--model", "ollama/lfm3:1.7b-qad-q4_0"
+        "--model", "litert-local/gemma4-e2b-32k"
     ]
     prompt = captured["command"][-1]
     assert "[SYSTEM MESSAGE]\nReturn a plan." in prompt
@@ -77,15 +77,15 @@ def test_opencode_client_invokes_only_the_configured_local_agent(monkeypatch, tm
     assert captured["kwargs"]["env"]["OPENCODE_DISABLE_FREE_MODELS"] == "1"
     assert '"loop-developer"' in captured["kwargs"]["env"]["OPENCODE_CONFIG_CONTENT"]
     config = json.loads(captured["kwargs"]["env"]["OPENCODE_CONFIG_CONTENT"])
-    assert config["providers"]["ollama"]["models"]["lfm3:1.7b-qad-q4_0"]["limit"]["output"] == 2500
+    assert config["providers"]["litert-local"]["models"]["gemma4-e2b-32k"]["limit"]["output"] == 2500
 
 
 @pytest.mark.parametrize(
     "base_url,model,protocol",
     [
-        ("https://remote.example/v1", "lfm3:1.7b-qad-q4_0", "ollama"),
-        ("http://127.0.0.1:11434", "unapproved-model", "ollama"),
-        ("http://127.0.0.1:11434", "lfm3:1.7b-qad-q4_0", "openai-compatible"),
+        ("https://remote.example/v1", "gemma4-e2b-32k", "openai-compatible"),
+        ("http://127.0.0.1:9379", "unapproved-model", "openai-compatible"),
+        ("http://127.0.0.1:9379", "gemma4-e2b-32k", "ollama"),
     ],
 )
 def test_opencode_client_rejects_non_allowlisted_model_or_endpoint(
@@ -100,9 +100,9 @@ def test_opencode_client_requires_guarded_project_configuration(tmp_path, monkey
 
     monkeypatch.setattr(module.shutil, "which", lambda name: "/usr/bin/opencode")
     client = OpenCodeLocalModelClient(
-        "http://127.0.0.1:11434",
-        "lfm3:1.7b-qad-q4_0",
-        "ollama",
+        "http://127.0.0.1:9379",
+        "gemma4-e2b-32k",
+        "openai-compatible",
         repo_root=tmp_path,
     )
     with pytest.raises(OpenCodeLocalModelError, match="guarded_config_missing"):
@@ -127,9 +127,9 @@ def test_opencode_client_enforces_json_object_response_mode(tmp_path, monkeypatc
 
     monkeypatch.setattr(module.subprocess, "run", fake_run)
     client = OpenCodeLocalModelClient(
-        "http://127.0.0.1:11434",
-        "lfm3:1.7b-qad-q4_0",
-        "ollama",
+        "http://127.0.0.1:9379",
+        "gemma4-e2b-32k",
+        "openai-compatible",
         repo_root=root,
     )
     response = client.chat.completions.create(
@@ -155,9 +155,9 @@ def test_opencode_client_rejects_invalid_json_object_output(tmp_path, monkeypatc
         ),
     )
     client = OpenCodeLocalModelClient(
-        "http://127.0.0.1:11434",
-        "lfm3:1.7b-qad-q4_0",
-        "ollama",
+        "http://127.0.0.1:9379",
+        "gemma4-e2b-32k",
+        "openai-compatible",
         repo_root=tmp_path,
     )
     with pytest.raises(OpenCodeLocalModelError, match="json_object_invalid"):
@@ -183,9 +183,9 @@ def test_opencode_client_enforces_json_schema_response_mode(tmp_path, monkeypatc
 
     monkeypatch.setattr(module.subprocess, "run", fake_run)
     client = OpenCodeLocalModelClient(
-        "http://127.0.0.1:11434",
-        "lfm3:1.7b-qad-q4_0",
-        "ollama",
+        "http://127.0.0.1:9379",
+        "gemma4-e2b-32k",
+        "openai-compatible",
         repo_root=root,
     )
     response = client.chat.completions.create(
@@ -229,9 +229,9 @@ def test_opencode_client_rejects_json_schema_output_that_violates_contract(
         ),
     )
     client = OpenCodeLocalModelClient(
-        "http://127.0.0.1:11434",
-        "lfm3:1.7b-qad-q4_0",
-        "ollama",
+        "http://127.0.0.1:9379",
+        "gemma4-e2b-32k",
+        "openai-compatible",
         repo_root=tmp_path,
     )
     with pytest.raises(OpenCodeLocalModelError, match="json_schema_output_invalid"):
@@ -258,9 +258,9 @@ def test_opencode_client_rejects_external_json_schema_refs(tmp_path, monkeypatch
     _configured_root(tmp_path)
     monkeypatch.setattr(module.shutil, "which", lambda name: "/usr/bin/opencode")
     client = OpenCodeLocalModelClient(
-        "http://127.0.0.1:11434",
-        "lfm3:1.7b-qad-q4_0",
-        "ollama",
+        "http://127.0.0.1:9379",
+        "gemma4-e2b-32k",
+        "openai-compatible",
         repo_root=tmp_path,
     )
     with pytest.raises(OpenCodeLocalModelError, match="external_ref_not_allowed"):
@@ -285,9 +285,9 @@ def test_opencode_client_sanitizes_process_failure(tmp_path, monkeypatch):
 
     monkeypatch.setattr(module.subprocess, "run", fail)
     client = OpenCodeLocalModelClient(
-        "http://127.0.0.1:11434",
-        "lfm3:1.7b-qad-q4_0",
-        "ollama",
+        "http://127.0.0.1:9379",
+        "gemma4-e2b-32k",
+        "openai-compatible",
         repo_root=tmp_path,
     )
     with pytest.raises(OpenCodeLocalModelError, match="opencode_exit_17"):
@@ -300,9 +300,9 @@ def test_opencode_client_sanitizes_process_failure(tmp_path, monkeypatch):
 
 def test_opencode_client_accepts_bounded_600_second_timeout(tmp_path):
     client = OpenCodeLocalModelClient(
-        "http://127.0.0.1:11434",
-        "lfm3:1.7b-qad-q4_0",
-        "ollama",
+        "http://127.0.0.1:9379",
+        "gemma4-e2b-32k",
+        "openai-compatible",
         timeout=600,
         repo_root=tmp_path,
     )
@@ -312,9 +312,9 @@ def test_opencode_client_accepts_bounded_600_second_timeout(tmp_path):
 def test_opencode_client_rejects_timeout_above_600_second_limit(tmp_path):
     with pytest.raises(OpenCodeLocalModelError, match="timeout_invalid"):
         OpenCodeLocalModelClient(
-            "http://127.0.0.1:11434",
-            "lfm3:1.7b-qad-q4_0",
-            "ollama",
+            "http://127.0.0.1:9379",
+            "gemma4-e2b-32k",
+            "openai-compatible",
             timeout=601,
             repo_root=tmp_path,
         )
@@ -331,9 +331,9 @@ def test_opencode_client_reports_timeout_as_sanitized_reason_code(tmp_path, monk
 
     monkeypatch.setattr(module.subprocess, "run", timeout)
     client = OpenCodeLocalModelClient(
-        "http://127.0.0.1:11434",
-        "lfm3:1.7b-qad-q4_0",
-        "ollama",
+        "http://127.0.0.1:9379",
+        "gemma4-e2b-32k",
+        "openai-compatible",
         timeout=240,
         repo_root=tmp_path,
     )
@@ -361,7 +361,7 @@ def test_opencode_client_can_use_tool_free_admission_agent(tmp_path, monkeypatch
 
     monkeypatch.setattr(module.subprocess, "run", fake_run)
     client = OpenCodeLocalModelClient(
-        "http://127.0.0.1:11434", "lfm3:1.7b-qad-q4_0", "ollama",
+        "http://127.0.0.1:9379", "gemma4-e2b-32k", "openai-compatible",
         timeout=240, repo_root=root,
     )
     client.chat.completions.create(
@@ -371,19 +371,19 @@ def test_opencode_client_can_use_tool_free_admission_agent(tmp_path, monkeypatch
         max_completion_tokens=96,
     )
     assert captured["command"][1:5] == ["run", "--standalone", "--agent", "loop-admission"]
-    assert captured["command"][5:7] == ["--model", "ollama/lfm3-admission-bounded"]
+    assert captured["command"][5:7] == ["--model", "litert-local/gemma4-admission-bounded"]
     config = json.loads(captured["kwargs"]["env"]["OPENCODE_CONFIG_CONTENT"])
-    bounded = config["providers"]["ollama"]["models"]["lfm3-admission-bounded"]
-    assert bounded["modelID"] == "lfm3:1.7b-qad-q4_0"
+    bounded = config["providers"]["litert-local"]["models"]["gemma4-admission-bounded"]
+    assert bounded["modelID"] == "gemma4-e2b-32k"
     assert bounded["limit"]["output"] == 96
-    assert config["agents"]["loop-admission"]["model"] == "ollama/lfm3-admission-bounded"
-    assert config["providers"]["ollama"]["models"]["lfm3:1.7b-qad-q4_0"]["limit"]["output"] == 2500
+    assert config["agents"]["loop-admission"]["model"] == "litert-local/gemma4-admission-bounded"
+    assert config["providers"]["litert-local"]["models"]["gemma4-e2b-32k"]["limit"]["output"] == 2500
 
 
 def test_opencode_client_rejects_unapproved_agent(tmp_path):
     root = _configured_root(tmp_path)
     client = OpenCodeLocalModelClient(
-        "http://127.0.0.1:11434", "lfm3:1.7b-qad-q4_0", "ollama",
+        "http://127.0.0.1:9379", "gemma4-e2b-32k", "openai-compatible",
         repo_root=root,
     )
     with pytest.raises(OpenCodeLocalModelError, match="agent_not_allowed"):
@@ -495,9 +495,9 @@ def test_opencode_client_rejects_non_object_or_nonstandard_json_output(
         ),
     )
     client = OpenCodeLocalModelClient(
-        "http://127.0.0.1:11434",
-        "lfm3:1.7b-qad-q4_0",
-        "ollama",
+        "http://127.0.0.1:9379",
+        "gemma4-e2b-32k",
+        "openai-compatible",
         repo_root=tmp_path,
     )
     with pytest.raises(OpenCodeLocalModelError, match="json_object_invalid"):
@@ -521,9 +521,9 @@ def test_opencode_client_rejects_empty_json_object_output(tmp_path, monkeypatch)
         ),
     )
     client = OpenCodeLocalModelClient(
-        "http://127.0.0.1:11434",
-        "lfm3:1.7b-qad-q4_0",
-        "ollama",
+        "http://127.0.0.1:9379",
+        "gemma4-e2b-32k",
+        "openai-compatible",
         repo_root=tmp_path,
     )
     with pytest.raises(OpenCodeLocalModelError, match="opencode_output_empty"):
