@@ -152,6 +152,7 @@ def test_retry_admission_verifier_requires_all_sigstore_attestations(tmp_path, m
 
     evidence = _evidence_dir(tmp_path)
     calls = []
+    downloaded_artifacts = []
 
     def fake_run_gh(args, *, env, timeout=120):
         calls.append(args)
@@ -162,7 +163,8 @@ def test_retry_admission_verifier_requires_all_sigstore_attestations(tmp_path, m
         if args[:2] == ["api", "--paginate"]:
             return f"minimal-autonomous-loop-{RUN_ID}-{RUN_ATTEMPT}\n"
         if args[:2] == ["run", "download"]:
-            destination = Path(args[args.index("--dir") + 1])
+            downloaded_artifacts.append(args[args.index("--name") + 1])
+            destination = Path(args[args.index("--dir") + 1]
             shutil.copytree(evidence, destination, dirs_exist_ok=True)
             return ""
         if args[:2] == ["attestation", "verify"]:
@@ -200,6 +202,7 @@ def test_retry_admission_verifier_requires_all_sigstore_attestations(tmp_path, m
         gh_token="test-token",
     )
 
+    assert downloaded_artifacts == [f"minimal-autonomous-loop-{RUN_ID}-{RUN_ATTEMPT}"]
     verify_calls = [call for call in calls if call[:2] == ["attestation", "verify"]]
     assert len(verify_calls) == 5
     assert manifest["source_run_attempt"] == RUN_ATTEMPT
