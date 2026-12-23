@@ -149,7 +149,47 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ORCA_CHILD_BATCH_OUTPUT: /tmp/orca-three-child-batch.json
+          ORCA_DISPATCH_FAILURE_MANIFEST: /tmp/orca-dispatch-failure.json
         run: python scripts/orca_dispatch_independent_workers.py
+
+      - name: Persist task-scoped HOLD when parent cannot verify a claimed child batch
+        if: always() && !cancelled()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ ! -s /tmp/orca-dispatch-failure.json ]; then
+            echo "ORCA_DISPATCH_FAILURE_HOLD=NOT_REQUIRED"
+            exit 0
+          fi
+          test -s recovery-state/.autonomous-loop-state.json
+          PYTHONPATH=. python -m scripts.persist_orca_dispatch_failure_hold \\
+            --manifest /tmp/orca-dispatch-failure.json \\
+            --durable-state recovery-state/.autonomous-loop-state.json
+          git -C recovery-state config user.name "github-actions[bot]"
+          git -C recovery-state config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C recovery-state remote set-url origin "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          git -C recovery-state add .autonomous-loop-state.json
+          git -C recovery-state commit -m "Persist Recovery AI HOLD for incomplete child dispatch"
+          git -C recovery-state push origin HEAD:autonomous-loop-state
+          git -C recovery-state fetch origin autonomous-loop-state
+          git -C recovery-state show origin/autonomous-loop-state:.autonomous-loop-state.json > /tmp/orca-dispatch-recovery-readback.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          local = json.loads(Path("recovery-state/.autonomous-loop-state.json").read_text())
+          remote = json.loads(Path("/tmp/orca-dispatch-recovery-readback.json").read_text())
+          if remote.get("recovery_ai") != local.get("recovery_ai"):
+              raise SystemExit("dispatch_recovery_hold_readback_mismatch")
+          tasks = remote["recovery_ai"]["tasks"]
+          manifest = json.loads(Path("/tmp/orca-dispatch-failure.json").read_text())
+          expected = {row["task_id"] for row in manifest["leases_by_slot"].values()}
+          if not expected.issubset(tasks) or any(tasks[key].get("held") is not True for key in expected):
+              raise SystemExit("dispatch_recovery_hold_not_durable")
+          PY
+          cp /tmp/orca-dispatch-recovery-readback.json recovery-state/.autonomous-loop-state.json
+          echo "ORCA_DISPATCH_FAILURE_HOLD=CAS_PUSH_AND_READBACK_PASS"
 
       - name: Reconcile three signed child receipts and Recovery AI evidence
         run: |
