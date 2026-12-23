@@ -33,7 +33,9 @@ def reconcile_child_batch(
             or not isinstance(batch.get("correlation_id"), str)
             or not re.fullmatch(r"[0-9a-f]{32}", batch["correlation_id"])
             or not isinstance(batch.get("children"), dict)
-            or set(batch["children"]) != {"1", "2", "3"}):
+            or set(batch["children"]) != {"1", "2", "3"}
+            or not isinstance(batch.get("leases_by_slot"), dict)
+            or set(batch["leases_by_slot"]) != {"1", "2", "3"}):
         raise ChildBatchReconcileError("child_batch_shape_invalid")
     baseline = _read(recovery_state_path)
     if (baseline.get("schema_version") != 1 or not isinstance(baseline.get("tasks"), dict)
@@ -55,6 +57,13 @@ def reconcile_child_batch(
                 or not isinstance(task_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", task_id)
                 or not isinstance(lease_id, str) or not re.fullmatch(r"[0-9a-f]{64}", lease_id)):
             raise ChildBatchReconcileError("child_batch_worker_identity_invalid")
+        parent_lease = batch["leases_by_slot"][slot]
+        if (not isinstance(parent_lease, dict)
+                or parent_lease.get("run_id") != run_id
+                or parent_lease.get("task_id") != task_id
+                or parent_lease.get("lease_id") != lease_id
+                or parent_lease.get("owner") != "github-actions:orca-independent-worker"):
+            raise ChildBatchReconcileError("child_batch_parent_lease_binding_mismatch")
         run_ids.append(run_id)
         task_ids.append(task_id)
         receipt = child.get("queue_receipt")
