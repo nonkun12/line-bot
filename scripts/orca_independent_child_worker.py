@@ -47,7 +47,7 @@ def _validate_env(env: dict[str, str]) -> None:
 
 
 def _validate_parent_run(env: dict[str, str], *, repository: str, token: str,
-                         child_sha: str) -> None:
+                         child_sha: str, opener=None) -> None:
     import urllib.error
     import urllib.request
 
@@ -65,7 +65,7 @@ def _validate_parent_run(env: dict[str, str], *, repository: str, token: str,
                  "X-GitHub-Api-Version": "2022-11-28"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=15) as response:
+        with (opener or urllib.request.urlopen)(request, timeout=15) as response:
             parent = json.loads(response.read(1_000_000).decode("utf-8"))
     except (OSError, ValueError, urllib.error.URLError):
         raise ChildWorkerAdapterError("child_parent_run_unverifiable") from None
