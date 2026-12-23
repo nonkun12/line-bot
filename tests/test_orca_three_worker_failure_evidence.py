@@ -29,7 +29,7 @@ def _bundle(root):
     workers = {
         task: {"status": "REVIEW_PENDING", "lease_id": leases[task],
                "run_id": worker_ids[task], "run_attempt": 1, "slot": str(i),
-               "evidence_bundle_sha256": "e" * 64}
+               "child_archive_sha256": "e" * 64}
         for i, task in enumerate(TASKS, 1)
     }
     receipts = [{
@@ -42,7 +42,7 @@ def _bundle(root):
         "worker_slots": {task: str(i) for i, task in enumerate(TASKS, 1)},
         "worker_run_ids_by_task": worker_ids,
         "worker_run_attempts_by_task": {task: 1 for task in TASKS},
-        "worker_evidence_bundle_sha256_by_task": {task: "e" * 64 for task in TASKS},
+        "child_archive_sha256_by_task": {task: "e" * 64 for task in TASKS},
     })
     _put(root / "orca-multi-lease-queue.json", {"results": receipts})
     recovery = {
@@ -166,7 +166,7 @@ def test_failed_worker_passes_only_with_exact_canonical_recovery_record(tmp_path
             "worker_receipt": worker_receipt,
             "worker_receipt_sha256": receipt_digest,
             "evidence_bundle": evidence_bundle,
-            "evidence_bundle_sha256": evidence_bundle_digest,
+            "child_archive_sha256": evidence_bundle_digest,
         },
     }
     _put(tmp_path / "recovery-ai-state.json", local_snapshot)
