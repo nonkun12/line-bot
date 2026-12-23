@@ -1,5 +1,19 @@
 """Fail-closed client for the iPhone OnDevice Ollama-compatible API.
 
+Endpoint rationale:
+- The iPhone's USB/network link-local address is assigned by the active
+  connection and has changed between observed sessions (169.254.62.41 and
+  169.254.42.215). The endpoint is therefore configurable instead of treating
+  one observed address as a durable device identity.
+- The configurable destination is restricted to IPv4 link-local addresses
+  and TCP port 11434. This is a network-scope restriction, not device
+  authentication: another link-local host could still be addressed.
+- Device authentication is provided by validating the supplied CA bundle and
+  pinning the exact observed leaf-certificate SHA-256 fingerprint. The API
+  key is sent only after TLS setup and the certificate pin check succeed.
+- The exact default below is the endpoint observed on the current iPhone
+  connection; it is a convenience default, not a stable address guarantee.
+
 The iPhone currently presents a self-signed certificate without a SAN. This
 client therefore validates the certificate chain against the supplied CA
 bundle and pins the exact observed leaf-certificate SHA-256 fingerprint.
@@ -10,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import http.client
+import ipaddress
 import json
 import os
 import ssl
@@ -17,9 +32,11 @@ from types import SimpleNamespace
 from urllib import error, request
 from urllib.parse import urlsplit
 
-IPHONE_ONDEVICE_URL = "https://169.254.62.41:11434"
+# Current observed USB/network endpoint; override with RSI_IPHONE_BASE_URL
+# when the iPhone receives a different link-local address.
+IPHONE_ONDEVICE_URL = "https://169.254.42.215:11434"
 IPHONE_ONDEVICE_MODEL = "qwen3-4b"
-# SHA-256 of the OnDevice certificate observed on the USB connection.
+# SHA-256 of the OnDevice certificate observed on the iPhone connection.
 IPHONE_ONDEVICE_CERT_SHA256 = (
     "e7500ac4b7503bd64023dd7bb92b27cbcaf825a58fc338f50d7353135a9a9656"
 )
@@ -40,6 +57,9 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         # Authorization header are not sent until this method returns.
         super().connect()
         certificate = self.sock.getpeercert(binary_form=True)
+        if not certificate:
+            self.close()
+            raise IPhoneModelError("iphone_model_certificate_missing")
         actual = hashlib.sha256(certificate).hexdigest()
         if not hmac.compare_digest(actual, self._expected_fingerprint):
             self.close()
@@ -70,14 +90,22 @@ def _redirect_blocker():
 
 
 def _validate_endpoint(base_url: str) -> str:
-    parsed = urlsplit(base_url)
+    """Allow only HTTPS to IPv4 link-local:11434.
+
+    Link-local scope accommodates address reassignment across USB/network
+    sessions. It does not authenticate the peer; the pinned TLS certificate
+    check in _PinnedHTTPSConnection is the device-identity boundary.
+    """
     try:
+        parsed = urlsplit(base_url)
         port = parsed.port
-    except ValueError:
+        address = ipaddress.ip_address(parsed.hostname or "")
+    except (TypeError, ValueError):
         raise IPhoneModelError("iphone_model_endpoint_invalid") from None
     if (
         parsed.scheme != "https"
-        or parsed.hostname != "169.254.62.41"
+        or address.version != 4
+        or not address.is_link_local
         or port != 11434
         or parsed.username is not None
         or parsed.password is not None
@@ -86,7 +114,7 @@ def _validate_endpoint(base_url: str) -> str:
         or parsed.fragment
     ):
         raise IPhoneModelError("iphone_model_endpoint_not_allowed")
-    return IPHONE_ONDEVICE_URL
+    return f"https://{address.compressed}:11434"
 
 
 class _Completions:
@@ -210,6 +238,7 @@ class IPhoneOnDeviceClient:
 
 def create_iphone_model_client_from_env():
     api_key = os.environ.get("RSI_IPHONE_API_KEY", "")
+    base_url = os.environ.get("RSI_IPHONE_BASE_URL", IPHONE_ONDEVICE_URL)
     ca_bundle = os.environ.get("RSI_IPHONE_CA_BUNDLE") or None
     model = os.environ.get("RSI_IPHONE_MODEL", IPHONE_ONDEVICE_MODEL)
     try:
@@ -218,6 +247,7 @@ def create_iphone_model_client_from_env():
         raise IPhoneModelError("iphone_model_timeout_invalid") from None
     return IPhoneOnDeviceClient(
         api_key,
+        base_url=base_url,
         model=model,
         timeout=timeout,
         ca_bundle=ca_bundle,
