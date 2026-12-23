@@ -323,7 +323,7 @@ def test_verified_worker_failure_uses_real_receipt_digest_and_is_not_completed()
                     "result": {"task_id": task["task_id"], "base_sha": BASE,
                                "status": "FAIL", "exit_code": 2,
                                "produced_sha": BASE, "run_nonce": "d" * 32},
-                    "local_recovery_ai_state": recovery_snapshot,
+                    "_local_recovery_ai_state": recovery_snapshot,
                 }
             return {"task_id": task["task_id"], "result": {"ok": True}}
 
