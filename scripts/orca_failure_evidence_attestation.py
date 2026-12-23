@@ -51,10 +51,16 @@ def validate_evidence_directory(
         "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
         "source_run_branch": "main",
         "source_run_sha": source_run_sha,
+        "source_task_job_name": "minimal-loop",
+        "source_task_step_name": "Run one bounded autonomous task",
+        "source_task_step_conclusion": "failure",
     }
     for key, expected in expected_manifest.items():
         if manifest.get(key) != expected:
             raise FailureEvidenceAttestationError("failure_evidence_manifest_binding_mismatch")
+    step_number = manifest.get("source_task_step_number")
+    if type(step_number) is not int or step_number <= 0:
+        raise FailureEvidenceAttestationError("failure_evidence_task_step_number_invalid")
     task_ids = manifest.get("task_ids")
     if (not isinstance(task_ids, list) or not task_ids
             or any(not isinstance(value, str) or not value for value in task_ids)
