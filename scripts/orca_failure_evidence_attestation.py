@@ -162,7 +162,7 @@ def _require_hardened_gh_cli(*, env: dict[str, str]) -> None:
 
 def _verify_attestation_json(
     output: str, *, expected_name: str, expected_sha256: str,
-    repository: str,
+    repository: str, repository_id: str, source_sha: str,
 ) -> None:
     try:
         entries = json.loads(output)
@@ -182,11 +182,17 @@ def _verify_attestation_json(
         if not isinstance(certificate, dict) or not isinstance(statement, dict):
             continue
         # These certificate fields are populated from GitHub's signed OIDC token.
-        if certificate.get("subjectAlternativeName") != _SIGNER_CERT_IDENTITY:
+        san = certificate.get("subjectAlternativeName")
+        san_value = san.get("value") if isinstance(san, dict) else san
+        if san_value != _SIGNER_CERT_IDENTITY:
             continue
         if certificate.get("issuer") != _OIDC_ISSUER:
             continue
-        if certificate.get("sourceRepository") != expected_repository_url:
+        if certificate.get("sourceRepositoryURI") != expected_repository_url:
+            continue
+        if certificate.get("sourceRepositoryIdentifier") != repository_id:
+            continue
+        if certificate.get("sourceRepositoryDigest") != source_sha:
             continue
         if certificate.get("sourceRepositoryRef") != "refs/heads/main":
             continue
@@ -222,6 +228,11 @@ def verify_source_failure_attestation(
     env = dict(os.environ)
     env["GH_TOKEN"] = token
     _require_hardened_gh_cli(env=env)
+    repository_id = _run_gh(
+        ["api", f"repos/{repository}", "--jq", ".id"], env=env
+    ).strip()
+    if not re.fullmatch(r"[0-9]+", repository_id):
+        raise FailureEvidenceAttestationError("failure_evidence_repository_id_invalid")
 
     names = _run_gh([
         "api", "--paginate",
@@ -261,11 +272,13 @@ def verify_source_failure_attestation(
                         "--cert-identity", _SIGNER_CERT_IDENTITY,
                         "--cert-oidc-issuer", _OIDC_ISSUER,
                         "--source-ref", "refs/heads/main",
+                        "--source-digest", base_sha,
                         "--deny-self-hosted-runners", "--format", "json",
                     ], env=env)
                     _verify_attestation_json(
                         output, expected_name=name, expected_sha256=digest,
-                        repository=repository,
+                        repository=repository, repository_id=repository_id,
+                        source_sha=base_sha,
                     )
                 verified.append(manifest)
             except FailureEvidenceAttestationError:
