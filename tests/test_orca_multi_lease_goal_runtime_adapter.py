@@ -96,16 +96,19 @@ def test_owner_three_worker_comment_selects_signed_multi_lease_path():
     assert "env.ENABLE_THREE_WORKER_TRIAL != 'true'" in workflow[start:end]
 
 
-def test_three_worker_workflow_uses_gemma4_e2b_via_litert_lm_cpu_and_canonical_recovery_state():
+def test_three_worker_workflow_delegates_gemma4_e2b_inference_to_each_child_runner():
     from pathlib import Path
 
-    workflow = Path(".github/workflows/orca-three-worker-goal-runtime.yml").read_text(encoding="utf-8")
-    assert "litert-lm==0.21.0" in workflow
-    assert "litert-community/gemma-4-E2B-it-litert-lm" in workflow
-    assert "gemma4-e2b" in workflow
-    assert "127.0.0.1:9379/v1" in workflow
-    assert "recovery-state/.autonomous-loop-state.json" in workflow
-    assert "lfm3" not in workflow.lower()
+    parent = Path(".github/workflows/orca-three-worker-goal-runtime.yml").read_text(encoding="utf-8")
+    child = Path(".github/workflows/orca-independent-worker.yml").read_text(encoding="utf-8")
+    assert "litert-lm==0.21.0" in child
+    assert "litert-community/gemma-4-E2B-it-litert-lm" in child
+    assert "gemma4-e2b" in child
+    assert "127.0.0.1:9379/v1" in child
+    assert "recovery-state/.autonomous-loop-state.json" in child
+    assert "Prepare canonical Recovery AI snapshot" in parent
+    assert "Install LiteRT-LM and import Gemma 4 E2B" not in parent
+    assert "lfm3" not in child.lower()
 
 
 def test_legacy_single_runner_runtime_refuses_to_claim_tasks_as_three_independent_workers():
