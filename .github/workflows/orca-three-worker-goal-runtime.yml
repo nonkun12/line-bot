@@ -183,6 +183,42 @@ jobs:
         id: execute
         run: python scripts/orca_multi_lease_goal_runtime_adapter.py
 
+      - name: Persist verified worker failure evidence to canonical Recovery AI ledger
+        if: always() && !cancelled()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ ! -s /tmp/minimal-autonomous-loop.jsonl ]; then
+            echo "RECOVERY_AI_FAILURE_PERSISTENCE=NOT_REQUIRED"
+            exit 0
+          fi
+          test -s /tmp/recovery-ai-state.json
+          test -s /tmp/orca-multi-lease-queue.json
+          git -C recovery-state config user.name "github-actions[bot]"
+          git -C recovery-state config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C recovery-state remote set-url origin "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          PYTHONPATH=. python -m scripts.persist_recovery_failure_hold \
+            --durable-state recovery-state/.autonomous-loop-state.json \
+            --local-recovery-state /tmp/recovery-ai-state.json \
+            --results /tmp/minimal-autonomous-loop.jsonl \
+            --orca-queue-state /tmp/orca-multi-lease-queue.json
+          git -C recovery-state add .autonomous-loop-state.json
+          git -C recovery-state commit -m "Persist verified three-worker Recovery AI failure evidence"
+          # A normal fast-forward push is the CAS boundary; never force-push.
+          git -C recovery-state push origin HEAD:autonomous-loop-state
+          git -C recovery-state fetch origin autonomous-loop-state
+          git -C recovery-state show origin/autonomous-loop-state:.autonomous-loop-state.json > /tmp/recovery-ai-state-readback-root.json
+          PYTHONPATH=. python -m scripts.persist_recovery_failure_hold \
+            --durable-state /tmp/recovery-ai-state-readback-root.json \
+            --local-recovery-state /tmp/recovery-ai-state.json \
+            --results /tmp/minimal-autonomous-loop.jsonl \
+            --orca-queue-state /tmp/orca-multi-lease-queue.json \
+            --verify-only
+          cp /tmp/recovery-ai-state-readback-root.json recovery-state/.autonomous-loop-state.json
+          echo "RECOVERY_AI_FAILURE_PERSISTENCE=CAS_PUSH_AND_READBACK_PASS"
+
       - name: Publish bounded worker and Recovery AI / REA result summary
         if: always()
         shell: bash
