@@ -41,9 +41,14 @@ def validate_child_worker_run(
         raise ChildWorkerRunError("child_run_is_parent")
     if type(run_attempt) is not int or run_attempt < 1:
         raise ChildWorkerRunError("child_run_attempt_invalid")
-    if run.get("repository", {}).get("full_name") != repository:
+    run_repository = run.get("repository")
+    if not isinstance(run_repository, dict):
         raise ChildWorkerRunError("child_run_repository_mismatch")
-    if run.get("repository", {}).get("id") != repository_id:
+    if run_repository.get("full_name") != repository:
+        raise ChildWorkerRunError("child_run_repository_mismatch")
+    if type(run_repository.get("id")) is not int or run_repository.get("id") != repository_id:
+        raise ChildWorkerRunError("child_run_repository_id_mismatch")
+    if type(repository_id) is not int or repository_id <= 0:
         raise ChildWorkerRunError("child_run_repository_id_mismatch")
     if run.get("path") != _WORKFLOW_PATH:
         raise ChildWorkerRunError("child_run_workflow_mismatch")
