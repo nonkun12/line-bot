@@ -89,6 +89,28 @@ def _validate_retry_source_run_binding(
         raise AdmissionError("retry_source_run_identity_mismatch")
 
 
+def _validate_three_source_worker_run_ids(
+    expected_source_run_ids: dict[str, str], logical_ids: list[str],
+) -> None:
+    """Require one distinct real numeric Actions Run ID for each failed task."""
+    if (
+        not isinstance(expected_source_run_ids, dict)
+        or set(expected_source_run_ids) != set(logical_ids)
+    ):
+        raise AdmissionError("retry_source_worker_run_batch_mismatch")
+    worker_run_ids = list(expected_source_run_ids.values())
+    if (
+        len(worker_run_ids) != 3
+        or any(
+            not isinstance(value, str)
+            or not re.fullmatch(r"[1-9][0-9]{0,19}", value)
+            for value in worker_run_ids
+        )
+        or len(set(worker_run_ids)) != 3
+    ):
+        raise AdmissionError("retry_source_worker_run_batch_mismatch")
+
+
 def readmit_failed_batch(
     *, store, recovery_store: RecoveryStore, tasks: list[dict[str, Any]],
     approvals: list[dict[str, Any]], catalog: dict[str, Any],
@@ -126,22 +148,9 @@ def readmit_failed_batch(
     ):
         raise AdmissionError("retry_batch_identity_invalid")
     if expected_source_run_ids is not None:
-        if not isinstance(expected_source_run_ids, dict) or set(expected_source_run_ids) != set(logical_ids):
-            raise AdmissionError("retry_source_worker_run_batch_mismatch")
-        worker_run_ids = list(expected_source_run_ids.values())
-        parsed_worker_ids = [
-            re.fullmatch(r"([1-9][0-9]{0,19}):([1-3])", value)
-            if isinstance(value, str) else None
-            for value in worker_run_ids
-        ]
-        if (
-            any(not isinstance(value, str) for value in worker_run_ids)
-            or len(set(worker_run_ids)) != 3
-            or any(match is None for match in parsed_worker_ids)
-            or len({match.group(1) for match in parsed_worker_ids if match}) != 1
-            or {match.group(2) for match in parsed_worker_ids if match} != {"1", "2", "3"}
-        ):
-            raise AdmissionError("retry_source_worker_run_batch_mismatch")
+        _validate_three_source_worker_run_ids(
+            expected_source_run_ids, logical_ids,
+        )
     ref_sha, state = store.load()
     validate_state(state)
     # Recovery AI has one canonical durable source: autonomous-loop-state/
