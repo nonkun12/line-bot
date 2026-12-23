@@ -12,6 +12,21 @@ on:
         options:
           - initial
           - retry
+      source_run_id:
+        description: "Exact failed Distributed Loop run ID (required for retry)"
+        type: string
+        required: false
+        default: ""
+      source_run_attempt:
+        description: "Exact failed Distributed Loop attempt (required for retry)"
+        type: string
+        required: false
+        default: ""
+      source_sha:
+        description: "Exact failed Distributed Loop SHA (required for retry)"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -70,6 +85,7 @@ jobs:
       - name: Install verifier dependencies
         run: python -m pip install -r requirements.txt
       - name: Build fresh task-bound signatures
+        if: inputs.mode == 'initial'
         shell: bash
         env:
           ORCA_APPROVAL_PRIVATE_KEY_PEM: ${{ secrets.ORCA_APPROVAL_PRIVATE_KEY_PEM }}
@@ -269,5 +285,14 @@ jobs:
               "private_key_material_emitted": False,
           }))
           PY
+      - name: Build exact-source signed Retry Admission inputs
+        if: inputs.mode == 'retry'
+        env:
+          ORCA_APPROVAL_PRIVATE_KEY_PEM: ${{ secrets.ORCA_APPROVAL_PRIVATE_KEY_PEM }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          SOURCE_RUN_ATTEMPT: ${{ inputs.source_run_attempt }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: python -m scripts.orca_multi_lease_retry_builder
+
       - name: Verify Recovery AI authorization, signatures, and append batch
         run: python -c "from scripts.orca_multi_lease_admit import main; raise SystemExit(main())"
