@@ -65,7 +65,7 @@ def _batch(failed_slot=None):
     leases_by_slot = {
         slot: {
             "run_id": child["run_id"], "task_id": child["task_id"],
-            "lease_id": child["lease_id"],
+            "lease_id": child["lease_id"], "base_sha": SHA,
             "owner": "github-actions:orca-independent-worker",
         }
         for slot, child in children.items()
