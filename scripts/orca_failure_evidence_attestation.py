@@ -176,6 +176,7 @@ def _verify_attestation_json(
     output: str, *, expected_name: str, expected_sha256: str,
     repository: str, repository_id: str, source_sha: str,
     source_run_started_at: datetime, source_run_completed_at: datetime,
+    signer_identity: str = _SIGNER_CERT_IDENTITY,
 ) -> None:
     try:
         entries = json.loads(output)
@@ -220,7 +221,7 @@ def _verify_attestation_json(
         # These certificate fields are populated from GitHub's signed OIDC token.
         san = certificate.get("subjectAlternativeName")
         san_value = san.get("value") if isinstance(san, dict) else san
-        if san_value != _SIGNER_CERT_IDENTITY:
+        if san_value != signer_identity:
             continue
         if certificate.get("issuer") != _OIDC_ISSUER:
             continue
@@ -246,6 +247,161 @@ def _verify_attestation_json(
             valid += 1
     if valid != 1:
         raise FailureEvidenceAttestationError("failure_evidence_attestation_certificate_or_subject_mismatch")
+
+
+def verify_source_three_worker_failure_attestation(
+    *, repository: str, source_run_id: str, source_run_attempt: int,
+    source_run_sha: str, worker_run_id: str, task_id: str, base_sha: str,
+    lease_id: str, queue_evidence_sha256: str, gh_token: str,
+) -> dict[str, Any]:
+    """Verify a child failure against its parent batch, child API identity and attestor provenance."""
+    if (not re.fullmatch(r"[1-9][0-9]{0,19}", source_run_id)
+            or type(source_run_attempt) is not int or source_run_attempt < 1
+            or not re.fullmatch(r"[0-9a-f]{40}", source_run_sha)
+            or not re.fullmatch(r"[1-9][0-9]{0,19}", worker_run_id)
+            or not task_id or not re.fullmatch(r"[0-9a-f]{64}", lease_id)
+            or not re.fullmatch(r"[0-9a-f]{64}", queue_evidence_sha256)
+            or base_sha != source_run_sha or not gh_token):
+        raise FailureEvidenceAttestationError("three_worker_retry_source_identity_invalid")
+
+    env = dict(os.environ)
+    env["GH_TOKEN"] = gh_token
+    _require_hardened_gh_cli(env=env)
+
+    def gh_json(endpoint: str) -> dict[str, Any]:
+        try:
+            value = json.loads(_run_gh(["api", endpoint], env=env))
+        except json.JSONDecodeError:
+            raise FailureEvidenceAttestationError("three_worker_retry_api_json_invalid") from None
+        if not isinstance(value, dict):
+            raise FailureEvidenceAttestationError("three_worker_retry_api_shape_invalid")
+        return value
+
+    parent = gh_json(f"repos/{repository}/actions/runs/{source_run_id}")
+    if (str(parent.get("id")) != source_run_id
+            or parent.get("run_attempt") != source_run_attempt
+            or parent.get("name") != "Orca Three-Worker Goal Runtime"
+            or parent.get("path") != ".github/workflows/orca-three-worker-goal-runtime.yml"
+            or parent.get("event") != "workflow_dispatch"
+            or parent.get("head_branch") != "main"
+            or parent.get("head_sha") != source_run_sha
+            or parent.get("status") != "completed" or parent.get("conclusion") != "success"
+            or not isinstance(parent.get("repository"), dict)
+            or parent["repository"].get("full_name") != repository):
+        raise FailureEvidenceAttestationError("three_worker_retry_parent_run_mismatch")
+    parent_started = parent.get("run_started_at")
+    parent_completed = parent.get("updated_at")
+    if not isinstance(parent_started, str) or not isinstance(parent_completed, str):
+        raise FailureEvidenceAttestationError("three_worker_retry_parent_time_missing")
+
+    attestor_title = (
+        f"Orca three-worker evidence attestor parent={source_run_id} "
+        f"attempt={source_run_attempt}"
+    )
+    runs_payload = gh_json(
+        f"repos/{repository}/actions/runs?branch=main&event=workflow_run&per_page=100"
+    )
+    runs = runs_payload.get("workflow_runs")
+    matches = [
+        row for row in runs if isinstance(row, dict)
+        and row.get("display_title") == attestor_title
+    ] if isinstance(runs, list) else []
+    if len(matches) != 1:
+        raise FailureEvidenceAttestationError("three_worker_retry_attestor_run_missing_or_ambiguous")
+    attestor = matches[0]
+    if (attestor.get("path") != ".github/workflows/orca-three-worker-failure-attestor.yml"
+            or attestor.get("event") != "workflow_run"
+            or attestor.get("head_branch") != "main"
+            or attestor.get("status") != "completed" or attestor.get("conclusion") != "success"
+            or not isinstance(attestor.get("head_sha"), str)
+            or not re.fullmatch(r"[0-9a-f]{40}", attestor["head_sha"])
+            or not isinstance(attestor.get("repository"), dict)
+            or attestor["repository"].get("full_name") != repository):
+        raise FailureEvidenceAttestationError("three_worker_retry_attestor_run_mismatch")
+    attestor_started = attestor.get("run_started_at")
+    attestor_completed = attestor.get("updated_at")
+    if not isinstance(attestor_started, str) or not isinstance(attestor_completed, str):
+        raise FailureEvidenceAttestationError("three_worker_retry_attestor_time_missing")
+
+    repo_info = gh_json(f"repos/{repository}")
+    repository_id = repo_info.get("id")
+    if type(repository_id) is not int or repository_id <= 0:
+        raise FailureEvidenceAttestationError("three_worker_retry_repository_id_invalid")
+
+    artifact_name = f"orca-three-worker-evidence-{source_run_id}-{source_run_attempt}"
+    with tempfile.TemporaryDirectory(prefix="orca-three-worker-retry-evidence-") as temp:
+        root = Path(temp)
+        _run_gh([
+            "run", "download", source_run_id, "--repo", repository,
+            "--name", artifact_name, "--dir", str(root),
+        ], env=env)
+        try:
+            manifest = validate_three_worker_bundle(
+                root, repository=repository, source_run_id=source_run_id,
+                source_run_attempt=source_run_attempt, source_run_sha=source_run_sha,
+                source_run_started_at=parent_started, source_run_observed_at=parent_completed,
+            )
+        except (ValueError, OSError):
+            raise FailureEvidenceAttestationError("three_worker_retry_bundle_invalid") from None
+        if manifest.get("worker_run_ids_by_task", {}).get(task_id) != worker_run_id:
+            raise FailureEvidenceAttestationError("three_worker_retry_task_run_binding_mismatch")
+        if (manifest.get("worker_run_attempts_by_task", {}).get(task_id) is None
+                or task_id not in manifest.get("task_ids", [])):
+            raise FailureEvidenceAttestationError("three_worker_retry_task_attempt_missing")
+
+        queue = _read_json(root / "orca-multi-lease-queue.json")
+        receipts = [
+            row for row in queue.get("results", []) if isinstance(row, dict)
+            and row.get("task_id") == task_id and row.get("status") == "failed"
+            and row.get("run_id") == worker_run_id and row.get("lease_id") == lease_id
+            and row.get("base_sha") == source_run_sha
+            and row.get("evidence_sha256") == queue_evidence_sha256
+        ]
+        if len(receipts) != 1:
+            raise FailureEvidenceAttestationError("three_worker_retry_queue_receipt_mismatch")
+        durable = _read_json(root / "recovery-ai-state-readback.json")
+        recovery = durable.get("recovery_ai")
+        record = recovery.get("tasks", {}).get(task_id) if isinstance(recovery, dict) else None
+        binding = record.get("source_failure_evidence") if isinstance(record, dict) else None
+        if (not isinstance(binding, dict) or binding.get("run_id") != worker_run_id
+                or binding.get("lease_id") != lease_id
+                or binding.get("queue_evidence_sha256") != queue_evidence_sha256):
+            raise FailureEvidenceAttestationError("three_worker_retry_recovery_binding_mismatch")
+
+        signer = (
+            f"https://github.com/{repository}/"
+            ".github/workflows/orca-three-worker-failure-attestor.yml@refs/heads/main"
+        )
+        try:
+            started_at = datetime.fromisoformat(attestor_started.replace("Z", "+00:00"))
+            completed_at = datetime.fromisoformat(attestor_completed.replace("Z", "+00:00"))
+        except ValueError:
+            raise FailureEvidenceAttestationError("three_worker_retry_attestor_time_invalid") from None
+        if (started_at.tzinfo is None or completed_at.tzinfo is None
+                or completed_at < started_at):
+            raise FailureEvidenceAttestationError("three_worker_retry_attestor_time_invalid")
+
+        subjects = (
+            "orca-multi-lease-results.json", "orca-multi-lease-queue.json",
+            "recovery-ai-state.json", "recovery-ai-state-readback.json",
+            "orca-three-worker-failure-evidence-manifest.json",
+        )
+        for name in subjects:
+            subject_path = root / name
+            digest = hashlib.sha256(subject_path.read_bytes()).hexdigest()
+            output = _run_gh([
+                "attestation", "verify", str(subject_path), "--repo", repository,
+                "--cert-identity", signer, "--cert-oidc-issuer", _OIDC_ISSUER,
+                "--source-ref", "refs/heads/main", "--source-digest", attestor["head_sha"],
+                "--deny-self-hosted-runners", "--format", "json",
+            ], env=env)
+            _verify_attestation_json(
+                output, expected_name=name, expected_sha256=digest,
+                repository=repository, repository_id=str(repository_id),
+                source_sha=attestor["head_sha"], source_run_started_at=started_at,
+                source_run_completed_at=completed_at, signer_identity=signer,
+            )
+        return manifest
 
 
 def verify_source_failure_attestation(
