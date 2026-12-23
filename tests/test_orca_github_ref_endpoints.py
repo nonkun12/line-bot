@@ -26,7 +26,6 @@ def test_read_ref_uses_singular_git_ref_endpoint(store_class, module, monkeypatc
         return {"object": {"sha": REF}}
 
     monkeypatch.setattr(store, "_request", request)
-
     assert store._read_ref() == REF
     assert calls == [("GET", "/repos/owner/repo/git/ref/heads/orca-state")]
 
@@ -76,11 +75,10 @@ def test_commit_uses_store_specific_write_endpoint(store_class, module, monkeypa
             if method == "POST" and route.endswith("/git/commits"):
                 return {"sha": "e" * 40}
             if method == "PATCH":
-                return {"object": {"sha": "e" * 40}
+                return {"object": {"sha": "e" * 40}}
         raise AssertionError((method, route))
 
     monkeypatch.setattr(store, "_request", request)
-
     assert store.commit(expected_ref_sha=REF, new_state={"revision": 1}) == "e" * 40
     if is_multi_lease:
         writes = [(method, route) for method, route in calls if method == "PUT"]
