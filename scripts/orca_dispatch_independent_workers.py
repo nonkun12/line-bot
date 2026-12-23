@@ -180,6 +180,7 @@ def dispatch_and_wait(
 
     nonce = secrets.token_hex(16)
     workflow = "orca-independent-worker.yml"
+    claimed_leases_by_slot: dict[str, dict[str, Any]] | None = None
     try:
         for slot in ("1", "2", "3"):
             _api(
@@ -305,7 +306,30 @@ def dispatch_and_wait(
                     }
             sleep(poll_seconds)
         raise ChildDispatchError("child_runs_completion_timeout")
-    except Exception:
+    except Exception as exc:
+        # If the parent already committed the atomic three-task claim, preserve
+        # an orchestration-level HOLD manifest. This is not a child failure
+        # receipt and cannot authorize retry; it records only that the parent
+        # could not verify the complete signed batch.
+        if isinstance(claimed_leases_by_slot, dict) and set(claimed_leases_by_slot) == {"1", "2", "3"}:
+            reason_code = str(exc) if isinstance(exc, ChildDispatchError) else "child_dispatch_failed"
+            failure_manifest = {
+                "schema_version": 1,
+                "correlation_id": nonce,
+                "parent_run_id": parent_id,
+                "parent_run_attempt": int(attempt),
+                "parent_sha": sha,
+                "reason_code": reason_code[:120],
+                "leases_by_slot": claimed_leases_by_slot,
+            }
+            target = Path(values.get(
+                "ORCA_DISPATCH_FAILURE_MANIFEST", "/tmp/orca-dispatch-failure.json"
+            ))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(
+                json.dumps(failure_manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\\n",
+                encoding="utf-8",
+            )
         # A partial dispatch is never treated as a successful batch. Discover
         # and cancel only runs carrying this exact unpredictable correlation ID.
         try:
