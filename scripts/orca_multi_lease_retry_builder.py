@@ -45,6 +45,17 @@ def _digest(value: dict) -> str:
     ).encode("utf-8")).hexdigest()
 
 
+def _validate_source_parent_run(recovery: dict, *, source_run_id: str,
+                               source_attempt: str, source_sha: str) -> None:
+    expected = {
+        "run_id": source_run_id,
+        "run_attempt": int(source_attempt),
+        "head_sha": source_sha,
+    }
+    if recovery.get("last_source_run") != expected:
+        raise RetryBuilderError("retry_source_parent_run_not_canonical")
+
+
 def build_retry_inputs(*, env: dict[str, str] | None = None, now=None,
                        attestation_verifier=verify_source_three_worker_failure_attestation) -> dict:
     values = dict(os.environ if env is None else env)
@@ -70,6 +81,10 @@ def build_retry_inputs(*, env: dict[str, str] | None = None, now=None,
             or not isinstance(recovery.get("tasks"), dict) or "checkpoint" not in recovery
             or not isinstance(queue_tasks, list) or not isinstance(queue_results, list)):
         raise RetryBuilderError("canonical_retry_state_schema_invalid")
+    _validate_source_parent_run(
+        recovery, source_run_id=source_run_id,
+        source_attempt=source_attempt, source_sha=source_sha,
+    )
 
     catalog = _read_json(Path(values.get("AUTONOMOUS_LOOP_TASK_CATALOG",
                                          ".github/autonomous-loop-task-catalog.json")),
