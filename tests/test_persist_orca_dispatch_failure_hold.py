@@ -64,6 +64,7 @@ def test_persists_task_scoped_holds_without_fabricating_worker_receipts(tmp_path
     lambda m: m.update(reason_code="unsafe reason with spaces"),
     lambda m: m["leases_by_slot"]["3"].update(run_id="9101"),
     lambda m: m["leases_by_slot"]["2"].update(base_sha="c" * 40),
+    lambda m: m["leases_by_slot"]["1"].update(run_id="9000"),
 ])
 def test_rejects_ambiguous_or_unbound_dispatch_failure_manifest(tmp_path, mutation):
     manifest_path, durable, manifest = _fixture(tmp_path)
