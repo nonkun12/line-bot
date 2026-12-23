@@ -223,7 +223,7 @@ def run_one_child_task(*, env: dict[str, str] | None = None) -> dict:
         workers=[{"owner": "github-actions:" + actor, "run_id": run_id}],
         catalog=catalog, expected_base_sha=base_sha,
         approval_verifier=build_ed25519_verifier(public_keys),
-        worker_factory=factory, max_workers=1, lease_seconds=900,
+        worker_factory=factory, max_workers=1, lease_seconds=2400,
     )
     if result.get("claimed") != 1 or len(result.get("workers", {})) != 1:
         raise ChildWorkerAdapterError("child_worker_did_not_claim_exactly_one_task")
