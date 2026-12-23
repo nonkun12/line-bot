@@ -105,8 +105,10 @@ def test_merges_only_exact_failed_child_recovery_record(tmp_path):
 
 def test_rejects_duplicate_run_or_task_identity(tmp_path):
     batch = _batch()
-    batch["children"]["3"]["run_id"] = batch["children"]["2"]["run_id"]
-    batch["leases_by_slot"]["3"]["run_id"] = batch["leases_by_slot"]["2"]["run_id"]
+    duplicate_run_id = batch["children"]["2"]["run_id"]
+    batch["children"]["3"]["run_id"] = duplicate_run_id
+    batch["children"]["3"]["queue_receipt"]["run_id"] = duplicate_run_id
+    batch["leases_by_slot"]["3"]["run_id"] = duplicate_run_id
     with pytest.raises(ChildBatchReconcileError, match="identity_reused"):
         _run(tmp_path, batch)
 
