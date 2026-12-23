@@ -319,7 +319,7 @@ jobs:
         id: litert_server
         run: |
           set -euo pipefail
-          litert-lm serve --host 127.0.0.1 --port 9379 > /tmp/litert-lm-serve.log 2>&1 &
+          nohup litert-lm serve --host 127.0.0.1 --port 9379 > /tmp/litert-lm-serve.log 2>&1 </dev/null &
           echo "$!" > /tmp/litert-lm-serve.pid
           ready=false
           for attempt in $(seq 1 60); do
