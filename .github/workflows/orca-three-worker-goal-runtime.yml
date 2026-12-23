@@ -196,6 +196,15 @@ jobs:
           fi
           test -s /tmp/recovery-ai-state.json
           test -s /tmp/orca-multi-lease-queue.json
+          PYTHONPATH=. python - <<'PY'
+          import os
+          from scripts.orca_state_branch_guard import require_protected_branch
+          require_protected_branch(
+              repository=os.environ["GITHUB_REPOSITORY"],
+              branch="autonomous-loop-state",
+              token=os.environ["GH_TOKEN"],
+          )
+          PY
           git -C recovery-state config user.name "github-actions[bot]"
           git -C recovery-state config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C recovery-state remote set-url origin "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
