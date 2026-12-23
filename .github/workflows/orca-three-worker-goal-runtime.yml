@@ -149,6 +149,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ORCA_CHILD_BATCH_OUTPUT: /tmp/orca-three-child-batch.json
+          ORCA_CLAIMED_LEASE_MANIFEST: /tmp/orca-parent-claimed-leases.json
           ORCA_DISPATCH_FAILURE_MANIFEST: /tmp/orca-dispatch-failure.json
         run: python scripts/orca_dispatch_independent_workers.py
 
