@@ -51,7 +51,7 @@ def build_retry_inputs(*, env: dict[str, str] | None = None, now=None,
     source_run_id = values.get("SOURCE_RUN_ID", "").strip()
     source_attempt = values.get("SOURCE_RUN_ATTEMPT", "").strip()
     source_sha = values.get("SOURCE_SHA", "").strip()
-        base_sha = values.get("GITHUB_SHA", "").strip()
+    base_sha = values.get("GITHUB_SHA", "").strip()
     repository = values.get("GITHUB_REPOSITORY", "").strip()
     token = values.get("GH_TOKEN") or values.get("GITHUB_TOKEN")
     if (not re.fullmatch(r"[1-9][0-9]{0,19}", source_run_id)
@@ -128,7 +128,8 @@ def build_retry_inputs(*, env: dict[str, str] | None = None, now=None,
         if source.get("active_lease_id") is not None or source.get("base_sha") != source_sha:
             raise RetryBuilderError("retry_source_identity_mismatch:" + logical_id)
         if (not isinstance(worker_run_id, str)
-                or not re.fullmatch(r"[1-9][0-9]{0,19}", worker_run_id)):
+                or not re.fullmatch(r"[1-9][0-9]{0,19}", worker_run_id)
+                or worker_run_id == source_run_id):
             raise RetryBuilderError("retry_source_worker_run_id_invalid:" + logical_id)
         receipts = [row for row in queue_results if isinstance(row, dict)
                     and row.get("task_id") == source.get("task_id")
