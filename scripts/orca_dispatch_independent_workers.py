@@ -336,7 +336,7 @@ def dispatch_and_wait(
             except (OSError, UnicodeError, json.JSONDecodeError):
                 claimed_leases_by_slot = None
         if isinstance(claimed_leases_by_slot, dict) and set(claimed_leases_by_slot) == {"1", "2", "3"}:
-            reason_code = str(exc) if isinstance(exc, ChildDispatchError) else "child_dispatch_failed"
+            reason_code = str(exc).lower() if isinstance(exc, ChildDispatchError) else "child_dispatch_failed"
             failure_manifest = {
                 "schema_version": 1,
                 "correlation_id": nonce,
