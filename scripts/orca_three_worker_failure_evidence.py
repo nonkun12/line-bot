@@ -77,11 +77,38 @@ def validate_three_worker_bundle(
             record = recovery["tasks"].get(task_id)
             binding = record.get("source_failure_evidence") if isinstance(record, dict) else None
             digest = receipt.get("evidence_sha256")
+            worker_receipt = binding.get("worker_receipt") if isinstance(binding, dict) else None
+            evidence_bundle = binding.get("evidence_bundle") if isinstance(binding, dict) else None
+            worker_receipt_digest = (
+                hashlib.sha256(json.dumps(
+                    worker_receipt, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+                ).encode("utf-8")).hexdigest()
+                if isinstance(worker_receipt, dict) else None
+            )
+            evidence_bundle_digest = (
+                hashlib.sha256(json.dumps(
+                    evidence_bundle, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+                ).encode("utf-8")).hexdigest()
+                if isinstance(evidence_bundle, dict) else None
+            )
+            local_record = local["tasks"].get(task_id)
+            durable_record = recovery["tasks"].get(task_id)
+            durable_without_binding = (
+                {key: value for key, value in durable_record.items() if key != "source_failure_evidence"}
+                if isinstance(durable_record, dict) else None
+            )
             if (receipt.get("status") != "failed" or not isinstance(binding, dict)
+                    or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+                    or binding.get("task_id") != task_id
+                    or binding.get("base_sha") != source_run_sha
                     or binding.get("lease_id") != lease_id
                     or binding.get("run_id") != receipt["run_id"]
                     or binding.get("queue_evidence_sha256") != digest
-                    or binding.get("worker_receipt_sha256") != digest):
+                    or binding.get("worker_receipt_sha256") != digest
+                    or worker_receipt_digest != digest
+                    or binding.get("evidence_bundle_sha256") != evidence_bundle_digest
+                    or not isinstance(local_record, dict)
+                    or local_record != durable_without_binding):
                 raise ThreeWorkerEvidenceError("three_worker_recovery_failure_readback_mismatch")
         elif status == "REVIEW_PENDING":
             if receipt.get("status") != "completed":
