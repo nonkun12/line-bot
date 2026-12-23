@@ -56,13 +56,12 @@ jobs:
       AUTO_APPLY_PATCH: 'false'
       AUTO_DEPLOY: 'false'
     steps:
-      # Fail before model download, queue reads, or lease claims. The old
-      # implementation creates three synthetic identities in one process;
-      # it is not an independent three-job execution topology.
-      - name: Block legacy single-runner thread-pool execution
+      # Hold all live dispatch until this exact parent/child/attestation path
+      # has passing CI, REA, and fresh independent review evidence.
+      - name: Hold live three-worker trial pending independent approval
         shell: bash
         run: |
-          echo "BLOCKED: independent GitHub Actions worker jobs and OIDC-bound receipts are not implemented"
+          echo "BLOCKED: three-worker parent-child path is awaiting CI, REA, and independent review approval"
           exit 1
 
       - name: Checkout trusted main
