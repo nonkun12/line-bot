@@ -187,7 +187,8 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
     identities = [(w.get("owner"), w.get("run_id")) for w in workers if isinstance(w, dict)]
     if len(identities) != len(workers) or any(not isinstance(a, str) or not a.strip() for pair in identities for a in pair):
         raise MultiLeaseError("worker_identity_invalid")
-    if len(set(identities)) != len(identities) or len({a for a, _ in identities}) != len(identities):
+    if (len(set(identities)) != len(identities)
+            or len({run_id for _, run_id in identities}) != len(identities)):
         raise MultiLeaseError("worker_identity_reused")
     if require_three_worker_ids:
         if max_claims != 3 or len(workers) != 3:
