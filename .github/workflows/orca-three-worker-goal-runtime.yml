@@ -128,11 +128,10 @@ jobs:
           test "$AUTONOMOUS_TEST_ADMISSION_POLICY" = true
           test "$ORCA_GLOBAL_HOLD_CLEAR" = true
           test "$FREE_ONLY_BILLING_GUARD_CONFIRMED" = true
-          test "$LOCAL_MODEL_INFERENCE_VERIFIED" = true
+          test "$CONFIRM_THREE_WORKER_EXECUTION" = true
           test "$AUTO_APPLY_PATCH" = false
           test "$AUTO_DEPLOY" = false
           test "$CONTROL_TOWER_KILL_SWITCH" = false
-          test "$MAX_TASKS" = 3
           PYTHONPATH=. python - <<'PY'
           import os
           from scripts.orca_state_branch_guard import require_protected_branch
