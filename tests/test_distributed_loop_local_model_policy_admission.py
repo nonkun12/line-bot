@@ -31,7 +31,7 @@ def test_local_gemma4_e2b_policy_admission_remains_fail_closed():
     assert 'held_tasks_resumed":false' in block
 
 
-def test_distributed_loop_task_client_receives_verified_lfm3_timeout():
+def test_distributed_loop_task_client_receives_verified_gemma4_e2b_timeout():
     text = WORKFLOW.read_text(encoding="utf-8")
     task = text.index('- name: Run one bounded autonomous task')
     next_step = text.find('\n      - name:', task + 1)
