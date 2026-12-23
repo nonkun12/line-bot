@@ -295,3 +295,59 @@ def test_three_worker_claims_use_real_ed25519_signatures_before_any_worker_start
         assert all(row["status"] == "REVIEW_PENDING" for row in result["workers"].values())
         assert result["patch_authorized"] is False
         assert result["merge_deploy_authorized"] is False
+
+
+
+def test_verified_worker_failure_uses_real_receipt_digest_and_is_not_completed():
+    import hashlib
+    import json
+
+    store = MemoryStore()
+    barrier = Barrier(3)
+    recovery_snapshot = {
+        "schema_version": 1, "checkpoint": None,
+        "tasks": {"task-b": {"held": True, "consecutive_failures": 1}},
+    }
+
+    class ReceiptWorker:
+        def __init__(self, task):
+            self.task = task
+
+        def run_claimed_task(self, *, task, instruction, allowed_paths):
+            barrier.wait(timeout=5)
+            if task["task_id"] == "task-b":
+                return {
+                    "task_id": task["task_id"], "base_sha": BASE,
+                    "instruction_sha256": task["instruction_sha256"],
+                    "allowed_paths": allowed_paths,
+                    "result": {"task_id": task["task_id"], "base_sha": BASE,
+                               "status": "FAIL", "exit_code": 2,
+                               "produced_sha": BASE, "run_nonce": "d" * 32},
+                    "local_recovery_ai_state": recovery_snapshot,
+                }
+            return {"task_id": task["task_id"], "result": {"ok": True}}
+
+    result = run_parallel(
+        store=store, workers=workers(),
+        catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+        expected_base_sha=BASE, approval_verifier=lambda approval, task: True,
+        worker_factory=lambda task, *_: ReceiptWorker(task),
+        now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        receipt_validator=lambda task, receipt: (
+            {"status": "FAIL", "produced_sha": BASE}
+            if task["task_id"] == "task-b"
+            else {"status": "PASS", "produced_sha": BASE}
+        ),
+    )
+    failed = result["workers"]["task-b"]
+    canonical = json.dumps(failed["worker_receipt"], ensure_ascii=False,
+                           sort_keys=True, separators=(",", ":")).encode("utf-8")
+    expected_digest = hashlib.sha256(canonical).hexdigest()
+    queue_row = next(row for row in store.state["results"] if row["task_id"] == "task-b")
+    assert failed["status"] == "FAILED"
+    assert failed["evidence_sha256"] == expected_digest
+    assert queue_row["status"] == "failed"
+    assert queue_row["evidence_sha256"] == expected_digest
+    assert failed["local_recovery_ai_state"] == recovery_snapshot
+    assert failed["patch_authorized"] is False
+    assert store.state["tasks"][1]["status"] == "failed"
