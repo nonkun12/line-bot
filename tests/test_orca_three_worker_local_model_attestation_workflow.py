@@ -12,7 +12,7 @@ from pathlib import Path
 
 WORKFLOW = Path(".github/workflows/orca-independent-worker.yml")
 VERIFY_MARKER = "- name: Start local Gemma 4 E2B CPU server and verify inference"
-ATTESTATION_MARKER = "- name: Build and verify run-bound free-only budget attestation"
+ATTESTATION_MARKER = "- name: Build run-bound free-only budget attestation"
 
 
 def _verify_step() -> str:
