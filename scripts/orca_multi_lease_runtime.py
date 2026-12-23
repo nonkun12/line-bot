@@ -10,6 +10,7 @@ import base64
 import hashlib
 import json
 import re
+from datetime import datetime, timezone
 from pathlib import PurePosixPath
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable
@@ -146,6 +147,7 @@ def run_parallel(
     lease_seconds: int = 900,
     now=None,
     receipt_validator: Callable = validate_worker_receipt,
+    preclaimed_lease: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Claim up to three tasks atomically, then execute them concurrently.
 
@@ -169,13 +171,48 @@ def run_parallel(
         return True
 
     try:
-        claimed_state, leases = claim_batch(
-            state, expected_revision=state["revision"], workers=workers,
-            approval_verifier=approval_verifier, task_validator=validate_task,
-            max_claims=max_workers, lease_seconds=lease_seconds, now=now,
-            require_three_worker_ids=(max_workers == 3),
-        )
-        store.commit(expected_ref_sha=ref_sha, new_state=claimed_state)
+        if preclaimed_lease is None:
+            claimed_state, leases = claim_batch(
+                state, expected_revision=state["revision"], workers=workers,
+                approval_verifier=approval_verifier, task_validator=validate_task,
+                max_claims=max_workers, lease_seconds=lease_seconds, now=now,
+                require_three_worker_ids=(max_workers == 3),
+            )
+            store.commit(expected_ref_sha=ref_sha, new_state=claimed_state)
+        else:
+            if max_workers != 1 or len(workers) != 1 or not isinstance(preclaimed_lease, dict):
+                raise MultiLeaseError("preclaimed_lease_single_worker_required")
+            lease_id = preclaimed_lease.get("lease_id")
+            task_id = preclaimed_lease.get("task_id")
+            worker = workers[0]
+            stored_lease = state.get("leases", {}).get(lease_id)
+            task = next((row for row in state.get("tasks", [])
+                         if isinstance(row, dict) and row.get("task_id") == task_id), None)
+            if (not isinstance(lease_id, str) or not isinstance(task_id, str)
+                    or stored_lease != preclaimed_lease
+                    or not isinstance(task, dict)
+                    or task.get("status") != "leased"
+                    or task.get("active_lease_id") != lease_id
+                    or task.get("base_sha") != expected_base_sha
+                    or preclaimed_lease.get("base_sha") != expected_base_sha
+                    or preclaimed_lease.get("owner") != worker.get("owner")
+                    or preclaimed_lease.get("run_id") != worker.get("run_id")):
+                raise MultiLeaseError("preclaimed_lease_binding_mismatch")
+            expiry = preclaimed_lease.get("expires_at")
+            try:
+                expires_at = datetime.fromisoformat(expiry.replace("Z", "+00:00"))
+            except (AttributeError, ValueError):
+                raise MultiLeaseError("preclaimed_lease_expiry_invalid") from None
+            current = now if isinstance(now, datetime) else datetime.now(timezone.utc)
+            if expires_at.tzinfo is None or expires_at <= current:
+                raise MultiLeaseError("preclaimed_lease_expired")
+            validate_task(dict(task))
+            approval = task.get("approval")
+            if not isinstance(approval, dict) or approval_verifier(
+                dict(approval), dict(task),
+            ) is not True:
+                raise MultiLeaseError("preclaimed_lease_approval_invalid")
+            claimed_state, leases = state, [dict(preclaimed_lease)]
     except MultiLeaseStateConflict:
         raise MultiLeaseRuntimeError("claim_cas_conflict_no_workers_started") from None
     except Exception as exc:
