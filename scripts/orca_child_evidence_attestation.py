@@ -137,6 +137,8 @@ def validate_child_evidence_archive(
     ]
     if len(matches) != 1:
         raise ChildEvidenceAttestationError("child_evidence_queue_receipt_mismatch")
+    if worker["status"] == "REVIEW_PENDING" and matches[0].get("evidence_sha256") != receipt_digest:
+        raise ChildEvidenceAttestationError("child_evidence_success_digest_mismatch")
     if (not isinstance(recovery, dict) or recovery.get("schema_version") != 1
             or not isinstance(recovery.get("tasks"), dict) or "checkpoint" not in recovery):
         raise ChildEvidenceAttestationError("child_evidence_recovery_snapshot_invalid")
