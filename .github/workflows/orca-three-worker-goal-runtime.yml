@@ -115,8 +115,8 @@ jobs:
           print("CANONICAL_RECOVERY_AI_SNAPSHOT=PASS")
           PY
 
-      - name: Build and verify run-bound free-only budget attestation
-        run: python scripts/orca_budget_attestation.py
+      - name: Verify free-only parent runner billing guard
+        run: python scripts/orca_runner_billing_guard.py
 
       - name: Assert explicit execution gates before claiming queue work
         shell: bash
@@ -129,6 +129,7 @@ jobs:
           test "$AUTONOMOUS_TEST_ADMISSION_POLICY" = true
           test "$ORCA_GLOBAL_HOLD_CLEAR" = true
           test "$FREE_ONLY_BILLING_GUARD_CONFIRMED" = true
+          test "$ORCA_RUNNER_BILLING_GUARD_VERIFIED" = true
           test "$CONFIRM_THREE_WORKER_EXECUTION" = true
           test "$AUTO_APPLY_PATCH" = false
           test "$AUTO_DEPLOY" = false
