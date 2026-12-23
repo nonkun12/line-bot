@@ -204,6 +204,7 @@ jobs:
           import subprocess
           from pathlib import Path
           from scripts.global_hold_control import evaluate_global_hold_issue
+          from scripts.orca_state_branch_guard import require_protected_branch
           from core.emergency_stop import get_status, local_stop_active
 
           def block(reason):
@@ -277,6 +278,11 @@ jobs:
               hold = evaluate_global_hold_issue(payload, issue_number=1786, owner="nonkun12")
               if hold.get("dispatch") != "true":
                   block("global_hold_active_or_unverified_before_repair")
+              require_protected_branch(
+                  repository=os.environ["REPOSITORY"],
+                  branch="autonomous-loop-state",
+                  token=os.environ["GH_TOKEN"],
+              )
               if get_status(os.environ["REPOSITORY"], os.environ["GH_TOKEN"]):
                   block("emergency_stop_active_before_repair")
           except SystemExit:
