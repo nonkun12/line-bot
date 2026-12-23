@@ -204,6 +204,8 @@ def run_parallel(
             except (AttributeError, ValueError):
                 raise MultiLeaseError("preclaimed_lease_expiry_invalid") from None
             current = now if isinstance(now, datetime) else datetime.now(timezone.utc)
+            if current.tzinfo is None:
+                current = current.replace(tzinfo=timezone.utc)
             if expires_at.tzinfo is None or expires_at <= current:
                 raise MultiLeaseError("preclaimed_lease_expired")
             validate_task(dict(task))
