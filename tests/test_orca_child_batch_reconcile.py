@@ -62,8 +62,16 @@ def _batch(failed_slot=None):
             "worker_result": worker_result, "worker_receipt": worker_receipt,
             "recovery_ai_state": child_recovery,
         }
+    leases_by_slot = {
+        slot: {
+            "run_id": child["run_id"], "task_id": child["task_id"],
+            "lease_id": child["lease_id"],
+            "owner": "github-actions:orca-independent-worker",
+        }
+        for slot, child in children.items()
+    }
     return {"schema_version": 1, "head_sha": SHA, "correlation_id": "d" * 32,
-            "children": children}
+            "leases_by_slot": leases_by_slot, "children": children}
 
 
 def _run(tmp_path, batch):
