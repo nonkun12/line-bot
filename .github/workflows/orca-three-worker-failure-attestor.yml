@@ -101,7 +101,7 @@ jobs:
             --source-run-attempt "$SOURCE_RUN_ATTEMPT" \
             --source-run-sha "$SOURCE_RUN_SHA" \
             --source-run-started-at "$SOURCE_RUN_STARTED_AT" \
-            --source-run-completed-at "$SOURCE_RUN_UPDATED_AT"
+            --source-run-observed-at "$SOURCE_RUN_UPDATED_AT"
           # Re-fetch all three child runs from the Actions API. Artifact-provided
           # numeric IDs alone are not proof that independent runs existed.
           PYTHONPATH=. python -m scripts.orca_independent_worker_runs \
