@@ -4,6 +4,27 @@ on:
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:
+    inputs:
+      verification_json:
+        description: "JSON with tests_passed, independent_review_passed, rea_passed and evidence_sha256"
+        required: false
+        default: '{}'
+        type: string
+      approval_json:
+        description: "Task-bound approval JSON: approved, task_id, proposal_ids=ALL_CURRENT to approve this exact run batch"
+        required: false
+        default: '{}'
+        type: string
+      cross_review_json:
+        description: "Independent cross-review evidence JSON array"
+        required: false
+        default: '[]'
+        type: string
+      prior_cycles_json:
+        description: "Validated prior-cycle outcomes JSON array"
+        required: false
+        default: '[]'
+        type: string
 
 permissions:
   actions: read
@@ -38,14 +59,21 @@ jobs:
         run: |
           set -euo pipefail
           ok=true
-          for workflow in distributed-loop-30m-scheduler-v2.yml distributed-loop-v3-30m-scheduler.yml distributed-autonomous-loop.yml; do
+          for workflow in distributed-loop-30m-scheduler-v2.yml distributed-loop-v3-30m-scheduler.yml distributed-autonomous-loop.yml orca-multi-lease-signed-admission.yml orca-three-worker-goal-runtime.yml distributed-loop-auto-recovery.yml distributed-loop-retry-after-recovery.yml; do
             output="/tmp/${workflow}.json"
             if ! gh api --paginate --slurp "repos/$REPOSITORY/actions/workflows/$workflow/runs?per_page=100" > "$output"; then
               printf '%s\n' '{}' > "$output"
               ok=false
             fi
           done
-          jq -s '{workflow_runs: [ .[][] | .workflow_runs[]? ]}' /tmp/distributed-loop-30m-scheduler-v2.yml.json /tmp/distributed-loop-v3-30m-scheduler.yml.json /tmp/distributed-autonomous-loop.yml.json > /tmp/monitor-runs.json
+          jq -s '{workflow_runs: [ .[][] | .workflow_runs[]? ]}' \
+          /tmp/distributed-loop-30m-scheduler-v2.yml.json \
+          /tmp/distributed-loop-v3-30m-scheduler.yml.json \
+          /tmp/distributed-autonomous-loop.yml.json \
+          /tmp/orca-multi-lease-signed-admission.yml.json \
+          /tmp/orca-three-worker-goal-runtime.yml.json \
+          /tmp/distributed-loop-auto-recovery.yml.json \
+          /tmp/distributed-loop-retry-after-recovery.yml.json > /tmp/monitor-runs.json
           # Download one immutable decision artifact for every scheduler run in the 24h audit window.
           decisions=/tmp/scheduler-decisions.json
           printf "{}" > "$decisions"
@@ -129,6 +157,75 @@ jobs:
             --input artifacts/distributed-loop-monitor/monitor-report.json \
             --output artifacts/distributed-loop-monitor/investigation.json
 
+      - name: Run Efficiency AI bottleneck analysis (read-only)
+        if: always()
+        continue-on-error: true
+        run: |
+          python scripts/efficiency_ai.py \
+            --runs-json /tmp/monitor-runs.json \
+            --output artifacts/distributed-loop-monitor/efficiency-report.json
+
+      - name: Prepare task-bound RSI evidence inputs
+        if: always()
+        env:
+          ACTOR: ${{ github.actor }}
+          VERIFICATION_JSON: ${{ inputs.verification_json || '{}' }}
+          APPROVAL_JSON: ${{ inputs.approval_json || '{}' }}
+          CROSS_REVIEW_JSON: ${{ inputs.cross_review_json || '[]' }}
+          PRIOR_CYCLES_JSON: ${{ inputs.prior_cycles_json || '[]' }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          # Scheduled runs and non-owner manual runs are observation-only.
+          allow_inputs = os.environ.get("ACTOR") == "nonkun12"
+          values = {
+              "verification": (os.environ["VERIFICATION_JSON"] if allow_inputs else "{}"),
+              "approval": (os.environ["APPROVAL_JSON"] if allow_inputs else "{}"),
+              "cross_review": (os.environ["CROSS_REVIEW_JSON"] if allow_inputs else "[]"),
+              "prior_cycles": (os.environ["PRIOR_CYCLES_JSON"] if allow_inputs else "[]"),
+          }
+          expected = {"verification": dict, "approval": dict, "cross_review": list, "prior_cycles": list}
+          for name, raw in values.items():
+              try:
+                  value = json.loads(raw)
+              except json.JSONDecodeError as exc:
+                  raise SystemExit(f"{name}_json_invalid") from exc
+              if not isinstance(value, expected[name]):
+                  raise SystemExit(f"{name}_shape_invalid")
+              if name == "verification" and any(value.get(k) is True for k in
+                  ("tests_passed", "independent_review_passed", "rea_passed")):
+                  digest = value.get("evidence_sha256")
+                  if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+                      raise SystemExit("verification_evidence_digest_missing_or_invalid")
+              if name == "cross_review":
+                  for row in value:
+                      if not isinstance(row, dict):
+                          raise SystemExit("cross_review_record_invalid")
+                      digest = row.get("evidence_sha256")
+                      if row.get("status") == "PASSED" and (
+                          not isinstance(digest, str) or len(digest) != 64
+                          or any(c not in "0123456789abcdef" for c in digest)
+                      ):
+                          raise SystemExit("cross_review_evidence_digest_missing_or_invalid")
+              Path(f"/tmp/rsi-{name}.json").write_text(
+                  json.dumps(value, ensure_ascii=False) + "\n", encoding="utf-8"
+              )
+          PY
+
+      - name: Run RSI improvement cycle planner (gated)
+        if: always()
+        continue-on-error: true
+        run: |
+          python scripts/rsi_improvement_cycle.py \
+            --efficiency-report artifacts/distributed-loop-monitor/efficiency-report.json \
+            --prior-cycles /tmp/rsi-prior_cycles.json \
+            --verification-json /tmp/rsi-verification.json \
+            --approval-json /tmp/rsi-approval.json \
+            --cross-review-json /tmp/rsi-cross_review.json \
+            --output artifacts/distributed-loop-monitor/rsi-cycle.json
+
       - name: Publish monitor summary
         if: always()
         run: |
@@ -148,6 +245,29 @@ jobs:
           print(f"- Scheduler safe skips: {len(coverage.get('safe_skips', []))}")
           print(f"- Scheduler held skips: {len(coverage.get('held_slots', []))}")
           print(f"- Scheduler missing/unverified: {len(coverage.get('missing_slots', []))}")
+          efficiency_path = Path("artifacts/distributed-loop-monitor/efficiency-report.json")
+          if efficiency_path.is_file():
+              efficiency = json.loads(efficiency_path.read_text(encoding="utf-8"))
+              print(f"- Efficiency AI: **{efficiency.get('status', 'UNKNOWN')}**")
+              print(f"- Median workflow duration seconds: {efficiency.get('median_duration_seconds')}")
+              print(f"- Median queue wait seconds: {efficiency.get('median_queue_seconds')}")
+              for item in efficiency.get("recommendations", [])[:5]:
+                  evidence = json.dumps(item.get("evidence", {}), ensure_ascii=False, sort_keys=True)
+                  print(f"- Optimization candidate ({item.get('priority')}): {item.get('code')} — {item.get('proposal')} Evidence: {evidence}")
+          else:
+              print("- Efficiency AI: INSUFFICIENT_DATA")
+          rsi_path = Path("artifacts/distributed-loop-monitor/rsi-cycle.json")
+          if rsi_path.is_file():
+              rsi = json.loads(rsi_path.read_text(encoding="utf-8"))
+              print(f"- RSI cycle stage: **{rsi.get('stage', 'UNKNOWN')}**")
+              print(f"- RSI parallel lanes planned: {rsi.get('parallelism', 0)}")
+              for lane in rsi.get("parallel_lanes", []):
+                  print(f"- RSI lane ({lane.get('lane')}): {lane.get('code')} [{lane.get('execution_status')}]")
+              print(f"- RSI cross-review complete: **{rsi.get('cross_review_complete', False)}**")
+              print(f"- RSI next action: {rsi.get('next_action')}")
+              print(f"- RSI reinjection authorized: **{rsi.get('reinject_authorized', False)}**")
+          else:
+              print("- RSI cycle stage: NOT_RUN")
           print("- Dispatch allowed: **false**")
           print(f"- Reason: {report['failure_reason'] or 'none'}")
           PY
