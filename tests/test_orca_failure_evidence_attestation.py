@@ -431,7 +431,17 @@ def test_sigstore_verification_rejects_unpinned_gh_cli_version(monkeypatch):
         attestation, "_run_gh",
         lambda args, *, env, timeout=120: "gh version 2.103.0" if args == ["--version"] else "",
     )
+    attestation._require_hardened_gh_cli(env={"GH_TOKEN": "test-token"})
+
+
+def test_gh_cli_rejects_unreviewed_major_version(monkeypatch):
+    import scripts.orca_failure_evidence_attestation as attestation
+
+    monkeypatch.setattr(
+        attestation, "_run_gh",
+        lambda args, *, env, timeout=120: "gh version 3.0.0" if args == ["--version"] else "",
+    )
     with pytest.raises(
-        FailureEvidenceAttestationError, match="failure_evidence_gh_version_not_pinned"
+        FailureEvidenceAttestationError, match="failure_evidence_gh_version_major_unsupported"
     ):
         attestation._require_hardened_gh_cli(env={"GH_TOKEN": "test-token"})
