@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
@@ -168,7 +169,8 @@ def _cas(state, expected_revision):
 
 
 def claim_batch(state, *, expected_revision, workers, approval_verifier,
-                task_validator, max_claims=3, lease_seconds=900, now=None):
+                task_validator, max_claims=3, lease_seconds=900, now=None,
+                require_three_worker_ids=False):
     """Atomically claim up to three distinct tasks for distinct worker/run pairs."""
     current = _time(now)
     result = _cas(state, expected_revision)
@@ -180,11 +182,21 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
         raise MultiLeaseError("workers_invalid")
     if not callable(approval_verifier) or not callable(task_validator):
         raise MultiLeaseError("claim_verifiers_required")
+    if type(require_three_worker_ids) is not bool:
+        raise MultiLeaseError("worker_run_id_policy_invalid")
     identities = [(w.get("owner"), w.get("run_id")) for w in workers if isinstance(w, dict)]
     if len(identities) != len(workers) or any(not isinstance(a, str) or not a.strip() for pair in identities for a in pair):
         raise MultiLeaseError("worker_identity_invalid")
     if len(set(identities)) != len(identities) or len({a for a, _ in identities}) != len(identities):
         raise MultiLeaseError("worker_identity_reused")
+    if require_three_worker_ids:
+        if max_claims != 3 or len(workers) != 3:
+            raise MultiLeaseError("three_worker_identity_set_required")
+        parsed = [re.fullmatch(r"([1-9][0-9]{0,19}):([1-3])", pair[1]) for pair in identities]
+        if (any(match is None for match in parsed)
+                or len({match.group(1) for match in parsed if match}) != 1
+                or {match.group(2) for match in parsed if match} != {"1", "2", "3"}):
+            raise MultiLeaseError("three_worker_run_id_set_invalid")
     if result["leases"]:
         # Existing leases may coexist; only tasks without an active lease are eligible.
         pass
