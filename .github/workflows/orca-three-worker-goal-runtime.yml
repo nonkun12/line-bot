@@ -282,12 +282,17 @@ jobs:
           cp /tmp/orca-multi-lease-queue.json "$evidence_dir/orca-multi-lease-queue.json"
           cp /tmp/recovery-ai-state.json "$evidence_dir/recovery-ai-state.json"
           cp recovery-state/.autonomous-loop-state.json "$evidence_dir/recovery-ai-state-readback.json"
+          source_run_started_at="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)"
+          source_run_observed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          test -n "$source_run_started_at"
           PYTHONPATH=. python -m scripts.orca_three_worker_failure_evidence \
             --evidence-dir "$evidence_dir" \
             --repository "$GITHUB_REPOSITORY" \
             --source-run-id "$GITHUB_RUN_ID" \
             --source-run-attempt "$GITHUB_RUN_ATTEMPT" \
-            --source-run-sha "$GITHUB_SHA"
+            --source-run-sha "$GITHUB_SHA" \
+            --source-run-started-at "$source_run_started_at" \
+            --source-run-observed-at "$source_run_observed_at"
 
       - name: Upload isolated worker evidence
         if: always()
