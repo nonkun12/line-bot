@@ -14,6 +14,8 @@ from scripts.orca_three_worker_failure_evidence import (
 RUN = "51300000000"
 ATTEMPT = 1
 SHA = "a" * 40
+STARTED = "2026-12-23T10:00:00Z"
+COMPLETED = "2026-12-23T10:10:00Z"
 TASKS = ("task-a", "task-b", "task-c")
 
 
@@ -36,7 +38,7 @@ def _bundle(root):
         "status": "FINISHED_WITH_ISOLATED_RESULTS", "claimed": 3, "workers": workers,
     })
     _put(root / "orca-multi-lease-queue.json", {"results": receipts})
-    recovery = {"schema_version": 1, "checkpoint": {}, "tasks": {}}
+    recovery = {"schema_version": 1, "checkpoint": {}, "tasks": {}, "state_updated_at": "2026-12-23T10:05:00Z"}
     _put(root / "recovery-ai-state.json", recovery)
     _put(root / "recovery-ai-state-readback.json", {"recovery_ai": recovery})
     return leases, receipts, recovery
@@ -47,6 +49,7 @@ def test_three_worker_bundle_requires_three_distinct_receipts_and_writes_manifes
     manifest = validate_three_worker_bundle(
         tmp_path, repository="nonkun12/line-bot", source_run_id=RUN,
         source_run_attempt=ATTEMPT, source_run_sha=SHA,
+        source_run_started_at=STARTED, source_run_completed_at=COMPLETED,
     )
     assert manifest["worker_run_ids"] == [f"{RUN}:1", f"{RUN}:2", f"{RUN}:3"]
     assert manifest["task_ids"] == list(TASKS)
@@ -133,3 +136,17 @@ def test_failed_worker_passes_only_with_exact_canonical_recovery_record(tmp_path
         source_run_attempt=ATTEMPT, source_run_sha=SHA,
     )
     assert manifest["worker_run_ids"] == [f"{RUN}:1", f"{RUN}:2", f"{RUN}:3"]
+
+
+def test_stale_canonical_readback_from_prior_attempt_is_rejected(tmp_path):
+    _bundle(tmp_path)
+    durable_path = tmp_path / "recovery-ai-state-readback.json"
+    durable = json.loads(durable_path.read_text())
+    durable["recovery_ai"]["state_updated_at"] = "2026-12-23T09:00:00Z"
+    _put(durable_path, durable)
+    with pytest.raises(ThreeWorkerEvidenceError, match="three_worker_readback_stale_or_future"):
+        validate_three_worker_bundle(
+            tmp_path, repository="nonkun12/line-bot", source_run_id=RUN,
+            source_run_attempt=ATTEMPT, source_run_sha=SHA,
+            source_run_started_at=STARTED, source_run_completed_at=COMPLETED,
+        )
