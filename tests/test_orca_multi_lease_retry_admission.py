@@ -831,3 +831,12 @@ def test_retry_batch_rejects_reused_worker_run_identity_before_mutation(tmp_path
         )
     assert store.commits == 0
     assert len(store.state["tasks"]) == 3
+
+
+def test_admission_workflow_uses_canonical_approval_ttl():
+    workflow = Path(".github/workflows/orca-multi-lease-signed-admission.yml").read_text(encoding="utf-8")
+    retry_builder = Path("scripts/orca_multi_lease_retry_builder.py").read_text(encoding="utf-8")
+    assert workflow.count("ttl_seconds=1800") == 2
+    assert "ttl_seconds=900" not in workflow
+    assert "ttl_seconds=1800" in retry_builder
+    assert "ttl_seconds=900" not in retry_builder
