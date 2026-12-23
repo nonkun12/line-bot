@@ -226,35 +226,33 @@ jobs:
           echo "authorized=false" >> "$GITHUB_OUTPUT"
           echo "RETRY_ADMISSION=HOLD reason=signed_failure_evidence_gate_not_integrated"
 
-      - name: Start and verify provider-free local LFM3 repair runtime
+      - name: Start and verify provider-free Gemma 4 E2B LiteRT-LM repair runtime
         if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.authorized == 'true'
         run: |
           set -euo pipefail
-          curl -fsSL https://ollama.com/install.sh | sh
-          if command -v systemctl >/dev/null 2>&1; then
-            sudo systemctl stop ollama 2>/dev/null || true
-            sudo systemctl disable ollama 2>/dev/null || true
-          fi
-          mkdir -p "$HOME/.ollama/models"
-          export OLLAMA_HOST=127.0.0.1:11434
-          export OLLAMA_MODELS="$HOME/.ollama/models"
-          nohup ollama serve >/tmp/recovery-ollama.log 2>&1 &
+          python -m pip install --upgrade "litert-lm==0.21.0"
+          litert-lm import \
+            --from-huggingface-repo=litert-community/gemma-4-E2B-it-litert-lm \
+            gemma-4-E2B-it.litertlm \
+            gemma4-e2b
+          # GitHub-hosted Ubuntu uses LiteRT-LM's Linux CPU backend, not Apple NPU.
+          litert-lm serve --host 127.0.0.1 --port 9379 >/tmp/recovery-litert-lm.log 2>&1 &
+          echo $! > "$RUNNER_TEMP/recovery-litert-lm.pid"
           ready=false
-          for attempt in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then ready=true; break; fi
+          for attempt in $(seq 1 120); do
+            if curl --connect-timeout 2 --max-time 5 --fail --silent http://127.0.0.1:9379/v1/models >/dev/null; then ready=true; break; fi
+            if ! kill -0 "$(cat "$RUNNER_TEMP/recovery-litert-lm.pid")" 2>/dev/null; then break; fi
             sleep 2
           done
-          if [ "$ready" != "true" ]; then cat /tmp/recovery-ollama.log; exit 1; fi
-          ollama pull lfm3:1.7b-qad-q4_0
-          ollama show lfm3:1.7b-qad-q4_0 >/dev/null
-          RSI_LOCAL_MODEL_BASE_URL=http://127.0.0.1:11434 RSI_LOCAL_MODEL_NAME=lfm3:1.7b-qad-q4_0 RSI_LOCAL_MODEL_PROTOCOL=ollama RSI_LOCAL_MODEL_TIMEOUT=240 PYTHONPATH=. python -m scripts.local_model_smoke_test
+          if [ "$ready" != "true" ]; then cat /tmp/recovery-litert-lm.log; exit 1; fi
+          RSI_LOCAL_MODEL_BASE_URL=http://127.0.0.1:9379/v1 RSI_LOCAL_MODEL_NAME=gemma4-e2b RSI_LOCAL_MODEL_PROTOCOL=openai-compatible RSI_LOCAL_MODEL_TIMEOUT=240 PYTHONPATH=. python -m scripts.local_model_smoke_test
           echo "LOCAL_MODEL_INFERENCE_VERIFIED=true" >> "$GITHUB_ENV"
-          echo "RSI_LOCAL_MODEL_BASE_URL=http://127.0.0.1:11434" >> "$GITHUB_ENV"
-          echo "RSI_LOCAL_MODEL_NAME=lfm3:1.7b-qad-q4_0" >> "$GITHUB_ENV"
-          echo "RSI_LOCAL_TASK_MODEL_NAME=lfm3:1.7b-qad-q4_0" >> "$GITHUB_ENV"
-          echo "RSI_LOCAL_MODEL_PROTOCOL=ollama" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_BASE_URL=http://127.0.0.1:9379/v1" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_NAME=gemma4-e2b" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_TASK_MODEL_NAME=gemma4-e2b" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_PROTOCOL=openai-compatible" >> "$GITHUB_ENV"
           echo "RSI_LOCAL_MODEL_TIMEOUT=240" >> "$GITHUB_ENV"
-          echo "Verified provider-free Recovery AI repair runtime."
+          echo "Verified provider-free Gemma 4 E2B LiteRT-LM CPU repair runtime."
 
       - name: Run one catalog-approved recovery attempt
         id: recovery
