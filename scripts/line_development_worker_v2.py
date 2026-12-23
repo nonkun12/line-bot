@@ -61,7 +61,7 @@ class _GroqModelAdapter:
 
 
 def create_model_client_from_env():
-    """Select one explicit provider; Groq is allowlisted for Mac and hosted Loop v3."""
+    """Select one explicit provider; OpenCode LiteRT and direct LiteRT lanes are independently allowlisted."""
     provider = os.environ.get("RSI_MODEL_PROVIDER", "").strip().lower()
     source = os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower()
     if provider == "opencode-litert-local" and source == "distributed-loop":
