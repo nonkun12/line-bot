@@ -163,3 +163,68 @@ def test_rejects_wrong_sigstore_signer(tmp_path):
             completed_at="2026-12-23T13:50:00Z",
             token="test-token", runner=runner,
         )
+
+
+def test_validates_failed_child_receipt_and_exact_recovery_record(tmp_path):
+    evidence = tmp_path / "failed-evidence"
+    evidence.mkdir()
+    worker_receipt = {"task_id": "task-a", "base_sha": SHA, "result": {"status": "FAIL"}}
+    digest = hashlib.sha256(json.dumps(
+        worker_receipt, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    ).encode()).hexdigest()
+    worker_result = {
+        "task_id": "task-a", "status": "FAIL",
+        "orca_lease": {"run_id": CHILD, "lease_id": "c" * 64},
+    }
+    (evidence / "orca-child-worker-results.json").write_text(json.dumps({
+        "status": "FINISHED_WITH_ISOLATED_RESULTS", "claimed": 1,
+        "workers": {"task-a": {
+            "status": "FAILED", "lease_id": "c" * 64,
+            "worker_result": worker_result, "worker_receipt": worker_receipt,
+        }},
+    }))
+    (evidence / "orca-multi-lease-queue.json").write_text(json.dumps({
+        "results": [{
+            "task_id": "task-a", "lease_id": "c" * 64, "run_id": CHILD,
+            "base_sha": SHA, "status": "failed", "evidence_sha256": digest,
+        }],
+    }))
+    (evidence / "recovery-ai-state.json").write_text(json.dumps({
+        "schema_version": 1, "tasks": {"task-a": {"held": True}}, "checkpoint": None,
+    }))
+    archive = tmp_path / "failed.tar.gz"
+    build_child_evidence_bundle(evidence_dir=evidence, output_path=archive, env=_env())
+    result = validate_child_evidence_archive(archive, **_expected(archive))
+    assert result["worker_status"] == "FAILED"
+    assert result["task_id"] == "task-a"
+    assert result["queue_receipt"]["evidence_sha256"] == digest
+
+
+def test_rejects_failed_child_receipt_digest_mismatch(tmp_path):
+    evidence = tmp_path / "failed-evidence"
+    evidence.mkdir()
+    worker_receipt = {"task_id": "task-a", "base_sha": SHA, "result": {"status": "FAIL"}}
+    worker_result = {
+        "task_id": "task-a", "status": "FAIL",
+        "orca_lease": {"run_id": CHILD, "lease_id": "c" * 64},
+    }
+    (evidence / "orca-child-worker-results.json").write_text(json.dumps({
+        "status": "FINISHED_WITH_ISOLATED_RESULTS", "claimed": 1,
+        "workers": {"task-a": {
+            "status": "FAILED", "lease_id": "c" * 64,
+            "worker_result": worker_result, "worker_receipt": worker_receipt,
+        }},
+    }))
+    (evidence / "orca-multi-lease-queue.json").write_text(json.dumps({
+        "results": [{
+            "task_id": "task-a", "lease_id": "c" * 64, "run_id": CHILD,
+            "base_sha": SHA, "status": "failed", "evidence_sha256": "f" * 64,
+        }],
+    }))
+    (evidence / "recovery-ai-state.json").write_text(json.dumps({
+        "schema_version": 1, "tasks": {"task-a": {"held": True}}, "checkpoint": None,
+    }))
+    archive = tmp_path / "failed-bad.tar.gz"
+    build_child_evidence_bundle(evidence_dir=evidence, output_path=archive, env=_env())
+    with pytest.raises(ChildEvidenceAttestationError, match="failure_digest_mismatch"):
+        validate_child_evidence_archive(archive, **_expected(archive))
