@@ -192,6 +192,7 @@ def test_retry_admission_verifier_requires_all_sigstore_attestations(tmp_path, m
     manifest = attestation.verify_source_failure_attestation(
         repository=REPOSITORY,
         worker_run_id=WORKER_RUN_ID,
+        source_run_attempt=RUN_ATTEMPT,
         task_id=TASK_ID,
         base_sha=BASE_SHA,
         lease_id=LEASE_ID,
