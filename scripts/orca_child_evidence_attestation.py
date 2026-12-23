@@ -65,6 +65,15 @@ def validate_child_evidence_archive(
     child_run_attempt: int, child_sha: str, parent_run_id: str,
     correlation_id: str, slot: str,
 ) -> dict[str, Any]:
+    if (not isinstance(repository, str) or not re.fullmatch(r"[^/]+/[^/]+", repository)
+            or type(repository_id) is not int or repository_id <= 0
+            or not isinstance(child_run_id, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", child_run_id)
+            or type(child_run_attempt) is not int or child_run_attempt < 1
+            or not isinstance(child_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", child_sha)
+            or not isinstance(parent_run_id, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", parent_run_id)
+            or not isinstance(correlation_id, str) or not re.fullmatch(r"[0-9a-f]{32}", correlation_id)
+            or slot not in {"1", "2", "3"}):
+        raise ChildEvidenceAttestationError("child_evidence_expected_identity_invalid")
     files = _extract_archive(path)
     try:
         manifest = json.loads(files["manifest.json"])
