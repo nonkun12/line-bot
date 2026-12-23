@@ -27,7 +27,7 @@ def _read(path: Path) -> dict[str, Any]:
 def validate_three_worker_bundle(
     root: Path, *, repository: str, source_run_id: str,
     source_run_attempt: int, source_run_sha: str,
-    source_run_started_at: str, source_run_completed_at: str,
+    source_run_started_at: str, source_run_observed_at: str,
 ) -> dict[str, Any]:
     """Require three distinct worker receipts and canonical Recovery AI read-back."""
     if (not re.fullmatch(r"[1-9][0-9]{0,19}", source_run_id)
@@ -37,7 +37,7 @@ def validate_three_worker_bundle(
 
     try:
         started = datetime.fromisoformat(source_run_started_at.replace("Z", "+00:00"))
-        completed = datetime.fromisoformat(source_run_completed_at.replace("Z", "+00:00"))
+        completed = datetime.fromisoformat(source_run_observed_at.replace("Z", "+00:00"))
     except (AttributeError, TypeError, ValueError):
         raise ThreeWorkerEvidenceError("three_worker_source_time_invalid") from None
     if started.tzinfo is None or completed.tzinfo is None or completed < started:
@@ -173,7 +173,7 @@ def validate_three_worker_bundle(
         "source_run_branch": "main",
         "source_run_sha": source_run_sha,
         "source_run_started_at": source_run_started_at,
-        "source_run_completed_at": source_run_completed_at,
+        "source_run_observed_at": source_run_observed_at,
         "task_ids": task_ids,
         "worker_run_ids": sorted(worker_ids),
         "subjects": {
@@ -196,7 +196,7 @@ def main() -> int:
     parser.add_argument("--source-run-attempt", type=int, required=True)
     parser.add_argument("--source-run-sha", required=True)
     parser.add_argument("--source-run-started-at", required=True)
-    parser.add_argument("--source-run-completed-at", required=True)
+    parser.add_argument("--source-run-observed-at", required=True)
     args = parser.parse_args()
     manifest = validate_three_worker_bundle(
         args.evidence_dir, repository=args.repository,
@@ -204,7 +204,7 @@ def main() -> int:
         source_run_attempt=args.source_run_attempt,
         source_run_sha=args.source_run_sha,
         source_run_started_at=args.source_run_started_at,
-        source_run_completed_at=args.source_run_completed_at,
+        source_run_observed_at=args.source_run_observed_at,
     )
     print("ORCA_THREE_WORKER_FAILURE_EVIDENCE_VALIDATED=" + ",".join(manifest["task_ids"]))
     return 0
