@@ -249,7 +249,7 @@ def decide_task_admission(queue: dict[str, Any], client: Any) -> dict[str, Any]:
         raise AdmissionError("opencode_rejected:" + decision["reason_code"])
     return {
         "status": "APPROVED",
-        "decision_source": "ollama_local_lfm3",
+        "decision_source": "litert_local_gemma4_e2b",
         "task_id": task_id,
         "allowed_paths": paths,
         "allowed_paths_sha256": hashlib.sha256(
