@@ -54,10 +54,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          litert-lm import \
-            --from-huggingface-repo=litert-community/gemma-4-E2B-it-litert-lm \
-            gemma-4-E2B-it.litertlm \
-            gemma4-e2b
+          imported=false
+          for attempt in 1 2 3 4; do
+            if litert-lm import \
+              --from-huggingface-repo=litert-community/gemma-4-E2B-it-litert-lm \
+              gemma-4-E2B-it.litertlm \
+              gemma4-e2b; then
+              imported=true
+              break
+            fi
+            if [ "$attempt" -lt 4 ]; then
+              delay=$((attempt * 20))
+              echo "Gemma model download failed; retrying in ${delay}s (attempt ${attempt}/4)"
+              sleep "$delay"
+            fi
+          done
+          if [ "$imported" != true ]; then
+            echo "GEMMA4_E2B_MODEL_IMPORT=FAIL"
+            exit 1
+          fi
+          echo "GEMMA4_E2B_MODEL_IMPORT=PASS"
 
       - name: Configure CPU backend and start loopback-only server
         shell: bash
