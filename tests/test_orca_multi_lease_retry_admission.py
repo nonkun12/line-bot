@@ -86,7 +86,13 @@ def _state_with_failed_three():
             "run_id": "run-" + str(index),
             "base_sha": BASE,
             "status": "failed",
-            "evidence_sha256": format(index + 0x100, "064x"),
+            "evidence_sha256": hashlib.sha256(json.dumps(
+                {
+                    "task_id": logical_id, "base_sha": BASE,
+                    "result": {"status": "FAIL"},
+                },
+                ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+            ).encode("utf-8")).hexdigest(),
             "recorded_at": NOW.isoformat(),
         })
     validate_state(state)
