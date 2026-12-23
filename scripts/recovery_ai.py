@@ -6,9 +6,12 @@ recovery decision for a separately guarded caller to enforce.
 """
 from __future__ import annotations
 
+import fcntl
+import functools
 import hashlib
 import json
 import os
+import threading
 import re
 import tempfile
 from dataclasses import asdict, dataclass
@@ -25,6 +28,43 @@ MAX_TRANSIENT_RETRIES = 2
 MAX_REPAIR_ATTEMPTS_PER_FINGERPRINT = 1
 MAX_RETRY_STATE_AGE_SECONDS = 1800
 MAX_RETRY_FUTURE_SKEW_SECONDS = 120
+
+
+# Serialize the complete read-modify-write transaction across processes. Locking
+# only os.replace() is insufficient: two writers could read the same old state
+# and then serially overwrite each other's updates.
+_RECOVERY_LOCK = threading.RLock()
+_RECOVERY_LOCK_DEPTH = threading.local()
+
+
+def _recovery_serialized(method):
+    @functools.wraps(method)
+    def wrapped(self, *args, **kwargs):
+        with _RECOVERY_LOCK:
+            depth = getattr(_RECOVERY_LOCK_DEPTH, "value", 0)
+            if depth:
+                _RECOVERY_LOCK_DEPTH.value = depth + 1
+                try:
+                    return method(self, *args, **kwargs)
+                finally:
+                    _RECOVERY_LOCK_DEPTH.value -= 1
+            lock_path = self.path.with_name(self.path.name + ".lock")
+            try:
+                lock_path.parent.mkdir(parents=True, exist_ok=True)
+                fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+                    _RECOVERY_LOCK_DEPTH.value = 1
+                    try:
+                        return method(self, *args, **kwargs)
+                    finally:
+                        _RECOVERY_LOCK_DEPTH.value = 0
+                        fcntl.flock(fd, fcntl.LOCK_UN)
+                finally:
+                    os.close(fd)
+            except OSError as exc:
+                raise RecoveryStateError("recovery state lock failed") from exc
+    return wrapped
 
 TRANSIENT_CATEGORIES = frozenset({"network_transient", "service_unavailable", "rate_limited"})
 # Unknown runtime failures are held immediately; only explicitly classified failures may be retried or repaired.
@@ -110,6 +150,7 @@ class RecoveryStore:
     def __init__(self, path: str | Path):
         self.path = Path(path)
 
+    @_recovery_serialized
     def ensure_initialized(self) -> None:
         """Create the canonical empty state once; never overwrite an existing file."""
         try:
@@ -180,6 +221,7 @@ class RecoveryStore:
                 except OSError:
                     pass
 
+    @_recovery_serialized
     def record_failure(
         self, task_id: str, category: str, failing_tests: Iterable[str] = (),
         *, transient_attempt: int = 1, failure_code: str | None = None,
@@ -314,6 +356,7 @@ class RecoveryStore:
         self._write(data)
         return RecoveryDecision(action, reason, task_id, fingerprint, count, delay, human)
 
+    @_recovery_serialized
     def issue_retry_authorization(
         self, task_id: str, *, failing_tests: Iterable[str] = (),
         now: datetime | None = None, require_source_evidence: bool = False,
@@ -531,6 +574,7 @@ class RecoveryStore:
         )
 
 
+    @_recovery_serialized
     def record_success(
         self, task_id: str, *, verified: bool, evidence: dict | None = None
     ) -> None:
@@ -572,6 +616,7 @@ class RecoveryStore:
         record["last_success_evidence"] = dict(evidence)
         self._write(data)
 
+    @_recovery_serialized
     def record_independent_verification_pending_review(
         self, task_id: str, *, evidence: dict
     ) -> dict:
@@ -685,6 +730,7 @@ class RecoveryStore:
         self._write(data)
         return dict(normalized)
 
+    @_recovery_serialized
     def save_checkpoint(self, task_id: str, checkpoint_id: str, *, verified: bool) -> None:
         task_id = _safe_id(task_id)
         checkpoint_id = _safe_id(checkpoint_id)
@@ -710,6 +756,7 @@ class RecoveryStore:
             raise RecoveryStateError("checkpoint is not verified")
         return dict(checkpoint)
 
+    @_recovery_serialized
     def resume_held_task(self, task_id: str, *, cause_fixed: bool) -> None:
         task_id = _safe_id(task_id)
         if cause_fixed is not True:
@@ -724,6 +771,7 @@ class RecoveryStore:
         record["resume_requires_review"] = True
         self._write(data)
 
+    @_recovery_serialized
     def request_resume_review_for_goal_hold(self, task_id: str, *, cause_fixed: bool) -> None:
         """Stage review for a Goal-only HELD task without fabricating a Recovery hold."""
         task_id = _safe_id(task_id)
@@ -739,6 +787,7 @@ class RecoveryStore:
         record["resume_requires_review"] = True
         self._write(data)
 
+    @_recovery_serialized
     def confirm_resume_review(self, task_id: str, *, reviewed: bool) -> None:
         """Acknowledge the required post-resume review before a held task can run."""
         task_id = _safe_id(task_id)
