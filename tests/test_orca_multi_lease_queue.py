@@ -141,3 +141,30 @@ class MultiLeaseQueueTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_three_worker_claim_requires_same_source_and_exact_worker_suffixes():
+    initial = new_state(tasks=[task(i) for i in range(3)])
+    bad_workers = [
+        {"owner": "worker-1", "run_id": "51300000000:1"},
+        {"owner": "worker-2", "run_id": "51300000000:2"},
+        {"owner": "worker-3", "run_id": "51300000000:2"},
+    ]
+    with unittest.TestCase().assertRaisesRegex(MultiLeaseError, "three_worker_run_id_set_invalid"):
+        claim_batch(
+            initial, expected_revision=0, workers=bad_workers,
+            approval_verifier=lambda *_: True, task_validator=lambda *_: True,
+            require_three_worker_ids=True, now=NOW,
+        )
+    good_workers = [
+        {"owner": "worker-1", "run_id": "51300000000:1"},
+        {"owner": "worker-2", "run_id": "51300000000:2"},
+        {"owner": "worker-3", "run_id": "51300000000:3"},
+    ]
+    claimed, leases = claim_batch(
+        initial, expected_revision=0, workers=good_workers,
+        approval_verifier=lambda *_: True, task_validator=lambda *_: True,
+        require_three_worker_ids=True, now=NOW,
+    )
+    assert len(leases) == 3
+    assert claimed["revision"] == 1
