@@ -1063,6 +1063,31 @@ jobs:
           ORCA_GOAL_RUNTIME_DIAGNOSTIC_PATH: /tmp/orca-goal-runtime-diagnostic.json
         run: |
           set -euo pipefail
+          # ORCA execution is authorized only by the durable signed queue.
+          # The run-local refill queue is advisory and cannot create an Orca lease.
+          if [ "${ORCA_WORKER_ENABLED:-false}" = "true" ]; then
+            set +e
+            PYTHONPATH=. python -m scripts.orca_queue_preflight > /tmp/orca-signed-queue-preflight.json
+            preflight_rc=$?
+            set -e
+            if [ -s /tmp/orca-signed-queue-preflight.json ]; then
+              cat /tmp/orca-signed-queue-preflight.json >> "$GITHUB_STEP_SUMMARY"
+              preflight_status="$(jq -r '.status // "BLOCKED"' /tmp/orca-signed-queue-preflight.json)"
+            else
+              preflight_status="BLOCKED"
+            fi
+            if [ "$preflight_rc" -ne 0 ] || [ "$preflight_status" != "READY" ]; then
+              touch /tmp/autonomous-loop-not-run /tmp/autonomous-loop-pre-execution-blocked
+              if [ "$preflight_status" = "NO_TASK" ] && [ "$preflight_rc" -eq 0 ]; then
+                printf '%s\n' "signed_orca_queue_empty" > /tmp/autonomous-loop-blocked-reason
+                echo "::notice::NO_TASK: signed Orca queue is empty; no worker claim was attempted."
+              else
+                printf '%s\n' "signed_orca_queue_preflight_blocked" > /tmp/autonomous-loop-blocked-reason
+                echo "::warning::BLOCKED: signed Orca queue could not be verified; no worker claim was attempted."
+              fi
+              exit 0
+            fi
+          fi
           pre_execution_block() {
             local reason="$1"
             touch /tmp/autonomous-loop-not-run /tmp/autonomous-loop-pre-execution-blocked
