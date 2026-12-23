@@ -176,3 +176,16 @@ def test_readback_from_different_attempt_is_rejected_even_when_fresh(tmp_path):
             source_run_attempt=ATTEMPT, source_run_sha=SHA,
             source_run_started_at=STARTED, source_run_observed_at=OBSERVED,
         )
+
+
+def test_synthetic_parent_slot_worker_id_is_rejected(tmp_path):
+    _, receipts, _ = _bundle(tmp_path)
+    receipts[0]["run_id"] = f"{RUN}:1"
+    _put(tmp_path / "orca-multi-lease-queue.json", {"results": receipts})
+    with pytest.raises(ThreeWorkerEvidenceError, match="three_worker_queue_receipt_missing_or_ambiguous"):
+        validate_three_worker_bundle(
+            tmp_path, repository="nonkun12/line-bot", source_run_id=RUN,
+            source_run_attempt=ATTEMPT, source_run_sha=SHA,
+            source_run_started_at=STARTED, source_run_observed_at=OBSERVED,
+        )
+
