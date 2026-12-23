@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 WORKFLOW = Path(".github/workflows/orca-independent-worker.yml")
-VERIFY_MARKER = "- name: Start loopback LiteRT-LM server and verify Gemma 4 E2B CPU inference"
+VERIFY_MARKER = "- name: Start local Gemma 4 E2B CPU server and verify inference"
 ATTESTATION_MARKER = "- name: Build and verify run-bound free-only budget attestation"
 
 
