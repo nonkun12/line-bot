@@ -4,6 +4,7 @@ import pytest
 
 from scripts.orca_multi_lease_goal_runtime_adapter import (
     MultiLeaseAdapterError,
+    run_three_workers,
     validate_environment,
 )
 
@@ -105,3 +106,8 @@ def test_three_worker_workflow_uses_gemma4_e2b_via_litert_lm_cpu_and_canonical_r
     assert "127.0.0.1:9379/v1" in workflow
     assert "recovery-state/.autonomous-loop-state.json" in workflow
     assert "lfm3" not in workflow.lower()
+
+
+def test_legacy_single_runner_runtime_refuses_to_claim_tasks_as_three_independent_workers():
+    with pytest.raises(MultiLeaseAdapterError, match="independent_worker_jobs_not_implemented"):
+        run_three_workers(env=valid_env())

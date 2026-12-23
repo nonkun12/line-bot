@@ -55,6 +55,13 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     values = os.environ if env is None else env
     validate_environment(values)
 
+    # The current implementation fabricates three worker identities inside one
+    # runner and executes them through a ThreadPoolExecutor. That is useful for
+    # local concurrency tests, but it is not three independent GitHub Actions
+    # jobs or three independently attestable execution identities. Refuse to
+    # claim any lease until the matrix-job/OIDC receipt protocol replaces it.
+    raise MultiLeaseAdapterError("independent_worker_jobs_not_implemented")
+
     from scripts.orca_budget_attestation import validate_attestation
     from scripts.orca_state_branch_guard import require_protected_branch
     from scripts.orca_approval_verifier import build_ed25519_verifier
