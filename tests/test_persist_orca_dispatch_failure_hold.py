@@ -32,6 +32,8 @@ def _fixture(tmp_path: Path):
                 "run_id": str(9100 + i),
                 "lease_id": str(i) * 64,
                 "base_sha": SHA,
+                "expires_at": "2099-01-01T00:00:00Z",
+                "attempt": 1,
                 "owner": "github-actions:orca-independent-worker",
             }
             for i in (1, 2, 3)
