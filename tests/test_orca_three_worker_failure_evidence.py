@@ -103,8 +103,14 @@ def test_failed_worker_requires_matching_canonical_recovery_readback(tmp_path):
 
 def test_duplicate_worker_run_id_rejects_entire_batch(tmp_path):
     _, receipts, _ = _bundle(tmp_path)
-    receipts[2]["run_id"] = receipts[1]["run_id"]
+    duplicate_run_id = receipts[1]["run_id"]
+    receipts[2]["run_id"] = duplicate_run_id
     _put(tmp_path / "orca-multi-lease-queue.json", {"results": receipts})
+    results_path = tmp_path / "orca-multi-lease-results.json"
+    results = json.loads(results_path.read_text())
+    results["workers"]["task-c"]["run_id"] = duplicate_run_id
+    results["worker_run_ids_by_task"]["task-c"] = duplicate_run_id
+    _put(results_path, results)
     with pytest.raises(ThreeWorkerEvidenceError, match="three_worker_run_id_set_invalid"):
         validate_three_worker_bundle(
             tmp_path, repository="nonkun12/line-bot", source_run_id=RUN,
