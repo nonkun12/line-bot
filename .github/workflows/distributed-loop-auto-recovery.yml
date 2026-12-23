@@ -246,7 +246,7 @@ jobs:
         run: python -c "from scripts.orca_multi_lease_admit import main; raise SystemExit(main())"
 
       - name: Start and verify provider-free Gemma 4 E2B LiteRT-LM repair runtime
-        if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.authorized == 'true'
+        if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.repair_authorized == 'true'
         run: |
           set -euo pipefail
           python -m pip install --upgrade "litert-lm==0.21.0"
@@ -275,7 +275,7 @@ jobs:
 
       - name: Run one catalog-approved recovery attempt
         id: recovery
-        if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.authorized == 'true'
+        if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.repair_authorized == 'true'
         env:
           RECOVERY_EVIDENCE_DIR: ${{ runner.temp }}/recovery-evidence
         run: |

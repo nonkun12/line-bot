@@ -513,7 +513,9 @@ def main() -> int:
             "patch_authorized":False,"merge_deploy_authorized":False}, sort_keys=True))
         if mode == "retry" and os.environ.get("GITHUB_OUTPUT"):
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                output.write("authorized=true" + chr(10))
+                output.write("retry_admitted=true" + chr(10))
+                output.write("repair_authorized=false" + chr(10))
+                output.write("execution_authorized=false" + chr(10))
                 output.write("status=READMITTED" + chr(10))
                 output.write("atomic_batch_size=3" + chr(10))
         return 0

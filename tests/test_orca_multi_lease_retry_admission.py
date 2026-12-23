@@ -726,3 +726,16 @@ def test_retry_source_run_binding_rejects_receipt_from_another_run():
         _validate_retry_source_run_binding(
             source, receipt, expected_source_run_id="12345:2", expected_source_sha="b" * 40,
         )
+
+
+
+def test_signed_retry_admission_does_not_authorize_repair_or_worker_execution():
+    from pathlib import Path
+
+    admission = Path("scripts/orca_multi_lease_admit.py").read_text(encoding="utf-8")
+    workflow = Path(".github/workflows/distributed-loop-auto-recovery.yml").read_text(encoding="utf-8")
+    assert 'output.write("retry_admitted=true" + chr(10))' in admission
+    assert 'output.write("repair_authorized=false" + chr(10))' in admission
+    assert 'output.write("execution_authorized=false" + chr(10))' in admission
+    assert "steps.retry_admission.outputs.repair_authorized == 'true'" in workflow
+    assert "steps.retry_admission.outputs.authorized == 'true'" not in workflow
