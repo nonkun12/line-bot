@@ -395,7 +395,7 @@ def test_timeout_without_complete_orca_receipt_cannot_be_persisted(tmp_path):
     durable, local, results, _, row = _fixture(tmp_path)
     row["status"] = "TIMEOUT"
     row["recovery_ai"]["status"] = "TIMEOUT"
-    results.write_text(json.dumps(row) + "\\n", encoding="utf-8")
+    results.write_text(json.dumps(row) + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="TIMEOUT persistence requires"):
         persist_failure_hold(durable, local, results)
     saved = json.loads(durable.read_text(encoding="utf-8"))
