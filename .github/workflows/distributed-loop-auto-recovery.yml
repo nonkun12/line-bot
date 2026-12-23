@@ -561,6 +561,15 @@ jobs:
         run: |
           set -euo pipefail
           state_branch="autonomous-loop-state"
+          PYTHONPATH=. python - <<'PY'
+          import os
+          from scripts.orca_state_branch_guard import require_protected_branch
+          require_protected_branch(
+              repository=os.environ["REPOSITORY"],
+              branch="autonomous-loop-state",
+              token=os.environ["GH_TOKEN"],
+          )
+          PY
           git fetch --quiet origin "$state_branch"
           rm -rf /tmp/auto-recovery-state
           git worktree add --detach /tmp/auto-recovery-state "origin/$state_branch"
