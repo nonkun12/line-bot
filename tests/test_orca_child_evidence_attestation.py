@@ -7,6 +7,7 @@ import subprocess
 import pytest
 
 from scripts.orca_child_evidence_bundle import build_child_evidence_bundle
+from scripts.orca_budget_attestation import build_attestation
 from scripts.orca_child_evidence_attestation import (
     ChildEvidenceAttestationError, validate_child_evidence_archive,
     verify_child_evidence_attestation,
@@ -34,6 +35,16 @@ def _env():
     }
 
 
+def _write_budget_attestation(evidence):
+    budget = build_attestation(
+        repository=REPO, repository_private=False, runner_label="ubuntu-24.04",
+        owner_confirmed="true", run_id=CHILD, run_attempt="1", base_sha=SHA,
+        provider="litert-lm", model="gemma4-e2b",
+        endpoint="http://127.0.0.1:9379/v1", inference_verified="true",
+    )
+    (evidence / "orca-budget-attestation.json").write_text(json.dumps(budget))
+
+
 def _archive(tmp_path):
     evidence = tmp_path / "evidence"
     evidence.mkdir()
@@ -56,6 +67,7 @@ def _archive(tmp_path):
     (evidence / "recovery-ai-state.json").write_text(json.dumps({
         "schema_version": 1, "tasks": {}, "checkpoint": None,
     }))
+    _write_budget_attestation(evidence)
     out = tmp_path / "orca-child-evidence.tar.gz"
     build_child_evidence_bundle(evidence_dir=evidence, output_path=out, env=_env())
     return out
@@ -192,6 +204,7 @@ def test_validates_failed_child_receipt_and_exact_recovery_record(tmp_path):
     (evidence / "recovery-ai-state.json").write_text(json.dumps({
         "schema_version": 1, "tasks": {"task-a": {"held": True}}, "checkpoint": None,
     }))
+    _write_budget_attestation(evidence)
     archive = tmp_path / "failed.tar.gz"
     build_child_evidence_bundle(evidence_dir=evidence, output_path=archive, env=_env())
     result = validate_child_evidence_archive(archive, **_expected(archive))
