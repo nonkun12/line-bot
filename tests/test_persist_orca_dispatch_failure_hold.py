@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from scripts.persist_orca_dispatch_failure_hold import (
+    DispatchFailureHoldError, persist_dispatch_failure_hold,
+)
+
+
+SHA = "a" * 40
+
+
+def _fixture(tmp_path: Path):
+    durable = tmp_path / ".autonomous-loop-state.json"
+    durable.write_text(json.dumps({
+        "recovery_ai": {"schema_version": 1, "tasks": {}, "checkpoint": None},
+        "unrelated": {"preserve": True},
+    }), encoding="utf-8")
+    manifest = {
+        "schema_version": 1,
+        "correlation_id": "b" * 32,
+        "parent_run_id": "9000",
+        "parent_run_attempt": 2,
+        "parent_sha": SHA,
+        "reason_code": "child_runs_completion_timeout",
+        "leases_by_slot": {
+            str(i): {
+                "task_id": f"task-{i}",
+                "run_id": str(9100 + i),
+                "lease_id": str(i) * 64,
+                "base_sha": SHA,
+                "owner": "github-actions:orca-independent-worker",
+            }
+            for i in (1, 2, 3)
+        },
+    }
+    manifest_path = tmp_path / "failure.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    return manifest_path, durable, manifest
+
+
+def test_persists_task_scoped_holds_without_fabricating_worker_receipts(tmp_path):
+    manifest, durable, _ = _fixture(tmp_path)
+    result = persist_dispatch_failure_hold(manifest, durable)
+    saved = json.loads(durable.read_text(encoding="utf-8"))
+    recovery = saved["recovery_ai"]
+    assert result["status"] == "ORCHESTRATION_FAILURE_HOLD_PERSISTED"
+    assert result["worker_failure_receipts_fabricated"] is False
+    assert result["retry_authorized"] is False
+    assert saved["unrelated"] == {"preserve": True}
+    assert set(recovery["tasks"]) == {"task-1", "task-2", "task-3"}
+    for record in recovery["tasks"].values():
+        assert record["held"] is True
+        assert record["hold_category"] == "unknown"
+        assert record["last_decision_action"] == "HOLD"
+        assert record["failure_provenance"]["source_run_id"] == 9000
+
+
+@pytest.mark.parametrize("mutation", [
+    lambda m: m.update(parent_run_id="parent:1"),
+    lambda m: m.update(reason_code="unsafe reason with spaces"),
+    lambda m: m["leases_by_slot"]["3"].update(run_id="9101"),
+    lambda m: m["leases_by_slot"]["2"].update(base_sha="c" * 40),
+])
+def test_rejects_ambiguous_or_unbound_dispatch_failure_manifest(tmp_path, mutation):
+    manifest_path, durable, manifest = _fixture(tmp_path)
+    mutation(manifest)
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(DispatchFailureHoldError):
+        persist_dispatch_failure_hold(manifest_path, durable)
+    saved = json.loads(durable.read_text(encoding="utf-8"))
+    assert saved["recovery_ai"]["tasks"] == {}
