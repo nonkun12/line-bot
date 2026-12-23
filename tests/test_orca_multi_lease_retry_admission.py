@@ -141,12 +141,21 @@ def _source_evidence(logical_id, record):
     digest = hashlib.sha256(json.dumps(
         bundle, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
     ).encode()).hexdigest()
+    worker_receipt = {
+        "task_id": logical_id, "base_sha": BASE,
+        "result": {"status": "FAIL"},
+    }
+    receipt_digest = hashlib.sha256(json.dumps(
+        worker_receipt, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    ).encode("utf-8")).hexdigest()
     return {
         "task_id": logical_id,
         "base_sha": BASE,
         "lease_id": format(index + 1, "064x"),
         "run_id": "run-" + str(index),
-        "queue_evidence_sha256": format(index + 0x100, "064x"),
+        "queue_evidence_sha256": receipt_digest,
+        "worker_receipt": worker_receipt,
+        "worker_receipt_sha256": receipt_digest,
         "evidence_bundle_sha256": digest,
         "evidence_bundle": bundle,
     }
@@ -348,6 +357,10 @@ def test_end_to_end_adapter_persistence_and_three_task_readmission(tmp_path):
                 "decision": outcome["decision"],
             },
             "orca_lease": {"lease_id": lease_id, "run_id": run_id},
+            "worker_receipt": {
+                "task_id": logical_id, "base_sha": BASE,
+                "result": {"status": "FAIL", "exit_code": 1},
+            },
         })
     results_path = tmp_path / "results.jsonl"
     results_path.write_text(
@@ -355,8 +368,13 @@ def test_end_to_end_adapter_persistence_and_three_task_readmission(tmp_path):
     )
     receipt_time = datetime.now(timezone.utc).isoformat()
     queue_state = _state_with_failed_three()
+    row_by_id = {row["task_id"]: row for row in rows}
     for receipt in queue_state["results"]:
         receipt["recorded_at"] = receipt_time
+        worker_receipt = row_by_id[receipt["task_id"]]["worker_receipt"]
+        receipt["evidence_sha256"] = hashlib.sha256(json.dumps(
+            worker_receipt, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")).hexdigest()
     queue_path = tmp_path / "orca-queue.json"
     queue_path.write_text(json.dumps(queue_state), encoding="utf-8")
 
