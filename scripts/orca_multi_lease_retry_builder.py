@@ -103,20 +103,31 @@ def build_retry_inputs(*, env: dict[str, str] | None = None, now=None,
     tasks, approvals = [], []
 
     for logical_id in LOGICAL_TASK_IDS:
-        sources = [row for row in queue_tasks if isinstance(row, dict)
-                   and row.get("logical_task_id", row.get("task_id")) == logical_id
-                   and row.get("status") == "failed"]
-        if len(sources) != 1:
-            raise RetryBuilderError("retry_source_missing_or_ambiguous:" + logical_id)
-        source = sources[0]
-        if source.get("active_lease_id") is not None or source.get("base_sha") != source_sha:
-            raise RetryBuilderError("retry_source_identity_mismatch:" + logical_id)
         record = recovery["tasks"].get(logical_id)
         binding = record.get("source_failure_evidence") if isinstance(record, dict) else None
         if not isinstance(binding, dict):
             raise RetryBuilderError("retry_source_failure_evidence_missing:" + logical_id)
         lease_id = binding.get("lease_id")
         worker_run_id = binding.get("run_id")
+        # Select the exact latest failed attempt bound by Recovery AI evidence.
+        # Older failed attempts remain immutable and must not make retries ambiguous.
+        sources = [row for row in queue_tasks if isinstance(row, dict)
+                   and row.get("logical_task_id", row.get("task_id")) == logical_id
+                   and row.get("status") == "failed"
+                   and row.get("active_lease_id") is None
+                   and row.get("base_sha") == source_sha
+                   and row.get("active_lease_id") is None
+                   and any(isinstance(receipt, dict)
+                           and receipt.get("task_id") == row.get("task_id")
+                           and receipt.get("status") == "failed"
+                           and receipt.get("lease_id") == lease_id
+                           and receipt.get("run_id") == worker_run_id
+                           for receipt in queue_results)]
+        if len(sources) != 1:
+            raise RetryBuilderError("retry_source_missing_or_ambiguous:" + logical_id)
+        source = sources[0]
+        if source.get("active_lease_id") is not None or source.get("base_sha") != source_sha:
+            raise RetryBuilderError("retry_source_identity_mismatch:" + logical_id)
         if (not isinstance(worker_run_id, str)
                 or not re.fullmatch(re.escape(expected_run_prefix) + r"[1-3]", worker_run_id)):
             raise RetryBuilderError("retry_source_worker_run_id_invalid:" + logical_id)
