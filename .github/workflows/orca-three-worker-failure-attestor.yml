@@ -82,6 +82,8 @@ jobs:
           SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
           SOURCE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           SOURCE_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          SOURCE_RUN_STARTED_AT: ${{ github.event.workflow_run.run_started_at }}
+          SOURCE_RUN_UPDATED_AT: ${{ github.event.workflow_run.updated_at }}
         shell: bash
         run: |
           set -euo pipefail
@@ -95,7 +97,9 @@ jobs:
             --repository "$GITHUB_REPOSITORY" \
             --source-run-id "$SOURCE_RUN_ID" \
             --source-run-attempt "$SOURCE_RUN_ATTEMPT" \
-            --source-run-sha "$SOURCE_RUN_SHA"
+            --source-run-sha "$SOURCE_RUN_SHA" \
+            --source-run-started-at "$SOURCE_RUN_STARTED_AT" \
+            --source-run-completed-at "$SOURCE_RUN_UPDATED_AT"
 
       - name: Generate Sigstore provenance for the complete worker evidence bundle
         if: steps.source_artifact.outputs.available == 'true'
