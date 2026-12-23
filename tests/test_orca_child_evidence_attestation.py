@@ -38,15 +38,20 @@ def _env():
 def _archive(tmp_path):
     evidence = tmp_path / "evidence"
     evidence.mkdir()
+    worker_receipt = {"task_id": "task-a", "base_sha": SHA, "result": {"status": "PASS"}}
+    receipt_digest = hashlib.sha256(json.dumps(
+        worker_receipt, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    ).encode()).hexdigest()
     (evidence / "orca-child-worker-results.json").write_text(json.dumps({
         "status": "FINISHED_WITH_ISOLATED_RESULTS", "claimed": 1,
         "workers": {"task-a": {"status": "REVIEW_PENDING", "lease_id": "c" * 64,
-                               "evidence_sha256": "b" * 64}},
+                               "evidence_sha256": receipt_digest,
+                               "worker_receipt": worker_receipt}},
     }))
     (evidence / "orca-multi-lease-queue.json").write_text(json.dumps({
         "results": [{
             "task_id": "task-a", "lease_id": "c" * 64, "run_id": CHILD,
-            "base_sha": SHA, "status": "completed", "evidence_sha256": "b" * 64,
+            "base_sha": SHA, "status": "completed", "evidence_sha256": receipt_digest,
         }],
     }))
     (evidence / "recovery-ai-state.json").write_text(json.dumps({
