@@ -219,11 +219,12 @@ def _verify_attestation_json(
 
 
 def verify_source_failure_attestation(
-    *, repository: str, worker_run_id: str, task_id: str, base_sha: str,
+    *, repository: str, worker_run_id: str, source_run_attempt: int, task_id: str, base_sha: str,
     lease_id: str, queue_evidence_sha256: str, gh_token: str | None = None,
 ) -> dict[str, Any]:
     """Verify exact artifact bytes and their trusted GitHub OIDC attestation provenance."""
-    if not re.fullmatch(r"[0-9]+:[0-9]+", worker_run_id):
+    if (not re.fullmatch(r"[0-9]+:[0-9]+", worker_run_id)
+            or type(source_run_attempt) is not int or source_run_attempt < 1):
         raise FailureEvidenceAttestationError("failure_evidence_worker_run_id_invalid")
     source_run_id = worker_run_id.split(":", 1)[0]
     if not re.fullmatch(r"[0-9a-f]{40}", base_sha):
@@ -248,7 +249,7 @@ def verify_source_failure_attestation(
     prefix = f"minimal-autonomous-loop-{source_run_id}-"
     candidates = sorted(
         name for name in names
-        if name.startswith(prefix) and name[len(prefix):].isdigit()
+        if name.startswith(prefix) and name[len(prefix):] == str(source_run_attempt)
     )
     if not candidates:
         raise FailureEvidenceAttestationError("failure_evidence_artifact_not_found")
