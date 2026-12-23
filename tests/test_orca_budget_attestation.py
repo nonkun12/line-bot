@@ -18,9 +18,9 @@ def build(**overrides):
         "run_id": "48210000000",
         "run_attempt": "1",
         "base_sha": BASE,
-        "provider": "ollama",
-        "model": "lfm3:1.7b-qad-q4_0",
-        "endpoint": "http://127.0.0.1:11434",
+        "provider": "litert-lm",
+        "model": "gemma4-e2b",
+        "endpoint": "http://127.0.0.1:9379/v1",
         "inference_verified": "true",
     }
     values.update(overrides)
@@ -42,9 +42,9 @@ def test_attestation_is_bound_to_run_sha_and_local_provider():
 
 
 @pytest.mark.parametrize("endpoint", [
-    "https://api.example.com:11434",
-    "http://0.0.0.0:11434",
-    "http://127.0.0.1:11435",
+    "https://api.example.com:9379",
+    "http://0.0.0.0:9379",
+    "http://127.0.0.1:9380",
 ])
 def test_rejects_non_loopback_or_wrong_port(endpoint):
     with pytest.raises(BudgetAttestationError, match="model_endpoint_not_loopback"):
@@ -52,12 +52,12 @@ def test_rejects_non_loopback_or_wrong_port(endpoint):
 
 
 @pytest.mark.parametrize("endpoint", [
-    "http://user@127.0.0.1:11434",
-    "http://user:pass@127.0.0.1:11434",
-    "http://127.0.0.1:11434/?token=x",
-    "http://127.0.0.1:11434/#fragment",
+    "http://user@127.0.0.1:9379",
+    "http://user:pass@127.0.0.1:9379",
+    "http://127.0.0.1:9379/?token=x",
+    "http://127.0.0.1:9379/#fragment",
     "http://127.0.0.1:bad",
-    "http://[::1]:11434",
+    "http://[::1]:9379",
 ])
 def test_rejects_unsafe_endpoint_components_during_build(endpoint):
     with pytest.raises(BudgetAttestationError):
@@ -65,12 +65,12 @@ def test_rejects_unsafe_endpoint_components_during_build(endpoint):
 
 
 @pytest.mark.parametrize("endpoint", [
-    "http://user@127.0.0.1:11434",
-    "http://user:pass@127.0.0.1:11434",
-    "http://127.0.0.1:11434/?token=x",
-    "http://127.0.0.1:11434/#fragment",
+    "http://user@127.0.0.1:9379",
+    "http://user:pass@127.0.0.1:9379",
+    "http://127.0.0.1:9379/?token=x",
+    "http://127.0.0.1:9379/#fragment",
     "http://127.0.0.1:bad",
-    "http://[::1]:11434",
+    "http://[::1]:9379",
 ])
 def test_rejects_tampered_endpoint_components_during_validation(endpoint):
     evidence = build()
@@ -140,3 +140,37 @@ def test_rejects_billing_decision_inconsistent_with_repository_visibility():
             run_attempt="1",
             base_sha=BASE,
         )
+
+
+
+def test_gemma4_litert_budget_attestation_matches_three_worker_runtime():
+    evidence = build(
+        provider="litert-lm",
+        model="gemma4-e2b",
+        endpoint="http://127.0.0.1:9379/v1",
+    )
+    assert evidence["provider"] == "litert-lm"
+    assert evidence["model"] == "gemma4-e2b"
+    assert evidence["endpoint"] == "http://127.0.0.1:9379/v1"
+    assert validate_attestation(
+        evidence,
+        repository="nonkun12/line-bot",
+        run_id="48210000000",
+        run_attempt="1",
+        base_sha=BASE,
+    ) == evidence
+
+
+@pytest.mark.parametrize("provider,model", [
+    ("ollama", "gemma4-e2b"),
+    ("litert-lm", "lfm3:1.7b-qad-q4_0"),
+    ("paid-provider", "gemma4-e2b"),
+])
+def test_rejects_nonapproved_provider_or_model(provider, model):
+    with pytest.raises(BudgetAttestationError, match="model_provider_not_approved"):
+        build(provider=provider, model=model)
+
+
+def test_rejects_litert_endpoint_with_wrong_port():
+    with pytest.raises(BudgetAttestationError, match="model_endpoint_not_loopback"):
+        build(endpoint="http://127.0.0.1:9380/v1")
