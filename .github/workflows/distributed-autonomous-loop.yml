@@ -121,7 +121,7 @@ permissions:
 concurrency:
   # Keep child execution separate from the scheduler dispatcher. A stale
   # dispatcher must not hold the execution queue while waiting for its child.
-  group: recovery-ai-ledger-and-orca-admission
+  group: distributed-autonomous-loop-execution-recovery-20261221
   cancel-in-progress: false
   # Preserve multiple requests instead of replacing the latest pending run.
   # LINE dispatch is separately capped at two outstanding runs.
@@ -2186,7 +2186,7 @@ jobs:
           print('Recovery AI, RAG, self-improvement, and Goal Autopilot durable state read-back verified.')
           PY
 
-      - name: Persist failed task Recovery AI evidence with Orca receipt
+      - name: Persist failed task Recovery AI HOLD only
         id: persist_failed_recovery_hold
         if: always() && !cancelled() && env.TRIGGER_MODE == 'normal' && steps.run_task.conclusion == 'failure'
         env:
