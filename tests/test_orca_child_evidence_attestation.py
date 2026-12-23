@@ -237,6 +237,7 @@ def test_rejects_failed_child_receipt_digest_mismatch(tmp_path):
     (evidence / "recovery-ai-state.json").write_text(json.dumps({
         "schema_version": 1, "tasks": {"task-a": {"held": True}}, "checkpoint": None,
     }))
+    _write_budget_attestation(evidence)
     archive = tmp_path / "failed-bad.tar.gz"
     build_child_evidence_bundle(evidence_dir=evidence, output_path=archive, env=_env())
     with pytest.raises(ChildEvidenceAttestationError, match="failure_digest_mismatch"):
