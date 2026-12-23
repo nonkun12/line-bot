@@ -197,7 +197,7 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     if failure_rows:
         recovery_path = Path(recovery_state_path)
         recovery_path.write_text(
-            json.dumps(merged_recovery, ensure_ascii=False, sort_keys=True, indent=2) + "\\n",
+            json.dumps(merged_recovery, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
             encoding="utf-8",
         )
     failure_results_path = Path(values.get(
@@ -205,7 +205,7 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     ))
     failure_results_path.parent.mkdir(parents=True, exist_ok=True)
     failure_results_path.write_text(
-        "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\\n" for row in failure_rows),
+        "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in failure_rows),
         encoding="utf-8",
     )
 
