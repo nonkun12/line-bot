@@ -259,6 +259,7 @@ jobs:
           import json, os, subprocess
           from pathlib import Path
           from scripts.global_hold_control import evaluate_global_hold_issue
+          from scripts.orca_state_branch_guard import require_protected_branch
           from core.emergency_stop import get_status, local_stop_active
 
           def block(reason):
