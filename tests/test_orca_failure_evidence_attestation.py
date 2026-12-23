@@ -245,6 +245,7 @@ def test_retry_admission_verifier_fails_closed_when_sigstore_verification_fails(
         attestation.verify_source_failure_attestation(
             repository=REPOSITORY,
             worker_run_id=WORKER_RUN_ID,
+            source_run_attempt=RUN_ATTEMPT,
             task_id=TASK_ID,
             base_sha=BASE_SHA,
             lease_id=LEASE_ID,
@@ -336,6 +337,7 @@ def test_retry_admission_verifier_rejects_vulnerable_gh_cli(tmp_path, monkeypatc
         attestation.verify_source_failure_attestation(
             repository=REPOSITORY,
             worker_run_id=WORKER_RUN_ID,
+            source_run_attempt=RUN_ATTEMPT,
             task_id=TASK_ID,
             base_sha=BASE_SHA,
             lease_id=LEASE_ID,
