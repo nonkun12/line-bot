@@ -305,14 +305,64 @@ jobs:
           echo "RSI_LOCAL_TASK_MODEL_NAME=gemma4-e2b-32k" >> "$GITHUB_ENV"
           echo "Verified direct LiteRT-LM Python Engine inference on hosted Ubuntu CPU."
 
-      # OpenCode's current adapter is Ollama-specific; do not misreport it as
-      # Gemma-ready. The guarded Python worker uses the direct LiteRT-LM API.
-      - name: Skip incompatible optional OpenCode Ollama adapter
-        id: opencode_smoke
-        if: always()
+      - name: Import Gemma 4 E2B into LiteRT-LM registry
+        id: litert_registry
         run: |
-          echo "OPENCODE_LOCAL_INFERENCE_VERIFIED=false" >> "$GITHUB_ENV"
-          echo "OpenCode Ollama adapter is not part of the verified LiteRT lane." >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          model_path="$RSI_LOCAL_MODEL_PATH"
+          test -s "$model_path"
+          litert-lm import "$model_path" gemma4-e2b-32k
+          litert-lm list | grep -F "gemma4-e2b-32k"
+
+      - name: Start loopback-only LiteRT-LM OpenAI server
+        id: litert_server
+        run: |
+          set -euo pipefail
+          litert-lm serve --host 127.0.0.1 --port 9379 > /tmp/litert-lm-serve.log 2>&1 &
+          echo "$!" > /tmp/litert-lm-serve.pid
+          ready=false
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:9379/v1/models > /tmp/litert-lm-models.json; then
+              if grep -q 'gemma4-e2b-32k' /tmp/litert-lm-models.json; then
+                ready=true
+                break
+              fi
+            fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then
+            cat /tmp/litert-lm-serve.log
+            echo "::error::LiteRT-LM loopback server did not expose Gemma 4 E2B."
+            exit 1
+          fi
+          echo "LiteRT-LM server ready on loopback only; external network binding is disabled."
+
+      - name: Install OpenCode CLI
+        run: |
+          set -euo pipefail
+          npm install --global @opencode/cli@latest
+          opencode --version
+
+      - name: Verify OpenCode to Gemma 4 E2B inference
+        id: opencode_smoke
+        env:
+          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379
+          RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b-32k
+          RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
+          RSI_LOCAL_MODEL_TIMEOUT: "240"
+          RSI_LOCAL_MODEL_PATH: ${{ env.RSI_LOCAL_MODEL_PATH }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. python -m scripts.opencode_local_model_smoke_test
+          echo "OPENCODE_LOCAL_INFERENCE_VERIFIED=true" >> "$GITHUB_ENV"
+          {
+            echo "### OpenCode / Gemma 4 E2B"
+            echo "- Status: **PASS**"
+            echo "- OpenCode CLI -> LiteRT-LM OpenAI-compatible server -> Gemma 4 E2B"
+            echo "- Endpoint: 127.0.0.1:9379 (loopback only)"
+            echo "- Billing / remote model fallback: disabled"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Collect Orca read-only state snapshot
         id: orca_observer
