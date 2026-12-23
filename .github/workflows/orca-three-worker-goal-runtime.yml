@@ -129,7 +129,7 @@ jobs:
           ):
               raise SystemExit("gemma4_e2b_model_not_served")
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-              env.write("LOCAL_MODEL_INFERENCE_VERIFIED=true\n")
+              env.write("LOCAL_MODEL_INFERENCE_VERIFIED=true" + chr(10))
           print("LOCAL_MODEL_INFERENCE_VERIFIED=true model=gemma4-e2b backend=linux-cpu")
           PY
 
