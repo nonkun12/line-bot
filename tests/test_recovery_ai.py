@@ -755,3 +755,32 @@ def test_three_worker_rea_rejects_unbound_or_nonpassing_receipt(tmp_path):
     }
     with pytest.raises(ValueError, match="independent verification evidence is invalid"):
         store.record_independent_verification_pending_review("task-rea", evidence=evidence)
+
+
+def _concurrent_recovery_writer(path, task_id, barrier):
+    barrier.wait(timeout=10)
+    RecoveryStore(path).record_failure(task_id, "timeout", ["tests/test_concurrent.py::test_state"])
+
+
+def test_concurrent_process_writes_preserve_both_recovery_records(tmp_path):
+    import multiprocessing
+
+    path = str(tmp_path / "shared-recovery.json")
+    context = multiprocessing.get_context("fork")
+    barrier = context.Barrier(2)
+    processes = [
+        context.Process(target=_concurrent_recovery_writer, args=(path, "task-left", barrier)),
+        context.Process(target=_concurrent_recovery_writer, args=(path, "task-right", barrier)),
+    ]
+    for process in processes:
+        process.start()
+    for process in processes:
+        process.join(timeout=20)
+    for process in processes:
+        assert not process.is_alive()
+        assert process.exitcode == 0
+
+    state = json.loads((tmp_path / "shared-recovery.json").read_text(encoding="utf-8"))
+    assert set(state["tasks"]) == {"task-left", "task-right"}
+    assert state["tasks"]["task-left"]["consecutive_failures"] == 1
+    assert state["tasks"]["task-right"]["consecutive_failures"] == 1
