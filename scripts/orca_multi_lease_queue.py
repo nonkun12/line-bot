@@ -332,6 +332,7 @@ def readmit_failed_tasks(state, *, expected_revision, readmissions,
             "source_attempt_id": source.get("attempt_id", source_id),
             "retry_authorization_id": authorization_id,
             "source_evidence_sha256": item.get("source_evidence_sha256"),
+            "source_worker_run_id": item.get("source_worker_run_id"),
             "retry_decision": {
                 "action": "RETRY_AUTHORIZED",
                 "reason": authorization.get("reason", ""),
