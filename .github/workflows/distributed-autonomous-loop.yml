@@ -1163,8 +1163,9 @@ jobs:
               echo "::error::Free-only billing guard failed; Orca claim refused."
               pre_execution_block "free_only_billing_guard_blocked"
             fi
-            # Produce a run/attempt/SHA-bound local Ollama budget attestation.
-            PYTHONPATH=. python scripts/orca_budget_attestation.py
+            # Attest the underlying inference provider, not the optional OpenCode
+            # orchestration adapter. OpenCode still uses the verified loopback Ollama.
+            RSI_MODEL_PROVIDER=ollama PYTHONPATH=. python scripts/orca_budget_attestation.py
             export ORCA_BUDGET_EVIDENCE_VERIFIED=true
             export ORCA_BUDGET_ATTESTATION_PATH=/tmp/orca-budget-attestation.json
             export ORCA_GLOBAL_HOLD_CLEAR=true
