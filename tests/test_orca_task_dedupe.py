@@ -56,7 +56,7 @@ def test_tampered_event_is_rejected(tmp_path):
     append_event(path, contract=contract(), status="admitted")
     event = json.loads(path.read_text())
     event["task_id"] = "tampered-task"
-    path.write_text(json.dumps(event) + "\\n")
+    path.write_text(json.dumps(event) + "\n")
     with pytest.raises(DedupeLedgerError, match="hash_mismatch"):
         read_ledger(path)
 
