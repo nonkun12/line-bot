@@ -60,6 +60,13 @@ def validate_three_worker_bundle(
     if (not isinstance(recovery, dict) or recovery.get("schema_version") != 1
             or not isinstance(recovery.get("tasks"), dict) or "checkpoint" not in recovery):
         raise ThreeWorkerEvidenceError("three_worker_canonical_recovery_readback_invalid")
+    expected_source_run = {
+        "run_id": source_run_id,
+        "run_attempt": source_run_attempt,
+        "head_sha": source_run_sha,
+    }
+    if recovery.get("last_source_run") != expected_source_run:
+        raise ThreeWorkerEvidenceError("three_worker_readback_source_attempt_mismatch")
     has_failed_worker = any(
         isinstance(row, dict) and row.get("status") in {"FAILED", "QUARANTINED"}
         for row in workers.values()
