@@ -2205,7 +2205,7 @@ jobs:
           fi
           # A pre-execution BLOCKED result from OpenCode admission
           # is not a failed task and must never be converted into a Recovery AI HOLD.
-          # The persistence helper intentionally accepts exactly one verified FAIL.
+          # The persistence helper accepts a bounded batch of 1–4 verified FAIL/TIMEOUT results.
           persistence_kind="$(python - <<'PY'
           import json
           from pathlib import Path
