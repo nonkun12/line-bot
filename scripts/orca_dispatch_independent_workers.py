@@ -178,6 +178,10 @@ def dispatch_and_wait(
                                 **child, "task_id": evidence["task_id"],
                                 "lease_id": evidence["lease_id"],
                                 "worker_status": evidence["worker_status"],
+                                "queue_receipt": evidence["queue_receipt"],
+                                "worker_result": evidence["worker_result"],
+                                "worker_receipt": evidence["worker_receipt"],
+                                "recovery_ai_state": evidence["recovery_ai_state"],
                             }
                     task_ids = [row["task_id"] for row in verified_children.values()]
                     if len(set(task_ids)) != 3:
