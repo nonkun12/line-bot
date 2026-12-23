@@ -47,7 +47,7 @@ def test_opencode_client_invokes_only_the_configured_local_agent(monkeypatch, tm
     client = OpenCodeLocalModelClient(
         "http://127.0.0.1:9379",
         "gemma4-e2b-32k",
-        "litert-local",
+        "openai-compatible",
         timeout=90,
         repo_root=root,
     )
@@ -83,9 +83,9 @@ def test_opencode_client_invokes_only_the_configured_local_agent(monkeypatch, tm
 @pytest.mark.parametrize(
     "base_url,model,protocol",
     [
-        ("https://remote.example/v1", "gemma4-e2b-32k", "litert-local"),
-        ("http://127.0.0.1:9379", "unapproved-model", "litert-local"),
-        ("http://127.0.0.1:9379", "gemma4-e2b-32k", "openai-compatible"),
+        ("https://remote.example/v1", "gemma4-e2b-32k", "openai-compatible"),
+        ("http://127.0.0.1:9379", "unapproved-model", "openai-compatible"),
+        ("http://127.0.0.1:9379", "gemma4-e2b-32k", "ollama"),
     ],
 )
 def test_opencode_client_rejects_non_allowlisted_model_or_endpoint(
@@ -102,7 +102,7 @@ def test_opencode_client_requires_guarded_project_configuration(tmp_path, monkey
     client = OpenCodeLocalModelClient(
         "http://127.0.0.1:9379",
         "gemma4-e2b-32k",
-        "litert-local",
+        "openai-compatible",
         repo_root=tmp_path,
     )
     with pytest.raises(OpenCodeLocalModelError, match="guarded_config_missing"):
@@ -129,7 +129,7 @@ def test_opencode_client_enforces_json_object_response_mode(tmp_path, monkeypatc
     client = OpenCodeLocalModelClient(
         "http://127.0.0.1:9379",
         "gemma4-e2b-32k",
-        "litert-local",
+        "openai-compatible",
         repo_root=root,
     )
     response = client.chat.completions.create(
