@@ -142,6 +142,38 @@ def _wait_for_three_child_barrier(
     raise ChildWorkerAdapterError("three_child_barrier_timeout")
 
 
+def _wait_for_preclaimed_lease(
+    store, *, run_id: str, expected_base_sha: str,
+    sleep=time.sleep, timeout_seconds: int = 600,
+) -> dict:
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        _, state = store.load()
+        if state.get("global_hold") is not False or state.get("emergency_stop") is not False:
+            raise ChildWorkerAdapterError("multi_lease_safety_hold_active")
+        leases = state.get("leases")
+        if not isinstance(leases, dict):
+            raise ChildWorkerAdapterError("preclaimed_lease_state_invalid")
+        matches = [
+            lease for lease in leases.values()
+            if isinstance(lease, dict) and lease.get("run_id") == run_id
+        ]
+        if len(matches) > 1:
+            raise ChildWorkerAdapterError("preclaimed_lease_ambiguous")
+        if len(matches) == 1:
+            lease = matches[0]
+            task = next((row for row in state.get("tasks", [])
+                         if isinstance(row, dict) and row.get("task_id") == lease.get("task_id")), None)
+            if (not isinstance(task, dict) or task.get("status") != "leased"
+                    or task.get("active_lease_id") != lease.get("lease_id")
+                    or task.get("base_sha") != expected_base_sha
+                    or lease.get("base_sha") != expected_base_sha):
+                raise ChildWorkerAdapterError("preclaimed_lease_task_binding_invalid")
+            return dict(lease)
+        sleep(5)
+    raise ChildWorkerAdapterError("parent_atomic_child_lease_timeout")
+
+
 def run_one_child_task(*, env: dict[str, str] | None = None) -> dict:
     values = dict(os.environ if env is None else env)
     _validate_env(values)
@@ -157,9 +189,8 @@ def run_one_child_task(*, env: dict[str, str] | None = None) -> dict:
     repository = values.get("GITHUB_REPOSITORY", "").strip()
     run_id = values.get("GITHUB_RUN_ID", "").strip()
     attempt = values.get("GITHUB_RUN_ATTEMPT", "").strip()
-    actor = values.get("GITHUB_ACTOR", "").strip()
     base_sha = values.get("GITHUB_SHA", "").strip()
-    if (not token or not repository or not actor
+    if (not token or not repository
             or not run_id.isdigit() or int(run_id) <= 0
             or not attempt.isdigit() or int(attempt) <= 0
             or len(base_sha) != 40 or any(c not in "0123456789abcdef" for c in base_sha)):
@@ -196,12 +227,9 @@ def run_one_child_task(*, env: dict[str, str] | None = None) -> dict:
         token=token, repository=repository, branch=branch,
         path=values.get("ORCA_MULTI_LEASE_STATE_PATH", "state/multi-lease-queue.json"),
     )
-    _, state = store.load()
-    if state.get("global_hold") is not False or state.get("emergency_stop") is not False:
-        raise ChildWorkerAdapterError("multi_lease_safety_hold_active")
-    if not any(isinstance(task, dict) and task.get("status") == "queued"
-               for task in state.get("tasks", [])):
-        raise ChildWorkerAdapterError("approved_queued_task_required")
+    preclaimed_lease = _wait_for_preclaimed_lease(
+        store, run_id=run_id, expected_base_sha=base_sha,
+    )
 
     catalog_path = Path(values.get(
         "AUTONOMOUS_LOOP_TASK_CATALOG", ".github/autonomous-loop-task-catalog.json"
@@ -220,10 +248,11 @@ def run_one_child_task(*, env: dict[str, str] | None = None) -> dict:
     )
     result = run_parallel(
         store=store,
-        workers=[{"owner": "github-actions:" + actor, "run_id": run_id}],
+        workers=[{"owner": "github-actions:orca-independent-worker", "run_id": run_id}],
         catalog=catalog, expected_base_sha=base_sha,
         approval_verifier=build_ed25519_verifier(public_keys),
         worker_factory=factory, max_workers=1, lease_seconds=2400,
+        preclaimed_lease=preclaimed_lease,
     )
     if result.get("claimed") != 1 or len(result.get("workers", {})) != 1:
         raise ChildWorkerAdapterError("child_worker_did_not_claim_exactly_one_task")
