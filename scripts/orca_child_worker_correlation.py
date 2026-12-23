@@ -20,6 +20,7 @@ _SLOTS = {"1", "2", "3"}
 def resolve_three_child_runs(
     runs: Any, *, correlation_id: str, repository: str, repository_id: int,
     expected_sha: str, expected_ref: str, parent_run_id: str,
+    require_success: bool = True,
 ) -> dict[str, dict[str, Any]]:
     """Resolve exactly one real child run for each nonce-bound slot.
 
@@ -52,6 +53,7 @@ def resolve_three_child_runs(
                 matches[slot][0], repository=repository,
                 repository_id=repository_id, expected_sha=expected_sha,
                 expected_ref=expected_ref, parent_run_id=parent_run_id,
+                require_success=require_success,
             )
         except ChildWorkerRunError as exc:
             raise ChildWorkerCorrelationError(str(exc)) from None
