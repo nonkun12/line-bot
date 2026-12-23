@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: orca-three-worker-goal-runtime
+  group: recovery-ai-ledger-and-orca-admission
   cancel-in-progress: false
 
 jobs:
@@ -161,7 +161,7 @@ jobs:
         run: python scripts/orca_dispatch_independent_workers.py
 
       - name: Persist task-scoped HOLD when parent cannot verify a claimed child batch
-        if: always() && !cancelled()
+        if: always()
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
