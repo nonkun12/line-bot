@@ -167,7 +167,7 @@ def validate_three_worker_bundle(
                     or binding.get("queue_evidence_sha256") != digest
                     or binding.get("worker_receipt_sha256") != digest
                     or worker_receipt_digest != digest
-                    or binding.get("child_archive_sha256") != evidence_bundle_digest
+                    or binding.get("evidence_bundle_sha256") != evidence_bundle_digest
                     or not isinstance(local_record, dict)
                     or local_record != durable_without_binding):
                 raise ThreeWorkerEvidenceError("three_worker_recovery_failure_readback_mismatch")
