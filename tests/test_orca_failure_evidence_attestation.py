@@ -397,6 +397,8 @@ def test_attestation_json_rejects_wrong_repository_identity_or_source_revision()
                 repository=REPOSITORY,
                 repository_id="123456789",
                 source_sha=BASE_SHA,
+                source_run_started_at=datetime(2026, 12, 23, 0, 0, tzinfo=timezone.utc),
+                source_run_completed_at=datetime(2026, 12, 23, 0, 10, tzinfo=timezone.utc),
             )
         certificate[key] = "123456789" if key == "sourceRepositoryIdentifier" else BASE_SHA
 
