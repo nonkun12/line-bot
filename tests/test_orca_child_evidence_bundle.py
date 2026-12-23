@@ -43,7 +43,7 @@ def _files(root):
         base_sha=env["GITHUB_SHA"], provider="litert-lm", model="gemma4-e2b",
         endpoint="http://127.0.0.1:9379/v1", inference_verified="true",
     )
-    (root / "orca-budget-attestation.json").write_text(json.dumps(budget) + "\\n")
+    (root / "orca-budget-attestation.json").write_text(json.dumps(budget) + "\n")
     return root
 
 
