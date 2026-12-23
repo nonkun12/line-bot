@@ -28,7 +28,7 @@ def _bundle(root):
     worker_ids = {task: str(9000000000 + i) for i, task in enumerate(TASKS, 1)}
     workers = {
         task: {"status": "REVIEW_PENDING", "lease_id": leases[task],
-               "run_id": worker_ids[task], "slot": str(i)}
+               "run_id": worker_ids[task], "run_attempt": 1, "slot": str(i)}
         for i, task in enumerate(TASKS, 1)
     }
     receipts = [{
@@ -40,6 +40,7 @@ def _bundle(root):
         "correlation_id": "d" * 32,
         "worker_slots": {task: str(i) for i, task in enumerate(TASKS, 1)},
         "worker_run_ids_by_task": worker_ids,
+        "worker_run_attempts_by_task": {task: 1 for task in TASKS},
     })
     _put(root / "orca-multi-lease-queue.json", {"results": receipts})
     recovery = {
@@ -63,6 +64,7 @@ def test_three_worker_bundle_requires_three_distinct_receipts_and_writes_manifes
     assert manifest["task_ids"] == list(TASKS)
     assert manifest["correlation_id"] == "d" * 32
     assert manifest["worker_slots"] == {task: str(i) for i, task in enumerate(TASKS, 1)}
+    assert manifest["worker_run_attempts_by_task"] == {task: 1 for task in TASKS}
     assert (tmp_path / "orca-three-worker-failure-evidence-manifest.json").is_file()
 
 
