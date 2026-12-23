@@ -11,3 +11,9 @@ paths:
   ".github/workflows/orca-multi-lease-signed-admission.yml":
     ignore:
       - 'unexpected key "queue" for "concurrency" section'
+  ".github/workflows/recovery-ai-resume-review.yml":
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'
+  ".github/workflows/register-resume-review.yml":
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'

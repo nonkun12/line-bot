@@ -29,6 +29,8 @@ permissions:
 concurrency:
   group: recovery-ai-ledger-and-orca-admission
   cancel-in-progress: false
+  # Preserve every pending Recovery AI ledger writer.
+  queue: max
 
 jobs:
   register-review-only:

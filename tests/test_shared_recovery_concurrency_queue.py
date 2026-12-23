@@ -5,6 +5,8 @@ WORKFLOWS = (
     ".github/workflows/distributed-autonomous-loop.yml",
     ".github/workflows/distributed-loop-auto-recovery.yml",
     ".github/workflows/orca-multi-lease-signed-admission.yml",
+    ".github/workflows/recovery-ai-resume-review.yml",
+    ".github/workflows/register-resume-review.yml",
 )
 
 
@@ -21,4 +23,4 @@ def test_actionlint_queue_compatibility_ignores_are_narrowly_scoped():
     config = (ROOT / ".github" / "actionlint.yaml").read_text(encoding="utf-8")
     for relative in WORKFLOWS:
         assert f'"{relative}":' in config
-    assert config.count('unexpected key "queue" for "concurrency" section') == 3
+    assert config.count('unexpected key "queue" for "concurrency" section') == 5
