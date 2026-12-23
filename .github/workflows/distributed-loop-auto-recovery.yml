@@ -262,7 +262,7 @@ jobs:
 
           def block(reason):
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                  output.write("proceed=false\\n")
+                  output.write("proceed=false\n")
                   output.write("reason=" + reason + "\\n")
               print("REPAIR_START=BLOCKED reason=" + reason)
               raise SystemExit(0)
@@ -285,8 +285,8 @@ jobs:
               block("pre_repair_safety_unverified_" + type(exc).__name__)
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("proceed=true\\n")
-              output.write("reason=pre_repair_safety_clear\\n")
+              output.write("proceed=true\n")
+              output.write("reason=pre_repair_safety_clear\n")
           print("REPAIR_START_SAFETY=PASS")
           PY
 
