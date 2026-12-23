@@ -327,10 +327,21 @@ class RecoveryStore:
                 raise RecoveryStateError("source failure REA/Control Tower evidence missing")
             required_source_fields = {
                 "task_id", "base_sha", "lease_id", "run_id",
-                "queue_evidence_sha256", "evidence_bundle_sha256", "evidence_bundle",
+                "queue_evidence_sha256", "worker_receipt", "worker_receipt_sha256",
+                "evidence_bundle_sha256", "evidence_bundle",
             }
             if set(source_evidence) != required_source_fields:
                 raise RecoveryStateError("source failure evidence schema invalid")
+            worker_receipt = source_evidence.get("worker_receipt")
+            worker_receipt_digest = hashlib.sha256(json.dumps(
+                worker_receipt, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+            ).encode("utf-8")).hexdigest() if isinstance(worker_receipt, dict) else None
+            if (
+                not isinstance(worker_receipt, dict)
+                or worker_receipt_digest != source_evidence.get("worker_receipt_sha256")
+                or worker_receipt_digest != source_evidence.get("queue_evidence_sha256")
+            ):
+                raise RecoveryStateError("source worker receipt digest mismatch")
             bundle = source_evidence.get("evidence_bundle")
             if (
                 source_evidence.get("task_id") != task_id
