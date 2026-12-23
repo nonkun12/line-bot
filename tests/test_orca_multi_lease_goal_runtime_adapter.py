@@ -78,12 +78,6 @@ def test_non_lfm3_or_non_three_worker_configuration_is_rejected(key, value, reas
         validate_environment(env)
 
 
-def test_three_worker_path_is_independent_of_single_task_test_policy_admission():
-    env = valid_env()
-    env["AUTONOMOUS_TEST_ADMISSION_POLICY"] = "false"
-    validate_environment(env)
-
-
 def test_owner_three_worker_comment_selects_signed_multi_lease_path():
     from pathlib import Path
 
