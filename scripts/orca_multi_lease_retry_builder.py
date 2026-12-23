@@ -220,6 +220,10 @@ def build_retry_inputs(*, env: dict[str, str] | None = None, now=None,
             signed_task, private_key, key_id=key_id, ttl_seconds=1800,
         ))
 
+    worker_run_ids = [task["source_worker_run_id"] for task in tasks]
+    if len(tasks) != 3 or len(set(worker_run_ids)) != 3:
+        raise RetryBuilderError("retry_source_worker_run_batch_mismatch")
+
     github_env = values.get("GITHUB_ENV")
     if not github_env:
         raise RetryBuilderError("retry_github_env_missing")
