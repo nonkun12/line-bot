@@ -56,13 +56,14 @@ def _batch(failed_slot=None):
             child_recovery = {"schema_version": 1, "tasks": {}, "checkpoint": None}
             status, queue_status = "REVIEW_PENDING", "completed"
         children[slot] = {
-            "run_id": run, "task_id": task, "lease_id": lease,
+            "run_id": run, "run_attempt": 1, "task_id": task, "lease_id": lease,
             "worker_status": status,
             "queue_receipt": _receipt(task, run, lease, queue_status, digest),
             "worker_result": worker_result, "worker_receipt": worker_receipt,
             "recovery_ai_state": child_recovery,
         }
-    return {"schema_version": 1, "head_sha": SHA, "children": children}
+    return {"schema_version": 1, "head_sha": SHA, "correlation_id": "d" * 32,
+            "children": children}
 
 
 def _run(tmp_path, batch):
