@@ -85,6 +85,16 @@ jobs:
             RSI_LOCAL_MODEL_TIMEOUT=240 \
             python -m scripts.local_model_smoke_test
 
+      - name: Verify three isolated Gemma workers concurrently
+        env:
+          RSI_LOCAL_MODEL_PATH: ${{ env.RSI_LOCAL_MODEL_PATH }}
+          RSI_LOCAL_MODEL_NAME: gemma4-e2b-32k
+          RSI_LOCAL_MODEL_PROTOCOL: litert-local
+          RSI_LOCAL_MODEL_TIMEOUT: "240"
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. python -m scripts.litert_parallel_capacity_smoke_test
+
       - name: Start loopback-only LiteRT-LM server
         run: |
           set -euo pipefail
