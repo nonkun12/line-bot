@@ -162,3 +162,17 @@ def test_stale_canonical_readback_from_prior_attempt_is_rejected(tmp_path):
             source_run_attempt=ATTEMPT, source_run_sha=SHA,
             source_run_started_at=STARTED, source_run_completed_at=COMPLETED,
         )
+
+
+def test_readback_from_different_attempt_is_rejected_even_when_fresh(tmp_path):
+    _bundle(tmp_path)
+    durable_path = tmp_path / "recovery-ai-state-readback.json"
+    durable = json.loads(durable_path.read_text())
+    durable["recovery_ai"]["last_source_run"]["run_attempt"] = ATTEMPT + 1
+    _put(durable_path, durable)
+    with pytest.raises(ThreeWorkerEvidenceError, match="three_worker_readback_source_attempt_mismatch"):
+        validate_three_worker_bundle(
+            tmp_path, repository="nonkun12/line-bot", source_run_id=RUN,
+            source_run_attempt=ATTEMPT, source_run_sha=SHA,
+            source_run_started_at=STARTED, source_run_completed_at=COMPLETED,
+        )
