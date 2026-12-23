@@ -66,6 +66,22 @@ def _fixture(tmp_path: Path):
     return durable_path, local_path, results_path, local, row
 
 
+def _bind_worker_receipt(row):
+    import hashlib
+    receipt = {
+        "task_id": row["task_id"],
+        "base_sha": row["base_sha"],
+        "instruction_sha256": "c" * 64,
+        "allowed_paths": ["tests/"],
+        "result": {"status": "FAIL", "exit_code": 1},
+    }
+    row["worker_receipt"] = receipt
+    canonical = json.dumps(
+        receipt, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
 def test_persists_only_matching_failure_hold_and_preserves_other_durable_state(tmp_path):
     durable, local, results, local_data, _ = _fixture(tmp_path)
 
@@ -232,12 +248,13 @@ def test_retryable_transient_failure_is_persisted_and_authorized_without_fake_te
     lease_id = "f" * 64
     run_id = "987654321"
     row["orca_lease"] = {"lease_id": lease_id, "run_id": run_id}
+    receipt_digest = _bind_worker_receipt(row)
     results.write_text(json.dumps(row) + "\n", encoding="utf-8")
     queue_path = tmp_path / "orca-queue.json"
     queue_path.write_text(json.dumps({"results": [{
         "task_id": "task-failed", "status": "failed",
         "lease_id": lease_id, "run_id": run_id,
-        "base_sha": "a" * 40, "evidence_sha256": "e" * 64,
+        "base_sha": "a" * 40, "evidence_sha256": receipt_digest,
     }]}), encoding="utf-8")
 
     assert persist_failure_hold(
@@ -259,13 +276,14 @@ def test_persists_source_failure_binding_only_for_matching_orca_receipt(tmp_path
     lease_id = "f" * 64
     run_id = "987654321"
     row["orca_lease"] = {"lease_id": lease_id, "run_id": run_id}
+    receipt_digest = _bind_worker_receipt(row)
     results.write_text(json.dumps(row) + "\n", encoding="utf-8")
     queue_path = tmp_path / "orca-queue.json"
     queue_path.write_text(json.dumps({
         "results": [{
             "task_id": "task-failed", "status": "failed",
             "lease_id": lease_id, "run_id": run_id,
-            "base_sha": "a" * 40, "evidence_sha256": "e" * 64,
+            "base_sha": "a" * 40, "evidence_sha256": receipt_digest,
         }]
     }), encoding="utf-8")
 
@@ -276,7 +294,9 @@ def test_persists_source_failure_binding_only_for_matching_orca_receipt(tmp_path
     binding = saved["recovery_ai"]["tasks"]["task-failed"]["source_failure_evidence"]
     assert binding["lease_id"] == lease_id
     assert binding["run_id"] == run_id
-    assert binding["queue_evidence_sha256"] == "e" * 64
+    assert binding["queue_evidence_sha256"] == receipt_digest
+    assert binding["worker_receipt"] == row["worker_receipt"]
+    assert binding["worker_receipt_sha256"] == receipt_digest
     assert len(binding["evidence_bundle_sha256"]) == 64
 
 
@@ -312,6 +332,7 @@ def test_persists_and_reads_back_three_task_failure_batch_atomically(tmp_path):
         lease_id = f"{index + 1:064x}"
         run_id = f"three-worker-run-{index + 1}"
         row["orca_lease"] = {"lease_id": lease_id, "run_id": run_id}
+        receipt_digest = _bind_worker_receipt(row)
         rows.append(row)
         receipts.append({
             "task_id": task_id,
@@ -319,7 +340,7 @@ def test_persists_and_reads_back_three_task_failure_batch_atomically(tmp_path):
             "lease_id": lease_id,
             "run_id": run_id,
             "base_sha": "a" * 40,
-            "evidence_sha256": f"{index + 10:064x}",
+            "evidence_sha256": receipt_digest,
         })
 
     results.write_text(
