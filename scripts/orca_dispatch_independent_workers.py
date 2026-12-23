@@ -71,6 +71,76 @@ def _candidate_runs(rows: Any, nonce: str) -> dict[str, list[dict[str, Any]]]:
     return found
 
 
+def _claim_three_child_tasks(
+    proof: dict[str, dict[str, Any]], *, env: dict[str, str], repository: str,
+    token: str, expected_sha: str,
+) -> dict[str, dict[str, Any]]:
+    """Atomically claim exactly three tasks, already bound to real child run IDs."""
+    try:
+        from scripts.orca_approval_verifier import build_ed25519_verifier
+        from scripts.orca_github_multi_lease_store import (
+            GitHubMultiLeaseStateStore, MultiLeaseStateConflict,
+        )
+        from scripts.orca_multi_lease_queue import claim_batch
+        from scripts.orca_state_branch_guard import require_protected_branch
+        from scripts.orca_worker_bridge import resolve_claimed_instruction
+
+        branch = env.get("ORCA_STATE_BRANCH", "orca-state")
+        state_path = env.get("ORCA_MULTI_LEASE_STATE_PATH", "state/multi-lease-queue.json")
+        require_protected_branch(repository=repository, branch=branch, token=token)
+        store = GitHubMultiLeaseStateStore(
+            token=token, repository=repository, branch=branch, path=state_path,
+        )
+        ref_sha, state = store.load()
+        if state.get("global_hold") is not False or state.get("emergency_stop") is not False:
+            raise ChildDispatchError("parent_queue_safety_hold_active")
+        catalog_path = Path(env.get(
+            "AUTONOMOUS_LOOP_TASK_CATALOG", ".github/autonomous-loop-task-catalog.json"
+        ))
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+        public_keys = json.loads(env.get("ORCA_APPROVAL_PUBLIC_KEYS_JSON", ""))
+        if (not isinstance(catalog, dict) or not isinstance(catalog.get("tasks"), list)
+                or not isinstance(public_keys, dict) or not public_keys):
+            raise ChildDispatchError("parent_claim_inputs_invalid")
+        workers = [
+            {"owner": "github-actions:orca-independent-worker", "run_id": proof[slot]["run_id"]}
+            for slot in ("1", "2", "3")
+        ]
+
+        def task_validator(task):
+            resolve_claimed_instruction(
+                task, catalog, expected_base_sha=expected_sha,
+            )
+            return True
+
+        claimed_state, leases = claim_batch(
+            state, expected_revision=state["revision"], workers=workers,
+            approval_verifier=build_ed25519_verifier(public_keys),
+            task_validator=task_validator, max_claims=3,
+            lease_seconds=2400, require_three_worker_ids=True,
+        )
+        if len(leases) != 3:
+            raise ChildDispatchError("parent_atomic_three_task_claim_unavailable")
+        store.commit(expected_ref_sha=ref_sha, new_state=claimed_state)
+        _, readback = store.load()
+        if readback.get("revision") != claimed_state.get("revision"):
+            raise ChildDispatchError("parent_atomic_claim_readback_revision_mismatch")
+        by_slot = {}
+        for slot, worker, lease in zip(("1", "2", "3"), workers, leases):
+            stored = readback.get("leases", {}).get(lease["lease_id"])
+            if (stored != lease or stored.get("run_id") != worker["run_id"]
+                    or stored.get("owner") != worker["owner"]):
+                raise ChildDispatchError("parent_atomic_claim_readback_mismatch")
+            by_slot[slot] = lease
+        return by_slot
+    except ChildDispatchError:
+        raise
+    except MultiLeaseStateConflict:
+        raise ChildDispatchError("parent_atomic_claim_cas_conflict") from None
+    except Exception as exc:
+        raise ChildDispatchError("parent_atomic_claim_rejected:" + type(exc).__name__) from None
+
+
 def dispatch_and_wait(
     *, env: dict[str, str] | None = None, opener: Callable = urllib.request.urlopen,
     sleep: Callable = time.sleep, monotonic: Callable = time.monotonic,
@@ -110,6 +180,7 @@ def dispatch_and_wait(
                 }, opener=opener,
             )
         deadline = monotonic() + timeout_seconds
+        claimed_leases_by_slot = None
         while monotonic() < deadline:
             response = _api(
                 token=token, repository=repository, method="GET",
@@ -122,7 +193,26 @@ def dispatch_and_wait(
                 raise ChildDispatchError("child_run_correlation_ambiguous")
             if all(len(candidates[slot]) == 1 for slot in candidates):
                 chosen = [candidates[slot][0] for slot in ("1", "2", "3")]
-                if all(row.get("status") == "completed" for row in chosen):
+                if claimed_leases_by_slot is None:
+                    if any(row.get("status") == "completed" for row in chosen):
+                        raise ChildDispatchError("child_completed_before_atomic_claim")
+                    if all(row.get("status") == "in_progress" for row in chosen):
+                        try:
+                            pending_proof = resolve_three_child_runs(
+                                rows, correlation_id=nonce, repository=repository,
+                                repository_id=int(values["GITHUB_REPOSITORY_ID"]),
+                                expected_sha=sha, expected_ref=ref,
+                                parent_run_id=parent_id, require_success=False,
+                            )
+                        except (KeyError, ValueError, ChildWorkerCorrelationError):
+                            raise ChildDispatchError("child_run_preclaim_proof_rejected") from None
+                        claimed_leases_by_slot = _claim_three_child_tasks(
+                            pending_proof, env=values, repository=repository,
+                            token=token, expected_sha=sha,
+                        )
+                if claimed_leases_by_slot is not None and all(
+                    row.get("status") == "completed" for row in chosen
+                ):
                     try:
                         proof = resolve_three_child_runs(
                             rows, correlation_id=nonce, repository=repository,
@@ -187,7 +277,8 @@ def dispatch_and_wait(
                     return {
                         "schema_version": 1, "correlation_id": nonce,
                         "parent_run_id": parent_id, "parent_run_attempt": int(attempt),
-                        "head_sha": sha, "children": verified_children,
+                        "head_sha": sha, "leases_by_slot": claimed_leases_by_slot,
+                        "children": verified_children,
                     }
             sleep(poll_seconds)
         raise ChildDispatchError("child_runs_completion_timeout")
