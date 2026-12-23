@@ -80,6 +80,68 @@ def _validate_parent_run(env: dict[str, str], *, repository: str, token: str,
         raise ChildWorkerAdapterError("child_parent_run_binding_mismatch")
 
 
+
+def _validate_three_child_barrier(
+    runs: list[dict], *, env: dict[str, str], repository: str, child_sha: str,
+) -> dict[str, dict]:
+    """Require all three nonce-correlated real child runs before any queue claim."""
+    from scripts.orca_child_worker_correlation import (
+        ChildWorkerCorrelationError, resolve_three_child_runs,
+    )
+
+    try:
+        repository_id = int(env.get("GITHUB_REPOSITORY_ID", ""))
+        return resolve_three_child_runs(
+            runs,
+            correlation_id=env.get("ORCA_CORRELATION_ID", ""),
+            repository=repository,
+            repository_id=repository_id,
+            expected_sha=child_sha,
+            expected_ref="refs/heads/main",
+            parent_run_id=env.get("ORCA_PARENT_RUN_ID", ""),
+            require_success=False,
+        )
+    except (ValueError, ChildWorkerCorrelationError):
+        raise ChildWorkerAdapterError("three_child_barrier_not_satisfied") from None
+
+
+def _wait_for_three_child_barrier(
+    *, env: dict[str, str], repository: str, token: str, child_sha: str,
+    opener=None, sleep=None, timeout_seconds: int = 600, poll_seconds: int = 5,
+) -> dict[str, dict]:
+    """Wait until all three independently dispatched child runs exist and are viable."""
+    import time
+    import urllib.error
+    import urllib.request
+
+    opener = opener or urllib.request.urlopen
+    sleep = sleep or time.sleep
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        request = urllib.request.Request(
+            f"https://api.github.com/repos/{repository}/actions/runs"
+            "?branch=main&event=workflow_dispatch&per_page=100",
+            headers={
+                "Authorization": "Bearer " + token,
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+        )
+        try:
+            with opener(request, timeout=15) as response:
+                payload = json.loads(response.read(2_000_000).decode("utf-8"))
+        except (OSError, ValueError, urllib.error.URLError):
+            raise ChildWorkerAdapterError("three_child_barrier_api_unavailable") from None
+        rows = payload.get("workflow_runs") if isinstance(payload, dict) else None
+        try:
+            return _validate_three_child_barrier(
+                rows, env=env, repository=repository, child_sha=child_sha,
+            )
+        except ChildWorkerAdapterError:
+            sleep(poll_seconds)
+    raise ChildWorkerAdapterError("three_child_barrier_timeout")
+
+
 def run_one_child_task(*, env: dict[str, str] | None = None) -> dict:
     values = dict(os.environ if env is None else env)
     _validate_env(values)
@@ -106,6 +168,10 @@ def run_one_child_task(*, env: dict[str, str] | None = None) -> dict:
         f"{repository}/.github/workflows/orca-independent-worker.yml"
     ):
         raise ChildWorkerAdapterError("child_workflow_ref_mismatch")
+    _validate_parent_run(values, repository=repository, token=token, child_sha=base_sha)
+    _wait_for_three_child_barrier(
+        env=values, repository=repository, token=token, child_sha=base_sha,
+    )
 
     try:
         public_keys = json.loads(values.get("ORCA_APPROVAL_PUBLIC_KEYS_JSON", ""))
