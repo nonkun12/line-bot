@@ -210,7 +210,7 @@ def test_opencode_admission_failure_reason_is_archived_without_widening_executio
 
 def test_distributed_loop_verifies_opencode_against_hosted_gemma():
     text = WORKFLOW.read_text(encoding="utf-8")
-    start = text.index("- name: Import Gemma 4 E2B into LiteRT-LM registry")
+    start = text.index("- name: Install and verify Gemma 4 E2B on hosted CPU")
     end = text.index("- name: Collect Orca read-only state snapshot", start)
     steps = text[start:end]
     assert "litert-lm import" in steps
