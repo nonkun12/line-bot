@@ -719,17 +719,17 @@ def test_retry_source_run_binding_rejects_receipt_from_another_run():
     from scripts.orca_multi_lease_admit import _validate_retry_source_run_binding
 
     source = {"base_sha": BASE}
-    receipt = {"base_sha": BASE, "run_id": "12345:2"}
+    receipt = {"base_sha": BASE, "run_id": "90000000002"}
     _validate_retry_source_run_binding(
-        source, receipt, expected_source_run_id="12345:2", expected_source_sha=BASE,
+        source, receipt, expected_source_run_id="90000000002", expected_source_sha=BASE,
     )
     with pytest.raises(AdmissionError, match="retry_source_run_identity_mismatch"):
         _validate_retry_source_run_binding(
-            source, receipt, expected_source_run_id="12345:3", expected_source_sha=BASE,
+            source, receipt, expected_source_run_id="90000000003", expected_source_sha=BASE,
         )
     with pytest.raises(AdmissionError, match="retry_source_run_identity_mismatch"):
         _validate_retry_source_run_binding(
-            source, receipt, expected_source_run_id="12345:2", expected_source_sha="b" * 40,
+            source, receipt, expected_source_run_id="90000000002", expected_source_sha="b" * 40,
         )
 
 
