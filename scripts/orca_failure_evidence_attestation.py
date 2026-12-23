@@ -142,11 +142,75 @@ def _run_gh(args: list[str], *, env: dict[str, str], timeout: int = 120) -> str:
     return result.stdout
 
 
+_MIN_GH_VERSION = (2, 102, 0)
+_SIGNER_CERT_IDENTITY = (
+    "https://github.com/nonkun12/line-bot/"
+    ".github/workflows/orca-failure-evidence-attestor.yml@refs/heads/main"
+)
+_OIDC_ISSUER = "https://token.actions.githubusercontent.com"
+
+
+def _require_hardened_gh_cli(*, env: dict[str, str]) -> None:
+    output = _run_gh(["--version"], env=env)
+    match = re.search(r"gh version (\\d+)\\.(\\d+)\\.(\\d+)", output)
+    if not match:
+        raise FailureEvidenceAttestationError("failure_evidence_gh_version_unparseable")
+    version = tuple(int(part) for part in match.groups())
+    if version < _MIN_GH_VERSION:
+        raise FailureEvidenceAttestationError("failure_evidence_gh_version_vulnerable")
+
+
+def _verify_attestation_json(
+    output: str, *, expected_name: str, expected_sha256: str,
+    repository: str,
+) -> None:
+    try:
+        entries = json.loads(output)
+    except json.JSONDecodeError:
+        raise FailureEvidenceAttestationError("failure_evidence_attestation_json_invalid") from None
+    if not isinstance(entries, list) or not entries:
+        raise FailureEvidenceAttestationError("failure_evidence_attestation_result_empty")
+    valid = 0
+    expected_repository_url = f"https://github.com/{repository}"
+    for entry in entries:
+        result = entry.get("verificationResult") if isinstance(entry, dict) else None
+        if not isinstance(result, dict):
+            continue
+        signature = result.get("signature")
+        certificate = signature.get("certificate") if isinstance(signature, dict) else None
+        statement = result.get("statement")
+        if not isinstance(certificate, dict) or not isinstance(statement, dict):
+            continue
+        # These certificate fields are populated from GitHub's signed OIDC token.
+        if certificate.get("subjectAlternativeName") != _SIGNER_CERT_IDENTITY:
+            continue
+        if certificate.get("issuer") != _OIDC_ISSUER:
+            continue
+        if certificate.get("sourceRepository") != expected_repository_url:
+            continue
+        if certificate.get("sourceRepositoryRef") != "refs/heads/main":
+            continue
+        subjects = statement.get("subject")
+        if not isinstance(subjects, list):
+            continue
+        matches = [
+            subject for subject in subjects
+            if isinstance(subject, dict)
+            and subject.get("name") == expected_name
+            and isinstance(subject.get("digest"), dict)
+            and subject["digest"].get("sha256") == expected_sha256
+        ]
+        if len(matches) == 1:
+            valid += 1
+    if valid != 1:
+        raise FailureEvidenceAttestationError("failure_evidence_attestation_certificate_or_subject_mismatch")
+
+
 def verify_source_failure_attestation(
     *, repository: str, worker_run_id: str, task_id: str, base_sha: str,
     lease_id: str, queue_evidence_sha256: str, gh_token: str | None = None,
 ) -> dict[str, Any]:
-    """Find exactly one attempt artifact, validate its chain, and verify Sigstore attestations."""
+    """Verify exact artifact bytes and their trusted GitHub OIDC attestation provenance."""
     if not re.fullmatch(r"[0-9]+:[0-9]+", worker_run_id):
         raise FailureEvidenceAttestationError("failure_evidence_worker_run_id_invalid")
     source_run_id = worker_run_id.split(":", 1)[0]
@@ -157,6 +221,7 @@ def verify_source_failure_attestation(
         raise FailureEvidenceAttestationError("failure_evidence_github_token_missing")
     env = dict(os.environ)
     env["GH_TOKEN"] = token
+    _require_hardened_gh_cli(env=env)
 
     names = _run_gh([
         "api", "--paginate",
@@ -189,11 +254,19 @@ def verify_source_failure_attestation(
                     queue_evidence_sha256=queue_evidence_sha256,
                 )
                 for name in (*_EVIDENCE_FILES, _MANIFEST):
-                    _run_gh([
+                    digest = hashlib.sha256((root / name).read_bytes()).hexdigest()
+                    output = _run_gh([
                         "attestation", "verify", str(root / name),
-                        "--repo", repository, "--signer-workflow", _SIGNER,
-                        "--source-ref", "refs/heads/main", "--deny-self-hosted-runners",
+                        "--repo", repository,
+                        "--cert-identity", _SIGNER_CERT_IDENTITY,
+                        "--cert-oidc-issuer", _OIDC_ISSUER,
+                        "--source-ref", "refs/heads/main",
+                        "--deny-self-hosted-runners", "--format", "json",
                     ], env=env)
+                    _verify_attestation_json(
+                        output, expected_name=name, expected_sha256=digest,
+                        repository=repository,
+                    )
                 verified.append(manifest)
             except FailureEvidenceAttestationError:
                 continue
