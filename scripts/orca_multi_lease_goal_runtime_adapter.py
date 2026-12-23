@@ -211,6 +211,10 @@ def main() -> int:
                     raise MultiLeaseAdapterError("worker_recovery_ai_task_record_missing")
                 merged_recovery["tasks"][task_id] = record
                 row = dict(task_result)
+                worker_receipt = worker_row.get("worker_receipt")
+                if not isinstance(worker_receipt, dict):
+                    raise MultiLeaseAdapterError("failed_worker_receipt_missing")
+                row["worker_receipt"] = worker_receipt
                 row["orca_lease"] = lease_binding
                 result_rows.append(row)
             Path("/tmp/minimal-autonomous-loop.jsonl").write_text(
