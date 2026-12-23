@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/nonkun12/line-bot/blob/main/schemas/asdi-task-contract.schema.json",
+  "title": "ASDI Development Task Contract",
+  "description": "Machine-readable contract for bounded, dependency-aware development tasks. This schema does not authorize execution, dispatch, patch application, merge, or deployment.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "task_id",
+    "goal",
+    "role",
+    "file_scope",
+    "depends_on",
+    "acceptance_criteria",
+    "test_commands",
+    "risk_class",
+    "deduplication_key"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "task_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]*$" },
+    "goal": { "type": "string", "minLength": 1, "maxLength": 2000 },
+    "role": { "enum": ["explorer", "builder", "verifier", "integrator"] },
+    "file_scope": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 512 }
+    },
+    "depends_on": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 128 }
+    },
+    "acceptance_criteria": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1, "maxLength": 1000 }
+    },
+    "test_commands": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1, "maxLength": 1000 }
+    },
+    "risk_class": { "enum": ["low", "medium", "high", "critical"] },
+    "deduplication_key": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "estimated_effort": { "type": "string", "enum": ["xs", "s", "m", "l", "xl"] },
+    "owner": { "type": "string", "maxLength": 128 },
+    "status": { "enum": ["proposed", "ready", "running", "blocked", "done", "rejected"] },
+    "evidence": {
+      "type": "array",
+      "items": { "type": "string", "format": "uri" }
+    }
+  }
+}
