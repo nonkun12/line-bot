@@ -175,3 +175,56 @@ def test_child_claim_barrier_rejects_failed_sibling_before_any_claim():
         _validate_three_child_barrier(
             rows, env=env, repository="nonkun12/line-bot", child_sha="a" * 40,
         )
+
+
+def _claimed_child_queue():
+    from scripts.orca_multi_lease_queue import claim_batch, new_state
+
+    tasks = []
+    for index in range(3):
+        task_id = f"child-task-{index}"
+        tasks.append({
+            "task_id": task_id, "status": "queued", "base_sha": "a" * 40,
+            "allowed_paths": ["tests/"], "instruction_sha256": "b" * 64,
+            "attempts": 0, "max_attempts": 2, "active_lease_id": None,
+            "approval": {"task_id": task_id, "base_sha": "a" * 40},
+        })
+    state = new_state(tasks=tasks)
+    workers = [
+        {"owner": "github-actions:orca-independent-worker", "run_id": str(8000 + i)}
+        for i in range(3)
+    ]
+    claimed, leases = claim_batch(
+        state, expected_revision=0, workers=workers,
+        approval_verifier=lambda *_: True, task_validator=lambda *_: True,
+        max_claims=3, lease_seconds=2400, require_three_worker_ids=True,
+    )
+
+    class Store:
+        def load(self):
+            return "1" * 40, claimed
+
+    return Store(), workers, leases, claimed
+
+
+def test_child_waits_for_parent_atomic_lease_for_its_exact_run_id():
+    from scripts.orca_independent_child_worker import _wait_for_preclaimed_lease
+
+    store, workers, leases, _ = _claimed_child_queue()
+    lease = _wait_for_preclaimed_lease(
+        store, run_id=workers[1]["run_id"], expected_base_sha="a" * 40,
+        timeout_seconds=1, sleep=lambda _seconds: None,
+    )
+    assert lease == leases[1]
+    assert lease["owner"] == workers[1]["owner"]
+
+
+def test_child_never_uses_another_run_or_expired_batch_lease():
+    from scripts.orca_independent_child_worker import _wait_for_preclaimed_lease
+
+    store, _, _, _ = _claimed_child_queue()
+    with pytest.raises(ChildWorkerAdapterError, match="atomic_child_lease_timeout"):
+        _wait_for_preclaimed_lease(
+            store, run_id="99999999999", expected_base_sha="a" * 40,
+            timeout_seconds=0, sleep=lambda _seconds: None,
+        )
