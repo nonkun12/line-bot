@@ -840,3 +840,34 @@ def test_admission_workflow_uses_canonical_approval_ttl():
     assert "ttl_seconds=900" not in workflow
     assert "ttl_seconds=1800" in retry_builder
     assert "ttl_seconds=900" not in retry_builder
+
+
+def test_retry_source_selection_uses_explicit_failed_attempt_when_history_has_multiple_failures(tmp_path):
+    state = _state_with_failed_three()
+    # Preserve an earlier failed retry attempt for the same logical task.
+    prior = copy.deepcopy(state["tasks"][0])
+    prior["task_id"] = LOGICAL_IDS[0] + ".retry-0"
+    prior["attempt_id"] = prior["task_id"]
+    prior["source_task_id"] = LOGICAL_IDS[0]
+    state["tasks"].append(prior)
+    state["results"].append({
+        "lease_id": format(101, "064x"),
+        "task_id": prior["task_id"],
+        "owner": "worker-prior",
+        "run_id": "prior-run",
+        "base_sha": BASE,
+        "status": "failed",
+        "evidence_sha256": hashlib.sha256(b"prior-retry-failure").hexdigest(),
+        "recorded_at": NOW.isoformat(),
+    })
+    validate_state(state)
+
+    recovery = _recovery_store(tmp_path)
+    store = MemoryStore(state)
+    approvals, keys = _signed_approvals(ATTEMPT_IDS)
+
+    # The requested retry explicitly names the original immutable failure.
+    result = _admit(store, recovery, approvals, keys)
+    assert result["admitted"] is True
+    assert store.commits == 1
+    assert any(row["task_id"] == ATTEMPT_IDS[0] for row in store.state["tasks"])
