@@ -212,6 +212,25 @@ def run_parallel(
                         "run_id": lease["run_id"], "expires_at": lease["expires_at"],
                     }
                 }, receipt)
+                # A verified FAIL/TIMEOUT is a real worker receipt, not a
+                # successful completion and not an exception-class surrogate.
+                # Bind the queue failure digest to those exact receipt bytes.
+                if provisional is None and result.get("status") in {"FAIL", "TIMEOUT"}:
+                    digest = _digest(receipt)
+                    _transition(store, lease, digest, success=False, now=now)
+                    output[task_id] = {
+                        "status": "FAILED",
+                        "lease_id": lease["lease_id"],
+                        "result_status": result["status"],
+                        "evidence_sha256": digest,
+                        "worker_receipt": receipt,
+                        "worker_result": result,
+                        "local_recovery_ai_state": receipt.get("local_recovery_ai_state"),
+                        "execution_authorized": False,
+                        "patch_authorized": False,
+                        "merge_deploy_authorized": False,
+                    }
+                    continue
                 patch = _patch_envelope(receipt, resolved[task_id][1])
                 if provisional is not None:
                     if patch is None:
