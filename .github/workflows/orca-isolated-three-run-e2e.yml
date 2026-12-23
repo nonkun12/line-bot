@@ -1,0 +1,92 @@
+name: Orca Isolated Three-Run E2E
+run-name: Orca isolated E2E [${{ inputs.correlation_id || github.run_id }}] mode=${{ inputs.mode }} slot=${{ inputs.slot || '0' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "parent dispatches three isolated evidence-only children; child emits one attested manifest"
+        required: true
+        type: choice
+        options: [parent, child]
+        default: parent
+      correlation_id:
+        description: "32-character parent correlation nonce; leave blank for parent mode"
+        required: false
+        type: string
+      parent_run_id:
+        description: "Numeric parent run ID; required only in child mode"
+        required: false
+        type: string
+      slot:
+        description: "Child slot; required only in child mode"
+        required: false
+        type: choice
+        options: ["1", "2", "3"]
+        default: "1"
+
+permissions:
+  contents: read
+
+jobs:
+  parent:
+    if: github.repository == 'nonkun12/line-bot' && github.ref == 'refs/heads/main' && inputs.mode == 'parent'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Checkout trusted main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Dispatch and verify three isolated child runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_WORKFLOW_PATH: .github/workflows/orca-isolated-three-run-e2e.yml
+        run: python scripts/orca_isolated_three_run_e2e.py parent
+
+  child:
+    if: github.repository == 'nonkun12/line-bot' && github.ref == 'refs/heads/main' && inputs.mode == 'child'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    env:
+      ORCA_E2E_CORRELATION_ID: ${{ inputs.correlation_id }}
+      ORCA_E2E_PARENT_RUN_ID: ${{ inputs.parent_run_id }}
+      ORCA_E2E_SLOT: ${{ inputs.slot }}
+    steps:
+      - name: Checkout trusted main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Validate active parent and emit isolated evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: python scripts/orca_isolated_three_run_e2e.py child
+      - name: Attest isolated evidence manifest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: orca-isolated-e2e-manifest.json
+      - name: Upload isolated evidence manifest
+        uses: actions/upload-artifact@0b7f8abb1508181956e8e162db84b466c27e18ce # v4.6.2
+        with:
+          name: orca-isolated-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+          path: orca-isolated-e2e-manifest.json
+          if-no-files-found: error
+          retention-days: 14
