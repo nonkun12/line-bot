@@ -70,6 +70,7 @@ def persist_dispatch_failure_hold(
         if (
             not isinstance(task_id, str) or not _TASK_ID.fullmatch(task_id)
             or not isinstance(run_id, str) or not _RUN_ID.fullmatch(run_id)
+            or run_id == parent_id
             or not isinstance(lease_id, str) or not _DIGEST.fullmatch(lease_id)
             or base_sha != parent_sha
             or lease.get("owner") != _OWNER
