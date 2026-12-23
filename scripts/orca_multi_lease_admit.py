@@ -75,11 +75,12 @@ def _validate_retry_source_run_binding(
     source: dict[str, Any], receipt: dict[str, Any], *,
     expected_source_run_id: str | None, expected_source_sha: str | None,
 ) -> None:
-    """Bind every retry source to the exact failed Loop run that dispatched Recovery AI."""
+    """Bind a failed receipt to its exact worker run, not the workflow attempt number."""
     if expected_source_run_id is None and expected_source_sha is None:
         return
     if (
-        not isinstance(expected_source_run_id, str) or not expected_source_run_id.strip()
+        not isinstance(expected_source_run_id, str)
+        or not re.fullmatch(r"[1-9][0-9]{0,19}:[1-3]", expected_source_run_id)
         or not isinstance(expected_source_sha, str) or not _SHA40.fullmatch(expected_source_sha)
         or source.get("base_sha") != expected_source_sha
         or receipt.get("base_sha") != expected_source_sha
@@ -92,7 +93,7 @@ def readmit_failed_batch(
     *, store, recovery_store: RecoveryStore, tasks: list[dict[str, Any]],
     approvals: list[dict[str, Any]], catalog: dict[str, Any],
     expected_base_sha: str, public_keys: dict[str, str], now=None,
-    expected_source_run_id: str | None = None,
+    expected_source_run_ids: dict[str, str] | None = None,
     expected_source_sha: str | None = None,
 ) -> str:
     """Re-admit exactly three failed tasks in one CAS commit, fail-closed.
@@ -180,9 +181,19 @@ def readmit_failed_batch(
         if len(source_receipts) != 1:
             raise AdmissionError("retry_source_failure_receipt_missing_or_ambiguous")
         source_receipt = source_receipts[0]
+        expected_worker_run_id = (
+            expected_source_run_ids.get(logical_id)
+            if isinstance(expected_source_run_ids, dict) else None
+        )
+        if expected_source_run_ids is not None and (
+            set(expected_source_run_ids) != set(logical_ids)
+            or not isinstance(item.get("source_worker_run_id"), str)
+            or item.get("source_worker_run_id") != expected_worker_run_id
+        ):
+            raise AdmissionError("retry_source_worker_run_batch_mismatch")
         _validate_retry_source_run_binding(
             source, source_receipt,
-            expected_source_run_id=expected_source_run_id,
+            expected_source_run_id=expected_worker_run_id,
             expected_source_sha=expected_source_sha,
         )
         recovery_record = recovery_store.task_status(logical_id)
@@ -496,7 +507,8 @@ def main() -> int:
             commit_sha = readmit_failed_batch(tasks=tasks, approvals=approvals, catalog=catalog,
                 expected_base_sha=base_sha, public_keys=public_keys, store=store,
                 recovery_store=recovery_store,
-                expected_source_run_id=os.environ.get("EXPECTED_SOURCE_RUN_ID") or None,
+                expected_source_run_ids=_json_env("EXPECTED_SOURCE_RUN_IDS_JSON")
+                    if os.environ.get("EXPECTED_SOURCE_RUN_IDS_JSON") else None,
                 expected_source_sha=os.environ.get("EXPECTED_SOURCE_SHA") or None)
             task_ids = [t["attempt_id"] for t in tasks]
             status = "READMITTED"
