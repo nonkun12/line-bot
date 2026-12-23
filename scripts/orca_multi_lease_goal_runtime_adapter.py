@@ -147,6 +147,68 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
         max_workers=3,
         lease_seconds=900,
     )
+
+    # Reconcile only the exact failed task records from each isolated worker.
+    # Every worker started from the same canonical snapshot, so merge only
+    # task-keyed records and reject duplicate or missing identities.
+    failure_rows = []
+    local_snapshot = json.loads(Path(recovery_state_path).read_text(encoding="utf-8"))
+    if (
+        not isinstance(local_snapshot, dict)
+        or local_snapshot.get("schema_version") != 1
+        or not isinstance(local_snapshot.get("tasks"), dict)
+        or "checkpoint" not in local_snapshot
+    ):
+        raise MultiLeaseAdapterError("canonical_recovery_ai_state_invalid")
+    merged_recovery = json.loads(json.dumps(local_snapshot))
+    seen_failure_tasks = set()
+    for task_id, worker_row in result.get("workers", {}).items():
+        if not isinstance(worker_row, dict) or worker_row.get("status") != "FAILED":
+            continue
+        worker_receipt = worker_row.get("worker_receipt")
+        worker_result = worker_row.get("worker_result")
+        worker_recovery = worker_row.get("local_recovery_ai_state")
+        if (
+            not isinstance(worker_receipt, dict)
+            or not isinstance(worker_result, dict)
+            or worker_result.get("task_id") != task_id
+            or worker_result.get("status") not in {"FAIL", "TIMEOUT"}
+            or not isinstance(worker_recovery, dict)
+            or worker_recovery.get("schema_version") != 1
+            or not isinstance(worker_recovery.get("tasks"), dict)
+            or "checkpoint" not in worker_recovery
+            or task_id not in worker_recovery["tasks"]
+            or task_id in seen_failure_tasks
+        ):
+            raise MultiLeaseAdapterError("worker_failure_recovery_binding_invalid")
+        lease = worker_result.get("orca_lease")
+        if (
+            not isinstance(lease, dict)
+            or lease.get("lease_id") != worker_receipt.get("result", {}).get("orca_lease", {}).get("lease_id")
+            or lease.get("run_id") != worker_receipt.get("result", {}).get("orca_lease", {}).get("run_id")
+        ):
+            raise MultiLeaseAdapterError("worker_failure_lease_binding_invalid")
+        merged_recovery["tasks"][task_id] = worker_recovery["tasks"][task_id]
+        row = dict(worker_result)
+        row["worker_receipt"] = worker_receipt
+        failure_rows.append(row)
+        seen_failure_tasks.add(task_id)
+
+    if failure_rows:
+        recovery_path = Path(recovery_state_path)
+        recovery_path.write_text(
+            json.dumps(merged_recovery, ensure_ascii=False, sort_keys=True, indent=2) + "\\n",
+            encoding="utf-8",
+        )
+    failure_results_path = Path(values.get(
+        "ORCA_MULTI_LEASE_FAILURE_RESULTS_PATH", "/tmp/minimal-autonomous-loop.jsonl"
+    ))
+    failure_results_path.parent.mkdir(parents=True, exist_ok=True)
+    failure_results_path.write_text(
+        "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\\n" for row in failure_rows),
+        encoding="utf-8",
+    )
+
     # Export only the canonical queue receipts needed by the independent
     # failure-evidence attestor. Never export approvals, task instructions, or
     # other queue state into the run artifact.
