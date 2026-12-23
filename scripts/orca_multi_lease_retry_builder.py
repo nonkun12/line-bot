@@ -46,13 +46,12 @@ def _digest(value: dict) -> str:
 
 
 def build_retry_inputs(*, env: dict[str, str] | None = None, now=None,
-                       attestation_verifier=verify_source_failure_attestation) -> dict:
+                       attestation_verifier=verify_source_three_worker_failure_attestation) -> dict:
     values = dict(os.environ if env is None else env)
     source_run_id = values.get("SOURCE_RUN_ID", "").strip()
     source_attempt = values.get("SOURCE_RUN_ATTEMPT", "").strip()
     source_sha = values.get("SOURCE_SHA", "").strip()
-    expected_run_prefix = source_run_id + ":"
-    base_sha = values.get("GITHUB_SHA", "").strip()
+        base_sha = values.get("GITHUB_SHA", "").strip()
     repository = values.get("GITHUB_REPOSITORY", "").strip()
     token = values.get("GH_TOKEN") or values.get("GITHUB_TOKEN")
     if (not re.fullmatch(r"[1-9][0-9]{0,19}", source_run_id)
