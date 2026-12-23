@@ -280,13 +280,16 @@ def _tasks(base_sha=BASE, retry_authorization_ids=None, failing_tests=None,
     ]
 
 
-def _admit(store, recovery, approvals, keys, *, catalog=None, tasks=None, now=NOW, expected_base_sha=BASE):
+def _admit(store, recovery, approvals, keys, *, catalog=None, tasks=None, now=NOW,
+           expected_base_sha=BASE, expected_source_run_ids=None):
     # The canonical Recovery AI ledger is separate from the Orca lease queue.
     store.state.pop("recovery_ai", None)
     return readmit_failed_batch(
         store=store, recovery_store=recovery, tasks=tasks or _tasks(),
         approvals=approvals, catalog=catalog or _catalog(),
         expected_base_sha=expected_base_sha, public_keys=keys, now=now,
+        expected_source_run_ids=expected_source_run_ids,
+        expected_source_sha=BASE if expected_source_run_ids is not None else None,
     )
 
 
@@ -807,3 +810,22 @@ def test_three_worker_source_run_ids_are_distinct_and_exact():
                 source, {"base_sha": BASE, "run_id": invalid},
                 expected_source_run_id=invalid, expected_source_sha=BASE,
             )
+
+
+def test_retry_batch_rejects_reused_worker_run_identity_before_mutation(tmp_path):
+    store = MemoryStore(_state_with_failed_three())
+    recovery = _recovery_store(tmp_path)
+    approvals, keys = _signed_approvals(ATTEMPT_IDS)
+    tasks = _tasks()
+    reused = {
+        LOGICAL_IDS[0]: "123456789:1",
+        LOGICAL_IDS[1]: "123456789:1",
+        LOGICAL_IDS[2]: "123456789:3",
+    }
+    with pytest.raises(AdmissionError, match="retry_source_worker_run_batch_mismatch"):
+        _admit(
+            store, recovery, approvals, keys, tasks=tasks,
+            expected_source_run_ids=reused,
+        )
+    assert store.commits == 0
+    assert len(store.state["tasks"]) == 3
