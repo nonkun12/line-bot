@@ -29,6 +29,7 @@ def reconcile_child_batch(
 ) -> dict[str, Any]:
     if (not isinstance(batch, dict) or batch.get("schema_version") != 1
             or not isinstance(batch.get("head_sha"), str)
+            or not re.fullmatch(r"[0-9a-f]{40}", batch["head_sha"])
             or not isinstance(batch.get("correlation_id"), str)
             or not re.fullmatch(r"[0-9a-f]{32}", batch["correlation_id"])
             or not isinstance(batch.get("children"), dict)
@@ -62,7 +63,7 @@ def reconcile_child_batch(
                 or receipt.get("base_sha") != batch["head_sha"]
                 or receipt.get("status") not in {"completed", "failed"}
                 or not isinstance(receipt.get("evidence_sha256"), str)
-                or len(receipt["evidence_sha256"]) != 64):
+                or not re.fullmatch(r"[0-9a-f]{64}", receipt["evidence_sha256"])):
             raise ChildBatchReconcileError("child_batch_queue_receipt_mismatch")
         receipts.append(receipt)
         status = child.get("worker_status")
@@ -81,7 +82,10 @@ def reconcile_child_batch(
             worker_receipt = child.get("worker_receipt")
             if (receipt["status"] != "failed" or not isinstance(row, dict)
                     or row.get("task_id") != task_id or row.get("status") not in {"FAIL", "TIMEOUT"}
+                    or row.get("base_sha") != batch["head_sha"]
                     or not isinstance(worker_receipt, dict)
+                    or worker_receipt.get("task_id") != task_id
+                    or worker_receipt.get("base_sha") != batch["head_sha"]
                     or not isinstance(child_recovery, dict)
                     or not isinstance(child_recovery.get("tasks"), dict)
                     or task_id not in child_recovery["tasks"]):
