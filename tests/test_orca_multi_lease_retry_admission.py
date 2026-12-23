@@ -573,7 +573,9 @@ def test_concurrent_re_admission_commits_once(tmp_path):
         thread.join(timeout=10)
     assert not any(thread.is_alive() for thread in threads)
     assert outcomes.count("committed") == 1
-    assert outcomes.count("retry_cas_conflict") == 1
+    # The second writer may observe the committed attempt during validation,
+    # or race at the CAS boundary; both outcomes fail closed without a second commit.
+    assert sum(outcome in {"retry_cas_conflict", "retry_attempt_id_collision"} for outcome in outcomes) == 1
     assert store.commits == 1
     assert len(store.state["tasks"]) == 6
 
