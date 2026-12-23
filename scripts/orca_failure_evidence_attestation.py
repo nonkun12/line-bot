@@ -328,6 +328,8 @@ def verify_source_three_worker_failure_attestation(
     if type(repository_id) is not int or repository_id <= 0:
         raise FailureEvidenceAttestationError("three_worker_retry_repository_id_invalid")
 
+    from scripts.orca_three_worker_failure_evidence import validate_three_worker_bundle
+
     artifact_name = f"orca-three-worker-evidence-{source_run_id}-{source_run_attempt}"
     with tempfile.TemporaryDirectory(prefix="orca-three-worker-retry-evidence-") as temp:
         root = Path(temp)
