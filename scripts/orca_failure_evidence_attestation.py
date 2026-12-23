@@ -117,6 +117,23 @@ def validate_evidence_directory(
     if (not isinstance(queue_evidence_sha256, str)
             or len(receipts) != 1 or not re.fullmatch(r"[0-9a-f]{64}", queue_evidence_sha256)):
         raise FailureEvidenceAttestationError("failure_evidence_queue_receipt_mismatch")
+    worker_receipt = row.get("worker_receipt")
+    if not isinstance(worker_receipt, dict):
+        raise FailureEvidenceAttestationError("failure_evidence_worker_receipt_missing")
+    computed_receipt_digest = hashlib.sha256(json.dumps(
+        worker_receipt, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    ).encode("utf-8")).hexdigest()
+    if computed_receipt_digest != queue_evidence_sha256:
+        raise FailureEvidenceAttestationError("failure_evidence_worker_receipt_digest_mismatch")
+    if (
+        worker_receipt.get("task_id") != task_id
+        or worker_receipt.get("base_sha") != source_run_sha
+        or worker_receipt.get("result") != {
+            key: value for key, value in row.items()
+            if key not in {"worker_receipt", "orca_lease"}
+        }
+    ):
+        raise FailureEvidenceAttestationError("failure_evidence_worker_receipt_identity_mismatch")
 
     durable = _read_json(root / "recovery-ai-state-readback.json")
     recovery = durable.get("recovery_ai")
