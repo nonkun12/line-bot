@@ -171,6 +171,18 @@ def _validated_failures(
             and receipt.get("run_id") == run_id
             and receipt.get("base_sha") == row["base_sha"]
         ]
+        worker_receipt = row.get("worker_receipt")
+        receipt_digest_matches = False
+        if isinstance(worker_receipt, dict):
+            canonical_receipt = json.dumps(
+                worker_receipt, ensure_ascii=False, sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+            receipt_digest_matches = (
+                len(receipts) == 1
+                and hashlib.sha256(canonical_receipt).hexdigest()
+                == receipts[0].get("evidence_sha256")
+            )
         receipt_bound = (
             isinstance(lease_id, str) and re.fullmatch(r"[0-9a-f]{64}", lease_id)
             and isinstance(run_id, str) and run_id.strip()
@@ -184,6 +196,8 @@ def _validated_failures(
         unleased_hold = lease_binding is None and decision.get("action") == "HOLD"
         if orca_queue is not None and not (receipt_bound or unleased_hold):
             raise ValueError("Orca source failure receipt missing, ambiguous, or mismatched")
+        if receipt_bound and not receipt_digest_matches:
+            raise ValueError("worker receipt bytes do not match the exact Orca queue evidence digest")
         if (
             isinstance(lease_id, str) and re.fullmatch(r"[0-9a-f]{64}", lease_id)
             and isinstance(run_id, str) and run_id.strip()
@@ -210,6 +224,8 @@ def _validated_failures(
                 "lease_id": lease_id,
                 "run_id": run_id,
                 "queue_evidence_sha256": receipts[0]["evidence_sha256"],
+                "worker_receipt": worker_receipt,
+                "worker_receipt_sha256": receipts[0]["evidence_sha256"],
                 "evidence_bundle_sha256": evidence_bundle_sha256,
                 "evidence_bundle": evidence_bundle,
             }
