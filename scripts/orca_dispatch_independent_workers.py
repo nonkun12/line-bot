@@ -283,10 +283,10 @@ def dispatch_and_wait(
                                     or evidence["task_id"] != expected_lease.get("task_id")
                                     or expected_lease.get("run_id") != child_id):
                                 raise ChildDispatchError("child_artifact_parent_claim_mismatch")
-                            evidence_bundle_sha256 = hashlib.sha256(archive.read_bytes()).hexdigest()
+                            child_archive_sha256 = hashlib.sha256(archive.read_bytes()).hexdigest()
                             verified_children[slot] = {
                                 **child, "task_id": evidence["task_id"],
-                                "evidence_bundle_sha256": evidence_bundle_sha256,
+                                "child_archive_sha256": child_archive_sha256,
                                 "lease_id": evidence["lease_id"],
                                 "worker_status": evidence["worker_status"],
                                 "queue_receipt": evidence["queue_receipt"],
