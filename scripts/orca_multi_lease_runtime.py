@@ -259,6 +259,7 @@ def run_parallel(
                     "status": "REVIEW_PENDING", "lease_id": lease["lease_id"],
                     "result_status": result["status"], "produced_sha": result["produced_sha"],
                     "evidence_sha256": digest,
+                    "worker_receipt": receipt,
                     **(patch or {}),
                 }
             except Exception as exc:
