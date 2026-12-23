@@ -172,6 +172,9 @@ jobs:
             exit 0
           fi
           test -s recovery-state/.autonomous-loop-state.json
+          git -C orca-state remote set-url origin "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          git -C orca-state fetch --quiet origin orca-state
+          git -C orca-state checkout --detach FETCH_HEAD
           PYTHONPATH=. python -m scripts.persist_orca_dispatch_failure_hold \
             --manifest /tmp/orca-dispatch-failure.json \
             --durable-state recovery-state/.autonomous-loop-state.json \
