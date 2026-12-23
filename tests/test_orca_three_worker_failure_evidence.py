@@ -28,7 +28,8 @@ def _bundle(root):
     worker_ids = {task: str(9000000000 + i) for i, task in enumerate(TASKS, 1)}
     workers = {
         task: {"status": "REVIEW_PENDING", "lease_id": leases[task],
-               "run_id": worker_ids[task], "run_attempt": 1, "slot": str(i)}
+               "run_id": worker_ids[task], "run_attempt": 1, "slot": str(i),
+               "evidence_bundle_sha256": "e" * 64}
         for i, task in enumerate(TASKS, 1)
     }
     receipts = [{
@@ -41,6 +42,7 @@ def _bundle(root):
         "worker_slots": {task: str(i) for i, task in enumerate(TASKS, 1)},
         "worker_run_ids_by_task": worker_ids,
         "worker_run_attempts_by_task": {task: 1 for task in TASKS},
+        "worker_evidence_bundle_sha256_by_task": {task: "e" * 64 for task in TASKS},
     })
     _put(root / "orca-multi-lease-queue.json", {"results": receipts})
     recovery = {
