@@ -214,3 +214,43 @@ def dispatch_and_wait(
         except Exception:
             pass
         raise
+
+
+def main() -> int:
+    try:
+        batch = dispatch_and_wait()
+        output = Path(os.environ.get(
+            "ORCA_CHILD_BATCH_OUTPUT", "/tmp/orca-three-child-batch.json"
+        ))
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(
+            json.dumps(batch, ensure_ascii=False, sort_keys=True, indent=2) + "\\n",
+            encoding="utf-8",
+        )
+        print(json.dumps({
+            "status": "THREE_CHILD_RUNS_VERIFIED",
+            "correlation_id": batch["correlation_id"],
+            "child_run_ids": sorted(
+                row["run_id"] for row in batch["children"].values()
+            ),
+            "task_ids": sorted(
+                row["task_id"] for row in batch["children"].values()
+            ),
+            "signed_evidence_verified": True,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "merge_deploy_authorized": False,
+        }, sort_keys=True))
+        return 0
+    except Exception as exc:
+        reason = str(exc) if isinstance(exc, ChildDispatchError) else "child_dispatch_failed"
+        print(json.dumps({
+            "status": "BLOCKED", "reason_code": reason[:120],
+            "workers_started": False, "execution_authorized": False,
+            "patch_authorized": False, "merge_deploy_authorized": False,
+        }, sort_keys=True))
+        return 80
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
