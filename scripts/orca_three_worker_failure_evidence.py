@@ -60,18 +60,23 @@ def validate_three_worker_bundle(
     if (not isinstance(recovery, dict) or recovery.get("schema_version") != 1
             or not isinstance(recovery.get("tasks"), dict) or "checkpoint" not in recovery):
         raise ThreeWorkerEvidenceError("three_worker_canonical_recovery_readback_invalid")
-    try:
-        readback_updated = datetime.fromisoformat(
-            str(recovery["state_updated_at"]).replace("Z", "+00:00")
-        )
-    except (KeyError, TypeError, ValueError):
-        raise ThreeWorkerEvidenceError("three_worker_readback_timestamp_invalid") from None
-    if readback_updated.tzinfo is None:
-        raise ThreeWorkerEvidenceError("three_worker_readback_timestamp_invalid")
-    # Reject canonical state written outside this exact source-run window.
-    if (readback_updated < started - timedelta(minutes=5)
-            or readback_updated > completed + timedelta(minutes=5)):
-        raise ThreeWorkerEvidenceError("three_worker_readback_stale_or_future")
+    has_failed_worker = any(
+        isinstance(row, dict) and row.get("status") in {"FAILED", "QUARANTINED"}
+        for row in workers.values()
+    )
+    if has_failed_worker:
+        try:
+            readback_updated = datetime.fromisoformat(
+                str(recovery["state_updated_at"]).replace("Z", "+00:00")
+            )
+        except (KeyError, TypeError, ValueError):
+            raise ThreeWorkerEvidenceError("three_worker_readback_timestamp_invalid") from None
+        if readback_updated.tzinfo is None:
+            raise ThreeWorkerEvidenceError("three_worker_readback_timestamp_invalid")
+        # A failure record must have been durably written during this exact run.
+        if (readback_updated < started - timedelta(minutes=5)
+                or readback_updated > completed + timedelta(minutes=5)):
+            raise ThreeWorkerEvidenceError("three_worker_readback_stale_or_future")
 
     worker_ids: list[str] = []
     task_ids = sorted(workers)
