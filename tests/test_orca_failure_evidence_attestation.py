@@ -1,5 +1,6 @@
 import hashlib
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -160,6 +161,12 @@ def test_retry_admission_verifier_requires_all_sigstore_attestations(tmp_path, m
             return "gh version 2.102.0 (2026-09-30)"
         if args[:2] == ["api", "repos/nonkun12/line-bot"]:
             return "123456789"
+        if args[:2] == ["api", "repos/" + REPOSITORY + "/actions/runs/" + RUN_ID]:
+            return json.dumps({
+                "run_attempt": RUN_ATTEMPT, "head_sha": BASE_SHA, "status": "completed",
+                "run_started_at": "2026-12-23T00:00:00Z",
+                "updated_at": "2026-12-23T00:10:00Z",
+            })
         if args[:2] == ["api", "--paginate"]:
             return f"minimal-autonomous-loop-{RUN_ID}-{RUN_ATTEMPT - 1}\nminimal-autonomous-loop-{RUN_ID}-{RUN_ATTEMPT}\n"
         if args[:2] == ["run", "download"]:
@@ -183,6 +190,7 @@ def test_retry_admission_verifier_requires_all_sigstore_attestations(tmp_path, m
             }
             return json.dumps([{"verificationResult": {
                 "signature": {"certificate": certificate},
+                "verifiedTimestamps": [{"type": "Tlog", "timestamp": "2026-12-23T00:05:00Z"}],
                 "statement": {"subject": [{
                     "name": subject_path.name,
                     "digest": {"sha256": hashlib.sha256(subject_path.read_bytes()).hexdigest()},
@@ -288,6 +296,8 @@ def test_attestation_json_rejects_prefix_or_wrong_signer_identity():
             repository=REPOSITORY,
             repository_id="123456789",
             source_sha=BASE_SHA,
+            source_run_started_at=datetime(2026, 12, 23, 0, 0, tzinfo=timezone.utc),
+            source_run_completed_at=datetime(2026, 12, 23, 0, 10, tzinfo=timezone.utc),
         )
 
 
