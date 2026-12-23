@@ -149,7 +149,8 @@ def _run_gh(args: list[str], *, env: dict[str, str], timeout: int = 120) -> str:
     return result.stdout
 
 
-_PINNED_GH_VERSION = (2, 102, 0)
+_MINIMUM_GH_VERSION = (2, 102, 0)
+_SUPPORTED_GH_MAJOR = 2
 _SIGNER_CERT_IDENTITY = (
     "https://github.com/nonkun12/line-bot/"
     ".github/workflows/orca-failure-evidence-attestor.yml@refs/heads/main"
@@ -163,10 +164,12 @@ def _require_hardened_gh_cli(*, env: dict[str, str]) -> None:
     if not match:
         raise FailureEvidenceAttestationError("failure_evidence_gh_version_unparseable")
     version = tuple(int(part) for part in match.groups())
-    if version < _PINNED_GH_VERSION:
+    if version < _MINIMUM_GH_VERSION:
         raise FailureEvidenceAttestationError("failure_evidence_gh_version_vulnerable")
-    if version > _PINNED_GH_VERSION:
-        raise FailureEvidenceAttestationError("failure_evidence_gh_version_not_pinned")
+    # gh 2.x is semver-compatible for the attestation CLI contract used here.
+    # Major-version changes require an explicit security review and pin update.
+    if version[0] != _SUPPORTED_GH_MAJOR:
+        raise FailureEvidenceAttestationError("failure_evidence_gh_version_major_unsupported")
 
 
 def _verify_attestation_json(
