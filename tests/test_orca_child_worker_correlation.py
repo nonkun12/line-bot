@@ -9,37 +9,38 @@ from scripts.orca_child_worker_correlation import (
 
 NONCE = "a" * 32
 SHA = "b" * 40
-TASKS = {"task-a": "1" * 64, "task-b": "2" * 64, "task-c": "3" * 64}
+SLOTS = ("1", "2", "3")
 
 
-def run(run_id: int, task_id: str, lease_id: str) -> dict:
+def run(run_id: int, slot: str) -> dict:
     return {
         "id": run_id, "run_attempt": 1,
         "repository": {"full_name": "nonkun12/line-bot", "id": 12345},
         "path": ".github/workflows/orca-independent-worker.yml",
         "event": "workflow_dispatch", "head_branch": "main",
         "head_sha": SHA, "status": "completed", "conclusion": "success",
-        "display_title": f"Orca independent worker [{NONCE}] task={task_id}",
+        "display_title": f"Orca independent worker [{NONCE}] slot={slot}",
     }
 
 
 def valid_runs() -> list[dict]:
-    return [run(700 + i, task, lease) for i, (task, lease) in enumerate(TASKS.items())]
+    return [run(700 + i, slot) for i, slot in enumerate(SLOTS)]
 
 
 def resolve(rows):
     return resolve_three_child_runs(
-        rows, correlation_id=NONCE, expected_tasks=TASKS,
-        repository="nonkun12/line-bot", repository_id=12345,
-        expected_sha=SHA, expected_ref="refs/heads/main", parent_run_id="600",
+        rows, correlation_id=NONCE, repository="nonkun12/line-bot",
+        repository_id=12345, expected_sha=SHA, expected_ref="refs/heads/main",
+        parent_run_id="600",
     )
 
 
-def test_resolves_three_exact_distinct_child_runs():
+def test_resolves_three_exact_distinct_child_runs_without_assuming_task_ids():
     result = resolve(valid_runs())
-    assert {task: row["run_id"] for task, row in result.items()} == {
-        "task-a": "700", "task-b": "701", "task-c": "702",
+    assert {slot: row["run_id"] for slot, row in result.items()} == {
+        "1": "700", "2": "701", "3": "702",
     }
+    assert all("task_id" not in row and "lease_id" not in row for row in result.values())
 
 
 def test_rejects_missing_child_run():
@@ -47,7 +48,7 @@ def test_rejects_missing_child_run():
         resolve(valid_runs()[:2])
 
 
-def test_rejects_duplicate_candidate_for_same_task():
+def test_rejects_duplicate_candidate_for_same_slot():
     rows = valid_runs()
     rows.append(dict(rows[0]))
     with pytest.raises(ChildWorkerCorrelationError, match="missing_or_ambiguous"):
@@ -89,16 +90,10 @@ def test_rejects_parent_run_as_child():
         resolve(rows)
 
 
-def test_rejects_invalid_nonce_or_task_map():
+def test_rejects_invalid_nonce():
     with pytest.raises(ChildWorkerCorrelationError, match="nonce_invalid"):
         resolve_three_child_runs(
-            valid_runs(), correlation_id="not-a-nonce", expected_tasks=TASKS,
-            repository="nonkun12/line-bot", repository_id=12345,
-            expected_sha=SHA, expected_ref="refs/heads/main", parent_run_id="600",
-        )
-    with pytest.raises(ChildWorkerCorrelationError, match="task_set_invalid"):
-        resolve_three_child_runs(
-            valid_runs(), correlation_id=NONCE, expected_tasks={"only-one": "1" * 64},
+            valid_runs(), correlation_id="not-a-nonce",
             repository="nonkun12/line-bot", repository_id=12345,
             expected_sha=SHA, expected_ref="refs/heads/main", parent_run_id="600",
         )
