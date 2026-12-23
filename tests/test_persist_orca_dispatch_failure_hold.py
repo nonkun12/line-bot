@@ -39,12 +39,28 @@ def _fixture(tmp_path: Path):
     }
     manifest_path = tmp_path / "failure.json"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-    return manifest_path, durable, manifest
+    queue_path = tmp_path / "queue.json"
+    leases = manifest["leases_by_slot"]
+    queue = {
+        "schema_version": 1, "revision": 1, "global_hold": False,
+        "emergency_stop": False, "results": [],
+        "tasks": [
+            {
+                "task_id": lease["task_id"], "status": "leased",
+                "base_sha": SHA, "attempts": 1, "max_attempts": 3,
+                "active_lease_id": lease["lease_id"],
+            }
+            for lease in leases.values()
+        ],
+        "leases": {lease["lease_id"]: lease for lease in leases.values()},
+    }
+    queue_path.write_text(json.dumps(queue), encoding="utf-8")
+    return manifest_path, durable, manifest, queue_path
 
 
 def test_persists_task_scoped_holds_without_fabricating_worker_receipts(tmp_path):
-    manifest, durable, _ = _fixture(tmp_path)
-    result = persist_dispatch_failure_hold(manifest, durable)
+    manifest, durable, _, queue = _fixture(tmp_path)
+    result = persist_dispatch_failure_hold(manifest, durable, queue)
     saved = json.loads(durable.read_text(encoding="utf-8"))
     recovery = saved["recovery_ai"]
     assert result["status"] == "ORCHESTRATION_FAILURE_HOLD_PERSISTED"
@@ -67,10 +83,10 @@ def test_persists_task_scoped_holds_without_fabricating_worker_receipts(tmp_path
     lambda m: m["leases_by_slot"]["1"].update(run_id="9000"),
 ])
 def test_rejects_ambiguous_or_unbound_dispatch_failure_manifest(tmp_path, mutation):
-    manifest_path, durable, manifest = _fixture(tmp_path)
+    manifest_path, durable, manifest, queue = _fixture(tmp_path)
     mutation(manifest)
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(DispatchFailureHoldError):
-        persist_dispatch_failure_hold(manifest_path, durable)
+        persist_dispatch_failure_hold(manifest_path, durable, queue)
     saved = json.loads(durable.read_text(encoding="utf-8"))
     assert saved["recovery_ai"]["tasks"] == {}
