@@ -238,11 +238,24 @@ def _validated_failures(
 def persist_failure_hold(
     durable_path: Path, recovery_path: Path, results_path: Path, *,
     orca_queue_path: Path | None = None, verify_only: bool = False,
+    source_run_id: str | None = None, source_run_attempt: int | None = None,
+    source_run_sha: str | None = None,
 ) -> str:
     durable = _read_json(durable_path)
     recovery = _read_json(recovery_path)
     orca_queue = _read_json(orca_queue_path) if orca_queue_path is not None else None
     incoming_records = _validated_failures(results_path, recovery, orca_queue)
+    source_identity = None
+    if any(value is not None for value in (source_run_id, source_run_attempt, source_run_sha)):
+        if (not isinstance(source_run_id, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", source_run_id)
+                or type(source_run_attempt) is not int or source_run_attempt < 1
+                or not isinstance(source_run_sha, str) or not _SHA.fullmatch(source_run_sha)):
+            raise ValueError("source run identity is invalid")
+        source_identity = {
+            "run_id": source_run_id,
+            "run_attempt": source_run_attempt,
+            "head_sha": source_run_sha,
+        }
     durable_recovery = durable.get("recovery_ai")
     if (
         not isinstance(durable_recovery, dict)
@@ -253,6 +266,9 @@ def persist_failure_hold(
         raise ValueError("durable Recovery AI state is missing or invalid")
     # Validate the complete batch against the durable snapshot before mutating
     # any task record. A single conflict rejects the entire batch.
+    if verify_only and source_identity is not None:
+        if durable_recovery.get("last_source_run") != source_identity:
+            raise ValueError("canonical Recovery AI source run identity read-back mismatch")
     for task_id, incoming in incoming_records:
         previous = durable_recovery["tasks"].get(task_id)
         if verify_only:
@@ -286,6 +302,8 @@ def persist_failure_hold(
     for task_id, incoming in incoming_records:
         durable_recovery["tasks"][task_id] = dict(incoming)
     durable_recovery["state_updated_at"] = datetime.now(timezone.utc).isoformat()
+    if source_identity is not None:
+        durable_recovery["last_source_run"] = source_identity
     durable["recovery_ai"] = durable_recovery
     durable_path.parent.mkdir(parents=True, exist_ok=True)
     temp_name = None
@@ -314,10 +332,15 @@ def main() -> int:
     parser.add_argument("--results", type=Path, required=True)
     parser.add_argument("--orca-queue-state", type=Path)
     parser.add_argument("--verify-only", action="store_true")
+    parser.add_argument("--source-run-id")
+    parser.add_argument("--source-run-attempt", type=int)
+    parser.add_argument("--source-run-sha")
     args = parser.parse_args()
     task_ids = persist_failure_hold(
         args.durable_state, args.local_recovery_state, args.results,
-        orca_queue_path=args.orca_queue_state, verify_only=args.verify_only
+        orca_queue_path=args.orca_queue_state, verify_only=args.verify_only,
+        source_run_id=args.source_run_id, source_run_attempt=args.source_run_attempt,
+        source_run_sha=args.source_run_sha,
     )
     print(f"RECOVERY_AI_FAILURE_HOLD_{'VERIFIED' if args.verify_only else 'PERSISTED'}={task_ids}")
     return 0
