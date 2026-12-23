@@ -87,3 +87,45 @@ def test_worker_receipt_must_match_exact_task_and_lease(tmp_path):
             tmp_path, repository="nonkun12/line-bot", source_run_id=RUN,
             source_run_attempt=ATTEMPT, source_run_sha=SHA,
         )
+
+
+def test_failed_worker_passes_only_with_exact_canonical_recovery_record(tmp_path):
+    leases, receipts, recovery = _bundle(tmp_path)
+    results = json.loads((tmp_path / "orca-multi-lease-results.json").read_text())
+    results["workers"]["task-b"]["status"] = "FAILED"
+    _put(tmp_path / "orca-multi-lease-results.json", results)
+
+    worker_receipt = {"task_id": "task-b", "status": "FAIL", "base_sha": SHA}
+    receipt_digest = hashlib.sha256(json.dumps(
+        worker_receipt, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode()).hexdigest()
+    receipts[1].update(status="failed", evidence_sha256=receipt_digest)
+    _put(tmp_path / "orca-multi-lease-queue.json", {"results": receipts})
+
+    local_record = {"held": True, "last_decision_action": "HOLD"}
+    evidence_bundle = {"task_id": "task-b", "base_sha": SHA, "reason": "test_failure"}
+    evidence_bundle_digest = hashlib.sha256(json.dumps(
+        evidence_bundle, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode()).hexdigest()
+    recovery["tasks"]["task-b"] = {
+        **local_record,
+        "source_failure_evidence": {
+            "task_id": "task-b",
+            "base_sha": SHA,
+            "lease_id": leases["task-b"],
+            "run_id": f"{RUN}:2",
+            "queue_evidence_sha256": receipt_digest,
+            "worker_receipt": worker_receipt,
+            "worker_receipt_sha256": receipt_digest,
+            "evidence_bundle": evidence_bundle,
+            "evidence_bundle_sha256": evidence_bundle_digest,
+        },
+    }
+    _put(tmp_path / "recovery-ai-state.json", recovery)
+    _put(tmp_path / "recovery-ai-state-readback.json", {"recovery_ai": recovery})
+
+    manifest = validate_three_worker_bundle(
+        tmp_path, repository="nonkun12/line-bot", source_run_id=RUN,
+        source_run_attempt=ATTEMPT, source_run_sha=SHA,
+    )
+    assert manifest["worker_run_ids"] == [f"{RUN}:1", f"{RUN}:2", f"{RUN}:3"]
