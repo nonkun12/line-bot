@@ -25,7 +25,7 @@ def _put(path, value):
 
 def _bundle(root):
     leases = {task: (str(i) * 64) for i, task in enumerate(TASKS, 1)}
-    worker_ids = {task: f"{RUN}:{i}" for i, task in enumerate(TASKS, 1)}
+    worker_ids = {task: str(9000000000 + i) for i, task in enumerate(TASKS, 1)}
     workers = {
         task: {"status": "REVIEW_PENDING", "lease_id": leases[task]}
         for task in TASKS
@@ -55,7 +55,7 @@ def test_three_worker_bundle_requires_three_distinct_receipts_and_writes_manifes
         source_run_attempt=ATTEMPT, source_run_sha=SHA,
             source_run_started_at=STARTED, source_run_observed_at=OBSERVED,
     )
-    assert manifest["worker_run_ids"] == [f"{RUN}:1", f"{RUN}:2", f"{RUN}:3"]
+    assert manifest["worker_run_ids"] == ["9000000001", "9000000002", "9000000003"]
     assert manifest["task_ids"] == list(TASKS)
     assert (tmp_path / "orca-three-worker-failure-evidence-manifest.json").is_file()
 
@@ -127,7 +127,7 @@ def test_failed_worker_passes_only_with_exact_canonical_recovery_record(tmp_path
             "task_id": "task-b",
             "base_sha": SHA,
             "lease_id": leases["task-b"],
-            "run_id": f"{RUN}:2",
+            "run_id": "9000000002",
             "queue_evidence_sha256": receipt_digest,
             "worker_receipt": worker_receipt,
             "worker_receipt_sha256": receipt_digest,
@@ -143,7 +143,7 @@ def test_failed_worker_passes_only_with_exact_canonical_recovery_record(tmp_path
         source_run_attempt=ATTEMPT, source_run_sha=SHA,
             source_run_started_at=STARTED, source_run_observed_at=OBSERVED,
     )
-    assert manifest["worker_run_ids"] == [f"{RUN}:1", f"{RUN}:2", f"{RUN}:3"]
+    assert manifest["worker_run_ids"] == ["9000000001", "9000000002", "9000000003"]
 
 
 def test_stale_canonical_readback_from_prior_attempt_is_rejected(tmp_path):
