@@ -29,6 +29,8 @@ def reconcile_child_batch(
 ) -> dict[str, Any]:
     if (not isinstance(batch, dict) or batch.get("schema_version") != 1
             or not isinstance(batch.get("head_sha"), str)
+            or not isinstance(batch.get("correlation_id"), str)
+            or not re.fullmatch(r"[0-9a-f]{32}", batch["correlation_id"])
             or not isinstance(batch.get("children"), dict)
             or set(batch["children"]) != {"1", "2", "3"}):
         raise ChildBatchReconcileError("child_batch_shape_invalid")
@@ -103,7 +105,7 @@ def reconcile_child_batch(
             raise ChildBatchReconcileError("child_batch_worker_not_terminal")
         workers[task_id] = {
             "status": status, "run_id": run_id, "lease_id": lease_id,
-            "queue_status": receipt["status"],
+            "queue_status": receipt["status"], "slot": slot,
         }
     if len(set(run_ids)) != 3 or len(set(task_ids)) != 3:
         raise ChildBatchReconcileError("child_batch_identity_reused")
@@ -126,6 +128,9 @@ def reconcile_child_batch(
     summary = {
         "status": "FINISHED_WITH_ISOLATED_RESULTS", "claimed": 3,
         "workers": workers, "worker_run_ids": sorted(run_ids),
+        "worker_run_ids_by_task": {task_id: row["run_id"] for task_id, row in workers.items()},
+        "worker_slots": {task_id: row["slot"] for task_id, row in workers.items()},
+        "correlation_id": batch["correlation_id"],
         "task_ids": sorted(task_ids), "failed_count": len(failures),
         "execution_authorized": False, "patch_authorized": False,
         "merge_deploy_authorized": False,
