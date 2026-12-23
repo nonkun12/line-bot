@@ -164,7 +164,7 @@ def test_retry_admission_verifier_requires_all_sigstore_attestations(tmp_path, m
             return f"minimal-autonomous-loop-{RUN_ID}-{RUN_ATTEMPT}\n"
         if args[:2] == ["run", "download"]:
             downloaded_artifacts.append(args[args.index("--name") + 1])
-            destination = Path(args[args.index("--dir") + 1]
+            destination = Path(args[args.index("--dir") + 1])
             shutil.copytree(evidence, destination, dirs_exist_ok=True)
             return ""
         if args[:2] == ["attestation", "verify"]:
