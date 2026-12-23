@@ -135,7 +135,8 @@ def readmit_failed_batch(
             for value in worker_run_ids
         ]
         if (
-            len(set(worker_run_ids)) != 3
+            any(not isinstance(value, str) for value in worker_run_ids)
+            or len(set(worker_run_ids)) != 3
             or any(match is None for match in parsed_worker_ids)
             or len({match.group(1) for match in parsed_worker_ids if match}) != 1
             or {match.group(2) for match in parsed_worker_ids if match} != {"1", "2", "3"}
