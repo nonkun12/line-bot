@@ -54,13 +54,18 @@ def validate_three_worker_bundle(
     correlation_id = results.get("correlation_id")
     worker_slots = results.get("worker_slots")
     worker_run_ids_by_task = results.get("worker_run_ids_by_task")
+    worker_run_attempts_by_task = results.get("worker_run_attempts_by_task")
     if (not isinstance(workers, dict) or len(workers) != 3 or not isinstance(receipts, list)
             or not isinstance(correlation_id, str) or not re.fullmatch(r"[0-9a-f]{32}", correlation_id)
             or not isinstance(worker_slots, dict) or set(worker_slots) != set(workers)
             or set(worker_slots.values()) != {"1", "2", "3"}
             or not isinstance(worker_run_ids_by_task, dict) or set(worker_run_ids_by_task) != set(workers)
             or any(not isinstance(value, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", value)
-                   for value in worker_run_ids_by_task.values())):
+                   for value in worker_run_ids_by_task.values())
+            or not isinstance(worker_run_attempts_by_task, dict)
+            or set(worker_run_attempts_by_task) != set(workers)
+            or any(type(value) is not int or value < 1
+                   for value in worker_run_attempts_by_task.values())):
         raise ThreeWorkerEvidenceError("three_worker_batch_shape_invalid")
     if (local.get("schema_version") != 1 or not isinstance(local.get("tasks"), dict)
             or "checkpoint" not in local):
@@ -189,6 +194,7 @@ def validate_three_worker_bundle(
         "task_ids": task_ids,
         "worker_run_ids": sorted(worker_ids),
         "worker_run_ids_by_task": dict(sorted(worker_run_ids_by_task.items())),
+        "worker_run_attempts_by_task": dict(sorted(worker_run_attempts_by_task.items())),
         "worker_slots": dict(sorted(worker_slots.items())),
         "correlation_id": correlation_id,
         "subjects": {
