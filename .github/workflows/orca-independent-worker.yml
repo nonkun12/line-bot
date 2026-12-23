@@ -50,7 +50,6 @@ jobs:
       GITHUB_ACTOR: ${{ github.actor }}
       GITHUB_WORKSPACE: ${{ github.workspace }}
       GITHUB_WORKFLOW_REF: ${{ github.workflow_ref }}
-      RUNNER_TEMP: ${{ runner.temp }}
       RUNNER_LABEL: ubuntu-24.04
       ORCA_PARENT_RUN_ID: ${{ inputs.parent_run_id }}
       ORCA_CORRELATION_ID: ${{ inputs.correlation_id }}
