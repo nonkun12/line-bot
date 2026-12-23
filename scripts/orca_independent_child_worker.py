@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 
@@ -24,7 +25,7 @@ def _validate_env(env: dict[str, str]) -> None:
     for key in (
         "ORCA_MULTI_LEASE_ENABLED", "ORCA_WORKER_ENABLED",
         "AUTONOMOUS_LOOP_EXECUTION_ENABLED",
-        "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY",
+        "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY", "AUTONOMOUS_TEST_ADMISSION_POLICY",
         "ORCA_GLOBAL_HOLD_CLEAR", "ORCA_BUDGET_EVIDENCE_VERIFIED",
         "FREE_ONLY_BILLING_GUARD_CONFIRMED", "LOCAL_MODEL_INFERENCE_VERIFIED",
     ):
@@ -55,7 +56,7 @@ def _validate_parent_run(env: dict[str, str], *, repository: str, token: str,
     nonce = env.get("ORCA_CORRELATION_ID", "").strip()
     slot = env.get("ORCA_WORKER_SLOT", "").strip()
     if (not parent_id.isdigit() or int(parent_id) <= 0
-            or not __import__("re").fullmatch(r"[0-9a-f]{32}", nonce)
+            or not re.fullmatch(r"[0-9a-f]{32}", nonce)
             or slot not in {"1", "2", "3"}):
         raise ChildWorkerAdapterError("child_parent_dispatch_binding_invalid")
     request = urllib.request.Request(
