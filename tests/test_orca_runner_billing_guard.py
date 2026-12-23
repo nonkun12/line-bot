@@ -34,7 +34,7 @@ def test_parent_runner_guard_rejects_private_repo_and_unconfirmed_budget():
 
 
 def test_parent_runner_guard_rejects_non_allowlisted_runner_and_bad_identity():
-    with pytest.raises(RunnerBillingGuardError, match="runner_guard_rejected"):
+    with pytest.raises(RunnerBillingGuardError, match="runner_guard_billing_blocked"):
         build_runner_guard(
             repository="nonkun12/line-bot", repository_private=False,
             runner_label="self-hosted", owner_confirmed="true",
