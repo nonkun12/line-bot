@@ -62,6 +62,7 @@ def reconcile_child_batch(
                 or parent_lease.get("run_id") != run_id
                 or parent_lease.get("task_id") != task_id
                 or parent_lease.get("lease_id") != lease_id
+                or parent_lease.get("base_sha") != batch["head_sha"]
                 or parent_lease.get("owner") != "github-actions:orca-independent-worker"):
             raise ChildBatchReconcileError("child_batch_parent_lease_binding_mismatch")
         run_ids.append(run_id)
