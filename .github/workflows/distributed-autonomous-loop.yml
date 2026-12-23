@@ -255,7 +255,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.13'
+          python-version: '3.12'
           cache: 'pip'
           cache-dependency-path: requirements.txt
 
@@ -449,7 +449,7 @@ jobs:
           RSI_MODEL_PROVIDER: litert-local
           AUTONOMOUS_RUN_SOURCE: distributed-loop
           RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b-32k
-                    RSI_LOCAL_MODEL_PROTOCOL: litert-local
+          RSI_LOCAL_MODEL_PROTOCOL: litert-local
           RSI_LOCAL_MODEL_TIMEOUT: "240"
         run: |
           set -euo pipefail
@@ -931,7 +931,7 @@ jobs:
         if: success() && env.TRIGGER_MODE == 'normal' && env.ENABLE_THREE_WORKER_TRIAL != 'true'
         env:
           APPROVAL_QUEUE_PATH: ${{ env.AUTONOMOUS_LOOP_TASK_QUEUE || '/tmp/autonomous-loop-policy-runtime-queue.json' }}
-                    RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b-32k
+          RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b-32k
           RSI_LOCAL_MODEL_NAME: gemma4-e2b-32k
           RSI_LOCAL_MODEL_PROTOCOL: litert-local
           # Bound the runner-local LiteRT-LM request; a stalled inference fails closed.
