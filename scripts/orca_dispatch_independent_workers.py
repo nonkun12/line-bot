@@ -82,7 +82,7 @@ def _claim_three_child_tasks(
             "AUTONOMOUS_LOOP_EXECUTION_ENABLED",
             "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY",
             "AUTONOMOUS_TEST_ADMISSION_POLICY", "ORCA_GLOBAL_HOLD_CLEAR",
-            "FREE_ONLY_BILLING_GUARD_CONFIRMED",
+            "FREE_ONLY_BILLING_GUARD_CONFIRMED", "ORCA_BUDGET_EVIDENCE_VERIFIED",
         ):
             if env.get(key, "").strip().lower() != "true":
                 raise ChildDispatchError("parent_claim_gate_missing:" + key.lower())
