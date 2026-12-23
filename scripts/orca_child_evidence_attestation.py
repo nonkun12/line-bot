@@ -6,7 +6,6 @@ import json
 import re
 import subprocess
 import tarfile
-import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
