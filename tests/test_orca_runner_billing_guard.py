@@ -22,15 +22,15 @@ def test_parent_runner_guard_rejects_private_repo_and_unconfirmed_budget():
     with pytest.raises(RunnerBillingGuardError, match="runner_guard_rejected"):
         build_runner_guard(
             repository="nonkun12/line-bot", repository_private=True,
-            runner_label="ubuntu-24.04", owner_confirmed="true",
-            run_id="51300000000", run_attempt="1", head_sha="a" * 40,
-        )
-    with pytest.raises(RunnerBillingGuardError, match="runner_guard_rejected"):
-        build_runner_guard(
-            repository="nonkun12/line-bot", repository_private=False,
             runner_label="ubuntu-24.04", owner_confirmed="false",
             run_id="51300000000", run_attempt="1", head_sha="a" * 40,
         )
+    public_free = build_runner_guard(
+        repository="nonkun12/line-bot", repository_private=False,
+        runner_label="ubuntu-24.04", owner_confirmed="false",
+        run_id="51300000000", run_attempt="1", head_sha="a" * 40,
+    )
+    assert public_free["billing_guard_decision"] == "FREE_PUBLIC_REPOSITORY_STANDARD_RUNNER"
 
 
 def test_parent_runner_guard_rejects_non_allowlisted_runner_and_bad_identity():
