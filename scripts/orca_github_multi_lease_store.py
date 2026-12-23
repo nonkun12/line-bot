@@ -22,8 +22,9 @@ class MultiLeaseStateConflict(MultiLeaseStoreError):
 class GitHubMultiLeaseStateStore:
     """Persist the multi-lease schema independently of the legacy single-lease queue.
 
-    commit() uses a non-force Git ref update whose commit parent is the exact
-    expected ref SHA. A stale writer therefore cannot overwrite another claim.
+    commit() uses the GitHub Contents API's existing-blob SHA as a per-document
+    compare-and-swap token, then verifies the exact returned commit's document
+    by read-back. A stale writer cannot silently overwrite a changed queue file.
     """
 
     def __init__(
@@ -192,4 +193,25 @@ class GitHubMultiLeaseStateStore:
         commit_sha = commit_obj.get("sha") if isinstance(commit_obj, dict) else None
         if not isinstance(commit_sha, str) or len(commit_sha) != 40:
             raise MultiLeaseStoreError("multi_lease_contents_write_unconfirmed")
+
+        # Verify the exact commit returned by the write, not a moving branch
+        # tip. A later writer may legitimately advance the branch immediately
+        # after this commit; reading by commit SHA avoids a false race while
+        # still proving that this write persisted the complete intended state.
+        readback = self._request(
+            "GET", f"/repos/{repo}/contents/{path}?ref={commit_sha}"
+        )
+        if (readback.get("encoding") != "base64"
+                or not isinstance(readback.get("content"), str)):
+            raise MultiLeaseStoreError("multi_lease_readback_document_invalid")
+        try:
+            raw_readback = base64.b64decode(
+                "".join(readback["content"].split()), validate=True
+            )
+            persisted_state = json.loads(raw_readback.decode("utf-8"))
+            validate_state(persisted_state)
+        except (ValueError, UnicodeError, json.JSONDecodeError):
+            raise MultiLeaseStoreError("multi_lease_readback_document_invalid") from None
+        if persisted_state != new_state:
+            raise MultiLeaseStoreError("multi_lease_readback_mismatch")
         return commit_sha
