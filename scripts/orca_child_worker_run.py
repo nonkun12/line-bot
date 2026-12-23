@@ -18,6 +18,7 @@ _WORKFLOW_PATH = ".github/workflows/orca-independent-worker.yml"
 def validate_child_worker_run_identity(
     run: Any, *, repository: str = _REPOSITORY, repository_id: int,
     expected_sha: str, expected_ref: str, parent_run_id: str,
+    require_success: bool = True,
 ) -> dict[str, Any]:
     """Validate immutable Actions metadata before inspecting task receipts."""
     if not isinstance(run, dict):
@@ -44,14 +45,21 @@ def validate_child_worker_run_identity(
         raise ChildWorkerRunError("child_run_branch_mismatch")
     if run.get("head_sha") != expected_sha or not _SHA.fullmatch(expected_sha):
         raise ChildWorkerRunError("child_run_sha_mismatch")
-    if run.get("status") != "completed" or run.get("conclusion") != "success":
-        raise ChildWorkerRunError("child_run_not_successful")
+    if require_success:
+        if run.get("status") != "completed" or run.get("conclusion") != "success":
+            raise ChildWorkerRunError("child_run_not_successful")
+    elif not (run.get("status") in {"queued", "in_progress"}
+              or (run.get("status") == "completed" and run.get("conclusion") == "success")):
+        raise ChildWorkerRunError("child_run_not_executable")
     return {
         "run_id": str(run_id), "run_attempt": run_attempt,
         "repository": repository, "repository_id": repository_id,
         "workflow_path": _WORKFLOW_PATH, "event": "workflow_dispatch",
         "ref": expected_ref, "head_sha": expected_sha,
-        "conclusion": "success",
+        "status": run.get("status"), "conclusion": run.get("conclusion"),
+        "run_started_at": run.get("run_started_at"),
+        "updated_at": run.get("updated_at"),
+        "display_title": run.get("display_title"),
     }
 
 
