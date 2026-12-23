@@ -17,7 +17,10 @@ import urllib.error
 import urllib.request
 from typing import Any, Callable
 
-from scripts.orca_child_evidence_attestation import (\n    ChildEvidenceAttestationError, verify_child_evidence_attestation,\n)\nfrom scripts.orca_child_worker_correlation import (
+from scripts.orca_child_evidence_attestation import (
+    ChildEvidenceAttestationError, verify_child_evidence_attestation,
+)
+from scripts.orca_child_worker_correlation import (
     ChildWorkerCorrelationError, resolve_three_child_runs,
 )
 
