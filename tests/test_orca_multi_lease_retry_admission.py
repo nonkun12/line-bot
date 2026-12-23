@@ -15,7 +15,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from scripts.orca_approval_verifier import canonical_payload
 from scripts.orca_multi_lease_admit import (
-    AdmissionError, _verify_canonical_recovery_snapshot, readmit_failed_batch,
+    AdmissionError, _validate_three_source_worker_run_ids,
+    _verify_canonical_recovery_snapshot, readmit_failed_batch,
 )
 from scripts.orca_multi_lease_queue import new_state, validate_state
 from scripts.orca_worker_bridge import resolve_claimed_instruction
@@ -812,6 +813,24 @@ def test_three_worker_source_run_ids_are_distinct_and_exact():
                 source, {"base_sha": BASE, "run_id": invalid},
                 expected_source_run_id=invalid, expected_source_sha=BASE,
             )
+
+
+def test_retry_source_run_batch_requires_three_distinct_numeric_actions_run_ids():
+    _validate_three_source_worker_run_ids({
+        LOGICAL_IDS[0]: "90000000001",
+        LOGICAL_IDS[1]: "90000000002",
+        LOGICAL_IDS[2]: "90000000003",
+    }, LOGICAL_IDS)
+
+
+@pytest.mark.parametrize("values", [
+    ["90000000001", "90000000001", "90000000003"],
+    ["90000000001:1", "90000000002:2", "90000000003:3"],
+    ["run-one", "90000000002", "90000000003"],
+])
+def test_retry_source_run_batch_rejects_non_distinct_or_non_numeric_ids(values):
+    with pytest.raises(AdmissionError, match="retry_source_worker_run_batch_mismatch"):
+        _validate_three_source_worker_run_ids(dict(zip(LOGICAL_IDS, values)), LOGICAL_IDS)
 
 
 def test_retry_batch_rejects_reused_worker_run_identity_before_mutation(tmp_path):
