@@ -103,9 +103,12 @@ def reconcile_child_batch(
                 raise ChildBatchReconcileError("child_batch_completion_receipt_mismatch")
         else:
             raise ChildBatchReconcileError("child_batch_worker_not_terminal")
+        run_attempt = child.get("run_attempt")
+        if type(run_attempt) is not int or run_attempt < 1:
+            raise ChildBatchReconcileError("child_batch_run_attempt_invalid")
         workers[task_id] = {
-            "status": status, "run_id": run_id, "lease_id": lease_id,
-            "queue_status": receipt["status"], "slot": slot,
+            "status": status, "run_id": run_id, "run_attempt": run_attempt,
+            "lease_id": lease_id, "queue_status": receipt["status"], "slot": slot,
         }
     if len(set(run_ids)) != 3 or len(set(task_ids)) != 3:
         raise ChildBatchReconcileError("child_batch_identity_reused")
@@ -129,6 +132,7 @@ def reconcile_child_batch(
         "status": "FINISHED_WITH_ISOLATED_RESULTS", "claimed": 3,
         "workers": workers, "worker_run_ids": sorted(run_ids),
         "worker_run_ids_by_task": {task_id: row["run_id"] for task_id, row in workers.items()},
+        "worker_run_attempts_by_task": {task_id: row["run_attempt"] for task_id, row in workers.items()},
         "worker_slots": {task_id: row["slot"] for task_id, row in workers.items()},
         "correlation_id": batch["correlation_id"],
         "task_ids": sorted(task_ids), "failed_count": len(failures),
