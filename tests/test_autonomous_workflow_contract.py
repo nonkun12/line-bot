@@ -142,6 +142,6 @@ def test_distributed_loop_refill_receives_only_the_verified_local_gemma4_e2b_lan
     assert "RSI_MODEL_PROVIDER: litert-local" in refill
     assert "AUTONOMOUS_RUN_SOURCE: distributed-loop" in refill
     assert "RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b-32k" in refill
-    assert "RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434" in refill
+    assert "RSI_LOCAL_MODEL_BASE_URL:" not in refill
     assert "RSI_LOCAL_MODEL_PROTOCOL: litert-local" in refill
     assert text.index("- name: Install and verify Gemma 4 E2B on hosted CPU") < start
