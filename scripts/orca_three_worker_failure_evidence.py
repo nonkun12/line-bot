@@ -65,12 +65,15 @@ def validate_three_worker_bundle(
         "run_attempt": source_run_attempt,
         "head_sha": source_run_sha,
     }
-    if recovery.get("last_source_run") != expected_source_run:
-        raise ThreeWorkerEvidenceError("three_worker_readback_source_attempt_mismatch")
     has_failed_worker = any(
         isinstance(row, dict) and row.get("status") in {"FAILED", "QUARANTINED"}
         for row in workers.values()
     )
+    # The canonical ledger is written only when there is failure evidence.
+    # A clean three-worker batch must not fabricate a Recovery AI write merely
+    # to stamp a parent run ID into an otherwise unchanged ledger.
+    if has_failed_worker and recovery.get("last_source_run") != expected_source_run:
+        raise ThreeWorkerEvidenceError("three_worker_readback_source_attempt_mismatch")
     if has_failed_worker:
         try:
             readback_updated = datetime.fromisoformat(
