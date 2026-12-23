@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts.recovery_ai import RecoveryStore
+from scripts.orca_multi_lease_queue import validate_state
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _DIGEST = re.compile(r"^[0-9a-f]{64}$")
@@ -37,7 +38,7 @@ def _load(path: Path) -> dict[str, Any]:
 
 
 def persist_dispatch_failure_hold(
-    manifest_path: Path, durable_state_path: Path,
+    manifest_path: Path, durable_state_path: Path, queue_state_path: Path,
 ) -> dict[str, Any]:
     manifest = _load(manifest_path)
     slots = manifest.get("leases_by_slot")
@@ -81,6 +82,27 @@ def persist_dispatch_failure_hold(
         leases.append(lease)
     if len(task_ids) != 3 or len(child_run_ids) != 3:
         raise DispatchFailureHoldError("dispatch_failure_worker_identity_reused")
+
+    try:
+        queue_state = json.loads(queue_state_path.read_text(encoding="utf-8"))
+        validate_state(queue_state)
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
+        raise DispatchFailureHoldError("durable_orca_queue_unreadable_or_invalid") from None
+
+    # The journal is written before the CAS so that a lost API response can be
+    # recovered. Never treat that intent as proof: verify every exact lease
+    # against the current durable queue snapshot before persisting a HOLD.
+    task_by_id = {row["task_id"]: row for row in queue_state["tasks"]}
+    for lease in leases:
+        task = task_by_id.get(lease["task_id"])
+        stored = queue_state["leases"].get(lease["lease_id"])
+        if (
+            not isinstance(task, dict)
+            or task.get("status") != "leased"
+            or task.get("active_lease_id") != lease["lease_id"]
+            or stored != lease
+        ):
+            raise DispatchFailureHoldError("claimed_lease_not_present_in_durable_queue")
 
     try:
         durable = json.loads(durable_state_path.read_text(encoding="utf-8"))
@@ -158,8 +180,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--durable-state", type=Path, required=True)
+    parser.add_argument("--queue-state", type=Path, required=True)
     args = parser.parse_args()
-    result = persist_dispatch_failure_hold(args.manifest, args.durable_state)
+    result = persist_dispatch_failure_hold(args.manifest, args.durable_state, args.queue_state)
     print(json.dumps(result, sort_keys=True))
     return 0
 
