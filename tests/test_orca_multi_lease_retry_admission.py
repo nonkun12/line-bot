@@ -769,7 +769,7 @@ def test_worker_run_identity_is_cryptographically_bound_to_retry_approval():
         "source_task_id": "trial-one",
         "retry_authorization_id": "retry-auth-1",
         "source_evidence_sha256": "d" * 64,
-        "source_worker_run_id": "123456789:1",
+        "source_worker_run_id": "90000000001",
         "base_sha": BASE,
         "allowed_paths": ["tests/test_retry_0.py"],
         "instruction_sha256": hashlib.sha256(INSTRUCTION.encode()).hexdigest(),
@@ -777,12 +777,12 @@ def test_worker_run_identity_is_cryptographically_bound_to_retry_approval():
     approval = build_signed_task_approval(
         task, private, key_id="worker-bound-key", now=NOW,
     )
-    assert approval["source_worker_run_id"] == "123456789:1"
+    assert approval["source_worker_run_id"] == "90000000001"
     assert verify_ed25519_approval(
         approval, task, {"worker-bound-key": public}, now=NOW,
     ) is True
 
-    substituted = {**task, "source_worker_run_id": "123456789:2"}
+    substituted = {**task, "source_worker_run_id": "90000000002"}
     with pytest.raises(ApprovalVerificationError, match="approval_scope_mismatch"):
         verify_ed25519_approval(
             approval, substituted, {"worker-bound-key": public}, now=NOW,
@@ -794,19 +794,19 @@ def test_three_worker_source_run_ids_are_distinct_and_exact():
 
     source = {"base_sha": BASE}
     for worker_index in (1, 2, 3):
-        run_id = f"123456789:{worker_index}"
+        run_id = str(90000000000 + worker_index)
         receipt = {"base_sha": BASE, "run_id": run_id}
         _validate_retry_source_run_binding(
             source, receipt, expected_source_run_id=run_id,
             expected_source_sha=BASE,
         )
-        wrong = f"123456789:{(worker_index % 3) + 1}"
+        wrong = str(90000000000 + ((worker_index % 3) + 1))
         with pytest.raises(AdmissionError, match="retry_source_run_identity_mismatch"):
             _validate_retry_source_run_binding(
                 source, receipt, expected_source_run_id=wrong,
                 expected_source_sha=BASE,
             )
-    for invalid in ("123456789:0", "123456789:4", "123456789:2:1", "run-1"):
+    for invalid in ("123456789:1", "0", "123456789:2:1", "run-1"):
         with pytest.raises(AdmissionError, match="retry_source_run_identity_mismatch"):
             _validate_retry_source_run_binding(
                 source, {"base_sha": BASE, "run_id": invalid},
@@ -820,9 +820,9 @@ def test_retry_batch_rejects_reused_worker_run_identity_before_mutation(tmp_path
     approvals, keys = _signed_approvals(ATTEMPT_IDS)
     tasks = _tasks()
     reused = {
-        LOGICAL_IDS[0]: "123456789:1",
-        LOGICAL_IDS[1]: "123456789:1",
-        LOGICAL_IDS[2]: "123456789:3",
+        LOGICAL_IDS[0]: "90000000001",
+        LOGICAL_IDS[1]: "90000000001",
+        LOGICAL_IDS[2]: "90000000003",
     }
     with pytest.raises(AdmissionError, match="retry_source_worker_run_batch_mismatch"):
         _admit(
