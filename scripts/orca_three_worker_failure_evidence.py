@@ -51,7 +51,16 @@ def validate_three_worker_bundle(
         raise ThreeWorkerEvidenceError("three_worker_run_not_fully_claimed")
     workers = results.get("workers")
     receipts = queue.get("results")
-    if not isinstance(workers, dict) or len(workers) != 3 or not isinstance(receipts, list):
+    correlation_id = results.get("correlation_id")
+    worker_slots = results.get("worker_slots")
+    worker_run_ids_by_task = results.get("worker_run_ids_by_task")
+    if (not isinstance(workers, dict) or len(workers) != 3 or not isinstance(receipts, list)
+            or not isinstance(correlation_id, str) or not re.fullmatch(r"[0-9a-f]{32}", correlation_id)
+            or not isinstance(worker_slots, dict) or set(worker_slots) != set(workers)
+            or set(worker_slots.values()) != {"1", "2", "3"}
+            or not isinstance(worker_run_ids_by_task, dict) or set(worker_run_ids_by_task) != set(workers)
+            or any(not isinstance(value, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", value)
+                   for value in worker_run_ids_by_task.values())):
         raise ThreeWorkerEvidenceError("three_worker_batch_shape_invalid")
     if (local.get("schema_version") != 1 or not isinstance(local.get("tasks"), dict)
             or "checkpoint" not in local):
@@ -95,7 +104,10 @@ def validate_three_worker_bundle(
         if not isinstance(row, dict):
             raise ThreeWorkerEvidenceError("three_worker_result_row_invalid")
         lease_id = row.get("lease_id")
-        if not isinstance(lease_id, str) or not re.fullmatch(r"[0-9a-f]{64}", lease_id):
+        worker_run_id = row.get("run_id")
+        if (not isinstance(lease_id, str) or not re.fullmatch(r"[0-9a-f]{64}", lease_id)
+                or worker_run_id != worker_run_ids_by_task.get(task_id)):
+
             raise ThreeWorkerEvidenceError("three_worker_lease_identity_invalid")
         matches = [
             item for item in receipts if isinstance(item, dict)
@@ -103,6 +115,7 @@ def validate_three_worker_bundle(
             and item.get("base_sha") == source_run_sha
             and isinstance(item.get("run_id"), str)
             and re.fullmatch(r"[1-9][0-9]{0,19}", item.get("run_id"))
+            and item.get("run_id") == worker_run_id
             and item.get("status") in {"completed", "failed"}
         ]
         if len(matches) != 1:
@@ -175,6 +188,9 @@ def validate_three_worker_bundle(
         "source_run_observed_at": source_run_observed_at,
         "task_ids": task_ids,
         "worker_run_ids": sorted(worker_ids),
+        "worker_run_ids_by_task": dict(sorted(worker_run_ids_by_task.items())),
+        "worker_slots": dict(sorted(worker_slots.items())),
+        "correlation_id": correlation_id,
         "subjects": {
             name: hashlib.sha256((root / name).read_bytes()).hexdigest()
             for name in names
