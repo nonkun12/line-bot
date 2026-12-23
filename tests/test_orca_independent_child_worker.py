@@ -123,3 +123,55 @@ def test_child_rejects_invalid_parent_nonce_before_api_call():
             env, repository="nonkun12/line-bot", token="test-token",
             child_sha="a" * 40, opener=lambda *_args, **_kwargs: pytest.fail("API must not be called"),
         )
+
+
+def _child_run(run_id: int, slot: str, *, status="in_progress", conclusion=None):
+    return {
+        "id": run_id, "run_attempt": 1,
+        "repository": {"full_name": "nonkun12/line-bot", "id": 12345},
+        "path": ".github/workflows/orca-independent-worker.yml",
+        "event": "workflow_dispatch", "head_branch": "main",
+        "head_sha": "a" * 40, "status": status, "conclusion": conclusion,
+        "display_title": f"Orca independent worker [{'b' * 32}] slot={slot}",
+    }
+
+
+def test_child_claim_barrier_requires_three_distinct_real_child_runs():
+    from scripts.orca_independent_child_worker import _validate_three_child_barrier
+
+    env = _parent_env() | {"GITHUB_REPOSITORY_ID": "12345"}
+    result = _validate_three_child_barrier(
+        [_child_run(701, "1"), _child_run(702, "2"), _child_run(703, "3")],
+        env=env, repository="nonkun12/line-bot", child_sha="a" * 40,
+    )
+    assert {slot: row["run_id"] for slot, row in result.items()} == {
+        "1": "701", "2": "702", "3": "703",
+    }
+
+
+def test_child_claim_barrier_rejects_partial_or_duplicate_dispatch():
+    from scripts.orca_independent_child_worker import _validate_three_child_barrier
+
+    env = _parent_env() | {"GITHUB_REPOSITORY_ID": "12345"}
+    with pytest.raises(ChildWorkerAdapterError, match="barrier_not_satisfied"):
+        _validate_three_child_barrier(
+            [_child_run(701, "1"), _child_run(702, "2")],
+            env=env, repository="nonkun12/line-bot", child_sha="a" * 40,
+        )
+    with pytest.raises(ChildWorkerAdapterError, match="barrier_not_satisfied"):
+        _validate_three_child_barrier(
+            [_child_run(701, "1"), _child_run(702, "1"), _child_run(703, "3")],
+            env=env, repository="nonkun12/line-bot", child_sha="a" * 40,
+        )
+
+
+def test_child_claim_barrier_rejects_failed_sibling_before_any_claim():
+    from scripts.orca_independent_child_worker import _validate_three_child_barrier
+
+    env = _parent_env() | {"GITHUB_REPOSITORY_ID": "12345"}
+    rows = [_child_run(701, "1"), _child_run(702, "2"),
+            _child_run(703, "3", status="completed", conclusion="failure")]
+    with pytest.raises(ChildWorkerAdapterError, match="barrier_not_satisfied"):
+        _validate_three_child_barrier(
+            rows, env=env, repository="nonkun12/line-bot", child_sha="a" * 40,
+        )
