@@ -125,7 +125,7 @@ def test_failed_worker_passes_only_with_exact_canonical_recovery_record(tmp_path
             "evidence_bundle_sha256": evidence_bundle_digest,
         },
     }
-    _put(tmp_path / "recovery-ai-state.json", recovery)
+    _put(tmp_path / "recovery-ai-state.json", local_snapshot)
     _put(tmp_path / "recovery-ai-state-readback.json", {"recovery_ai": recovery})
 
     manifest = validate_three_worker_bundle(
