@@ -114,6 +114,7 @@ jobs:
               or not isinstance(head_repository, dict)
               or head_repository.get("full_name") != repository
               or run.get("head_sha") != source_sha
+              or run.get("event") not in {"schedule", "workflow_dispatch"}
               or run.get("status") not in {"in_progress", "completed"}
               or (run.get("status") == "completed" and run.get("conclusion") != "failure")
           ):
@@ -246,8 +247,51 @@ jobs:
         if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success'
         run: python -c "from scripts.orca_multi_lease_admit import main; raise SystemExit(main())"
 
-      - name: Start and verify provider-free Gemma 4 E2B LiteRT-LM repair runtime
+      - name: Recheck STOP and Global HOLD immediately before repair
+        id: pre_repair_safety
         if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.repair_authorized == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          from scripts.global_hold_control import evaluate_global_hold_issue
+          from core.emergency_stop import get_status, local_stop_active
+
+          def block(reason):
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                  output.write("proceed=false\\n")
+                  output.write("reason=" + reason + "\\n")
+              print("REPAIR_START=BLOCKED reason=" + reason)
+              raise SystemExit(0)
+
+          if local_stop_active(Path.cwd()):
+              block("kill_switch_or_stop_file_active_before_repair")
+          try:
+              payload = json.loads(subprocess.run(
+                  ["gh", "api", f"repos/{os.environ['REPOSITORY']}/issues/1786"],
+                  check=True, capture_output=True, text=True, timeout=15,
+              ).stdout)
+              hold = evaluate_global_hold_issue(payload, issue_number=1786, owner="nonkun12")
+              if hold.get("dispatch") != "true":
+                  block("global_hold_active_or_unverified_before_repair")
+              if get_status(os.environ["REPOSITORY"], os.environ["GH_TOKEN"]):
+                  block("emergency_stop_active_before_repair")
+          except SystemExit:
+              raise
+          except Exception as exc:
+              block("pre_repair_safety_unverified_" + type(exc).__name__)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("proceed=true\\n")
+              output.write("reason=pre_repair_safety_clear\\n")
+          print("REPAIR_START_SAFETY=PASS")
+          PY
+
+      - name: Start and verify provider-free Gemma 4 E2B LiteRT-LM repair runtime
+        if: steps.safety.outputs.proceed == 'true' && steps.pre_repair_safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.repair_authorized == 'true'
         run: |
           set -euo pipefail
           python -m pip install --upgrade "litert-lm==0.21.0"
@@ -276,7 +320,7 @@ jobs:
 
       - name: Run one catalog-approved recovery attempt
         id: recovery
-        if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.repair_authorized == 'true'
+        if: steps.safety.outputs.proceed == 'true' && steps.pre_repair_safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.repair_authorized == 'true'
         env:
           RECOVERY_EVIDENCE_DIR: ${{ runner.temp }}/recovery-evidence
         run: |
