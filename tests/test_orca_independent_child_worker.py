@@ -49,3 +49,76 @@ def test_child_adapter_fails_closed_on_gate_mismatch(key, value, reason):
     env[key] = value
     with pytest.raises(ChildWorkerAdapterError, match=reason):
         _validate_env(env)
+
+
+class _Response:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def read(self, _limit):
+        import json
+        return json.dumps(self.payload).encode()
+
+
+def _parent_payload(**updates):
+    value = {
+        "id": 600, "path": ".github/workflows/orca-three-worker-goal-runtime.yml",
+        "event": "workflow_dispatch", "head_branch": "main",
+        "head_sha": "a" * 40, "status": "in_progress",
+    }
+    value.update(updates)
+    return value
+
+
+def _parent_env():
+    return {
+        "ORCA_PARENT_RUN_ID": "600",
+        "ORCA_CORRELATION_ID": "b" * 32,
+        "ORCA_WORKER_SLOT": "2",
+    }
+
+
+def test_child_requires_active_exact_parent_workflow_run():
+    from scripts.orca_independent_child_worker import _validate_parent_run
+
+    _validate_parent_run(
+        _parent_env(), repository="nonkun12/line-bot", token="test-token",
+        child_sha="a" * 40, opener=lambda *_args, **_kwargs: _Response(_parent_payload()),
+    )
+
+
+@pytest.mark.parametrize("updates", [
+    {"id": 601},
+    {"path": ".github/workflows/other.yml"},
+    {"event": "push"},
+    {"head_branch": "feature"},
+    {"head_sha": "c" * 40},
+    {"status": "completed"},
+])
+def test_child_rejects_parent_run_identity_mismatch(updates):
+    from scripts.orca_independent_child_worker import _validate_parent_run
+
+    with pytest.raises(ChildWorkerAdapterError, match="child_parent_run_binding_mismatch"):
+        _validate_parent_run(
+            _parent_env(), repository="nonkun12/line-bot", token="test-token",
+            child_sha="a" * 40,
+            opener=lambda *_args, **_kwargs: _Response(_parent_payload(**updates)),
+        )
+
+
+def test_child_rejects_invalid_parent_nonce_before_api_call():
+    from scripts.orca_independent_child_worker import _validate_parent_run
+
+    env = _parent_env()
+    env["ORCA_CORRELATION_ID"] = "bad"
+    with pytest.raises(ChildWorkerAdapterError, match="child_parent_dispatch_binding_invalid"):
+        _validate_parent_run(
+            env, repository="nonkun12/line-bot", token="test-token",
+            child_sha="a" * 40, opener=lambda *_args, **_kwargs: pytest.fail("API must not be called"),
+        )
