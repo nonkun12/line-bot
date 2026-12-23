@@ -1,7 +1,12 @@
 """Validate three independent GitHub Actions child-worker run identities."""
 from __future__ import annotations
 
+import argparse
+import json
+import os
 import re
+import subprocess
+from pathlib import Path
 from typing import Any, Iterable
 
 
@@ -83,3 +88,74 @@ def validate_three_child_runs(
     if seen_tasks != set(expected_tasks) or len(seen_ids) != 3:
         raise IndependentWorkerRunError("independent_worker_task_run_set_incomplete")
     return sorted(normalized, key=lambda item: item["task_id"])
+
+
+def fetch_and_validate_manifest(
+    *, repository: str, manifest_path: Path, expected_sha: str,
+    expected_branch: str, token: str | None = None,
+) -> list[dict[str, Any]]:
+    """Re-fetch every child run from GitHub; never trust IDs from the artifact alone."""
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    task_ids = manifest.get("task_ids") if isinstance(manifest, dict) else None
+    run_ids = manifest.get("worker_run_ids") if isinstance(manifest, dict) else None
+    if (not isinstance(task_ids, list) or not isinstance(run_ids, list)
+            or len(task_ids) != 3 or len(run_ids) != 3
+            or any(not isinstance(value, str) or not _RUN_ID.fullmatch(value) for value in run_ids)):
+        raise IndependentWorkerRunError("independent_worker_manifest_identity_invalid")
+    env = dict(os.environ)
+    if token:
+        env["GH_TOKEN"] = token
+    if not env.get("GH_TOKEN") and not env.get("GITHUB_TOKEN"):
+        raise IndependentWorkerRunError("independent_worker_github_token_missing")
+
+    def gh_json(endpoint: str) -> dict[str, Any]:
+        try:
+            result = subprocess.run(
+                ["gh", "api", endpoint], capture_output=True, text=True,
+                check=False, timeout=45, env=env,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            raise IndependentWorkerRunError("independent_worker_github_api_unavailable") from None
+        if result.returncode:
+            raise IndependentWorkerRunError("independent_worker_github_api_request_failed")
+        try:
+            value = json.loads(result.stdout)
+        except json.JSONDecodeError:
+            raise IndependentWorkerRunError("independent_worker_github_api_json_invalid") from None
+        if not isinstance(value, dict):
+            raise IndependentWorkerRunError("independent_worker_github_api_shape_invalid")
+        return value
+
+    workflow = gh_json(f"repos/{repository}/actions/workflows/orca-independent-worker.yml")
+    workflow_id = workflow.get("id")
+    if workflow.get("path") != _WORKFLOW_PATH or type(workflow_id) is not int or workflow_id <= 0:
+        raise IndependentWorkerRunError("independent_worker_workflow_identity_invalid")
+    rows = [gh_json(f"repos/{repository}/actions/runs/{run_id}") for run_id in run_ids]
+    validated = validate_three_child_runs(
+        rows, repository=repository, workflow_id=workflow_id,
+        expected_sha=expected_sha, expected_branch=expected_branch, task_ids=task_ids,
+    )
+    if sorted(item["run_id"] for item in validated) != sorted(run_ids):
+        raise IndependentWorkerRunError("independent_worker_manifest_run_ids_mismatch")
+    return validated
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repository", required=True)
+    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--expected-sha", required=True)
+    parser.add_argument("--expected-branch", required=True)
+    parser.add_argument("--github-token")
+    args = parser.parse_args()
+    rows = fetch_and_validate_manifest(
+        repository=args.repository, manifest_path=args.manifest,
+        expected_sha=args.expected_sha, expected_branch=args.expected_branch,
+        token=args.github_token,
+    )
+    print("ORCA_INDEPENDENT_CHILD_RUNS_VERIFIED=" + ",".join(row["run_id"] for row in rows))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
