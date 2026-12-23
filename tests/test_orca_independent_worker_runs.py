@@ -45,7 +45,7 @@ def _validate(rows):
     return validate_three_child_runs(
         rows, repository=REPOSITORY, workflow_id=WORKFLOW_ID,
         expected_sha=SHA, expected_branch="main", task_run_ids=TASK_RUN_IDS,
-        worker_slots=SLOTS, correlation_id=NONCE, parent_run_id=PARENT_RUN_ID,
+        task_run_attempts={task: 1 for task in TASKS}, worker_slots=SLOTS, correlation_id=NONCE, parent_run_id=PARENT_RUN_ID,
     )
 
 
@@ -107,6 +107,7 @@ def test_rejects_duplicate_expected_task_ids_and_slot_mapping():
             _valid_runs(), repository=REPOSITORY, workflow_id=WORKFLOW_ID,
             expected_sha=SHA, expected_branch="main",
             task_run_ids={"task-a": "1", "task-b": "2", "task-c": "3"},
+            task_run_attempts={task: 1 for task in TASKS},
             worker_slots={"task-a": "1", "task-b": "1", "task-c": "3"},
             correlation_id=NONCE, parent_run_id=PARENT_RUN_ID,
         )
