@@ -1042,12 +1042,12 @@ jobs:
           ORCA_STATE_PATH: state/queue.json
           FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED || 'false' }}
           RUNNER_LABEL: ubuntu-24.04
-          RSI_MODEL_PROVIDER: litert-local
+          RSI_MODEL_PROVIDER: opencode-litert-local
           OPENCODE_LOCAL_INFERENCE_VERIFIED: ${{ steps.opencode_smoke.outcome == 'success' && 'true' || 'false' }}
+          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379
           RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b-32k
-          # The local model client reads RSI_LOCAL_MODEL_NAME; keep it aligned with the task model.
           RSI_LOCAL_MODEL_NAME: gemma4-e2b-32k
-          RSI_LOCAL_MODEL_PROTOCOL: litert-local
+          RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
           RSI_LOCAL_MODEL_TIMEOUT: "240"
           AUTONOMOUS_RUN_SOURCE: distributed-loop
           SELF_IMPROVEMENT_HISTORY_PATH: /tmp/line-bot-self-improvement.jsonl
