@@ -290,6 +290,7 @@ jobs:
             --local-dir "$HOME/.cache/gemma4-e2b"
           model_path="$HOME/.cache/gemma4-e2b/gemma-4-E2B-it.litertlm"
           test -s "$model_path"
+          echo "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415  $model_path" | sha256sum --check --status
           echo "RSI_LOCAL_MODEL_PATH=$model_path" >> "$GITHUB_ENV"
           echo "RSI_LOCAL_MODEL_NAME=gemma4-e2b-32k" >> "$GITHUB_ENV"
           echo "RSI_LOCAL_MODEL_PROTOCOL=litert-local" >> "$GITHUB_ENV"
