@@ -303,6 +303,7 @@ def readmit_failed_batch(
             "allowed_paths": catalog_fields["allowed_paths"],
             "instruction_sha256": catalog_fields["instruction_sha256"],
             "source_evidence_sha256": evidence_digest,
+            "source_worker_run_id": item.get("source_worker_run_id"),
             "authorization": authorization,
         })
 
