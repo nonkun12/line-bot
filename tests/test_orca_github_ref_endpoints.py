@@ -1,4 +1,7 @@
 """Regression tests for GitHub's distinct ref read and update endpoints."""
+import base64
+import json
+
 import pytest
 
 from scripts import orca_github_multi_lease_store as multi_lease_module
@@ -42,6 +45,7 @@ def test_commit_uses_store_specific_write_endpoint(store_class, module, monkeypa
     monkeypatch.setattr(store, "load", lambda: (REF, {"revision": 0}))
 
     is_multi_lease = store_class is multi_lease_module.GitHubMultiLeaseStateStore
+    persisted_state = None
 
     def request(method, route, payload=None):
         calls.append((method, route))
@@ -53,7 +57,13 @@ def test_commit_uses_store_specific_write_endpoint(store_class, module, monkeypa
             if method == "PUT" and route == "/repos/owner/repo/contents/state/multi-lease-queue.json":
                 assert payload["sha"] == "f" * 40
                 assert payload["branch"] == "orca-state"
+                persisted_state = json.loads(base64.b64decode(payload["content"]).decode())
                 return {"commit": {"sha": "e" * 40}}
+            if method == "GET" and route == (
+                "/repos/owner/repo/contents/state/multi-lease-queue.json?ref=" + "e" * 40
+            ):
+                raw = json.dumps(persisted_state).encode()
+                return {"encoding": "base64", "content": base64.b64encode(raw).decode()}
         else:
             if method == "POST" and route.endswith("/git/blobs"):
                 return {"sha": "b" * 40}
