@@ -106,6 +106,25 @@ def validate_child_evidence_archive(
         raise ChildEvidenceAttestationError("child_evidence_lease_invalid")
     if worker.get("status") not in {"REVIEW_PENDING", "FAILED"}:
         raise ChildEvidenceAttestationError("child_evidence_worker_not_terminal")
+    worker_result = worker.get("worker_result")
+    worker_receipt = worker.get("worker_receipt")
+    if worker.get("status") == "FAILED":
+        if (not isinstance(worker_result, dict)
+                or worker_result.get("task_id") != task_id
+                or worker_result.get("status") not in {"FAIL", "TIMEOUT"}
+                or not isinstance(worker_receipt, dict)):
+            raise ChildEvidenceAttestationError("child_evidence_failure_receipt_invalid")
+        lease = worker_result.get("orca_lease")
+        if (not isinstance(lease, dict) or lease.get("lease_id") != lease_id
+                or lease.get("run_id") != child_run_id
+                or worker_receipt.get("task_id") != task_id
+                or worker_receipt.get("base_sha") != child_sha):
+            raise ChildEvidenceAttestationError("child_evidence_failure_lease_mismatch")
+        receipt_digest = hashlib.sha256(json.dumps(
+            worker_receipt, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")).hexdigest()
+    else:
+        receipt_digest = worker.get("evidence_sha256")
     receipts = queue.get("results") if isinstance(queue, dict) else None
     if not isinstance(receipts, list):
         raise ChildEvidenceAttestationError("child_evidence_queue_invalid")
@@ -121,9 +140,18 @@ def validate_child_evidence_archive(
     if (not isinstance(recovery, dict) or recovery.get("schema_version") != 1
             or not isinstance(recovery.get("tasks"), dict) or "checkpoint" not in recovery):
         raise ChildEvidenceAttestationError("child_evidence_recovery_snapshot_invalid")
+    if worker["status"] == "FAILED":
+        record = recovery["tasks"].get(task_id)
+        if not isinstance(record, dict):
+            raise ChildEvidenceAttestationError("child_evidence_recovery_record_missing")
+        if (matches[0].get("evidence_sha256") != receipt_digest
+                or worker_result.get("orca_lease", {}).get("run_id") != child_run_id):
+            raise ChildEvidenceAttestationError("child_evidence_failure_digest_mismatch")
     return {
         "manifest": manifest, "task_id": task_id, "lease_id": lease_id,
         "worker_status": worker["status"], "queue_receipt": matches[0],
+        "worker_row": worker, "worker_result": worker_result,
+        "worker_receipt": worker_receipt, "recovery_ai_state": recovery,
     }
 
 
