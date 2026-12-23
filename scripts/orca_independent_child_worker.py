@@ -46,6 +46,39 @@ def _validate_env(env: dict[str, str]) -> None:
         raise ChildWorkerAdapterError("child_worker_requires_max_tasks_1")
 
 
+def _validate_parent_run(env: dict[str, str], *, repository: str, token: str,
+                         child_sha: str) -> None:
+    import urllib.error
+    import urllib.request
+
+    parent_id = env.get("ORCA_PARENT_RUN_ID", "").strip()
+    nonce = env.get("ORCA_CORRELATION_ID", "").strip()
+    slot = env.get("ORCA_WORKER_SLOT", "").strip()
+    if (not parent_id.isdigit() or int(parent_id) <= 0
+            or not __import__("re").fullmatch(r"[0-9a-f]{32}", nonce)
+            or slot not in {"1", "2", "3"}):
+        raise ChildWorkerAdapterError("child_parent_dispatch_binding_invalid")
+    request = urllib.request.Request(
+        f"https://api.github.com/repos/{repository}/actions/runs/{parent_id}",
+        headers={"Authorization": "Bearer " + token,
+                 "Accept": "application/vnd.github+json",
+                 "X-GitHub-Api-Version": "2022-11-28"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            parent = json.loads(response.read(1_000_000).decode("utf-8"))
+    except (OSError, ValueError, urllib.error.URLError):
+        raise ChildWorkerAdapterError("child_parent_run_unverifiable") from None
+    if (not isinstance(parent, dict)
+            or str(parent.get("id")) != parent_id
+            or parent.get("path") != ".github/workflows/orca-three-worker-goal-runtime.yml"
+            or parent.get("event") != "workflow_dispatch"
+            or parent.get("head_branch") != "main"
+            or parent.get("head_sha") != child_sha
+            or parent.get("status") != "in_progress"):
+        raise ChildWorkerAdapterError("child_parent_run_binding_mismatch")
+
+
 def run_one_child_task(*, env: dict[str, str] | None = None) -> dict:
     values = dict(os.environ if env is None else env)
     _validate_env(values)
@@ -179,7 +212,7 @@ def main() -> int:
         print(json.dumps({
             "status": result.get("status"), "claimed": result.get("claimed"),
             "workers": result.get("workers"), "run_id": os.environ.get("GITHUB_RUN_ID"),
-            "execution_authorized": True, "patch_authorized": False,
+            "execution_authorized": False, "patch_authorized": False,
             "merge_deploy_authorized": False,
         }, ensure_ascii=False, sort_keys=True))
         return 0
