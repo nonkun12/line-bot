@@ -3,7 +3,7 @@
 This entrypoint is deliberately separate from the legacy single-lease adapter.
 It requires the existing workflow attestations, a protected state branch, real
 Ed25519 approvals, a populated pre-created queue, and a verified runner-local
-Ollama/LFM3 inference path. It never seeds approvals or applies/merges changes.
+LiteRT-LM/Gemma 4 E2B inference path. It never seeds approvals or applies/merges changes.
 """
 from __future__ import annotations
 
@@ -37,10 +37,16 @@ def validate_environment(env: dict[str, str] | None = None) -> None:
     for key in ("AUTO_APPLY_PATCH", "AUTO_DEPLOY", "CONTROL_TOWER_KILL_SWITCH"):
         if values.get(key, "false").strip().lower() != "false":
             raise MultiLeaseAdapterError("execution_safety_flag_enabled:" + key.lower())
-    if values.get("LOCAL_MODEL_PROVIDER") != "ollama":
-        raise MultiLeaseAdapterError("local_model_provider_not_ollama")
-    if values.get("RSI_LOCAL_TASK_MODEL_NAME") != "lfm3:1.7b-qad-q4_0":
-        raise MultiLeaseAdapterError("required_local_lfm3_model_not_verified")
+    if values.get("LOCAL_MODEL_PROVIDER") != "litert-lm":
+        raise MultiLeaseAdapterError("local_model_provider_not_litert_lm")
+    if values.get("RSI_LOCAL_TASK_MODEL_NAME") != "gemma4-e2b":
+        raise MultiLeaseAdapterError("required_gemma4_e2b_model_not_verified")
+    if values.get("RSI_LOCAL_MODEL_NAME") != "gemma4-e2b":
+        raise MultiLeaseAdapterError("local_model_name_mismatch")
+    if values.get("RSI_LOCAL_MODEL_PROTOCOL") != "openai-compatible":
+        raise MultiLeaseAdapterError("local_model_protocol_not_openai_compatible")
+    if values.get("RSI_LOCAL_MODEL_BASE_URL") != "http://127.0.0.1:9379/v1":
+        raise MultiLeaseAdapterError("local_model_endpoint_not_litert_loopback")
     if values.get("MAX_TASKS") != "3":
         raise MultiLeaseAdapterError("three_worker_dispatch_requires_max_tasks_3")
 
@@ -88,6 +94,10 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     except Exception:
         raise MultiLeaseAdapterError("budget_attestation_invalid") from None
 
+    recovery_state_path = values.get("ORCA_RECOVERY_AI_STATE_PATH", "").strip()
+    if not recovery_state_path or not Path(recovery_state_path).is_file():
+        raise MultiLeaseAdapterError("canonical_recovery_ai_state_missing")
+
     branch = values.get("ORCA_STATE_BRANCH", "orca-state")
     require_protected_branch(repository=repository, branch=branch, token=token)
     store = GitHubMultiLeaseStateStore(
@@ -125,6 +135,7 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     factory = isolated_goal_runtime_worker_factory(
         repo_root=Path(values.get("GITHUB_WORKSPACE", ".")).resolve(),
         scratch_root=Path(values.get("RUNNER_TEMP", "/tmp")) / "orca-three-worker",
+        recovery_ai_state_path=recovery_state_path,
     )
     result = run_parallel(
         store=store,

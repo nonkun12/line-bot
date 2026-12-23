@@ -18,8 +18,11 @@ def valid_env():
         "ORCA_BUDGET_EVIDENCE_VERIFIED": "true",
         "FREE_ONLY_BILLING_GUARD_CONFIRMED": "true",
         "LOCAL_MODEL_INFERENCE_VERIFIED": "true",
-        "LOCAL_MODEL_PROVIDER": "ollama",
-        "RSI_LOCAL_TASK_MODEL_NAME": "lfm3:1.7b-qad-q4_0",
+        "LOCAL_MODEL_PROVIDER": "litert-lm",
+        "RSI_LOCAL_TASK_MODEL_NAME": "gemma4-e2b",
+        "RSI_LOCAL_MODEL_NAME": "gemma4-e2b",
+        "RSI_LOCAL_MODEL_BASE_URL": "http://127.0.0.1:9379/v1",
+        "RSI_LOCAL_MODEL_PROTOCOL": "openai-compatible",
         "MAX_TASKS": "3",
         "AUTO_APPLY_PATCH": "false",
         "AUTO_DEPLOY": "false",
@@ -61,8 +64,10 @@ def test_unsafe_runtime_switch_fails_closed(key, value):
 
 
 @pytest.mark.parametrize(("key", "value", "reason"), [
-    ("LOCAL_MODEL_PROVIDER", "gemini", "local_model_provider_not_ollama"),
-    ("RSI_LOCAL_TASK_MODEL_NAME", "gemma4:12b", "required_local_lfm3_model_not_verified"),
+    ("LOCAL_MODEL_PROVIDER", "ollama", "local_model_provider_not_litert_lm"),
+    ("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0", "required_gemma4_e2b_model_not_verified"),
+    ("RSI_LOCAL_MODEL_NAME", "gemma4-e4b", "local_model_name_mismatch"),
+    ("RSI_LOCAL_MODEL_PROTOCOL", "ollama", "local_model_protocol_not_openai_compatible"),
     ("MAX_TASKS", "1", "three_worker_dispatch_requires_max_tasks_3"),
 ])
 def test_non_lfm3_or_non_three_worker_configuration_is_rejected(key, value, reason):
@@ -88,3 +93,15 @@ def test_owner_three_worker_comment_selects_signed_multi_lease_path():
     start = workflow.index(marker)
     end = workflow.index("- name: Run one bounded autonomous task", start)
     assert "env.ENABLE_THREE_WORKER_TRIAL != 'true'" in workflow[start:end]
+
+
+def test_three_worker_workflow_uses_gemma4_e2b_via_litert_lm_cpu_and_canonical_recovery_state():
+    from pathlib import Path
+
+    workflow = Path(".github/workflows/orca-three-worker-goal-runtime.yml").read_text(encoding="utf-8")
+    assert "litert-lm==0.21.0" in workflow
+    assert "litert-community/gemma-4-E2B-it-litert-lm" in workflow
+    assert "gemma4-e2b" in workflow
+    assert "127.0.0.1:9379/v1" in workflow
+    assert "recovery-state/.autonomous-loop-state.json" in workflow
+    assert "lfm3" not in workflow.lower()
