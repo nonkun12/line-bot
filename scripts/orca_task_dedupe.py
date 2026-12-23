@@ -118,7 +118,7 @@ def append_event(path: str | Path, *, contract: dict[str, Any], status: str) -> 
             "status": status,
         }
         event = {**body, "event_sha256": hashlib.sha256(_canonical(body)).hexdigest()}
-        os.write(fd, _canonical(event) + b"\\n")
+        os.write(fd, _canonical(event) + b"\n")
         os.fsync(fd)
         return event
     finally:
