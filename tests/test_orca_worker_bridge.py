@@ -347,9 +347,9 @@ def test_orca_claim_hands_exact_task_to_goal_runtime_and_completes_from_its_row(
         run_id="48210000000",
         run_attempt="1",
         base_sha=BASE_SHA,
-        provider="ollama",
-        model="lfm3:1.7b-qad-q4_0",
-        endpoint="http://127.0.0.1:11434",
+        provider="litert-lm",
+        model="gemma4-e2b",
+        endpoint="http://127.0.0.1:9379/v1",
         inference_verified="true",
     )
     budget_path = tmp_path / "orca-budget-attestation.json"
@@ -483,9 +483,9 @@ def test_adapter_refuses_budget_evidence_bound_to_another_run(tmp_path, monkeypa
         run_id="48210000001",
         run_attempt="1",
         base_sha=BASE_SHA,
-        provider="ollama",
-        model="lfm3:1.7b-qad-q4_0",
-        endpoint="http://127.0.0.1:11434",
+        provider="litert-lm",
+        model="gemma4-e2b",
+        endpoint="http://127.0.0.1:9379/v1",
         inference_verified="true",
     )
     evidence_path = tmp_path / "substituted-budget-evidence.json"
