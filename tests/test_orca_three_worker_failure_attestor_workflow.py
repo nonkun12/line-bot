@@ -22,3 +22,17 @@ def test_three_worker_failure_attestor_is_source_run_bound_and_sigstore_signed()
     assert "scripts.orca_three_worker_failure_evidence" in workflow
     assert "actions/attest@" in workflow
     assert "attestations: write" in workflow
+
+
+
+def test_three_worker_failure_records_are_cas_persisted_and_read_back_before_attestation():
+    workflow = Path(".github/workflows/orca-three-worker-goal-runtime.yml").read_text(encoding="utf-8")
+    marker = "      - name: Persist verified worker failure evidence to canonical Recovery AI ledger"
+    assert workflow.count(marker) == 1
+    step = workflow.split(marker, 1)[1].split("\\n      - name:", 1)[0]
+    assert "always() && !cancelled()" in step
+    assert "scripts.persist_recovery_failure_hold" in step
+    assert "--orca-queue-state" in step
+    assert "git -C recovery-state push origin HEAD:autonomous-loop-state" in step
+    assert "--verify-only" in step
+    assert "git push --force" not in step
