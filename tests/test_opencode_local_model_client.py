@@ -157,7 +157,7 @@ def test_opencode_client_rejects_invalid_json_object_output(tmp_path, monkeypatc
     client = OpenCodeLocalModelClient(
         "http://127.0.0.1:9379",
         "gemma4-e2b-32k",
-        "litert-local",
+        "openai-compatible",
         repo_root=tmp_path,
     )
     with pytest.raises(OpenCodeLocalModelError, match="json_object_invalid"):
@@ -185,7 +185,7 @@ def test_opencode_client_enforces_json_schema_response_mode(tmp_path, monkeypatc
     client = OpenCodeLocalModelClient(
         "http://127.0.0.1:9379",
         "gemma4-e2b-32k",
-        "litert-local",
+        "openai-compatible",
         repo_root=root,
     )
     response = client.chat.completions.create(
@@ -231,7 +231,7 @@ def test_opencode_client_rejects_json_schema_output_that_violates_contract(
     client = OpenCodeLocalModelClient(
         "http://127.0.0.1:9379",
         "gemma4-e2b-32k",
-        "litert-local",
+        "openai-compatible",
         repo_root=tmp_path,
     )
     with pytest.raises(OpenCodeLocalModelError, match="json_schema_output_invalid"):
@@ -260,7 +260,7 @@ def test_opencode_client_rejects_external_json_schema_refs(tmp_path, monkeypatch
     client = OpenCodeLocalModelClient(
         "http://127.0.0.1:9379",
         "gemma4-e2b-32k",
-        "litert-local",
+        "openai-compatible",
         repo_root=tmp_path,
     )
     with pytest.raises(OpenCodeLocalModelError, match="external_ref_not_allowed"):
@@ -287,7 +287,7 @@ def test_opencode_client_sanitizes_process_failure(tmp_path, monkeypatch):
     client = OpenCodeLocalModelClient(
         "http://127.0.0.1:9379",
         "gemma4-e2b-32k",
-        "litert-local",
+        "openai-compatible",
         repo_root=tmp_path,
     )
     with pytest.raises(OpenCodeLocalModelError, match="opencode_exit_17"):
@@ -302,7 +302,7 @@ def test_opencode_client_accepts_bounded_600_second_timeout(tmp_path):
     client = OpenCodeLocalModelClient(
         "http://127.0.0.1:9379",
         "gemma4-e2b-32k",
-        "litert-local",
+        "openai-compatible",
         timeout=600,
         repo_root=tmp_path,
     )
@@ -333,7 +333,7 @@ def test_opencode_client_reports_timeout_as_sanitized_reason_code(tmp_path, monk
     client = OpenCodeLocalModelClient(
         "http://127.0.0.1:9379",
         "gemma4-e2b-32k",
-        "litert-local",
+        "openai-compatible",
         timeout=240,
         repo_root=tmp_path,
     )
@@ -361,7 +361,7 @@ def test_opencode_client_can_use_tool_free_admission_agent(tmp_path, monkeypatch
 
     monkeypatch.setattr(module.subprocess, "run", fake_run)
     client = OpenCodeLocalModelClient(
-        "http://127.0.0.1:9379", "gemma4-e2b-32k", "litert-local",
+        "http://127.0.0.1:9379", "gemma4-e2b-32k", "openai-compatible",
         timeout=240, repo_root=root,
     )
     client.chat.completions.create(
@@ -383,7 +383,7 @@ def test_opencode_client_can_use_tool_free_admission_agent(tmp_path, monkeypatch
 def test_opencode_client_rejects_unapproved_agent(tmp_path):
     root = _configured_root(tmp_path)
     client = OpenCodeLocalModelClient(
-        "http://127.0.0.1:9379", "gemma4-e2b-32k", "litert-local",
+        "http://127.0.0.1:9379", "gemma4-e2b-32k", "openai-compatible",
         repo_root=root,
     )
     with pytest.raises(OpenCodeLocalModelError, match="agent_not_allowed"):
@@ -497,7 +497,7 @@ def test_opencode_client_rejects_non_object_or_nonstandard_json_output(
     client = OpenCodeLocalModelClient(
         "http://127.0.0.1:9379",
         "gemma4-e2b-32k",
-        "litert-local",
+        "openai-compatible",
         repo_root=tmp_path,
     )
     with pytest.raises(OpenCodeLocalModelError, match="json_object_invalid"):
@@ -523,7 +523,7 @@ def test_opencode_client_rejects_empty_json_object_output(tmp_path, monkeypatch)
     client = OpenCodeLocalModelClient(
         "http://127.0.0.1:9379",
         "gemma4-e2b-32k",
-        "litert-local",
+        "openai-compatible",
         repo_root=tmp_path,
     )
     with pytest.raises(OpenCodeLocalModelError, match="opencode_output_empty"):
