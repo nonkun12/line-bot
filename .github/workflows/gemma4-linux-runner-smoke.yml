@@ -1,0 +1,153 @@
+name: Gemma 4 Linux Runner Smoke Test
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gemma4-linux-runner-smoke
+  cancel-in-progress: false
+
+jobs:
+  gemma4-linux-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout trusted source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Add uv tool binaries to PATH
+        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install official LiteRT-LM runtime
+        run: uv tool install litert-lm --python 3.12
+
+      - name: Import Gemma 4 E2B into the local LiteRT-LM registry
+        shell: bash
+        run: |
+          set -euo pipefail
+          litert-lm import \
+            --from-huggingface-repo=litert-community/gemma-4-E2B-it-litert-lm \
+            gemma-4-E2B-it.litertlm \
+            gemma4-e2b
+
+      - name: Start loopback-only OpenAI-compatible Gemma 4 server
+        shell: bash
+        run: |
+          set -euo pipefail
+          nohup litert-lm serve --host 127.0.0.1 --port 9379 >/tmp/litert-lm-serve.log 2>&1 &
+          echo "$!" > /tmp/litert-lm-serve.pid
+          ready=false
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:9379/v1/models >/tmp/gemma4-models.json; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then
+            cat /tmp/litert-lm-serve.log
+            echo "::error::LiteRT-LM OpenAI-compatible server did not become ready."
+            exit 1
+          fi
+          cat /tmp/gemma4-models.json
+          mkdir -p artifacts/gemma4-linux
+          cp /tmp/gemma4-models.json artifacts/gemma4-linux/models.json
+
+      - name: Verify exact distributed-loop local model client path
+        id: inference
+        shell: bash
+        env:
+          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
+          RSI_LOCAL_MODEL_NAME: gemma4-e2b
+          RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
+          RSI_LOCAL_MODEL_TIMEOUT: "240"
+          PYTHONPATH: .
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/gemma4-linux
+          python - <<'PY' 2>&1 | tee artifacts/gemma4-linux/inference.log
+          import importlib.util
+
+          spec = importlib.util.spec_from_file_location("local_model_client", "core/local_model_client.py")
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          client = module.create_local_model_client_from_env()
+          response = client.chat.completions.create(
+              model=client.model,
+              messages=[
+                  {"role": "system", "content": "Reply with exactly GEMMA4_LINUX_OK."},
+                  {"role": "user", "content": "Verify the distributed-loop local inference client."},
+              ],
+              temperature=0.0,
+              max_completion_tokens=32,
+              include_reasoning=False,
+          )
+          content = response.choices[0].message.content
+          print(content)
+          if "GEMMA4_LINUX_OK" not in content:
+              raise SystemExit("expected Gemma 4 verification marker was not returned")
+          PY
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          evidence = {
+              "status": "PASS",
+              "model": "gemma4-e2b",
+              "source_model": "litert-community/gemma-4-E2B-it-litert-lm",
+              "runtime": "LiteRT-LM OpenAI-compatible server",
+              "runner_os": os.environ.get("RUNNER_OS"),
+              "runner_arch": os.environ.get("RUNNER_ARCH"),
+              "endpoint": "http://127.0.0.1:9379/v1",
+              "client": "core.local_model_client.LocalModelClient",
+              "protocol": "openai-compatible",
+              "marker": "GEMMA4_LINUX_OK",
+              "mac_required": False,
+              "paid_api_used": False,
+          }
+          Path("artifacts/gemma4-linux/evidence.json").write_text(
+              json.dumps(evidence, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Publish verification summary
+        if: always()
+        run: |
+          {
+            echo "# Gemma 4 Linux Runner Smoke Test"
+            echo "- Runner: ubuntu-24.04"
+            echo "- Model: Gemma 4 E2B (LiteRT-LM)"
+            echo "- Client: core.local_model_client / OpenAI-compatible"
+            if [ -s artifacts/gemma4-linux/evidence.json ]; then
+              echo "- Result: PASS"
+              cat artifacts/gemma4-linux/evidence.json
+            else
+              echo "- Result: NOT VERIFIED"
+              echo "See the inference and server logs for the failure reason."
+              if [ -f /tmp/litert-lm-serve.log ]; then cat /tmp/litert-lm-serve.log; fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -f /tmp/litert-lm-serve.log ]; then
+            cp /tmp/litert-lm-serve.log artifacts/gemma4-linux/server.log
+          fi
+
+      - name: Preserve inference evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-linux-smoke
+          path: |
+            artifacts/gemma4-linux/
+          if-no-files-found: warn
+          retention-days: 14
