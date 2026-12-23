@@ -57,7 +57,7 @@ def build_signed_task_approval(
     private_key: Ed25519PrivateKey,
     *,
     key_id: str,
-    ttl_seconds: int = 900,
+    ttl_seconds: int = 1800,
     now: datetime | None = None,
     approval_id: str | None = None,
 ) -> dict[str, Any]:
@@ -160,7 +160,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--private-key", required=True, help="Local Ed25519 PEM or raw 32-byte key")
     parser.add_argument("--key-id", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--ttl-seconds", type=int, default=900)
+    parser.add_argument("--ttl-seconds", type=int, default=1800)
     args = parser.parse_args(argv)
     try:
         task = json.loads(Path(args.task_json).read_text(encoding="utf-8"))
