@@ -95,6 +95,14 @@ def validate_child_evidence_archive(
     }
     if not isinstance(manifest, dict) or any(manifest.get(k) != v for k, v in expected.items()):
         raise ChildEvidenceAttestationError("child_evidence_manifest_binding_mismatch")
+    from scripts.orca_budget_attestation import validate_attestation
+    try:
+        validate_attestation(
+            budget_attestation, repository=repository, run_id=child_run_id,
+            run_attempt=str(child_run_attempt), base_sha=child_sha,
+        )
+    except ValueError:
+        raise ChildEvidenceAttestationError("child_budget_attestation_invalid") from None
     subjects = manifest.get("subjects")
     if not isinstance(subjects, dict) or set(subjects) != set(files) - {"manifest.json"}:
         raise ChildEvidenceAttestationError("child_evidence_subject_set_mismatch")
