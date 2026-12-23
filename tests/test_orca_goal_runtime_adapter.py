@@ -233,7 +233,7 @@ def test_worker_preserves_exact_failure_result_when_runner_exits_nonzero(
     }
 
     def runner(args):
-        args.results.write_text(json.dumps(failure_row) + "\\n", encoding="utf-8")
+        args.results.write_text(json.dumps(failure_row) + "\n", encoding="utf-8")
         return 2
 
     worker = adapter.GoalRuntimeWorker(
