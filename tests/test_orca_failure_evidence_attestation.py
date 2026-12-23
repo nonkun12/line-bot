@@ -17,7 +17,24 @@ BASE_SHA = "a" * 40
 TASK_ID = "sample-failed-task"
 LEASE_ID = "b" * 64
 WORKER_RUN_ID = f"{RUN_ID}:1"
-QUEUE_DIGEST = "c" * 64
+WORKER_RESULT = {
+    "task_id": TASK_ID,
+    "status": "FAIL",
+    "exit_code": 1,
+    "base_sha": BASE_SHA,
+    "produced_sha": "d" * 40,
+    "run_nonce": "e" * 32,
+}
+WORKER_RECEIPT = {
+    "task_id": TASK_ID,
+    "base_sha": BASE_SHA,
+    "instruction_sha256": "f" * 64,
+    "allowed_paths": ["tests"],
+    "result": WORKER_RESULT,
+}
+QUEUE_DIGEST = hashlib.sha256(json.dumps(
+    WORKER_RECEIPT, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+).encode("utf-8")).hexdigest()
 
 
 def _write_json(path: Path, value: dict) -> None:
@@ -27,9 +44,8 @@ def _write_json(path: Path, value: dict) -> None:
 def _evidence_dir(tmp_path: Path) -> Path:
     root = tmp_path
     row = {
-        "task_id": TASK_ID,
-        "status": "FAIL",
-        "base_sha": BASE_SHA,
+        **WORKER_RESULT,
+        "worker_receipt": WORKER_RECEIPT,
         "orca_lease": {"lease_id": LEASE_ID, "run_id": WORKER_RUN_ID},
     }
     (root / "minimal-autonomous-loop.jsonl").write_text(
@@ -142,6 +158,22 @@ def test_wrong_attempt_is_rejected(tmp_path):
     manifest["source_run_attempt"] = RUN_ATTEMPT + 1
     _write_json(manifest_path, manifest)
     with pytest.raises(FailureEvidenceAttestationError, match="manifest_binding_mismatch"):
+        _validate(root)
+
+
+def test_worker_receipt_digest_is_recomputed_from_exact_canonical_receipt(tmp_path):
+    root = _evidence_dir(tmp_path)
+    results_path = root / "minimal-autonomous-loop.jsonl"
+    row = json.loads(results_path.read_text(encoding="utf-8"))
+    row["worker_receipt"]["result"]["produced_sha"] = "9" * 40
+    _write_json(results_path, row)
+    manifest_path = root / "orca-failure-evidence-manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["subjects"]["minimal-autonomous-loop.jsonl"] = hashlib.sha256(
+        results_path.read_bytes()
+    ).hexdigest()
+    _write_json(manifest_path, manifest)
+    with pytest.raises(FailureEvidenceAttestationError, match="worker_receipt_digest_mismatch"):
         _validate(root)
 
 
