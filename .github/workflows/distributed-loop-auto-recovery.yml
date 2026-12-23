@@ -28,6 +28,7 @@ concurrency:
 
 permissions:
   actions: read
+  attestations: read
   contents: write
   issues: read
   pull-requests: write

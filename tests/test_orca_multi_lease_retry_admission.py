@@ -739,3 +739,12 @@ def test_signed_retry_admission_does_not_authorize_repair_or_worker_execution():
     assert 'output.write("execution_authorized=false" + chr(10))' in admission
     assert "steps.retry_admission.outputs.repair_authorized == 'true'" in workflow
     assert "steps.retry_admission.outputs.authorized == 'true'" not in workflow
+
+
+
+def test_recovery_workflow_has_read_permission_for_sigstore_attestation_verification():
+    from pathlib import Path
+
+    workflow = Path(".github/workflows/distributed-loop-auto-recovery.yml").read_text(encoding="utf-8")
+    permissions = workflow.split("permissions:", 1)[1].split("\njobs:", 1)[0]
+    assert "attestations: read" in permissions
