@@ -117,6 +117,8 @@ def validate_three_worker_bundle(
         worker_run_id = row.get("run_id")
         if (not isinstance(lease_id, str) or not re.fullmatch(r"[0-9a-f]{64}", lease_id)
                 or worker_run_id != worker_run_ids_by_task.get(task_id)
+                or row.get("run_attempt") != worker_run_attempts_by_task.get(task_id)
+                or row.get("child_archive_sha256") != child_archive_sha256_by_task.get(task_id)
                 or row.get("slot") != worker_slots.get(task_id)):
 
             raise ThreeWorkerEvidenceError("three_worker_lease_identity_invalid")
