@@ -224,7 +224,7 @@ def main() -> int:
         ))
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(
-            json.dumps(batch, ensure_ascii=False, sort_keys=True, indent=2) + "\\n",
+            json.dumps(batch, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
             encoding="utf-8",
         )
         print(json.dumps({
