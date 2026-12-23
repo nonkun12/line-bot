@@ -124,7 +124,13 @@ def validate_child_evidence_archive(
             worker_receipt, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
         ).encode("utf-8")).hexdigest()
     else:
-        receipt_digest = worker.get("evidence_sha256")
+        if not isinstance(worker_receipt, dict):
+            raise ChildEvidenceAttestationError("child_evidence_success_receipt_missing")
+        receipt_digest = hashlib.sha256(json.dumps(
+            worker_receipt, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")).hexdigest()
+        if worker.get("evidence_sha256") != receipt_digest:
+            raise ChildEvidenceAttestationError("child_evidence_success_digest_mismatch")
     receipts = queue.get("results") if isinstance(queue, dict) else None
     if not isinstance(receipts, list):
         raise ChildEvidenceAttestationError("child_evidence_queue_invalid")
