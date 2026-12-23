@@ -274,21 +274,20 @@ jobs:
       - name: Cache hosted Gemma 4 E2B model
         uses: actions/cache@v4
         with:
-          path: ~/.cache/gemma4-e2b
+          path: ~/.litert-lm/models/gemma4-e2b-32k
           key: gemma4-e2b-litert-${{ runner.os }}-v2
 
       - name: Install and verify Gemma 4 E2B on hosted CPU
         id: local_model_smoke
         run: |
           set -euo pipefail
-          python -m pip install --user 'litert-lm==0.21.0' 'huggingface_hub[cli]'
+          python -m pip install --user 'litert-lm==0.21.0'
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/bin:$PATH"
-          mkdir -p "$HOME/.cache/gemma4-e2b"
-          hf download litert-community/gemma-4-E2B-it-litert-lm \
+          litert-lm import --from-huggingface-repo=litert-community/gemma-4-E2B-it-litert-lm \
             gemma-4-E2B-it.litertlm \
-            --local-dir "$HOME/.cache/gemma4-e2b"
-          model_path="$HOME/.cache/gemma4-e2b/gemma-4-E2B-it.litertlm"
+            gemma4-e2b-32k
+          model_path="$HOME/.litert-lm/models/gemma4-e2b-32k/model.litertlm"
           test -s "$model_path"
           echo "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415  $model_path" | sha256sum --check --status
           echo "RSI_LOCAL_MODEL_PATH=$model_path" >> "$GITHUB_ENV"
@@ -312,7 +311,6 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           model_path="$RSI_LOCAL_MODEL_PATH"
           test -s "$model_path"
-          litert-lm import "$model_path" gemma4-e2b-32k
           litert-lm list | grep -F "gemma4-e2b-32k"
 
       - name: Start loopback-only LiteRT-LM OpenAI server
