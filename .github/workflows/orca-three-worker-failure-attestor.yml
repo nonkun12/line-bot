@@ -1,0 +1,95 @@
+name: Orca Three-Worker Failure Evidence Attestor
+
+on:
+  workflow_run:
+    workflows:
+      - Orca Three-Worker Goal Runtime
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: orca-three-worker-failure-attestor-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  attest-three-worker-failure:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.event != 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout trusted verifier
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download and validate exact three-worker source evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          SOURCE_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          SOURCE_RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SOURCE_RUN_EVENT: ${{ github.event.workflow_run.event }}
+          SOURCE_RUN_NAME: ${{ github.event.workflow_run.name }}
+          SOURCE_WORKFLOW_PATH: ${{ github.event.workflow_run.path }}
+          SOURCE_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$SOURCE_RUN_NAME" = "Orca Three-Worker Goal Runtime"
+          test "$SOURCE_RUN_BRANCH" = "main"
+          test "$SOURCE_RUN_EVENT" != "pull_request"
+          test "$SOURCE_REPOSITORY" = "$GITHUB_REPOSITORY"
+          case "$SOURCE_WORKFLOW_PATH" in
+            ".github/workflows/orca-three-worker-goal-runtime.yml"|".github/workflows/orca-three-worker-goal-runtime.yml@refs/heads/main") ;;
+            *) echo "three_worker_source_workflow_path_invalid" >&2; exit 1 ;;
+          esac
+          [[ "$SOURCE_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]
+          [[ "$SOURCE_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          [[ "$SOURCE_RUN_SHA" =~ ^[0-9a-f]{40}$ ]]
+          artifact="orca-three-worker-evidence-$SOURCE_RUN_ID-$SOURCE_RUN_ATTEMPT"
+          artifacts="$RUNNER_TEMP/source-artifacts.json"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts?per_page=100" > "$artifacts"
+          ARTIFACT_NAME="$artifact" python - <<'PY'
+          import json, os
+          from pathlib import Path
+          pages = json.loads((Path(os.environ["RUNNER_TEMP"]) / "source-artifacts.json").read_text())
+          names = [item.get("name") for page in pages for item in page.get("artifacts", [])
+                   if item.get("expired") is False]
+          if names.count(os.environ["ARTIFACT_NAME"]) != 1:
+              raise SystemExit("three_worker_evidence_artifact_missing_or_ambiguous")
+          PY
+          evidence_dir="$RUNNER_TEMP/orca-three-worker-evidence"
+          mkdir -p "$evidence_dir"
+          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name "$artifact" --dir "$evidence_dir"
+          PYTHONPATH=. python -m scripts.orca_three_worker_failure_evidence \
+            --evidence-dir "$evidence_dir" \
+            --repository "$GITHUB_REPOSITORY" \
+            --source-run-id "$SOURCE_RUN_ID" \
+            --source-run-attempt "$SOURCE_RUN_ATTEMPT" \
+            --source-run-sha "$SOURCE_RUN_SHA"
+
+      - name: Generate Sigstore provenance for the complete worker evidence bundle
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/orca-three-worker-evidence/orca-multi-lease-results.json
+            ${{ runner.temp }}/orca-three-worker-evidence/orca-multi-lease-queue.json
+            ${{ runner.temp }}/orca-three-worker-evidence/recovery-ai-state.json
+            ${{ runner.temp }}/orca-three-worker-evidence/recovery-ai-state-readback.json
+            ${{ runner.temp }}/orca-three-worker-evidence/orca-three-worker-failure-evidence-manifest.json
