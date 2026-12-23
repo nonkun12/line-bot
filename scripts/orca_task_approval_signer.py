@@ -72,6 +72,7 @@ def build_signed_task_approval(
     source_task = task.get("source_task_id", "")
     retry_authorization = task.get("retry_authorization_id", "")
     source_evidence_sha256 = task.get("source_evidence_sha256")
+    source_worker_run_id = task.get("source_worker_run_id")
     if not isinstance(task_id, str) or not task_id.strip():
         raise TaskApprovalSigningError("task_id_invalid")
     if not isinstance(base_sha, str) or not _SHA40.fullmatch(base_sha):
@@ -94,6 +95,11 @@ def build_signed_task_approval(
         raise TaskApprovalSigningError("source_evidence_sha256_invalid")
     if source_task and source_evidence_sha256 is None:
         raise TaskApprovalSigningError("retry_source_evidence_binding_required")
+    if source_worker_run_id is not None and (
+        not isinstance(source_worker_run_id, str)
+        or not re.fullmatch(r"[1-9][0-9]{0,19}:[1-3]", source_worker_run_id)
+    ):
+        raise TaskApprovalSigningError("source_worker_run_id_invalid")
     if not isinstance(key_id, str) or not key_id.strip():
         raise TaskApprovalSigningError("key_id_invalid")
     if type(ttl_seconds) is not int or not 1 <= ttl_seconds <= 3600:
@@ -124,6 +130,8 @@ def build_signed_task_approval(
     }
     if source_evidence_sha256 is not None:
         approval["source_evidence_sha256"] = source_evidence_sha256
+    if source_worker_run_id is not None:
+        approval["source_worker_run_id"] = source_worker_run_id
     approval["signature"] = base64.b64encode(
         private_key.sign(canonical_payload(approval))
     ).decode("ascii")
