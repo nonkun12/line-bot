@@ -74,7 +74,7 @@ def _candidate_runs(rows: Any, nonce: str) -> dict[str, list[dict[str, Any]]]:
 def dispatch_and_wait(
     *, env: dict[str, str] | None = None, opener: Callable = urllib.request.urlopen,
     sleep: Callable = time.sleep, monotonic: Callable = time.monotonic,
-    timeout_seconds: int = 1800, poll_seconds: int = 5,
+    timeout_seconds: int = 2700, poll_seconds: int = 5,
     runner: Callable = subprocess.run,
 ) -> dict[str, Any]:
     values = dict(os.environ if env is None else env)
