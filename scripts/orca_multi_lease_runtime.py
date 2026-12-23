@@ -195,9 +195,13 @@ def run_parallel(
         if not callable(callback):
             raise MultiLeaseRuntimeError("worker_factory_returned_invalid_worker")
         receipt = callback(task=task, instruction=instruction, allowed_paths=paths)
+        local_recovery = (
+            receipt.pop("_local_recovery_ai_state", None)
+            if isinstance(receipt, dict) else None
+        )
         provisional = _provisional_result(task, receipt)
         result = provisional if provisional is not None else receipt_validator(task, receipt)
-        return receipt, result
+        return receipt, result, local_recovery
 
     with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="orca-goal") as pool:
         futures = {pool.submit(execute, lease): lease for lease in leases}
@@ -205,7 +209,7 @@ def run_parallel(
             lease = futures[future]
             task_id = lease["task_id"]
             try:
-                receipt, result = future.result()
+                receipt, result, local_recovery = future.result()
                 provisional = _provisional_result(task_by_id[task_id] | {
                     "orca_lease": {
                         "lease_id": lease["lease_id"], "owner": lease["owner"],
@@ -225,7 +229,7 @@ def run_parallel(
                         "evidence_sha256": digest,
                         "worker_receipt": receipt,
                         "worker_result": result,
-                        "local_recovery_ai_state": receipt.get("local_recovery_ai_state"),
+                        "local_recovery_ai_state": local_recovery,
                         "execution_authorized": False,
                         "patch_authorized": False,
                         "merge_deploy_authorized": False,
