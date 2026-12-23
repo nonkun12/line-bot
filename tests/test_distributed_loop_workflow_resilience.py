@@ -208,14 +208,18 @@ def test_opencode_admission_failure_reason_is_archived_without_widening_executio
     assert "if: failure()" not in runner
 
 
-def test_distributed_loop_skips_incompatible_opencode_ollama_adapter():
+def test_distributed_loop_verifies_opencode_against_hosted_gemma():
     text = WORKFLOW.read_text(encoding="utf-8")
-    start = text.index("- name: Skip incompatible optional OpenCode Ollama adapter")
+    start = text.index("- name: Import Gemma 4 E2B into LiteRT-LM registry")
     end = text.index("- name: Collect Orca read-only state snapshot", start)
-    step = text[start:end]
-    assert "OPENCODE_LOCAL_INFERENCE_VERIFIED=false" in step
-    assert "not part of the verified LiteRT lane" in step
-    assert "@opencode/cli@latest" not in text
+    steps = text[start:end]
+    assert "litert-lm import" in steps
+    assert "litert-lm serve --host 127.0.0.1 --port 9379" in steps
+    assert "npm install --global @opencode/cli@latest" in steps
+    assert "scripts.opencode_local_model_smoke_test" in steps
+    assert "OPENCODE_LOCAL_INFERENCE_VERIFIED=true" in steps
+    assert "127.0.0.1:9379" in steps
+    assert "0.0.0.0" not in steps
 
 def test_orca_preexecution_safety_blocks_are_recorded_without_fake_task_failures():
     text = WORKFLOW.read_text(encoding="utf-8")
