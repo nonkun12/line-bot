@@ -189,7 +189,7 @@ def build_retry_inputs(*, env: dict[str, str] | None = None, now=None,
         }
         tasks.append(task)
         approvals.append(build_signed_task_approval(
-            signed_task, private_key, key_id=key_id, ttl_seconds=900,
+            signed_task, private_key, key_id=key_id, ttl_seconds=1800,
         ))
 
     github_env = values.get("GITHUB_ENV")
