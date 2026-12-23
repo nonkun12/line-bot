@@ -8,7 +8,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -174,10 +176,31 @@ def persist_dispatch_failure_hold(
             })
         updated_recovery = json.loads(local_path.read_text(encoding="utf-8"))
         durable["recovery_ai"] = updated_recovery
-        durable_state_path.write_text(
-            json.dumps(durable, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
-            encoding="utf-8",
-        )
+        temp_name = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                "w", encoding="utf-8", dir=durable_state_path.parent, delete=False,
+            ) as handle:
+                temp_name = handle.name
+                json.dump(durable, handle, ensure_ascii=False, sort_keys=True, indent=2)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp_name, durable_state_path)
+            temp_name = None
+            directory_fd = os.open(durable_state_path.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except OSError as exc:
+            raise DispatchFailureHoldError("durable_recovery_state_atomic_write_failed") from exc
+        finally:
+            if temp_name:
+                try:
+                    os.unlink(temp_name)
+                except OSError:
+                    pass
     finally:
         try:
             local_path.unlink()
