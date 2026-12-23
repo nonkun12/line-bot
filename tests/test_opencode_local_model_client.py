@@ -314,7 +314,7 @@ def test_opencode_client_rejects_timeout_above_600_second_limit(tmp_path):
         OpenCodeLocalModelClient(
             "http://127.0.0.1:9379",
             "gemma4-e2b-32k",
-            "litert-local",
+            "openai-compatible",
             timeout=601,
             repo_root=tmp_path,
         )
