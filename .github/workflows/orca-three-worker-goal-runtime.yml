@@ -45,7 +45,6 @@ jobs:
       ORCA_MULTI_LEASE_EVIDENCE_PATH: /tmp/orca-multi-lease-queue.json
       ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
       AUTONOMOUS_LOOP_TASK_CATALOG: .github/autonomous-loop-task-catalog.json
-      ORCA_BUDGET_ATTESTATION_PATH: /tmp/orca-budget-attestation.json
       FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED || 'false' }}
       ORCA_MULTI_LEASE_ENABLED: ${{ vars.ORCA_MULTI_LEASE_ENABLED || 'false' }}
       ORCA_WORKER_ENABLED: ${{ vars.ORCA_WORKER_ENABLED || 'false' }}
