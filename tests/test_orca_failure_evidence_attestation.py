@@ -76,6 +76,10 @@ def _evidence_dir(tmp_path: Path) -> Path:
         "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
         "source_run_branch": "main",
         "source_run_sha": BASE_SHA,
+        "source_task_job_name": "minimal-loop",
+        "source_task_step_name": "Run one bounded autonomous task",
+        "source_task_step_number": 29,
+        "source_task_step_conclusion": "failure",
         "task_ids": [TASK_ID],
         "subjects": {
             name: hashlib.sha256((root / name).read_bytes()).hexdigest()
