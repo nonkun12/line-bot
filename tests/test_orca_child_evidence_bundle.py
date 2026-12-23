@@ -30,6 +30,7 @@ def _env():
 
 
 def _files(root):
+    root.mkdir(parents=True, exist_ok=True)
     (root / "orca-child-worker-results.json").write_text('{"claimed":1}\n')
     (root / "orca-multi-lease-queue.json").write_text('{"results":[]}\n')
     (root / "recovery-ai-state.json").write_text('{"schema_version":1,"tasks":{},"checkpoint":null}\n')
