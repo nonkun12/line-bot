@@ -39,6 +39,8 @@ def api(method: str, path: str, payload: dict | None = None) -> dict:
             raw = response.read(2_000_000)
     except (OSError, urllib.error.URLError):
         raise E2EError("github_api_request_failed") from None
+    if not raw:
+        return {}
     try:
         value = json.loads(raw.decode())
     except (UnicodeError, ValueError):
@@ -103,7 +105,7 @@ def parent() -> None:
         raise E2EError("parent_identity_invalid")
     nonce = hashlib.sha256(f"{REPO}:{parent_id}:{sha}:{WORKFLOW}".encode()).hexdigest()[:32]
     for slot in ("1", "2", "3"):
-        api("POST", f"/actions/workflows/{WORKFLOW}/dispatches", {
+        api("POST", "/actions/workflows/orca-isolated-three-run-e2e.yml/dispatches", {
             "ref": "main",
             "inputs": {
                 "mode": "child", "correlation_id": nonce,
@@ -124,7 +126,16 @@ def parent() -> None:
                 continue
             slot = next(key for key, title in titles.items() if title == row["display_title"])
             if slot in found:
-                raise E2EError("duplicate_child_run_for_slot")
+                if found[slot].get("id") != row.get("id"):
+                    raise E2EError("duplicate_child_run_for_slot")
+                continue
+            if (row.get("path") != WORKFLOW
+                    or row.get("event") != "workflow_dispatch"
+                    or row.get("head_branch") != "main"
+                    or row.get("head_sha") != sha
+                    or not isinstance(row.get("repository"), dict)
+                    or row["repository"].get("full_name") != REPO):
+                raise E2EError("child_run_metadata_binding_invalid")
             found[slot] = row
         if len(found) == 3:
             break
