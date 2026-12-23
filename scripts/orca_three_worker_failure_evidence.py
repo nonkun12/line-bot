@@ -1,0 +1,147 @@
+"""Validate the immutable evidence bundle from one exact three-worker Orca run."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+
+class ThreeWorkerEvidenceError(ValueError):
+    """The three-worker source run cannot be independently attested."""
+
+
+def _read(path: Path) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        raise ThreeWorkerEvidenceError("three_worker_evidence_json_invalid") from None
+    if not isinstance(value, dict):
+        raise ThreeWorkerEvidenceError("three_worker_evidence_root_invalid")
+    return value
+
+
+def validate_three_worker_bundle(
+    root: Path, *, repository: str, source_run_id: str,
+    source_run_attempt: int, source_run_sha: str,
+) -> dict[str, Any]:
+    """Require three distinct worker receipts and canonical Recovery AI read-back."""
+    if (not re.fullmatch(r"[1-9][0-9]{0,19}", source_run_id)
+            or type(source_run_attempt) is not int or source_run_attempt < 1
+            or not re.fullmatch(r"[0-9a-f]{40}", source_run_sha)):
+        raise ThreeWorkerEvidenceError("three_worker_source_identity_invalid")
+
+    results = _read(root / "orca-multi-lease-results.json")
+    queue = _read(root / "orca-multi-lease-queue.json")
+    local = _read(root / "recovery-ai-state.json")
+    durable = _read(root / "recovery-ai-state-readback.json")
+    if results.get("status") != "FINISHED_WITH_ISOLATED_RESULTS" or results.get("claimed") != 3:
+        raise ThreeWorkerEvidenceError("three_worker_run_not_fully_claimed")
+    workers = results.get("workers")
+    receipts = queue.get("results")
+    if not isinstance(workers, dict) or len(workers) != 3 or not isinstance(receipts, list):
+        raise ThreeWorkerEvidenceError("three_worker_batch_shape_invalid")
+    if (local.get("schema_version") != 1 or not isinstance(local.get("tasks"), dict)
+            or "checkpoint" not in local):
+        raise ThreeWorkerEvidenceError("three_worker_local_recovery_snapshot_invalid")
+    recovery = durable.get("recovery_ai")
+    if (not isinstance(recovery, dict) or recovery.get("schema_version") != 1
+            or not isinstance(recovery.get("tasks"), dict) or "checkpoint" not in recovery):
+        raise ThreeWorkerEvidenceError("three_worker_canonical_recovery_readback_invalid")
+
+    worker_ids: list[str] = []
+    task_ids = sorted(workers)
+    for task_id in task_ids:
+        row = workers[task_id]
+        if not isinstance(row, dict):
+            raise ThreeWorkerEvidenceError("three_worker_result_row_invalid")
+        lease_id = row.get("lease_id")
+        if not isinstance(lease_id, str) or not re.fullmatch(r"[0-9a-f]{64}", lease_id):
+            raise ThreeWorkerEvidenceError("three_worker_lease_identity_invalid")
+        matches = [
+            item for item in receipts if isinstance(item, dict)
+            and item.get("task_id") == task_id and item.get("lease_id") == lease_id
+            and item.get("base_sha") == source_run_sha
+            and isinstance(item.get("run_id"), str)
+            and item.get("run_id").startswith(source_run_id + ":")
+            and item.get("status") in {"completed", "failed"}
+        ]
+        if len(matches) != 1:
+            raise ThreeWorkerEvidenceError("three_worker_queue_receipt_missing_or_ambiguous")
+        receipt = matches[0]
+        worker_ids.append(receipt["run_id"])
+        status = row.get("status")
+        if status == "FAILED" or status == "QUARANTINED":
+            record = recovery["tasks"].get(task_id)
+            binding = record.get("source_failure_evidence") if isinstance(record, dict) else None
+            digest = receipt.get("evidence_sha256")
+            if (receipt.get("status") != "failed" or not isinstance(binding, dict)
+                    or binding.get("lease_id") != lease_id
+                    or binding.get("run_id") != receipt["run_id"]
+                    or binding.get("queue_evidence_sha256") != digest
+                    or binding.get("worker_receipt_sha256") != digest):
+                raise ThreeWorkerEvidenceError("three_worker_recovery_failure_readback_mismatch")
+        elif status == "REVIEW_PENDING":
+            if receipt.get("status") != "completed":
+                raise ThreeWorkerEvidenceError("three_worker_completion_receipt_mismatch")
+        else:
+            raise ThreeWorkerEvidenceError("three_worker_result_not_terminal")
+    parsed = [
+        re.fullmatch(re.escape(source_run_id) + r":([1-3])", value)
+        for value in worker_ids
+    ]
+    if (len(set(worker_ids)) != 3 or any(match is None for match in parsed)
+            or {match.group(1) for match in parsed if match} != {"1", "2", "3"}):
+        raise ThreeWorkerEvidenceError("three_worker_run_id_set_invalid")
+
+    names = (
+        "orca-multi-lease-results.json",
+        "orca-multi-lease-queue.json",
+        "recovery-ai-state.json",
+        "recovery-ai-state-readback.json",
+    )
+    manifest = {
+        "schema_version": 1,
+        "source_repository": repository,
+        "source_run_id": int(source_run_id),
+        "source_run_attempt": source_run_attempt,
+        "source_workflow_name": "Orca Three-Worker Goal Runtime",
+        "source_workflow_path": ".github/workflows/orca-three-worker-goal-runtime.yml",
+        "source_run_branch": "main",
+        "source_run_sha": source_run_sha,
+        "task_ids": task_ids,
+        "worker_run_ids": sorted(worker_ids),
+        "subjects": {
+            name: hashlib.sha256((root / name).read_bytes()).hexdigest()
+            for name in names
+        },
+    }
+    (root / "orca-three-worker-failure-evidence-manifest.json").write_text(
+        json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\n",
+        encoding="utf-8",
+    )
+    return manifest
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--evidence-dir", type=Path, required=True)
+    parser.add_argument("--repository", required=True)
+    parser.add_argument("--source-run-id", required=True)
+    parser.add_argument("--source-run-attempt", type=int, required=True)
+    parser.add_argument("--source-run-sha", required=True)
+    args = parser.parse_args()
+    manifest = validate_three_worker_bundle(
+        args.evidence_dir, repository=args.repository,
+        source_run_id=args.source_run_id,
+        source_run_attempt=args.source_run_attempt,
+        source_run_sha=args.source_run_sha,
+    )
+    print("ORCA_THREE_WORKER_FAILURE_EVIDENCE_VALIDATED=" + ",".join(manifest["task_ids"]))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
