@@ -45,7 +45,7 @@ def test_commit_uses_store_specific_write_endpoint(store_class, module, monkeypa
     monkeypatch.setattr(store, "load", lambda: (REF, {"revision": 0}))
 
     is_multi_lease = store_class is multi_lease_module.GitHubMultiLeaseStateStore
-    persisted_state = None
+    persisted_state = {}
 
     def request(method, route, payload=None):
         calls.append((method, route))
@@ -57,7 +57,9 @@ def test_commit_uses_store_specific_write_endpoint(store_class, module, monkeypa
             if method == "PUT" and route == "/repos/owner/repo/contents/state/multi-lease-queue.json":
                 assert payload["sha"] == "f" * 40
                 assert payload["branch"] == "orca-state"
-                persisted_state = json.loads(base64.b64decode(payload["content"]).decode())
+                persisted_state.update(
+                    json.loads(base64.b64decode(payload["content"]).decode())
+                )
                 return {"commit": {"sha": "e" * 40}}
             if method == "GET" and route == (
                 "/repos/owner/repo/contents/state/multi-lease-queue.json?ref=" + "e" * 40
@@ -74,7 +76,7 @@ def test_commit_uses_store_specific_write_endpoint(store_class, module, monkeypa
             if method == "POST" and route.endswith("/git/commits"):
                 return {"sha": "e" * 40}
             if method == "PATCH":
-                return {"object": {"sha": "e" * 40}}
+                return {"object": {"sha": "e" * 40}
         raise AssertionError((method, route))
 
     monkeypatch.setattr(store, "_request", request)
