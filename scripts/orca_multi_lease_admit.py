@@ -472,8 +472,8 @@ def main() -> int:
         store = GitHubMultiLeaseStateStore(token=token, repository=repository,
             branch=branch, path=os.environ.get("ORCA_MULTI_LEASE_STATE_PATH",
                                                "state/multi-lease-queue.json"))
-        mode = os.environ.get("ORCA_MULTI_LEASE_ADMISSION_MODE", "initial").strip().lower()
-        if mode == "retry":
+        os.environ.setdefault("ORCA_MULTI_LEASE_ADMISSION_MODE", "initial")
+        if os.environ["ORCA_MULTI_LEASE_ADMISSION_MODE"] == "retry":
             recovery_path = os.environ.get("ORCA_RECOVERY_AI_STATE_PATH", "").strip()
             if not recovery_path or not os.path.isfile(recovery_path):
                 raise AdmissionError("recovery_ai_state_missing")

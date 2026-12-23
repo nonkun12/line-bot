@@ -27,7 +27,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: distributed-autonomous-loop
+  group: recovery-ai-ledger-and-orca-admission
   cancel-in-progress: false
 
 jobs:
