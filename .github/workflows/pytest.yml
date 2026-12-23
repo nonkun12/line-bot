@@ -54,7 +54,6 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip install --user 'litert-lm==0.21.0'
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Cache Gemma 4 E2B model
         uses: actions/cache@v4
@@ -120,7 +119,6 @@ jobs:
           RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b-32k
           RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
           RSI_LOCAL_MODEL_TIMEOUT: "240"
-          RSI_LOCAL_MODEL_PATH: ${{ env.RSI_LOCAL_MODEL_PATH }}
         run: |
           set -euo pipefail
           PYTHONPATH=. python -m scripts.opencode_local_model_smoke_test
