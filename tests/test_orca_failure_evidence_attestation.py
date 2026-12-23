@@ -396,3 +396,16 @@ def test_attestor_workflow_requires_actual_github_task_step_failure():
     assert "SOURCE_TASK_STEP_NUMBER" in workflow
     assert 'handle.write("SOURCE_TASK_JOB_NAME=minimal-loop\\n")' in workflow
     assert 'handle.write("SOURCE_TASK_JOB_NAME=minimal-loop\\\\n")' not in workflow
+
+
+def test_sigstore_verification_rejects_unpinned_gh_cli_version(monkeypatch):
+    import scripts.orca_failure_evidence_attestation as attestation
+
+    monkeypatch.setattr(
+        attestation, "_run_gh",
+        lambda args, *, env, timeout=120: "gh version 2.103.0" if args == ["--version"] else "",
+    )
+    with pytest.raises(
+        FailureEvidenceAttestationError, match="failure_evidence_gh_version_not_pinned"
+    ):
+        attestation._require_hardened_gh_cli(env={"GH_TOKEN": "test-token"})
