@@ -56,7 +56,7 @@ class Worker:
 
 
 def workers():
-    return [{"owner": f"worker-{i}", "run_id": f"run-{i}"} for i in range(3)]
+    return [{"owner": f"worker-{i}", "run_id": f"51300000000:{i + 1}"} for i in range(3)]
 
 
 def test_three_workers_claim_and_execute_concurrently_with_independent_results():
