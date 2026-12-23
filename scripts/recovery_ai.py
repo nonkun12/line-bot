@@ -16,13 +16,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
-from core.loop_failure_codes import is_safe_failure_code
+from core.loop_failure_codes import failure_code_category, is_safe_failure_code
 
 
 SCHEMA_VERSION = 1
 HOLD_AFTER_FAILURES = 3
 MAX_TRANSIENT_RETRIES = 2
 MAX_REPAIR_ATTEMPTS_PER_FINGERPRINT = 1
+MAX_RETRY_STATE_AGE_SECONDS = 1800
+MAX_RETRY_FUTURE_SKEW_SECONDS = 120
 
 TRANSIENT_CATEGORIES = frozenset({"network_transient", "service_unavailable", "rate_limited"})
 # Unknown runtime failures are held immediately; only explicitly classified failures may be retried or repaired.
@@ -60,15 +62,35 @@ def _normalized_tests(failing_tests: Iterable[str]) -> list[str]:
     return sorted(set(values))[:100]
 
 
-def failure_fingerprint(task_id: str, category: str, failing_tests: Iterable[str] = ()) -> str:
+def failure_fingerprint(
+    task_id: str, category: str, failing_tests: Iterable[str] = (),
+    *, failure_code: str | None = None,
+) -> str:
     task_id = _safe_id(task_id)
     if category not in FAILURE_CATEGORIES:
         category = "unknown"
-    payload = json.dumps(
-        {"task_id": task_id, "category": category, "failing_tests": _normalized_tests(failing_tests)},
-        sort_keys=True, separators=(",", ":"),
-    ).encode("utf-8")
+    if failure_code is not None and not is_safe_failure_code(failure_code):
+        raise ValueError("failure code is not allowlisted")
+    material = {
+        "task_id": task_id, "category": category,
+        "failing_tests": _normalized_tests(failing_tests),
+    }
+    if failure_code is not None:
+        material["failure_code"] = failure_code
+    payload = json.dumps(material, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
+
+
+@dataclass(frozen=True)
+class RetryAuthorization:
+    task_id: str
+    authorized: bool
+    action: str
+    reason: str
+    fingerprint: str
+    consecutive_failures: int
+    category: str
+    authorization_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -208,7 +230,7 @@ class RecoveryStore:
                         or not re.fullmatch(r"[0-9a-f]{40}", value)):
                     raise ValueError("failure provenance commit SHA is invalid")
         tests = _normalized_tests(failing_tests)
-        fingerprint = failure_fingerprint(task_id, category, tests)
+        fingerprint = failure_fingerprint(task_id, category, tests, failure_code=failure_code)
         data = self._read()
         if task_id in data["tasks"]:
             previous = data["tasks"][task_id]
@@ -244,6 +266,7 @@ class RecoveryStore:
         data["tasks"][task_id] = {
             "consecutive_failures": count,
             "last_category": category,
+            "last_transient_attempt": transient_attempt,
             **({"last_failure_code": failure_code} if failure_code is not None else {}),
             **({"failure_provenance": dict(failure_provenance)} if failure_provenance is not None else {}),
             "last_fingerprint": fingerprint,
@@ -290,6 +313,223 @@ class RecoveryStore:
         record["last_decision_reason"] = reason
         self._write(data)
         return RecoveryDecision(action, reason, task_id, fingerprint, count, delay, human)
+
+    def issue_retry_authorization(
+        self, task_id: str, *, failing_tests: Iterable[str] = (),
+        now: datetime | None = None, require_source_evidence: bool = False,
+    ) -> RetryAuthorization:
+        """Classify an existing failure and grant one bounded retry authorization.
+
+        Read-only by design. The returned authorization is a deterministic claim
+        over the current Recovery AI record; the queue consumes it once, together
+        with a fresh Ed25519 approval for a new attempt identity.
+        """
+        task_id = _safe_id(task_id)
+        tests = _normalized_tests(failing_tests)
+        data = self._read()
+        updated_value = data.get("state_updated_at")
+        if not isinstance(updated_value, str) or not updated_value.strip():
+            raise RecoveryStateError("recovery state freshness marker missing")
+        try:
+            updated_at = datetime.fromisoformat(updated_value.replace("Z", "+00:00"))
+        except ValueError:
+            raise RecoveryStateError("recovery state timestamp invalid") from None
+        if updated_at.tzinfo is None:
+            raise RecoveryStateError("recovery state timestamp timezone missing")
+        current = now or datetime.now(timezone.utc)
+        if not isinstance(current, datetime) or current.tzinfo is None:
+            raise RecoveryStateError("retry clock timezone missing")
+        age = (current.astimezone(timezone.utc) - updated_at.astimezone(timezone.utc)).total_seconds()
+        if age < -MAX_RETRY_FUTURE_SKEW_SECONDS or age > MAX_RETRY_STATE_AGE_SECONDS:
+            raise RecoveryStateError("recovery state stale or future-dated")
+        # Recheck both the ledger timestamp and this exact task record at the
+        # authorization boundary. A fresh document must not make an old task
+        # failure eligible for retry (and future-dated task records fail closed).
+        hold = self.task_hold_status(
+            task_id, require_task_record=True,
+            max_age_seconds=MAX_RETRY_STATE_AGE_SECONDS, now=current,
+        )
+        if hold.get("state") != "CLEAR":
+            raise RecoveryStateError("recovery_ai_global_or_task_hold_active")
+        record = data["tasks"].get(task_id)
+        if not isinstance(record, dict):
+            raise RecoveryStateError("task recovery record missing")
+        source_evidence = record.get("source_failure_evidence")
+        if require_source_evidence:
+            if not isinstance(source_evidence, dict):
+                raise RecoveryStateError("source failure REA/Control Tower evidence missing")
+            required_source_fields = {
+                "task_id", "base_sha", "lease_id", "run_id",
+                "queue_evidence_sha256", "worker_receipt", "worker_receipt_sha256",
+                "evidence_bundle_sha256", "evidence_bundle",
+            }
+            if set(source_evidence) != required_source_fields:
+                raise RecoveryStateError("source failure evidence schema invalid")
+            worker_receipt = source_evidence.get("worker_receipt")
+            worker_receipt_digest = hashlib.sha256(json.dumps(
+                worker_receipt, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+            ).encode("utf-8")).hexdigest() if isinstance(worker_receipt, dict) else None
+            if (
+                not isinstance(worker_receipt, dict)
+                or worker_receipt_digest != source_evidence.get("worker_receipt_sha256")
+                or worker_receipt_digest != source_evidence.get("queue_evidence_sha256")
+            ):
+                raise RecoveryStateError("source worker receipt digest mismatch")
+            bundle = source_evidence.get("evidence_bundle")
+            if (
+                source_evidence.get("task_id") != task_id
+                or not isinstance(source_evidence.get("base_sha"), str)
+                or not re.fullmatch(r"[0-9a-f]{40}", source_evidence["base_sha"])
+                or not isinstance(source_evidence.get("lease_id"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", source_evidence["lease_id"])
+                or not isinstance(source_evidence.get("run_id"), str)
+                or not source_evidence["run_id"].strip()
+                or any(
+                    not isinstance(source_evidence.get(key), str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", source_evidence[key])
+                    for key in ("queue_evidence_sha256", "evidence_bundle_sha256")
+                )
+                or not isinstance(bundle, dict)
+                or bundle.get("task_id") != task_id
+                or bundle.get("base_sha") != source_evidence.get("base_sha")
+                or not isinstance(bundle.get("run_nonce"), str)
+                or not re.fullmatch(r"[0-9a-f]{32}", bundle["run_nonce"])
+                or not isinstance(bundle.get("execution_approval"), dict)
+                or not isinstance(bundle.get("rea"), dict)
+                or not isinstance(bundle.get("control_tower"), dict)
+                or not isinstance(bundle.get("recovery_ai"), dict)
+            ):
+                raise RecoveryStateError("source failure evidence invalid")
+            bundle_digest = hashlib.sha256(json.dumps(
+                bundle, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+            ).encode("utf-8")).hexdigest()
+            if bundle_digest != source_evidence.get("evidence_bundle_sha256"):
+                raise RecoveryStateError("source failure evidence digest mismatch")
+            approval = bundle.get("execution_approval")
+            rea = bundle.get("rea")
+            control = bundle.get("control_tower")
+            orchestration = control.get("orchestration") if isinstance(control, dict) else None
+            recovery_evidence = bundle.get("recovery_ai")
+            decision = (
+                recovery_evidence.get("decision")
+                if isinstance(recovery_evidence, dict) else None
+            )
+            if (
+                not isinstance(approval, dict)
+                or approval.get("gate") != "PASS"
+                or approval.get("execution_authorized") is not True
+                or approval.get("task_id") != task_id
+                or approval.get("base_sha") != source_evidence.get("base_sha")
+                or not isinstance(rea, dict)
+                or rea.get("gate") != "PASS"
+                or rea.get("mode") != "OBSERVE_ONLY"
+                or rea.get("target_sha") != source_evidence.get("base_sha")
+                or any(rea.get(key) is not False for key in (
+                    "execution_authorized", "patch_authorized",
+                    "hold_clear_authorized", "merge_deploy_authorized",
+                ))
+                or not isinstance(control, dict)
+                or control.get("recorded") is not True
+                or not isinstance(orchestration, dict)
+                or (
+                    orchestration.get("phase"),
+                    orchestration.get("next_action"),
+                ) != {
+                    "HOLD": ("HOLD", "HOLD_FOR_REVIEW"),
+                    "RETRY": ("RECOVER", "SCHEDULE_BOUNDED_RETRY"),
+                    "REPAIR_ONCE": ("DIAGNOSE", "PREPARE_BOUNDED_REPAIR_REVIEW"),
+                    "STOP_FAIL_CLOSED": ("HOLD", "HOLD_FOR_REVIEW"),
+                }.get(decision.get("action"))
+                or orchestration.get("allow_continue") is not False
+                or orchestration.get("task_id") != task_id
+                or orchestration.get("repair_executed") is not False
+                or not isinstance(recovery_evidence, dict)
+                or recovery_evidence.get("recorded") is not True
+                or recovery_evidence.get("status") != "FAIL"
+                or not isinstance(decision, dict)
+                or decision.get("task_id") != task_id
+                or decision.get("fingerprint") != record.get("last_fingerprint")
+                or decision.get("action") != record.get("last_decision_action")
+                or decision.get("reason") != record.get("last_decision_reason")
+                or decision.get("consecutive_failures") != record.get("consecutive_failures")
+                or decision.get("requires_human") is not (decision.get("action") == "HOLD")
+            ):
+                raise RecoveryStateError("source failure evidence does not match persisted Recovery AI record")
+        if "held" not in record or type(record.get("held")) is not bool:
+            raise RecoveryStateError("recovery hold state ambiguous")
+        for counter in ("consecutive_failures", "same_fingerprint_attempts"):
+            value = record.get(counter, 0)
+            if type(value) is not int or value < 0:
+                raise RecoveryStateError(f"{counter.replace('_', ' ')} invalid")
+        fingerprint = record.get("last_fingerprint")
+        if not isinstance(fingerprint, str) or not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
+            raise RecoveryStateError("last failure fingerprint invalid")
+        category = record.get("last_category")
+        if category not in FAILURE_CATEGORIES:
+            raise RecoveryStateError("failure category invalid")
+        failure_code = record.get("last_failure_code")
+        if failure_code is not None and (
+            not is_safe_failure_code(failure_code)
+            or failure_code_category(failure_code) != category
+        ):
+            raise RecoveryStateError("failure code/category evidence mismatch")
+        if not tests and not (
+            category in TRANSIENT_CATEGORIES
+            and failure_code is not None
+            and failure_code_category(failure_code) == category
+        ):
+            raise RecoveryStateError("retry failing test evidence missing")
+        if category == "test_regression" and not tests:
+            raise RecoveryStateError("retry failing test evidence missing")
+        action = record.get("last_decision_action")
+        count = record["consecutive_failures"]
+        same_count = record["same_fingerprint_attempts"]
+        transient_attempt = record.get("last_transient_attempt", 1)
+        if type(transient_attempt) is not int or transient_attempt < 1:
+            raise RecoveryStateError("transient attempt invalid")
+
+        def denied(reason: str) -> RetryAuthorization:
+            return RetryAuthorization(
+                task_id, False, "HOLD", reason, fingerprint, count, category,
+            )
+
+        if failure_fingerprint(
+            task_id, category, tests, failure_code=failure_code,
+        ) != fingerprint:
+            return denied("fingerprint_mismatch")
+        if record["held"] is True:
+            return denied("hold_requires_explicit_resume")
+        if record.get("resume_requires_review", False) is not False:
+            return denied("resume_review_required")
+        if count >= HOLD_AFTER_FAILURES:
+            return denied("failure_threshold_reached")
+        if action == "RETRY":
+            if category not in TRANSIENT_CATEGORIES or transient_attempt > MAX_TRANSIENT_RETRIES:
+                return denied("transient_retry_budget_exhausted")
+        elif action == "REPAIR_ONCE":
+            if category not in REPAIRABLE_CATEGORIES or same_count > MAX_REPAIR_ATTEMPTS_PER_FINGERPRINT:
+                return denied("repair_budget_exhausted")
+        else:
+            return denied("failure_not_retryable")
+
+        material = json.dumps({
+            "task_id": task_id,
+            "fingerprint": fingerprint,
+            "category": category,
+            "last_decision_action": action,
+            "consecutive_failures": count,
+            "same_fingerprint_attempts": same_count,
+            "last_transient_attempt": transient_attempt,
+            "failure_code": failure_code,
+            "source_failure_evidence": (
+                source_evidence if require_source_evidence else {}
+            ),
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return RetryAuthorization(
+            task_id, True, "RETRY_AUTHORIZED", "bounded_retry_authorized",
+            fingerprint, count, category, hashlib.sha256(material).hexdigest(),
+        )
+
 
     def record_success(
         self, task_id: str, *, verified: bool, evidence: dict | None = None
