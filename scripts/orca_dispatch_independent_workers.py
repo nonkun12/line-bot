@@ -94,7 +94,6 @@ def dispatch_and_wait(
 
     nonce = secrets.token_hex(16)
     workflow = "orca-independent-worker.yml"
-    dispatched = 0
     try:
         for slot in ("1", "2", "3"):
             _api(
@@ -110,7 +109,6 @@ def dispatch_and_wait(
                     },
                 }, opener=opener,
             )
-            dispatched += 1
         deadline = monotonic() + timeout_seconds
         while monotonic() < deadline:
             response = _api(
