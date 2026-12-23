@@ -129,7 +129,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.litert-lm"
-          printf '%s\\n' '{"default":{"backend":"cpu"},"models":{"gemma4-e2b":{"backend":"cpu"}}}' > "$HOME/.litert-lm/config.json"
+          printf '%s\n' '{"default":{"backend":"cpu"},"models":{"gemma4-e2b":{"backend":"cpu"}}}' > "$HOME/.litert-lm/config.json"
           litert-lm serve --host 127.0.0.1 --port 9379 > "${RUNNER_TEMP}/litert-lm.log" 2>&1 &
           echo $! > "${RUNNER_TEMP}/litert-lm.pid"
           ready=false
@@ -176,7 +176,7 @@ jobs:
               or not isinstance(recovery.get("tasks"), dict) or "checkpoint" not in recovery):
               raise SystemExit("canonical_recovery_ai_snapshot_invalid")
           target = Path(os.environ["ORCA_RECOVERY_AI_STATE_PATH"])
-          target.write_text(json.dumps(recovery, ensure_ascii=False, sort_keys=True) + "\\n", encoding="utf-8")
+          target.write_text(json.dumps(recovery, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
           PY
 
       - name: Build run-bound free-only budget attestation
