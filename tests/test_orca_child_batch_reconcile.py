@@ -114,3 +114,31 @@ def test_rejects_recovery_snapshot_drift(tmp_path):
     batch["children"]["1"]["recovery_ai_state"]["tasks"]["unrelated"] = {"held": True}
     with pytest.raises(ChildBatchReconcileError, match="snapshot_drift"):
         _run(tmp_path, batch)
+
+
+def test_rejects_non_hex_queue_evidence_digest(tmp_path):
+    batch = _batch()
+    batch["children"]["1"]["queue_receipt"]["evidence_sha256"] = "z" * 64
+    with pytest.raises(ChildBatchReconcileError, match="queue_receipt_mismatch"):
+        _run(tmp_path, batch)
+
+
+def test_rejects_failure_result_from_different_base_sha(tmp_path):
+    batch = _batch("1")
+    batch["children"]["1"]["worker_result"]["base_sha"] = "f" * 40
+    with pytest.raises(ChildBatchReconcileError, match="failure_evidence_incomplete"):
+        _run(tmp_path, batch)
+
+
+def test_rejects_worker_receipt_from_different_task(tmp_path):
+    batch = _batch("1")
+    batch["children"]["1"]["worker_receipt"]["task_id"] = "other-task"
+    with pytest.raises(ChildBatchReconcileError, match="failure_receipt_binding_mismatch"):
+        _run(tmp_path, batch)
+
+
+def test_rejects_invalid_batch_head_sha(tmp_path):
+    batch = _batch()
+    batch["head_sha"] = "not-a-git-sha"
+    with pytest.raises(ChildBatchReconcileError, match="batch_shape_invalid"):
+        _run(tmp_path, batch)
