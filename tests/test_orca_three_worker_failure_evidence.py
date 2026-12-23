@@ -188,4 +188,3 @@ def test_synthetic_parent_slot_worker_id_is_rejected(tmp_path):
             source_run_attempt=ATTEMPT, source_run_sha=SHA,
             source_run_started_at=STARTED, source_run_observed_at=OBSERVED,
         )
-
