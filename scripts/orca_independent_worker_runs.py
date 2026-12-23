@@ -23,7 +23,8 @@ _NONCE = re.compile(r"^[0-9a-f]{32}$")
 def validate_three_child_runs(
     runs: Iterable[dict[str, Any]], *, repository: str, workflow_id: int,
     expected_sha: str, expected_branch: str, task_run_ids: dict[str, str],
-    worker_slots: dict[str, str], correlation_id: str, parent_run_id: str,
+    task_run_attempts: dict[str, int], worker_slots: dict[str, str],
+    correlation_id: str, parent_run_id: str,
 ) -> list[dict[str, Any]]:
     """Bind each task to one actual child run, nonce-bound slot and exact parent."""
     expected_tasks = set(task_run_ids) if isinstance(task_run_ids, dict) else set()
@@ -33,7 +34,10 @@ def validate_three_child_runs(
             or expected_branch != "main"
             or not isinstance(parent_run_id, str) or not _RUN_ID.fullmatch(parent_run_id)
             or not isinstance(correlation_id, str) or not _NONCE.fullmatch(correlation_id)
-            or len(expected_tasks) != 3 or set(worker_slots) != expected_tasks
+            or len(expected_tasks) != 3 or not isinstance(task_run_attempts, dict)
+            or set(task_run_attempts) != expected_tasks
+            or any(type(value) is not int or value < 1 for value in task_run_attempts.values())
+            or set(worker_slots) != expected_tasks
             or set(worker_slots.values()) != {"1", "2", "3"}
             or any(not isinstance(task, str) or not _TASK_ID.fullmatch(task) for task in expected_tasks)
             or any(not isinstance(run_id, str) or not _RUN_ID.fullmatch(run_id)
@@ -62,7 +66,7 @@ def validate_three_child_runs(
         expected_title = f"Orca independent worker [{correlation_id}] slot={worker_slots[task_id]}"
         repository_row = row.get("repository")
         head_repository = row.get("head_repository")
-        if (type(attempt) is not int or attempt < 1
+        if (type(attempt) is not int or attempt != task_run_attempts[task_id]
                 or row.get("workflow_id") != workflow_id
                 or row.get("path") != _WORKFLOW_PATH
                 or row.get("event") != "workflow_dispatch"
@@ -95,6 +99,7 @@ def fetch_and_validate_manifest(
     run_ids = manifest.get("worker_run_ids") if isinstance(manifest, dict) else None
     task_run_ids = manifest.get("worker_run_ids_by_task") if isinstance(manifest, dict) else None
     worker_slots = manifest.get("worker_slots") if isinstance(manifest, dict) else None
+    task_run_attempts = manifest.get("worker_run_attempts_by_task") if isinstance(manifest, dict) else None
     correlation_id = manifest.get("correlation_id") if isinstance(manifest, dict) else None
     parent_run_id = str(manifest.get("source_run_id")) if isinstance(manifest, dict) else ""
     if (not isinstance(task_ids, list) or not isinstance(run_ids, list)
@@ -102,6 +107,7 @@ def fetch_and_validate_manifest(
             or not isinstance(task_run_ids, dict) or set(task_run_ids) != set(task_ids)
             or sorted(task_run_ids.values()) != sorted(run_ids)
             or not isinstance(worker_slots, dict) or set(worker_slots) != set(task_ids)
+            or not isinstance(task_run_attempts, dict) or set(task_run_attempts) != set(task_ids)
             or not isinstance(correlation_id, str) or not _NONCE.fullmatch(correlation_id)
             or not _RUN_ID.fullmatch(parent_run_id)):
         raise IndependentWorkerRunError("independent_worker_manifest_identity_invalid")
@@ -137,8 +143,9 @@ def fetch_and_validate_manifest(
     return validate_three_child_runs(
         rows, repository=repository, workflow_id=workflow_id,
         expected_sha=expected_sha, expected_branch=expected_branch,
-        task_run_ids=task_run_ids, worker_slots=worker_slots,
-        correlation_id=correlation_id, parent_run_id=parent_run_id,
+        task_run_ids=task_run_ids, task_run_attempts=task_run_attempts,
+        worker_slots=worker_slots, correlation_id=correlation_id,
+        parent_run_id=parent_run_id,
     )
 
 
