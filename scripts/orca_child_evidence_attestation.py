@@ -23,7 +23,7 @@ _OIDC = "https://token.actions.githubusercontent.com"
 _ALLOWED = {
     "manifest.json", "orca-child-worker-results.json",
     "orca-multi-lease-queue.json", "recovery-ai-state.json",
-    "minimal-autonomous-loop.jsonl",
+    "orca-budget-attestation.json", "minimal-autonomous-loop.jsonl",
 }
 _MAX_ARCHIVE = 30_000_000
 
@@ -80,6 +80,7 @@ def validate_child_evidence_archive(
         results = json.loads(files["orca-child-worker-results.json"])
         queue = json.loads(files["orca-multi-lease-queue.json"])
         recovery = json.loads(files["recovery-ai-state.json"])
+        budget_attestation = json.loads(files["orca-budget-attestation.json"])
     except (UnicodeError, json.JSONDecodeError):
         raise ChildEvidenceAttestationError("child_evidence_json_invalid") from None
     expected = {
