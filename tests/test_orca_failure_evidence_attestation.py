@@ -236,6 +236,12 @@ def test_retry_admission_verifier_fails_closed_when_sigstore_verification_fails(
             return "gh version 2.102.0 (2026-09-30)"
         if args[:2] == ["api", "repos/nonkun12/line-bot"]:
             return "123456789"
+        if args[:2] == ["api", "repos/" + REPOSITORY + "/actions/runs/" + RUN_ID]:
+            return json.dumps({
+                "run_attempt": RUN_ATTEMPT, "head_sha": BASE_SHA, "status": "completed",
+                "run_started_at": "2026-12-23T00:00:00Z",
+                "updated_at": "2026-12-23T00:10:00Z",
+            })
         if args[:2] == ["api", "--paginate"]:
             return f"minimal-autonomous-loop-{RUN_ID}-{RUN_ATTEMPT}\n"
         if args[:2] == ["run", "download"]:
@@ -331,6 +337,8 @@ def test_attestation_json_rejects_wrong_subject_digest():
             repository=REPOSITORY,
             repository_id="123456789",
             source_sha=BASE_SHA,
+            source_run_started_at=datetime(2026, 12, 23, 0, 0, tzinfo=timezone.utc),
+            source_run_completed_at=datetime(2026, 12, 23, 0, 10, tzinfo=timezone.utc),
         )
 
 
