@@ -60,6 +60,24 @@ def test_three_worker_bundle_requires_three_distinct_receipts_and_writes_manifes
     assert (tmp_path / "orca-three-worker-failure-evidence-manifest.json").is_file()
 
 
+def test_clean_three_worker_batch_does_not_require_recovery_ledger_write(tmp_path):
+    _bundle(tmp_path)
+    local_path = tmp_path / "recovery-ai-state.json"
+    durable_path = tmp_path / "recovery-ai-state-readback.json"
+    local = json.loads(local_path.read_text())
+    durable = json.loads(durable_path.read_text())
+    local.pop("last_source_run")
+    durable["recovery_ai"].pop("last_source_run")
+    _put(local_path, local)
+    _put(durable_path, durable)
+    manifest = validate_three_worker_bundle(
+        tmp_path, repository="nonkun12/line-bot", source_run_id=RUN,
+        source_run_attempt=ATTEMPT, source_run_sha=SHA,
+        source_run_started_at=STARTED, source_run_observed_at=OBSERVED,
+    )
+    assert manifest["worker_run_ids"] == ["9000000001", "9000000002", "9000000003"]
+
+
 def test_failed_worker_requires_matching_canonical_recovery_readback(tmp_path):
     leases, receipts, recovery = _bundle(tmp_path)
     results = json.loads((tmp_path / "orca-multi-lease-results.json").read_text())
@@ -166,6 +184,10 @@ def test_stale_canonical_readback_from_prior_attempt_is_rejected(tmp_path):
 
 def test_readback_from_different_attempt_is_rejected_even_when_fresh(tmp_path):
     _bundle(tmp_path)
+    results_path = tmp_path / "orca-multi-lease-results.json"
+    results = json.loads(results_path.read_text())
+    results["workers"]["task-a"]["status"] = "FAILED"
+    _put(results_path, results)
     durable_path = tmp_path / "recovery-ai-state-readback.json"
     durable = json.loads(durable_path.read_text())
     durable["recovery_ai"]["last_source_run"]["run_attempt"] = ATTEMPT + 1
