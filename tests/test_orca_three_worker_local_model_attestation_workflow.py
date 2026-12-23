@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 WORKFLOW = Path(".github/workflows/orca-three-worker-goal-runtime.yml")
-VERIFY_MARKER = "- name: Install Ollama and verify loopback-only LFM3 inference"
+VERIFY_MARKER = "- name: Start loopback LiteRT-LM server and verify Gemma 4 E2B CPU inference"
 ATTESTATION_MARKER = "- name: Build and verify run-bound free-only budget attestation"
 
 

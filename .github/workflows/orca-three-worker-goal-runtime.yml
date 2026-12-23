@@ -101,7 +101,7 @@ jobs:
           set -euo pipefail
           # Force the Linux CPU backend; Apple NPU is not present on this runner.
           mkdir -p "$HOME/.litert-lm"
-          printf '%s\\n' '{"default":{"backend":"cpu"},"models":{"gemma4-e2b":{"backend":"cpu"}}}' > "$HOME/.litert-lm/config.json"
+          printf '%s\n' '{"default":{"backend":"cpu"},"models":{"gemma4-e2b":{"backend":"cpu"}}}' > "$HOME/.litert-lm/config.json"
           litert-lm serve --host 127.0.0.1 --port 9379 > "${RUNNER_TEMP}/litert-lm.log" 2>&1 &
           echo $! > "${RUNNER_TEMP}/litert-lm.pid"
           ready=false
@@ -129,7 +129,7 @@ jobs:
           ):
               raise SystemExit("gemma4_e2b_model_not_served")
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-              env.write("LOCAL_MODEL_INFERENCE_VERIFIED=true\\n")
+              env.write("LOCAL_MODEL_INFERENCE_VERIFIED=true\n")
           print("LOCAL_MODEL_INFERENCE_VERIFIED=true model=gemma4-e2b backend=linux-cpu")
           PY
 
@@ -153,7 +153,7 @@ jobs:
               raise SystemExit("canonical_recovery_ai_snapshot_invalid")
           target = Path(os.environ["ORCA_RECOVERY_AI_STATE_PATH"])
           target.parent.mkdir(parents=True, exist_ok=True)
-          target.write_text(json.dumps(recovery, ensure_ascii=False, sort_keys=True) + "\\n", encoding="utf-8")
+          target.write_text(json.dumps(recovery, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
           print("CANONICAL_RECOVERY_AI_SNAPSHOT=PASS")
           PY
 
@@ -192,18 +192,18 @@ jobs:
           path = Path("/tmp/orca-multi-lease-results.json")
           summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
           if not path.is_file():
-              summary.write_text("# Orca three-worker execution\\n\\n- Result: **BLOCKED before worker result artifact**\\n", encoding="utf-8")
+              summary.write_text("# Orca three-worker execution\n\n- Result: **BLOCKED before worker result artifact**\n", encoding="utf-8")
               raise SystemExit(0)
           data = json.loads(path.read_text())
           with summary.open("a", encoding="utf-8") as out:
-              out.write("# Orca three-worker execution\\n\\n")
-              out.write(f"- Runtime status: **{data.get('status')}**\\n")
-              out.write(f"- Claimed workers: **{data.get('claimed')}**\\n")
-              out.write("- Patch application / merge / deploy: **disabled**\\n")
+              out.write("# Orca three-worker execution\n\n")
+              out.write(f"- Runtime status: **{data.get('status')}**\n")
+              out.write(f"- Claimed workers: **{data.get('claimed')}**\n")
+              out.write("- Patch application / merge / deploy: **disabled**\n")
               for task_id, result in sorted(data.get("workers", {}).items()):
                   reason = result.get("failure_reason_code")
                   suffix = f" (reason: {reason})" if reason else ""
-                  out.write(f"- {task_id}: **{result.get('status')}**{suffix}\\n")
+                  out.write(f"- {task_id}: **{result.get('status')}**{suffix}\n")
           PY
 
       - name: Upload isolated worker evidence
