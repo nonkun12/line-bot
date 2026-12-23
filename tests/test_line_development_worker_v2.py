@@ -1999,9 +1999,9 @@ def test_groq_completions_adapter_drops_only_local_reasoning_option():
 def test_mac_local_ollama_selects_only_allowlisted_lfm3(monkeypatch):
     monkeypatch.setenv("RSI_MODEL_PROVIDER", "ollama")
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
-    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:9379")
-    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "gemma4-e2b-32k")
-    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "openai-compatible")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
 
     client = worker.create_model_client_from_env()
 
@@ -2168,9 +2168,9 @@ def test_distributed_loop_opencode_rejects_unverified_or_remote_lane(monkeypatch
 
     monkeypatch.setenv("RSI_MODEL_PROVIDER", "opencode-litert-local")
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
-    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
-    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
-    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:9379")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "gemma4-e2b-32k")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "openai-compatible")
     monkeypatch.setenv("OPENCODE_LOCAL_INFERENCE_VERIFIED", "false")
     with pytest.raises(LocalModelError, match="inference_not_verified"):
         worker.create_model_client_from_env()
