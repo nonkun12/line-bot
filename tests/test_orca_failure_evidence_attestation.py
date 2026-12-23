@@ -76,6 +76,7 @@ def _evidence_dir(tmp_path: Path) -> Path:
         "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
         "source_run_branch": "main",
         "source_run_sha": BASE_SHA,
+        "source_run_event": "schedule",
         "task_ids": [TASK_ID],
         "subjects": {
             name: hashlib.sha256((root / name).read_bytes()).hexdigest()
@@ -104,6 +105,26 @@ def test_valid_failure_evidence_manifest_and_queue_binding_pass(tmp_path):
     manifest = _validate(_evidence_dir(tmp_path))
     assert manifest["task_ids"] == [TASK_ID]
     assert manifest["source_run_attempt"] == RUN_ATTEMPT
+
+
+def test_pull_request_source_event_is_rejected_even_with_valid_subject_hashes(tmp_path):
+    root = _evidence_dir(tmp_path)
+    manifest_path = root / "orca-failure-evidence-manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["source_run_event"] = "pull_request"
+    _write_json(manifest_path, manifest)
+    with pytest.raises(FailureEvidenceAttestationError, match="source_event_invalid"):
+        _validate(root)
+
+
+def test_missing_source_event_is_rejected(tmp_path):
+    root = _evidence_dir(tmp_path)
+    manifest_path = root / "orca-failure-evidence-manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest.pop("source_run_event")
+    _write_json(manifest_path, manifest)
+    with pytest.raises(FailureEvidenceAttestationError, match="source_event_invalid"):
+        _validate(root)
 
 
 def test_tampered_subject_is_rejected(tmp_path):
