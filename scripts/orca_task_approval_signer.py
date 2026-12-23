@@ -97,7 +97,7 @@ def build_signed_task_approval(
         raise TaskApprovalSigningError("retry_source_evidence_binding_required")
     if source_worker_run_id is not None and (
         not isinstance(source_worker_run_id, str)
-        or not re.fullmatch(r"[1-9][0-9]{0,19}:[1-3]", source_worker_run_id)
+        or not re.fullmatch(r"[1-9][0-9]{0,19}", source_worker_run_id)
     ):
         raise TaskApprovalSigningError("source_worker_run_id_invalid")
     if not isinstance(key_id, str) or not key_id.strip():
