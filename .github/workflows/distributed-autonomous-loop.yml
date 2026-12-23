@@ -356,6 +356,10 @@ jobs:
           set -euo pipefail
           PYTHONPATH=. python -m scripts.opencode_local_model_smoke_test
           echo "OPENCODE_LOCAL_INFERENCE_VERIFIED=true" >> "$GITHUB_ENV"
+          echo "RSI_MODEL_PROVIDER=opencode-litert-local" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_BASE_URL=http://127.0.0.1:9379" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_TASK_MODEL_NAME=gemma4-e2b-32k" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_PROTOCOL=openai-compatible" >> "$GITHUB_ENV"
           {
             echo "### OpenCode / Gemma 4 E2B"
             echo "- Status: **PASS**"
