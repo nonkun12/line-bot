@@ -54,7 +54,9 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     from scripts.orca_approval_verifier import build_ed25519_verifier
     from scripts.orca_github_multi_lease_store import GitHubMultiLeaseStateStore
     from scripts.orca_multi_lease_runtime import run_parallel
+    from scripts.orca_multi_lease_admit import _verify_canonical_recovery_snapshot
     from scripts.orca_parallel_goal_runtime import isolated_goal_runtime_worker_factory
+    from scripts.recovery_ai import RecoveryStore
 
     token = values.get("GITHUB_TOKEN", "").strip()
     repository = values.get("GITHUB_REPOSITORY", "").strip()
@@ -96,6 +98,34 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
         branch=branch,
         path=values.get("ORCA_MULTI_LEASE_STATE_PATH", "state/multi-lease-queue.json"),
     )
+    recovery_state_path = Path(values.get(
+        "ORCA_RECOVERY_AI_STATE_PATH", "/tmp/recovery-ai-state.json"
+    ))
+    if not recovery_state_path.is_file():
+        raise MultiLeaseAdapterError("canonical_recovery_ai_state_missing")
+    recovery_store = RecoveryStore(recovery_state_path)
+    try:
+        expected_recovery_snapshot = json.loads(recovery_state_path.read_text(encoding="utf-8"))
+        if not isinstance(expected_recovery_snapshot, dict):
+            raise ValueError("Recovery AI snapshot root invalid")
+    except (OSError, UnicodeError, ValueError):
+        raise MultiLeaseAdapterError("canonical_recovery_ai_state_invalid") from None
+
+    def recovery_hold_clear(task):
+        logical_id = task.get("logical_task_id", task.get("task_id"))
+        if not isinstance(logical_id, str) or not logical_id.strip():
+            return False
+        try:
+            # Re-fetch the canonical branch at claim time; a run-start snapshot
+            # is not authoritative if a HOLD was written after checkout.
+            _verify_canonical_recovery_snapshot(store, expected_recovery_snapshot)
+            status = recovery_store.task_hold_status(
+                logical_id, require_task_record=True, max_age_seconds=1800,
+            )
+            return status.get("state") == "CLEAR"
+        except Exception:
+            return False
+
     # load() is intentionally not replaced with a seed/init fallback. A missing
     # state file, empty queue, or invalid schema blocks before any worker starts.
     _, state = store.load()
@@ -125,6 +155,7 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     factory = isolated_goal_runtime_worker_factory(
         repo_root=Path(values.get("GITHUB_WORKSPACE", ".")).resolve(),
         scratch_root=Path(values.get("RUNNER_TEMP", "/tmp")) / "orca-three-worker",
+        recovery_ai_state_path=recovery_state_path,
     )
     result = run_parallel(
         store=store,
@@ -135,6 +166,7 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
         worker_factory=factory,
         max_workers=3,
         lease_seconds=900,
+        recovery_hold_validator=recovery_hold_clear,
     )
     # Export only the canonical queue receipts needed by the independent
     # failure-evidence attestor. Never export approvals, task instructions, or
@@ -165,6 +197,46 @@ def main() -> int:
             json.dumps(result, ensure_ascii=False, sort_keys=True) + "\n",
             encoding="utf-8",
         )
+        failed_workers = {
+            task_id: row for task_id, row in result.get("workers", {}).items()
+            if isinstance(row, dict) and row.get("status") == "FAILED"
+        }
+        if failed_workers:
+            result_rows = []
+            merged_recovery = None
+            for task_id, worker_row in sorted(failed_workers.items()):
+                task_result = worker_row.get("task_result")
+                recovery_state = worker_row.get("recovery_ai_state")
+                lease_binding = worker_row.get("orca_lease")
+                if not isinstance(task_result, dict) or not isinstance(recovery_state, dict):
+                    raise MultiLeaseAdapterError("failed_worker_persistence_evidence_missing")
+                if task_result.get("task_id") != task_id or not isinstance(lease_binding, dict):
+                    raise MultiLeaseAdapterError("failed_worker_persistence_identity_mismatch")
+                if merged_recovery is None:
+                    merged_recovery = dict(recovery_state)
+                    merged_recovery["tasks"] = dict(recovery_state.get("tasks", {}))
+                elif (
+                    recovery_state.get("schema_version") != merged_recovery.get("schema_version")
+                    or recovery_state.get("checkpoint") != merged_recovery.get("checkpoint")
+                ):
+                    raise MultiLeaseAdapterError("worker_recovery_ai_state_conflict")
+                record = recovery_state.get("tasks", {}).get(task_id)
+                if not isinstance(record, dict):
+                    raise MultiLeaseAdapterError("worker_recovery_ai_task_record_missing")
+                merged_recovery["tasks"][task_id] = record
+                row = dict(task_result)
+                row["orca_lease"] = lease_binding
+                result_rows.append(row)
+            Path("/tmp/minimal-autonomous-loop.jsonl").write_text(
+                "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in result_rows),
+                encoding="utf-8",
+            )
+            if not isinstance(merged_recovery, dict):
+                raise MultiLeaseAdapterError("worker_recovery_ai_state_merge_missing")
+            Path("/tmp/recovery-ai-state.json").write_text(
+                json.dumps(merged_recovery, ensure_ascii=False, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
         safe_workers = {}
         for task_id, row in result.get("workers", {}).items():
             safe_workers[task_id] = {
@@ -175,11 +247,12 @@ def main() -> int:
             "claimed": result.get("claimed"),
             "workers": safe_workers,
             "results_path": str(output_path),
+            "failed_workers": len(failed_workers),
             "execution_authorized": False,
             "patch_authorized": False,
             "merge_deploy_authorized": False,
         }, ensure_ascii=False, sort_keys=True))
-        return 0
+        return 1 if failed_workers else 0
     except Exception as exc:
         reason = str(exc) if isinstance(exc, MultiLeaseAdapterError) else "multi_lease_adapter_failed"
         print(json.dumps({

@@ -755,3 +755,104 @@ def test_three_worker_rea_rejects_unbound_or_nonpassing_receipt(tmp_path):
     }
     with pytest.raises(ValueError, match="independent verification evidence is invalid"):
         store.record_independent_verification_pending_review("task-rea", evidence=evidence)
+
+
+def test_retry_authorization_rejects_empty_failing_test_evidence(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    store.record_failure("retry-task", "timeout", ["tests/test_retry.py::test_case"])
+    with pytest.raises(RecoveryStateError, match="failing test evidence missing"):
+        store.issue_retry_authorization("retry-task", failing_tests=[])
+
+
+def test_retry_authorization_rejects_stale_recovery_document(tmp_path):
+    path = tmp_path / "state.json"
+    store = RecoveryStore(path)
+    store.record_failure("retry-task", "timeout", ["tests/test_retry.py::test_case"])
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["state_updated_at"] = "2020-01-01T00:00:00+00:00"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(RecoveryStateError, match="stale or future-dated"):
+        store.issue_retry_authorization(
+            "retry-task",
+            failing_tests=["tests/test_retry.py::test_case"],
+        )
+
+
+def test_retry_authorization_rejects_future_recovery_document(tmp_path):
+    path = tmp_path / "state.json"
+    store = RecoveryStore(path)
+    store.record_failure("retry-task", "timeout", ["tests/test_retry.py::test_case"])
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["state_updated_at"] = "2099-01-01T00:00:00+00:00"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(RecoveryStateError, match="stale or future-dated"):
+        store.issue_retry_authorization(
+            "retry-task",
+            failing_tests=["tests/test_retry.py::test_case"],
+        )
+
+
+def test_retry_authorization_rejects_global_security_hold(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    store.record_failure("retry-task", "timeout", ["tests/test_retry.py::test_case"])
+    store.record_failure("security-task", "security_violation")
+    with pytest.raises(RecoveryStateError, match="global_or_task_hold_active"):
+        store.issue_retry_authorization(
+            "retry-task",
+            failing_tests=["tests/test_retry.py::test_case"],
+        )
+
+
+def test_record_failure_persists_only_normalized_failing_test_identifiers(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    store.record_failure(
+        "task-tests", "timeout",
+        ["tests/test_retry.py::test_b", "tests/test_retry.py::test_a",
+         "tests/test_retry.py::test_b"],
+    )
+    assert store.task_status("task-tests")["last_failing_tests"] == [
+        "tests/test_retry.py::test_a",
+        "tests/test_retry.py::test_b",
+    ]
+
+
+def test_task_hold_status_can_require_fresh_task_bound_record(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    store = RecoveryStore(tmp_path / "state.json")
+    store.record_failure("task-fresh", "timeout")
+    now = datetime.now(timezone.utc)
+    assert store.task_hold_status(
+        "task-fresh", require_task_record=True, max_age_seconds=1800, now=now,
+    )["state"] == "CLEAR"
+    with pytest.raises(RecoveryStateError, match="task record missing"):
+        store.task_hold_status(
+            "task-missing", require_task_record=True, max_age_seconds=1800, now=now,
+        )
+    data = store._read()
+    data["state_updated_at"] = (now - timedelta(hours=2)).isoformat()
+    (tmp_path / "state.json").write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(RecoveryStateError, match="stale or future-dated"):
+        store.task_hold_status(
+            "task-fresh", require_task_record=True, max_age_seconds=1800, now=now,
+        )
+
+
+def test_task_hold_status_rejects_stale_or_future_task_record(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    store = RecoveryStore(tmp_path / "state.json")
+    store.record_failure("task-fresh", "timeout")
+    now = datetime.now(timezone.utc)
+    data = store._read()
+    data["tasks"]["task-fresh"]["updated_at"] = (now - timedelta(hours=2)).isoformat()
+    store._write(data)
+    with pytest.raises(RecoveryStateError, match="stale or future-dated"):
+        store.task_hold_status(
+            "task-fresh", require_task_record=True, max_age_seconds=1800, now=now,
+        )
+    data = store._read()
+    data["tasks"]["task-fresh"]["updated_at"] = (now + timedelta(hours=2)).isoformat()
+    store._write(data)
+    with pytest.raises(RecoveryStateError, match="stale or future-dated"):
+        store.task_hold_status(
+            "task-fresh", require_task_record=True, max_age_seconds=1800, now=now,
+        )

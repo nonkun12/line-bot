@@ -30,7 +30,9 @@ def test_distributed_loop_is_not_a_second_scheduled_entrypoint():
 def test_scheduled_loop_is_bounded_to_one_task_and_serialized():
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "github.event_name == 'schedule' && '1'" in text
-    assert "group: distributed-autonomous-loop-execution-recovery-20261221" in text
+    assert "group: recovery-ai-ledger-and-orca-admission" in text
+    worker_job = text.split("  minimal-loop:", 1)[1].split("    if:", 1)[0]
+    assert "group: distributed-autonomous-loop-execution-recovery-20261221" in worker_job
     assert "cancel-in-progress: false" in text
     assert "AUTO_APPLY_PATCH: 'false'" in text
     assert "AUTO_DEPLOY: 'false'" in text

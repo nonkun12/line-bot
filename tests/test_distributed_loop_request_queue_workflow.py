@@ -12,7 +12,9 @@ def test_distributed_loop_uses_github_native_pending_run_queue():
     ).read_text(encoding="utf-8")
 
     concurrency = workflow.split("concurrency:", 1)[1].split("\njobs:", 1)[0]
-    assert "group: distributed-autonomous-loop-execution-recovery-20261221" in concurrency
+    assert "group: recovery-ai-ledger-and-orca-admission" in concurrency
+    job_concurrency = workflow.split("  minimal-loop:", 1)[1].split("    if:", 1)[0]
+    assert "group: distributed-autonomous-loop-execution-recovery-20261221" in job_concurrency
     assert "cancel-in-progress: false" in concurrency
     assert "queue: max" in concurrency
 
