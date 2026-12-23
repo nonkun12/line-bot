@@ -10,11 +10,11 @@ def test_parent_dispatches_only_verified_independent_child_runs():
     assert "scripts/orca_multi_lease_goal_runtime_adapter.py" not in workflow
     # The fail-closed guard stays ahead of checkout and all queue/model work
     # until the external review and complete end-to-end evidence gate pass.
-    guard = workflow.index("Block legacy single-runner thread-pool execution")
+    guard = workflow.index("Hold live three-worker trial pending independent approval")
     checkout = workflow.index("Checkout trusted main")
     dispatch = workflow.index("scripts/orca_dispatch_independent_workers.py")
     assert guard < checkout < dispatch
-    assert "BLOCKED: independent GitHub Actions worker jobs" in workflow
+    assert "BLOCKED: three-worker parent-child path is awaiting CI, REA, and independent review approval" in workflow
 
 
 def test_child_workflow_requires_parent_nonce_slot_and_sigstore_attestation():
