@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -105,3 +106,28 @@ def test_rejects_pre_cas_intent_when_queue_has_no_matching_leases(tmp_path):
         persist_dispatch_failure_hold(manifest, durable, queue)
     saved = json.loads(durable.read_text(encoding="utf-8"))
     assert saved["recovery_ai"]["tasks"] == {}
+
+
+def test_persists_holds_from_exact_expired_lease_receipts(tmp_path):
+    manifest, durable, body, queue_path = _fixture(tmp_path)
+    queue = json.loads(queue_path.read_text(encoding="utf-8"))
+    for lease in body["leases_by_slot"].values():
+        queue["leases"].pop(lease["lease_id"])
+        task = next(row for row in queue["tasks"] if row["task_id"] == lease["task_id"])
+        task["status"] = "failed"
+        task["active_lease_id"] = None
+        queue["results"].append({
+            "lease_id": lease["lease_id"], "task_id": lease["task_id"],
+            "owner": lease["owner"], "run_id": lease["run_id"],
+            "base_sha": lease["base_sha"], "status": "expired",
+            "evidence_sha256": hashlib.sha256(
+                ("expired:" + lease["lease_id"]).encode("utf-8")
+            ).hexdigest(),
+            "recorded_at": "2026-12-24T00:00:00Z",
+        })
+    queue_path.write_text(json.dumps(queue), encoding="utf-8")
+    result = persist_dispatch_failure_hold(manifest, durable, queue_path)
+    assert result["status"] == "ORCHESTRATION_FAILURE_HOLD_PERSISTED"
+    assert result["worker_failure_receipts_fabricated"] is False
+    saved = json.loads(durable.read_text(encoding="utf-8"))
+    assert all(row["held"] is True for row in saved["recovery_ai"]["tasks"].values())
