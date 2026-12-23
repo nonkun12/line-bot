@@ -107,7 +107,7 @@ def _validate_three_child_barrier(
 
 def _wait_for_three_child_barrier(
     *, env: dict[str, str], repository: str, token: str, child_sha: str,
-    opener=None, sleep=None, timeout_seconds: int = 600, poll_seconds: int = 5,
+    opener=None, sleep=None, timeout_seconds: int = 1200, poll_seconds: int = 5,
 ) -> dict[str, dict]:
     """Wait until all three independently dispatched child runs exist and are viable."""
     import time
