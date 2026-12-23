@@ -82,6 +82,7 @@ jobs:
           SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
           SOURCE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           SOURCE_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          SOURCE_RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
           SOURCE_RUN_STARTED_AT: ${{ github.event.workflow_run.run_started_at }}
           SOURCE_RUN_UPDATED_AT: ${{ github.event.workflow_run.updated_at }}
         shell: bash
@@ -100,6 +101,13 @@ jobs:
             --source-run-sha "$SOURCE_RUN_SHA" \
             --source-run-started-at "$SOURCE_RUN_STARTED_AT" \
             --source-run-completed-at "$SOURCE_RUN_UPDATED_AT"
+          # Re-fetch all three child runs from the Actions API. Artifact-provided
+          # numeric IDs alone are not proof that independent runs existed.
+          PYTHONPATH=. python -m scripts.orca_independent_worker_runs \
+            --repository "$GITHUB_REPOSITORY" \
+            --manifest "$evidence_dir/orca-three-worker-failure-evidence-manifest.json" \
+            --expected-sha "$SOURCE_RUN_SHA" \
+            --expected-branch "$SOURCE_RUN_BRANCH"
 
       - name: Generate Sigstore provenance for the complete worker evidence bundle
         if: steps.source_artifact.outputs.available == 'true'
