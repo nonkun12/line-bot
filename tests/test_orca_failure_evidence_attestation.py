@@ -161,7 +161,7 @@ def test_retry_admission_verifier_requires_all_sigstore_attestations(tmp_path, m
         if args[:2] == ["api", "repos/nonkun12/line-bot"]:
             return "123456789"
         if args[:2] == ["api", "--paginate"]:
-            return f"minimal-autonomous-loop-{RUN_ID}-{RUN_ATTEMPT}\n"
+            return f"minimal-autonomous-loop-{RUN_ID}-{RUN_ATTEMPT - 1}\nminimal-autonomous-loop-{RUN_ID}-{RUN_ATTEMPT}\n"
         if args[:2] == ["run", "download"]:
             downloaded_artifacts.append(args[args.index("--name") + 1])
             destination = Path(args[args.index("--dir") + 1])
