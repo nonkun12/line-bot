@@ -25,6 +25,8 @@ on:
 concurrency:
   group: recovery-ai-ledger-and-orca-admission
   cancel-in-progress: false
+  # Match the Loop's durable request queue; do not replace pending writers.
+  queue: max
 
 permissions:
   actions: read
