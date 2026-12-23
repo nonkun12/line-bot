@@ -85,6 +85,20 @@ class _IsolatedGoalRuntimeWorker:
                 receipt = worker.run_claimed_task(
                     task=task, instruction=instruction, allowed_paths=allowed_paths,
                 )
+                if not isinstance(receipt, dict):
+                    raise IsolatedGoalRuntimeError("worker_receipt_shape_invalid")
+                # Capture the exact per-worker Recovery AI snapshot before the
+                # disposable worktree is removed. The orchestrator validates
+                # identity and digest bindings before any durable write-back.
+                local_recovery = json.loads(recovery_path.read_text(encoding="utf-8"))
+                if (
+                    not isinstance(local_recovery, dict)
+                    or local_recovery.get("schema_version") != 1
+                    or not isinstance(local_recovery.get("tasks"), dict)
+                    or "checkpoint" not in local_recovery
+                ):
+                    raise IsolatedGoalRuntimeError("worker_recovery_state_invalid")
+                receipt["local_recovery_ai_state"] = local_recovery
                 if _git(worktree, "rev-parse", "HEAD") != base_sha:
                     raise IsolatedGoalRuntimeError("worker_head_moved")
                 untracked = set(filter(None, _git(
