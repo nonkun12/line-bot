@@ -64,6 +64,20 @@ def create_model_client_from_env():
     """Select one explicit provider; Groq is allowlisted for Mac and hosted Loop v3."""
     provider = os.environ.get("RSI_MODEL_PROVIDER", "").strip().lower()
     source = os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower()
+    if provider == "opencode-litert-local" and source == "distributed-loop":
+        if os.environ.get("OPENCODE_LOCAL_INFERENCE_VERIFIED", "").casefold() != "true":
+            raise LocalModelError("opencode_local_inference_not_verified")
+        base_url = os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "").strip()
+        model = os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "").strip()
+        protocol = os.environ.get("RSI_LOCAL_MODEL_PROTOCOL", "").strip().lower()
+        if (
+            base_url != "http://127.0.0.1:9379"
+            or model != "gemma4-e2b-32k"
+            or protocol != "openai-compatible"
+        ):
+            raise LocalModelError("opencode_local_configuration_not_allowed")
+        from core.opencode_local_model_client import create_opencode_local_model_client_from_env
+        return create_opencode_local_model_client_from_env()
     if provider in {"ollama", "opencode-ollama"} and source in {"mac-local", "distributed-loop"}:
         base_url = os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434").strip()
         model = os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0").strip()
