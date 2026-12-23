@@ -138,7 +138,7 @@ def test_isolated_worker_receives_private_recovery_ai_snapshot(tmp_path, monkeyp
     worker = factory(task, {"lease_id": "1" * 64}, "instruction", ["tests/"])
     result = worker.run_claimed_task(task=task, instruction="instruction", allowed_paths=["tests/"])
     assert result["task_id"] == "one"
-    assert result["local_recovery_ai_state"] == snapshot
+    assert result["_local_recovery_ai_state"] == snapshot
     assert len(seen) == 1 and not seen[0].exists()
     assert json.loads(recovery.read_text(encoding="utf-8")) == snapshot
 
