@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import re
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -26,12 +27,21 @@ def _read(path: Path) -> dict[str, Any]:
 def validate_three_worker_bundle(
     root: Path, *, repository: str, source_run_id: str,
     source_run_attempt: int, source_run_sha: str,
+    source_run_started_at: str, source_run_completed_at: str,
 ) -> dict[str, Any]:
     """Require three distinct worker receipts and canonical Recovery AI read-back."""
     if (not re.fullmatch(r"[1-9][0-9]{0,19}", source_run_id)
             or type(source_run_attempt) is not int or source_run_attempt < 1
             or not re.fullmatch(r"[0-9a-f]{40}", source_run_sha)):
         raise ThreeWorkerEvidenceError("three_worker_source_identity_invalid")
+
+    try:
+        started = datetime.fromisoformat(source_run_started_at.replace("Z", "+00:00"))
+        completed = datetime.fromisoformat(source_run_completed_at.replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError):
+        raise ThreeWorkerEvidenceError("three_worker_source_time_invalid") from None
+    if started.tzinfo is None or completed.tzinfo is None or completed < started:
+        raise ThreeWorkerEvidenceError("three_worker_source_time_invalid")
 
     results = _read(root / "orca-multi-lease-results.json")
     queue = _read(root / "orca-multi-lease-queue.json")
@@ -50,6 +60,18 @@ def validate_three_worker_bundle(
     if (not isinstance(recovery, dict) or recovery.get("schema_version") != 1
             or not isinstance(recovery.get("tasks"), dict) or "checkpoint" not in recovery):
         raise ThreeWorkerEvidenceError("three_worker_canonical_recovery_readback_invalid")
+    try:
+        readback_updated = datetime.fromisoformat(
+            str(recovery["state_updated_at"]).replace("Z", "+00:00")
+        )
+    except (KeyError, TypeError, ValueError):
+        raise ThreeWorkerEvidenceError("three_worker_readback_timestamp_invalid") from None
+    if readback_updated.tzinfo is None:
+        raise ThreeWorkerEvidenceError("three_worker_readback_timestamp_invalid")
+    # Reject canonical state written outside this exact source-run window.
+    if (readback_updated < started - timedelta(minutes=5)
+            or readback_updated > completed + timedelta(minutes=5)):
+        raise ThreeWorkerEvidenceError("three_worker_readback_stale_or_future")
 
     worker_ids: list[str] = []
     task_ids = sorted(workers)
@@ -138,6 +160,8 @@ def validate_three_worker_bundle(
         "source_workflow_path": ".github/workflows/orca-three-worker-goal-runtime.yml",
         "source_run_branch": "main",
         "source_run_sha": source_run_sha,
+        "source_run_started_at": source_run_started_at,
+        "source_run_completed_at": source_run_completed_at,
         "task_ids": task_ids,
         "worker_run_ids": sorted(worker_ids),
         "subjects": {
@@ -159,12 +183,16 @@ def main() -> int:
     parser.add_argument("--source-run-id", required=True)
     parser.add_argument("--source-run-attempt", type=int, required=True)
     parser.add_argument("--source-run-sha", required=True)
+    parser.add_argument("--source-run-started-at", required=True)
+    parser.add_argument("--source-run-completed-at", required=True)
     args = parser.parse_args()
     manifest = validate_three_worker_bundle(
         args.evidence_dir, repository=args.repository,
         source_run_id=args.source_run_id,
         source_run_attempt=args.source_run_attempt,
         source_run_sha=args.source_run_sha,
+        source_run_started_at=args.source_run_started_at,
+        source_run_completed_at=args.source_run_completed_at,
     )
     print("ORCA_THREE_WORKER_FAILURE_EVIDENCE_VALIDATED=" + ",".join(manifest["task_ids"]))
     return 0
