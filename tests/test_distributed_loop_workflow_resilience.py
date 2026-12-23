@@ -208,9 +208,13 @@ def test_opencode_admission_failure_reason_is_archived_without_widening_executio
     assert "if: failure()" not in runner
 
 
-def test_distributed_loop_uses_pinned_opencode_cli_version():
+def test_distributed_loop_skips_incompatible_opencode_ollama_adapter():
     text = WORKFLOW.read_text(encoding="utf-8")
-    assert "@opencode/cli@2.5.1" in text
+    start = text.index("- name: Skip incompatible optional OpenCode Ollama adapter")
+    end = text.index("- name: Collect Orca read-only state snapshot", start)
+    step = text[start:end]
+    assert "OPENCODE_LOCAL_INFERENCE_VERIFIED=false" in step
+    assert "not part of the verified LiteRT lane" in step
     assert "@opencode/cli@latest" not in text
 
 def test_orca_preexecution_safety_blocks_are_recorded_without_fake_task_failures():
