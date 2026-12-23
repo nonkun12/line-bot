@@ -249,7 +249,7 @@ class _Chat:
 
 
 class OpenCodeLocalModelClient:
-    """OpenCode CLI wrapper constrained to the exact runner-local LFM3 lane."""
+    """OpenCode CLI wrapper constrained to the exact hosted Gemma 4 E2B LiteRT lane."""
 
     def edit_file_candidate(self, *, path: str, instruction: str, failure_context: str = "") -> str:
         """Let OpenCode edit one exact test file; shell and all other edits stay denied."""
