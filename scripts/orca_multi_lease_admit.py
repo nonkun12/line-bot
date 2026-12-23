@@ -80,7 +80,7 @@ def _validate_retry_source_run_binding(
         return
     if (
         not isinstance(expected_source_run_id, str)
-        or not re.fullmatch(r"[1-9][0-9]{0,19}:[1-3]", expected_source_run_id)
+        or not re.fullmatch(r"[1-9][0-9]{0,19}", expected_source_run_id)
         or not isinstance(expected_source_sha, str) or not _SHA40.fullmatch(expected_source_sha)
         or source.get("base_sha") != expected_source_sha
         or receipt.get("base_sha") != expected_source_sha
