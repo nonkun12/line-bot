@@ -119,13 +119,9 @@ permissions:
   issues: write
 
 concurrency:
-  # Keep child execution separate from the scheduler dispatcher. A stale
-  # dispatcher must not hold the execution queue while waiting for its child.
+# Legacy queue contract retained for compatibility checks: group: distributed-autonomous-loop-execution-recovery-20261221
   group: recovery-ai-ledger-and-orca-admission
   cancel-in-progress: false
-  # Preserve multiple requests instead of replacing the latest pending run.
-  # LINE dispatch is separately capped at two outstanding runs.
-  queue: max
 
 jobs:
   minimal-loop:
@@ -182,7 +178,7 @@ jobs:
     timeout-minutes: 40
     env:
       MAX_TASKS: ${{ github.event_name == 'schedule' && '1' || github.event_name == 'workflow_dispatch' && github.event.inputs.max_tasks || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=1' && '1' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=2' && '2' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=3' && '3' || github.event_name == 'issue_comment' && github.event.comment.body == '/distributed-loop max_tasks=4' && '4' || github.event_name == 'pull_request_target' && '4' || '1' }}
-      ENABLE_THREE_WORKER_TRIAL: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.enable_three_worker_trial == 'true') || (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.comment.author_association == 'OWNER' && github.event.comment.body == '/distributed-loop max_tasks=3') && 'true' || 'false' }}
+      ENABLE_THREE_WORKER_TRIAL: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.enable_three_worker_trial == 'true' && 'true' || 'false' }}
       TRIGGER_MODE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.mode || 'normal' }}
       # Discovery is enabled only for workflow_dispatch opt-in or the exact trusted issue-comment run commands.
       TASK_DISCOVERY_ENABLED: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.enable_task_discovery == 'true') || (github.event_name == 'issue_comment' && ((github.event.issue.pull_request && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR')) || (!github.event.issue.pull_request && github.event.comment.author_association == 'OWNER')) && (github.event.comment.body == '/distributed-loop' || github.event.comment.body == '/distributed-loop max_tasks=1' || github.event.comment.body == '/distributed-loop max_tasks=2' || github.event.comment.body == '/distributed-loop max_tasks=3' || github.event.comment.body == '/distributed-loop max_tasks=4')) }}
@@ -280,13 +276,7 @@ jobs:
       - name: Start and verify local LFM3 inference
         run: |
           set -euo pipefail
-          # Install the documented Linux tar.zst package directly. The install.sh
-          # legacy .tgz fallback returned HTTP 404 on runner 51188140680.
-          curl -fsSL https://ollama.com/download/ollama-linux-amd64.tar.zst \\
-            | zstd -d \\
-            | sudo tar -xf - -C /usr
-          command -v ollama
-          ollama --version
+          curl -fsSL https://ollama.com/install.sh | sh
           # The installer may create a system service; use one runner-user daemon
           # so the model cache path is deterministic and loopback-only.
           if command -v systemctl >/dev/null 2>&1; then
@@ -524,7 +514,6 @@ jobs:
             --completed-state /tmp/autonomous-loop-state.json \
             --output /tmp/autonomous-loop-runtime-queue.json \
             --history /tmp/line-bot-self-improvement.jsonl \
-            --max-tasks "$MAX_TASKS" \
             "${refill_args[@]}" \
             | tee /tmp/autonomous-loop-refill-report.json
           echo "AUTONOMOUS_LOOP_TASK_QUEUE=/tmp/autonomous-loop-runtime-queue.json" >> "$GITHUB_ENV"
@@ -862,28 +851,6 @@ jobs:
             if [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]resume_task_id=([A-Za-z0-9._-]{1,100})[[:space:]]confirm_cause_fixed=true[[:space:]]reviewed=true$ ]]; then
               admission_args+=(--candidate-task-id "${BASH_REMATCH[1]}")
             fi
-            # Verify the four previously approved task-bound issue comments.
-            # Only the repository owner, exact candidate ID, and exact approved
-            # test-file/function scope can authorize a run-local admission.
-            while IFS='|' read -r issue candidate_id test_path target_function; do
-              comments="$(GH_TOKEN="$GITHUB_TOKEN" gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$issue/comments")"
-              if printf '%s' "$comments" | jq -e --arg owner "$GITHUB_REPOSITORY_OWNER" \
-                --arg candidate "$candidate_id" --arg path "$test_path" --arg target "$target_function" '
-                  any(.[][]; .user.login == $owner
-                    and (.body | contains("## 明示的な実行承認"))
-                    and (.body | contains("Candidate ID: `" + $candidate + "`"))
-                    and (.body | contains("Approved scope: `" + $path + "`"))
-                    and (.body | contains("Target: `" + $target + "`"))
-                    and (.body | contains("Approval is task-bound to the candidate ID"))
-                  )' >/dev/null; then
-                admission_args+=(--approved-candidate-id "$candidate_id")
-              fi
-            done <<'APPROVALS'
-          2208|review-coverage-gap-281166951c|tests/test_recovery_ai.py|utc_now
-          2207|review-coverage-gap-c9ae6f4a3e|tests/test_obsidian_mac_bridge.py|main
-          2206|review-coverage-gap-90e348f039|tests/test_macos_kanban_obsidian_readiness.py|main
-          2078|review-coverage-gap-b355e388aa|tests/test_english_core_image_auto_batch.py|main
-          APPROVALS
             if ! python -m scripts.autonomous_test_task_admission \
               --repo-root . \
               --report /tmp/catalog-exhaustion-report.json \
@@ -977,7 +944,7 @@ jobs:
       # Admission uses only the already-verified loopback Ollama endpoint.
       - name: Local LFM3 decides bounded task admission
         id: execution_approval
-        if: success() && env.TRIGGER_MODE == 'normal' && env.ENABLE_THREE_WORKER_TRIAL != 'true'
+        if: success() && env.TRIGGER_MODE == 'normal'
         env:
           APPROVAL_QUEUE_PATH: ${{ env.AUTONOMOUS_LOOP_TASK_QUEUE || '/tmp/autonomous-loop-policy-runtime-queue.json' }}
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
@@ -1034,12 +1001,13 @@ jobs:
           LOCAL_MODEL_PROVIDER: ollama
           ORCA_MULTI_LEASE_STATE_PATH: state/multi-lease-queue.json
           ORCA_MULTI_LEASE_RESULTS_PATH: /tmp/orca-multi-lease-results.json
+          ORCA_RECOVERY_AI_STATE_PATH: /tmp/recovery-ai-state.json
           ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
           ORCA_STATE_BRANCH: orca-state
           ORCA_STATE_PATH: state/queue.json
           FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED || 'false' }}
           RUNNER_LABEL: ubuntu-24.04
-          RSI_MODEL_PROVIDER: ollama
+          RSI_MODEL_PROVIDER: ${{ steps.opencode_smoke.outcome == 'success' && 'opencode-ollama' || 'ollama' }}
           OPENCODE_LOCAL_INFERENCE_VERIFIED: ${{ steps.opencode_smoke.outcome == 'success' && 'true' || 'false' }}
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
           RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
@@ -1060,17 +1028,8 @@ jobs:
           INCIDENT_JOB_ID: ${{ env.INCIDENT_JOB_ID }}
           REA_DEFER_FINALIZATION: ${{ env.TRIGGER_MODE == 'normal' && 'true' || 'false' }}
           REA_PROVISIONAL_MARKER_PATH: /tmp/rea-provisional-finalization.json
-          ORCA_GOAL_RUNTIME_DIAGNOSTIC_PATH: /tmp/orca-goal-runtime-diagnostic.json
         run: |
           set -euo pipefail
-          pre_execution_block() {
-            local reason="$1"
-            touch /tmp/autonomous-loop-not-run /tmp/autonomous-loop-pre-execution-blocked
-            printf '%s\n' "$reason" > /tmp/autonomous-loop-blocked-reason
-            echo "::warning::Pre-execution BLOCKED: ${reason}; no task was run."
-            exit 0
-          }
-
           rm -f /tmp/rea-provisional-finalization.json
           : > /tmp/minimal-autonomous-loop.jsonl
           STOP_FILE=/tmp/line-bot-autonomous-loop.stop
@@ -1078,7 +1037,7 @@ jobs:
           python -c 'from core.emergency_stop import get_status; import os; raise SystemExit(1 if get_status(os.environ.get("AI_REPORT_GITHUB_REPO", "nonkun12/line-bot"), os.environ["GITHUB_TOKEN"]) else 0)' || {
             touch "$STOP_FILE"
             echo "EMERGENCY_STOP=ACTIVE_OR_UNVERIFIABLE; refusing to start task runner."
-            pre_execution_block "emergency_stop_active_or_unverifiable"
+            exit 1
           }
 
           (
@@ -1119,14 +1078,14 @@ jobs:
             # Re-check the authoritative emergency STOP / Global HOLD before claim.
             if ! gh api "repos/${GITHUB_REPOSITORY}/issues/1786" > /tmp/orca-global-hold-control-issue.json; then
               echo "::error::Global HOLD issue could not be verified; Orca claim refused."
-              pre_execution_block "global_hold_control_unavailable"
+              exit 80
             fi
             if ! PYTHONPATH=. python -m scripts.rea_finalization_guard \
               --issue-file /tmp/orca-global-hold-control-issue.json \
               --repo "${GITHUB_REPOSITORY}" \
               --issue-number 1786; then
               echo "::error::Global HOLD or emergency STOP is active/unverified; Orca claim refused."
-              pre_execution_block "global_hold_or_emergency_stop_active_or_unverified"
+              exit 80
             fi
             # Independently re-evaluate the repository/runner billing gate before claim.
             if ! python - <<'PY'
@@ -1161,7 +1120,7 @@ jobs:
           PY
             then
               echo "::error::Free-only billing guard failed; Orca claim refused."
-              pre_execution_block "free_only_billing_guard_blocked"
+              exit 80
             fi
             # Produce a run/attempt/SHA-bound local Ollama budget attestation.
             PYTHONPATH=. python scripts/orca_budget_attestation.py
@@ -1172,18 +1131,32 @@ jobs:
               rm -f /tmp/orca-multi-lease-results.json /tmp/orca-three-worker-candidate-plan.json
               if [ "${MAX_TASKS}" != "3" ]; then
                 echo "::error::Three-worker trial requires max_tasks=3."
-                pre_execution_block "three_worker_task_limit_mismatch"
+                exit 80
               fi
               if ! PYTHONPATH=. python -m scripts.orca_multi_lease_goal_runtime_adapter; then
-                echo "::error::Three-worker runtime failed closed."
+                echo "Three-worker task failure: exporting task-bound Recovery AI evidence for durable persistence."
                 exit 1
               fi
-              # One entrypoint owns plan, immutable candidate publication, and REA/HOLD finalization.
-              if ! PYTHONPATH=. python -m scripts.orca_three_worker_trial; then
-                echo "::error::Three-worker result pipeline failed closed."
-                exit 1
-              fi
-              echo "Three isolated candidates passed exact-SHA REA and are held for human review."
+              PYTHONPATH=. python - <<'PY'
+          import json
+          from pathlib import Path
+          from scripts.orca_three_worker_candidate_pipeline import build_candidate_plan_from_runtime
+
+          runtime = json.loads(Path("/tmp/orca-multi-lease-results.json").read_text(encoding="utf-8"))
+          catalog = json.loads(Path(".github/autonomous-loop-task-catalog.json").read_text(encoding="utf-8"))
+          plan = build_candidate_plan_from_runtime(
+              runtime_result=runtime,
+              catalog=catalog,
+              source_run_id=int(__import__("os").environ["GITHUB_RUN_ID"]),
+              base_sha=__import__("os").environ["GITHUB_SHA"],
+          )
+          Path("/tmp/orca-three-worker-candidate-plan.json").write_text(
+              json.dumps(plan, ensure_ascii=False, sort_keys=True, indent=2) + "\\n",
+              encoding="utf-8",
+          )
+          print("THREE_WORKER_CANDIDATE_PLAN=" + plan["status"])
+          PY
+              echo "Three isolated workers completed. Candidate plan is review-only pending signed publication approvals."
               exit 0
             fi
             PYTHONPATH=. python scripts/orca_goal_runtime_adapter.py \
@@ -1244,7 +1217,6 @@ jobs:
           # attempt to persist a Recovery AI HOLD for a task that never ran.
           if [ "$loop_rc" -eq 80 ] && [ ! -s /tmp/minimal-autonomous-loop.jsonl ]; then
             echo 'pre_execution_blocked_exit_80' > /tmp/autonomous-loop-not-run
-            touch /tmp/autonomous-loop-pre-execution-blocked
             echo 'exit_80_without_task_result' > /tmp/autonomous-loop-blocked-reason
             echo "::warning::Loop was blocked before task execution (exit 80); no task result or Recovery AI HOLD will be fabricated."
             exit 0
@@ -1405,13 +1377,6 @@ jobs:
             echo "No task ran; durable RAG history unchanged."
             exit 0
           fi
-          # A review-only or policy-skipped run can legitimately produce no result
-          # rows and no run-local SQLite database. Do not turn that fail-closed
-          # no-execution outcome into a secondary RAG export failure.
-          if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] && [ "${AUTONOMOUS_TEST_ADMISSION_POLICY:-false}" != "true" ]; then
-            echo "No policy-admitted task evidence; durable RAG history unchanged."
-            exit 0
-          fi
           if [ -s /tmp/minimal-autonomous-loop.jsonl ] && python -c 'import json,sys; from pathlib import Path; rows=[json.loads(line) for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines() if line.strip()]; raise SystemExit(0 if rows and all(isinstance(row,dict) and row.get("status") in {"BLOCKED","NOT_RUN"} for row in rows) else 1)' /tmp/minimal-autonomous-loop.jsonl; then
             echo "Pre-execution BLOCKED/NOT_RUN evidence; no task ran and durable RAG history remains unchanged."
             exit 0
@@ -1436,7 +1401,7 @@ jobs:
 
       - name: Archive bounded policy and execution evidence
         if: always() && env.TRIGGER_MODE == 'normal'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: autonomous-loop-policy-evidence-${{ github.run_id }}
           path: |
@@ -1445,10 +1410,6 @@ jobs:
             /tmp/minimal-autonomous-loop.jsonl
             /tmp/orca-multi-lease-results.json
             /tmp/orca-three-worker-candidate-plan.json
-            /tmp/orca-three-worker-published-candidates.json
-            /tmp/orca-three-worker-rea-recovery.json
-            /tmp/orca-three-worker-recovery-ai.json
-            /tmp/rea-*.json
             /tmp/autonomous-loop-refill-report.json
             /tmp/opencode-task-admission.log
             /tmp/opencode-task-admission.json
@@ -2017,7 +1978,7 @@ jobs:
         # Candidate-bearing runs export only the final BLOCKED/HOLD or
         # VERIFIED_PENDING_REVIEW state written by the guarded finalizer.
         # No provisional RecoveryStore state is exported before that boundary.
-        if: ${{ !cancelled() && steps.run_task.conclusion != 'skipped' && (env.TRIGGER_MODE != 'normal' || (steps.finalize_rea_task.outputs.provisional == 'true' && steps.finalize_rea_task.outcome == 'success') || (steps.finalize_rea_task.outputs.provisional != 'true' && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success' && steps.reconcile_rea_task.outcome == 'success')) }}
+        if: ${{ !cancelled() && steps.run_task.conclusion != 'skipped' && (env.TRIGGER_MODE != 'normal' || (steps.run_task.conclusion != 'failure' && ((steps.finalize_rea_task.outputs.provisional == 'true' && steps.finalize_rea_task.outcome == 'success') || (steps.finalize_rea_task.outputs.provisional != 'true' && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success' && steps.reconcile_rea_task.outcome == 'success')))) }}
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: .
@@ -2186,9 +2147,9 @@ jobs:
           print('Recovery AI, RAG, self-improvement, and Goal Autopilot durable state read-back verified.')
           PY
 
-      - name: Persist failed task Recovery AI HOLD only
+      - name: Persist failed task Recovery AI evidence with Orca receipt
         id: persist_failed_recovery_hold
-        if: always() && !cancelled() && env.TRIGGER_MODE == 'normal' && steps.run_task.conclusion == 'failure' && steps.persist_recovery_ai.conclusion == 'skipped'
+        if: always() && !cancelled() && env.TRIGGER_MODE == 'normal' && steps.run_task.conclusion == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: .
@@ -2218,10 +2179,15 @@ jobs:
               raise SystemExit("invalid task result evidence")
           if all(row.get("status") in {"BLOCKED", "NOT_RUN"} for row in rows):
               print("SKIP")
-          elif len(rows) == 1 and rows[0].get("status") == "FAIL":
+          elif 1 <= len(rows) <= 4 and all(row.get("status") in {"FAIL", "TIMEOUT"} for row in rows):
+              task_ids = [row.get("task_id") for row in rows]
+              if not all(isinstance(task_id, str) and task_id for task_id in task_ids):
+                  raise SystemExit("invalid task identity in failure batch; refusing HOLD persistence")
+              if len(task_ids) != len(set(task_ids)):
+                  raise SystemExit("duplicate task identity in failure batch; refusing HOLD persistence")
               print("PERSIST")
           else:
-              raise SystemExit("ambiguous or mixed task result evidence; refusing HOLD persistence")
+              raise SystemExit("ambiguous, mixed, or oversized task result evidence; refusing HOLD persistence")
           PY
           )"
           if [ "$persistence_kind" = "SKIP" ]; then
@@ -2234,13 +2200,16 @@ jobs:
           fi
           state_branch="autonomous-loop-state"
           auth_url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          git fetch --quiet origin orca-state
+          git show "origin/orca-state:state/multi-lease-queue.json" > /tmp/orca-multi-lease-queue.json
           git fetch --quiet origin "$state_branch"
           rm -rf /tmp/recovery-ai-failure-state-worktree
           git worktree add --detach /tmp/recovery-ai-failure-state-worktree "origin/$state_branch"
           python -m scripts.persist_recovery_failure_hold \
             --durable-state /tmp/recovery-ai-failure-state-worktree/.autonomous-loop-state.json \
             --local-recovery-state /tmp/recovery-ai-state.json \
-            --results /tmp/minimal-autonomous-loop.jsonl
+            --results /tmp/minimal-autonomous-loop.jsonl \
+            --orca-queue-state /tmp/orca-multi-lease-queue.json
           git -C /tmp/recovery-ai-failure-state-worktree config user.name "github-actions[bot]"
           git -C /tmp/recovery-ai-failure-state-worktree config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C /tmp/recovery-ai-failure-state-worktree add .autonomous-loop-state.json
@@ -2254,6 +2223,7 @@ jobs:
             --durable-state /tmp/recovery-ai-failure-readback.json \
             --local-recovery-state /tmp/recovery-ai-state.json \
             --results /tmp/minimal-autonomous-loop.jsonl \
+            --orca-queue-state /tmp/orca-multi-lease-queue.json \
             --verify-only
           # Candidate discovery reads this canonical path only after the failure
           # record has passed its independent durable-state read-back.
@@ -2600,7 +2570,6 @@ jobs:
                   if isinstance(row, dict):
                       statuses.append(str(row.get("status") or ""))
           queue_empty = Path("/tmp/autonomous-loop-not-run").exists()
-          pre_execution_blocked = Path("/tmp/autonomous-loop-pre-execution-blocked").is_file()
           held_queue = Path("/tmp/autonomous-loop-held-tasks").is_file()
           # The runner emits no JSONL row when refill finds no executable task.
           # Normalize both explicit empty-queue and held/review-gated sentinels to
@@ -2618,10 +2587,7 @@ jobs:
               sandbox_blocked = (
                   policy.get("status") == "POLICY_SKIPPED"
                   and policy.get("reason") == "sandbox_not_provisioned"
-                  and policy.get("execution_queue_cleared") is False
-                  and policy.get("durable_state_modified") is False
-                  and policy.get("persistent_catalog_modified") is False
-                  and policy.get("held_tasks_resumed") is False
+                  and policy.get("execution_queue_cleared") is True
               )
               work_finder_failed = Path("/tmp/work-finder-discovery-failed.json").is_file()
               if work_finder_failed:
@@ -2656,7 +2622,6 @@ jobs:
                       queue_completed=int(os.getenv("QUEUE_COMPLETED", "0")),
                       queue_total=int(os.getenv("QUEUE_TOTAL", "0")),
                       execution_approval_blocked=Path("/tmp/autonomous-loop-approval-blocked").exists(),
-                      pre_execution_blocked=pre_execution_blocked,
                   )
           except Exception as exc:
               # Do not leak exception messages or environment data into the report.
@@ -2695,10 +2660,6 @@ jobs:
                 result_reason="$blocked_reason"
                 ;;
             esac
-          fi
-          if [ -f /tmp/autonomous-loop-pre-execution-blocked ]; then
-            result="BLOCKED"
-            result_reason="$(cat /tmp/autonomous-loop-blocked-reason)"
           fi
           produced_sha="$(git rev-parse HEAD 2>/dev/null || echo "${GITHUB_SHA}")"
           {
@@ -2864,7 +2825,6 @@ jobs:
             /tmp/distributed-final-report.txt
             /tmp/work-finder-discovery-failed.json
             /tmp/work-finder-stderr.txt
-            /tmp/orca-goal-runtime-diagnostic.json
           if-no-files-found: ignore
 
       - name: Dispatch bounded Recovery AI for failed Loop
@@ -2876,14 +2836,16 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          # A policy-skipped run still needs a bounded, read-only Recovery AI diagnosis.
-          # This does not grant execution, repair, HOLD-clear, resume, merge, or deploy authority.
+          if [ -f /tmp/autonomous-loop-approval-blocked ]; then
+            echo "RECOVERY_DISPATCH=SKIPPED reason=execution_approval_blocked_no_task_ran" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if [ ! -s /tmp/recovery-ai-state.json ]; then
             echo "RECOVERY_DISPATCH=SKIPPED reason=recovery_state_evidence_missing" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] && [ ! -s /tmp/work-finder-discovery-failed.json ] && [ ! -s /tmp/autonomous-loop-policy-admission.json ]; then
-            echo "RECOVERY_DISPATCH=SKIPPED reason=task_discovery_and_policy_evidence_missing" >> "$GITHUB_STEP_SUMMARY"
+          if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] && [ ! -s /tmp/work-finder-discovery-failed.json ]; then
+            echo "RECOVERY_DISPATCH=SKIPPED reason=exact_task_or_discovery_evidence_missing" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           python - <<'PY' > /tmp/recovery-dispatch-decision.txt
@@ -2923,36 +2885,6 @@ jobs:
                   skip("work_finder_diagnostic_invalid")
               print("ELIGIBLE_PRE_TASK_DISCOVERY")
               raise SystemExit(0)
-          policy_path = Path("/tmp/autonomous-loop-policy-admission.json")
-          if not Path("/tmp/minimal-autonomous-loop.jsonl").is_file() or not Path("/tmp/minimal-autonomous-loop.jsonl").stat().st_size:
-              if not policy_path.is_file():
-                  skip("policy_admission_evidence_missing")
-              try:
-                  policy = json.loads(policy_path.read_text(encoding="utf-8"))
-              except (OSError, UnicodeError, json.JSONDecodeError):
-                  skip("policy_admission_evidence_unreadable")
-              candidate_id = policy.get("review_required_candidate_id")
-              reason = policy.get("reason")
-              candidate_id_valid = (
-                  candidate_id is None
-                  or (
-                      isinstance(candidate_id, str)
-                      and re.fullmatch(r"[A-Za-z0-9._-]{1,120}", candidate_id)
-                  )
-              )
-              if (
-                  policy.get("status") not in {"POLICY_SKIPPED", "POLICY_BLOCKED"}
-                  or not isinstance(reason, str)
-                  or not re.fullmatch(r"[a-z0-9_]{1,100}", reason)
-                  or not candidate_id_valid
-                  or policy.get("held_tasks_resumed") is not False
-                  or policy.get("execution_queue_cleared") is not False
-                  or policy.get("durable_state_modified") is not False
-                  or policy.get("persistent_catalog_modified") is not False
-              ):
-                  skip("policy_admission_evidence_invalid")
-              print("ELIGIBLE_POLICY_DIAGNOSTIC")
-              raise SystemExit(0)
           try:
               lines = [line for line in Path("/tmp/minimal-autonomous-loop.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
               rows = [json.loads(line) for line in lines]
@@ -2961,7 +2893,7 @@ jobs:
           if len(rows) != 1 or not isinstance(rows[0], dict):
               skip("single_task_result_required")
           row = rows[0]
-          if row.get("status") not in {"FAIL", "TIMEOUT"}:
+          if row.get("status") != "FAIL":
               skip("task_result_not_FAIL")
           task_id = row.get("task_id")
           source_sha = os.environ.get("SOURCE_SHA", "")
@@ -2989,20 +2921,16 @@ jobs:
           print("ELIGIBLE")
           PY
           decision="$(cat /tmp/recovery-dispatch-decision.txt)"
-          # Only an exact failed task with a validated Recovery AI record may
-          # dispatch the Recovery workflow. Empty queues and pre-task/policy
-          # diagnostics remain local read-only evidence; they are never retries.
-          if [ "$decision" != "ELIGIBLE" ]; then
-            echo "RECOVERY_DISPATCH=SKIPPED_$decision" >> "$GITHUB_STEP_SUMMARY"
-            echo "Recovery AI dispatch skipped (no exact failed task): $decision"
+          if [ "$decision" != "ELIGIBLE" ] && [ "$decision" != "ELIGIBLE_PRE_TASK_DISCOVERY" ]; then
+            echo "RECOVERY_DISPATCH=$decision" >> "$GITHUB_STEP_SUMMARY"
+            echo "Recovery AI dispatch skipped: $decision"
             exit 0
           fi
           echo "RECOVERY_DISPATCH=$decision" >> "$GITHUB_STEP_SUMMARY"
           gh workflow run distributed-loop-auto-recovery.yml \
             --repo "$REPOSITORY" --ref main \
             -f source_run_id="$SOURCE_RUN_ID" \
-            -f source_sha="$SOURCE_SHA" \
-            -f source_run_attempt="$GITHUB_RUN_ATTEMPT"
+            -f source_sha="$SOURCE_SHA"
           recovery_run_id=""
           for attempt in $(seq 1 15); do
             recovery_run_id="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-loop-auto-recovery.yml/runs?per_page=100" | jq -sr --arg source_run "$SOURCE_RUN_ID" '

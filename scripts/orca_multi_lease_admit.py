@@ -54,9 +54,9 @@ def _verify_canonical_recovery_snapshot(store, expected_recovery: dict[str, Any]
 _ALLOWED_TASK_FIELDS = {"task_id", "base_sha", "allowed_paths", "instruction_sha256"}
 _SHA40 = re.compile(r"^[0-9a-f]{40}$")
 _ALLOWED_TRIAL_TASK_IDS = frozenset({
-    "task-refill-cli-test-20261102",
-    "catalog-exhaustion-analyzer-main-fail-closed-20261105",
-    "chain-job-ai-rejects-more-than-max-results-20261127",
+    "ai-speaker-empty-transcript-no-brain-call",
+    "recovery-ai-state-isolation",
+    "router-regression-general-request-metadata",
 })
 
 def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
@@ -472,8 +472,8 @@ def main() -> int:
         store = GitHubMultiLeaseStateStore(token=token, repository=repository,
             branch=branch, path=os.environ.get("ORCA_MULTI_LEASE_STATE_PATH",
                                                "state/multi-lease-queue.json"))
-        os.environ.setdefault("ORCA_MULTI_LEASE_ADMISSION_MODE", "initial")
-        if os.environ["ORCA_MULTI_LEASE_ADMISSION_MODE"] == "retry":
+        mode = os.environ.get("ORCA_MULTI_LEASE_ADMISSION_MODE", "initial").strip().lower()
+        if mode == "retry":
             recovery_path = os.environ.get("ORCA_RECOVERY_AI_STATE_PATH", "").strip()
             if not recovery_path or not os.path.isfile(recovery_path):
                 raise AdmissionError("recovery_ai_state_missing")
