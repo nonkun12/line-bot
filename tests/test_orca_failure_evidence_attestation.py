@@ -218,6 +218,8 @@ def test_retry_admission_verifier_fails_closed_when_sigstore_verification_fails(
     def fake_run_gh(args, *, env, timeout=120):
         if args == ["--version"]:
             return "gh version 2.102.0 (2026-09-30)"
+        if args[:2] == ["api", "repos/nonkun12/line-bot"]:
+            return "123456789"
         if args[:2] == ["api", "--paginate"]:
             return f"minimal-autonomous-loop-{RUN_ID}-{RUN_ATTEMPT}\n"
         if args[:2] == ["run", "download"]:
@@ -308,6 +310,8 @@ def test_attestation_json_rejects_wrong_subject_digest():
             expected_name="minimal-autonomous-loop.jsonl",
             expected_sha256="a" * 64,
             repository=REPOSITORY,
+            repository_id="123456789",
+            source_sha=BASE_SHA,
         )
 
 
