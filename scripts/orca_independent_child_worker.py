@@ -140,7 +140,7 @@ def _wait_for_three_child_barrier(
             )
         except ChildWorkerAdapterError:
             sleep(poll_seconds)
-    raise ChildWorkerAdapterError("three_child_barrier_timeout")
+    raise ChildWorkerAdapterError("three_child_dispatch_barrier_timeout")
 
 
 def _wait_for_preclaimed_lease(
