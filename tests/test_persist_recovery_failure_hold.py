@@ -278,7 +278,7 @@ def test_rejects_worker_receipt_bytes_that_do_not_match_queue_digest(tmp_path):
     row["orca_lease"] = {"lease_id": lease_id, "run_id": run_id}
     _bind_worker_receipt(row)
     row["worker_receipt"]["result"]["exit_code"] = 2
-    results.write_text(json.dumps(row) + "\\n", encoding="utf-8")
+    results.write_text(json.dumps(row) + "\n", encoding="utf-8")
     queue_path = tmp_path / "orca-queue.json"
     queue_path.write_text(json.dumps({"results": [{
         "task_id": "task-failed", "status": "failed",
