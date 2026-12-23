@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -47,9 +48,9 @@ def reconcile_child_batch(
         if not isinstance(child, dict):
             raise ChildBatchReconcileError("child_batch_worker_row_invalid")
         run_id, task_id, lease_id = child.get("run_id"), child.get("task_id"), child.get("lease_id")
-        if (not isinstance(run_id, str) or not run_id.isdigit() or int(run_id) <= 0
-                or not isinstance(task_id, str) or not task_id
-                or not isinstance(lease_id, str) or len(lease_id) != 64):
+        if (not isinstance(run_id, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", run_id)
+                or not isinstance(task_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", task_id)
+                or not isinstance(lease_id, str) or not re.fullmatch(r"[0-9a-f]{64}", lease_id)):
             raise ChildBatchReconcileError("child_batch_worker_identity_invalid")
         run_ids.append(run_id)
         task_ids.append(task_id)
@@ -63,10 +64,19 @@ def reconcile_child_batch(
             raise ChildBatchReconcileError("child_batch_queue_receipt_mismatch")
         receipts.append(receipt)
         status = child.get("worker_status")
+        child_recovery = child.get("recovery_ai_state")
+        if (not isinstance(child_recovery, dict)
+                or child_recovery.get("schema_version") != 1
+                or not isinstance(child_recovery.get("tasks"), dict)
+                or "checkpoint" not in child_recovery
+                or child_recovery.get("checkpoint") != baseline.get("checkpoint")
+                or set(child_recovery["tasks"]) - set(baseline["tasks"]) - {task_id}
+                or any(child_recovery["tasks"].get(key) != value
+                       for key, value in baseline["tasks"].items() if key != task_id)):
+            raise ChildBatchReconcileError("child_batch_recovery_snapshot_drift")
         if status == "FAILED":
             row = child.get("worker_result")
             worker_receipt = child.get("worker_receipt")
-            child_recovery = child.get("recovery_ai_state")
             if (receipt["status"] != "failed" or not isinstance(row, dict)
                     or row.get("task_id") != task_id or row.get("status") not in {"FAIL", "TIMEOUT"}
                     or not isinstance(worker_receipt, dict)
@@ -82,10 +92,6 @@ def reconcile_child_batch(
                     or lease.get("lease_id") != lease_id
                     or receipt.get("evidence_sha256") != digest):
                 raise ChildBatchReconcileError("child_batch_failure_receipt_binding_mismatch")
-            if (child_recovery.get("checkpoint") != baseline.get("checkpoint")
-                    or any(child_recovery["tasks"].get(key) != value
-                           for key, value in baseline["tasks"].items() if key != task_id)):
-                raise ChildBatchReconcileError("child_batch_recovery_snapshot_drift")
             merged["tasks"][task_id] = child_recovery["tasks"][task_id]
             failure_row = dict(row)
             failure_row["worker_receipt"] = worker_receipt
