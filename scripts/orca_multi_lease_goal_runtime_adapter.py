@@ -3,7 +3,7 @@
 This entrypoint is deliberately separate from the legacy single-lease adapter.
 It requires the existing workflow attestations, a protected state branch, real
 Ed25519 approvals, a populated pre-created queue, and a verified runner-local
-Ollama/LFM3 inference path. It never seeds approvals or applies/merges changes.
+Gemma 4 E2B LiteRT-LM inference path. It never seeds approvals or applies/merges changes.
 """
 from __future__ import annotations
 
