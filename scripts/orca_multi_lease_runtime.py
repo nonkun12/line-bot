@@ -173,6 +173,7 @@ def run_parallel(
             state, expected_revision=state["revision"], workers=workers,
             approval_verifier=approval_verifier, task_validator=validate_task,
             max_claims=max_workers, lease_seconds=lease_seconds, now=now,
+            require_three_worker_ids=(max_workers == 3),
         )
         store.commit(expected_ref_sha=ref_sha, new_state=claimed_state)
     except MultiLeaseStateConflict:
