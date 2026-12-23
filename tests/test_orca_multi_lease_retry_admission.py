@@ -871,3 +871,27 @@ def test_retry_source_selection_uses_explicit_failed_attempt_when_history_has_mu
     assert committed_ref == store.ref
     assert store.commits == 1
     assert any(row["task_id"] == ATTEMPT_IDS[0] for row in store.state["tasks"])
+
+
+def test_retry_builder_requires_exact_canonical_parent_run_attempt():
+    from scripts.orca_multi_lease_retry_builder import (
+        RetryBuilderError, _validate_source_parent_run,
+    )
+
+    recovery = {
+        "last_source_run": {
+            "run_id": "51300000000", "run_attempt": 2, "head_sha": BASE,
+        },
+    }
+    _validate_source_parent_run(
+        recovery, source_run_id="51300000000", source_attempt="2", source_sha=BASE,
+    )
+    for source_id, attempt, sha in (
+        ("51300000001", "2", BASE),
+        ("51300000000", "1", BASE),
+        ("51300000000", "2", "b" * 40),
+    ):
+        with pytest.raises(RetryBuilderError, match="parent_run_not_canonical"):
+            _validate_source_parent_run(
+                recovery, source_run_id=source_id, source_attempt=attempt, source_sha=sha,
+            )
