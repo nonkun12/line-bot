@@ -177,6 +177,15 @@ jobs:
           test "$AUTO_DEPLOY" = false
           test "$CONTROL_TOWER_KILL_SWITCH" = false
           test "$MAX_TASKS" = 3
+          PYTHONPATH=. python - <<'PY'
+          import os
+          from scripts.orca_state_branch_guard import require_protected_branch
+          require_protected_branch(
+              repository=os.environ["GITHUB_REPOSITORY"],
+              branch="autonomous-loop-state",
+              token=os.environ["GITHUB_TOKEN"],
+          )
+          PY
           test -n "$ORCA_APPROVAL_PUBLIC_KEYS_JSON"
 
       - name: Claim and execute exactly three signed tasks in isolated workers
