@@ -103,6 +103,10 @@ def test_failed_worker_passes_only_with_exact_canonical_recovery_record(tmp_path
     _put(tmp_path / "orca-multi-lease-queue.json", {"results": receipts})
 
     local_record = {"held": True, "last_decision_action": "HOLD"}
+    local_snapshot_path = tmp_path / "recovery-ai-state.json"
+    local_snapshot = json.loads(local_snapshot_path.read_text())
+    local_snapshot["tasks"]["task-b"] = local_record
+    _put(local_snapshot_path, local_snapshot)
     evidence_bundle = {"task_id": "task-b", "base_sha": SHA, "reason": "test_failure"}
     evidence_bundle_digest = hashlib.sha256(json.dumps(
         evidence_bundle, ensure_ascii=False, sort_keys=True, separators=(",", ":")
