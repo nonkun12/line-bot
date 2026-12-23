@@ -400,3 +400,25 @@ def test_timeout_without_complete_orca_receipt_cannot_be_persisted(tmp_path):
         persist_failure_hold(durable, local, results)
     saved = json.loads(durable.read_text(encoding="utf-8"))
     assert saved["recovery_ai"]["tasks"] == {}
+
+
+def test_durable_failure_record_is_bound_to_exact_source_run_attempt(tmp_path):
+    durable, local, results, _, _ = _fixture(tmp_path)
+    identity = {
+        "source_run_id": "51300000000",
+        "source_run_attempt": 2,
+        "source_run_sha": "a" * 40,
+    }
+    persist_failure_hold(durable, local, results, **identity)
+    saved = json.loads(durable.read_text(encoding="utf-8"))
+    assert saved["recovery_ai"]["last_source_run"] == {
+        "run_id": "51300000000",
+        "run_attempt": 2,
+        "head_sha": "a" * 40,
+    }
+    assert persist_failure_hold(durable, local, results, verify_only=True, **identity) == "task-failed"
+    with pytest.raises(ValueError, match="source run identity read-back mismatch"):
+        persist_failure_hold(
+            durable, local, results, verify_only=True,
+            source_run_id="51300000000", source_run_attempt=1, source_run_sha="a" * 40,
+        )
