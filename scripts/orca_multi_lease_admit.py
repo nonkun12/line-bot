@@ -125,6 +125,22 @@ def readmit_failed_batch(
         or any(not isinstance(value, str) or not value.strip() for value in logical_ids + attempt_ids)
     ):
         raise AdmissionError("retry_batch_identity_invalid")
+    if expected_source_run_ids is not None:
+        if not isinstance(expected_source_run_ids, dict) or set(expected_source_run_ids) != set(logical_ids):
+            raise AdmissionError("retry_source_worker_run_batch_mismatch")
+        worker_run_ids = list(expected_source_run_ids.values())
+        parsed_worker_ids = [
+            re.fullmatch(r"([1-9][0-9]{0,19}):([1-3])", value)
+            if isinstance(value, str) else None
+            for value in worker_run_ids
+        ]
+        if (
+            len(set(worker_run_ids)) != 3
+            or any(match is None for match in parsed_worker_ids)
+            or len({match.group(1) for match in parsed_worker_ids if match}) != 1
+            or {match.group(2) for match in parsed_worker_ids if match} != {"1", "2", "3"}
+        ):
+            raise AdmissionError("retry_source_worker_run_batch_mismatch")
     ref_sha, state = store.load()
     validate_state(state)
     # Recovery AI has one canonical durable source: autonomous-loop-state/
