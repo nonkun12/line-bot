@@ -1,4 +1,5 @@
 name: Orca Three-Worker Failure Evidence Attestor
+run-name: Orca three-worker evidence attestor parent=${{ github.event.workflow_run.id }} attempt=${{ github.event.workflow_run.run_attempt }}
 
 on:
   workflow_run:
@@ -52,7 +53,7 @@ jobs:
           set -euo pipefail
           test "$SOURCE_RUN_NAME" = "Orca Three-Worker Goal Runtime"
           test "$SOURCE_RUN_BRANCH" = "main"
-          test "$SOURCE_RUN_EVENT" != "pull_request"
+          test "$SOURCE_RUN_EVENT" = "workflow_dispatch"
           test "$SOURCE_REPOSITORY" = "$GITHUB_REPOSITORY"
           case "$SOURCE_WORKFLOW_PATH" in
             ".github/workflows/orca-three-worker-goal-runtime.yml"|".github/workflows/orca-three-worker-goal-runtime.yml@refs/heads/main") ;;
