@@ -105,7 +105,12 @@ class MultiLeaseQueueTests(unittest.TestCase):
         self.assertEqual(expired["leases"], {})
         self.assertEqual(len(expired["results"]), 3)
         self.assertTrue(all(x["status"] == "expired" for x in expired["results"]))
-        self.assertTrue(all(t["status"] == "queued" for t in expired["tasks"]))
+        self.assertTrue(all(t["status"] == "failed" for t in expired["tasks"]))
+        self.assertTrue(all(t["active_lease_id"] is None for t in expired["tasks"]))
+        self.assertEqual(
+            {row["task_id"] for row in expired["results"]},
+            {task["task_id"] for task in expired["tasks"]},
+        )
 
     def test_hold_and_kill_switch_fail_closed(self):
         for field in ("global_hold", "emergency_stop"):
