@@ -151,6 +151,8 @@ def test_retry_admission_verifier_requires_all_sigstore_attestations(tmp_path, m
 
     def fake_run_gh(args, *, env, timeout=120):
         calls.append(args)
+        if args == ["--version"]:
+            return "gh version 2.102.0 (2026-09-30)"
         if args[:2] == ["api", "--paginate"]:
             return f"minimal-autonomous-loop-{RUN_ID}-{RUN_ATTEMPT}\n"
         if args[:2] == ["run", "download"]:
@@ -158,7 +160,24 @@ def test_retry_admission_verifier_requires_all_sigstore_attestations(tmp_path, m
             shutil.copytree(evidence, destination, dirs_exist_ok=True)
             return ""
         if args[:2] == ["attestation", "verify"]:
-            return ""
+            import hashlib
+            subject_path = Path(args[2])
+            certificate = {
+                "subjectAlternativeName": (
+                    "https://github.com/nonkun12/line-bot/"
+                    ".github/workflows/orca-failure-evidence-attestor.yml@refs/heads/main"
+                ),
+                "issuer": "https://token.actions.githubusercontent.com",
+                "sourceRepository": "https://github.com/nonkun12/line-bot",
+                "sourceRepositoryRef": "refs/heads/main",
+            }
+            return json.dumps([{"verificationResult": {
+                "signature": {"certificate": certificate},
+                "statement": {"subject": [{
+                    "name": subject_path.name,
+                    "digest": {"sha256": hashlib.sha256(subject_path.read_bytes()).hexdigest()},
+                }]},
+            }}])
         raise AssertionError(f"unexpected gh command: {args}")
 
     monkeypatch.setattr(attestation, "_run_gh", fake_run_gh)
@@ -175,7 +194,9 @@ def test_retry_admission_verifier_requires_all_sigstore_attestations(tmp_path, m
     verify_calls = [call for call in calls if call[:2] == ["attestation", "verify"]]
     assert len(verify_calls) == 5
     assert manifest["source_run_attempt"] == RUN_ATTEMPT
-    assert all("--signer-workflow" in call for call in verify_calls)
+    assert all("--cert-identity" in call for call in verify_calls)
+    assert all("--cert-oidc-issuer" in call for call in verify_calls)
+    assert all("--format" in call and "json" in call for call in verify_calls)
     assert all("--source-ref" in call and "refs/heads/main" in call for call in verify_calls)
     assert all("--deny-self-hosted-runners" in call for call in verify_calls)
 
@@ -190,6 +211,8 @@ def test_retry_admission_verifier_fails_closed_when_sigstore_verification_fails(
     evidence = _evidence_dir(tmp_path)
 
     def fake_run_gh(args, *, env, timeout=120):
+        if args == ["--version"]:
+            return "gh version 2.102.0 (2026-09-30)"
         if args[:2] == ["api", "--paginate"]:
             return f"minimal-autonomous-loop-{RUN_ID}-{RUN_ATTEMPT}\n"
         if args[:2] == ["run", "download"]:
@@ -216,3 +239,87 @@ def test_retry_admission_verifier_fails_closed_when_sigstore_verification_fails(
             queue_evidence_sha256=QUEUE_DIGEST,
             gh_token="test-token",
         )
+
+
+
+def test_attestation_json_rejects_prefix_or_wrong_signer_identity():
+    from scripts.orca_failure_evidence_attestation import _verify_attestation_json
+
+    payload = [{
+        "verificationResult": {
+            "signature": {"certificate": {
+                "subjectAlternativeName": (
+                    "https://github.com/nonkun12/line-bot/"
+                    ".github/workflows/orca-failure-evidence-attestor.yml-malicious@refs/heads/main"
+                ),
+                "issuer": "https://token.actions.githubusercontent.com",
+                "sourceRepository": "https://github.com/nonkun12/line-bot",
+                "sourceRepositoryRef": "refs/heads/main",
+            }},
+            "statement": {"subject": [{
+                "name": "minimal-autonomous-loop.jsonl",
+                "digest": {"sha256": "a" * 64},
+            }]},
+        }
+    }]
+    with pytest.raises(FailureEvidenceAttestationError, match="certificate_or_subject_mismatch"):
+        _verify_attestation_json(
+            json.dumps(payload),
+            expected_name="minimal-autonomous-loop.jsonl",
+            expected_sha256="a" * 64,
+            repository=REPOSITORY,
+        )
+
+
+def test_attestation_json_rejects_wrong_subject_digest():
+    from scripts.orca_failure_evidence_attestation import _verify_attestation_json
+
+    payload = [{
+        "verificationResult": {
+            "signature": {"certificate": {
+                "subjectAlternativeName": (
+                    "https://github.com/nonkun12/line-bot/"
+                    ".github/workflows/orca-failure-evidence-attestor.yml@refs/heads/main"
+                ),
+                "issuer": "https://token.actions.githubusercontent.com",
+                "sourceRepository": "https://github.com/nonkun12/line-bot",
+                "sourceRepositoryRef": "refs/heads/main",
+            }},
+            "statement": {"subject": [{
+                "name": "minimal-autonomous-loop.jsonl",
+                "digest": {"sha256": "b" * 64},
+            }]},
+        }
+    }]
+    with pytest.raises(FailureEvidenceAttestationError, match="certificate_or_subject_mismatch"):
+        _verify_attestation_json(
+            json.dumps(payload),
+            expected_name="minimal-autonomous-loop.jsonl",
+            expected_sha256="a" * 64,
+            repository=REPOSITORY,
+        )
+
+
+def test_retry_admission_verifier_rejects_vulnerable_gh_cli(tmp_path, monkeypatch):
+    import scripts.orca_failure_evidence_attestation as attestation
+
+    calls = []
+
+    def fake_run_gh(args, *, env, timeout=120):
+        calls.append(args)
+        if args == ["--version"]:
+            return "gh version 2.101.0 (2026-09-01)"
+        raise AssertionError("artifact API must not run with vulnerable gh")
+
+    monkeypatch.setattr(attestation, "_run_gh", fake_run_gh)
+    with pytest.raises(FailureEvidenceAttestationError, match="gh_version_vulnerable"):
+        attestation.verify_source_failure_attestation(
+            repository=REPOSITORY,
+            worker_run_id=WORKER_RUN_ID,
+            task_id=TASK_ID,
+            base_sha=BASE_SHA,
+            lease_id=LEASE_ID,
+            queue_evidence_sha256=QUEUE_DIGEST,
+            gh_token="test-token",
+        )
+    assert calls == [["--version"]]
