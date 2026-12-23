@@ -48,7 +48,13 @@ def _recovery_serialized(method):
                     return method(self, *args, **kwargs)
                 finally:
                     _RECOVERY_LOCK_DEPTH.value -= 1
-            lock_path = self.path.with_name(self.path.name + ".lock")
+            state_path = getattr(self, "path", None)
+            # Validation-only calls on deliberately uninitialized instances must
+            # reach the method's argument checks before any filesystem access.
+            # A valid operation still fails closed when its state path is absent.
+            if state_path is None:
+                return method(self, *args, **kwargs)
+            lock_path = state_path.with_name(state_path.name + ".lock")
             try:
                 lock_path.parent.mkdir(parents=True, exist_ok=True)
                 fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
