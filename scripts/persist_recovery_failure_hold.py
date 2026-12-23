@@ -194,6 +194,8 @@ def _validated_failures(
         # lease receipt. They must never become retryable: retry authorization
         # still requires the exact Orca-bound source evidence below.
         unleased_hold = lease_binding is None and decision.get("action") == "HOLD"
+        if row.get("status") == "TIMEOUT" and not receipt_bound:
+            raise ValueError("TIMEOUT persistence requires a complete lease-bound worker receipt")
         if orca_queue is not None and not (receipt_bound or unleased_hold):
             raise ValueError("Orca source failure receipt missing, ambiguous, or mismatched")
         if receipt_bound and not receipt_digest_matches:
