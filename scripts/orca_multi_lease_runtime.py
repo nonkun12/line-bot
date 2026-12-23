@@ -295,6 +295,9 @@ def run_parallel(
                     **({
                         "orca_lease": lease_binding,
                         "task_result": result,
+                        # Preserve the exact canonicalized worker receipt so the
+                        # downstream attestor can recompute the queue digest.
+                        "worker_receipt": receipt,
                         "recovery_ai_state": receipt.get("recovery_ai_state"),
                     } if is_task_failure else {}),
                     **(patch or {}),
