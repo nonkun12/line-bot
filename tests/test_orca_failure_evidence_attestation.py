@@ -153,6 +153,8 @@ def test_retry_admission_verifier_requires_all_sigstore_attestations(tmp_path, m
         calls.append(args)
         if args == ["--version"]:
             return "gh version 2.102.0 (2026-09-30)"
+        if args[:2] == ["api", "repos/nonkun12/line-bot"]:
+            return "123456789"
         if args[:2] == ["api", "--paginate"]:
             return f"minimal-autonomous-loop-{RUN_ID}-{RUN_ATTEMPT}\n"
         if args[:2] == ["run", "download"]:
@@ -163,12 +165,14 @@ def test_retry_admission_verifier_requires_all_sigstore_attestations(tmp_path, m
             import hashlib
             subject_path = Path(args[2])
             certificate = {
-                "subjectAlternativeName": (
+                "subjectAlternativeName": {"type": "URI", "value": (
                     "https://github.com/nonkun12/line-bot/"
                     ".github/workflows/orca-failure-evidence-attestor.yml@refs/heads/main"
-                ),
+                )},
                 "issuer": "https://token.actions.githubusercontent.com",
-                "sourceRepository": "https://github.com/nonkun12/line-bot",
+                "sourceRepositoryURI": "https://github.com/nonkun12/line-bot",
+                "sourceRepositoryIdentifier": "123456789",
+                "sourceRepositoryDigest": BASE_SHA,
                 "sourceRepositoryRef": "refs/heads/main",
             }
             return json.dumps([{"verificationResult": {
@@ -198,6 +202,7 @@ def test_retry_admission_verifier_requires_all_sigstore_attestations(tmp_path, m
     assert all("--cert-oidc-issuer" in call for call in verify_calls)
     assert all("--format" in call and "json" in call for call in verify_calls)
     assert all("--source-ref" in call and "refs/heads/main" in call for call in verify_calls)
+    assert all("--source-digest" in call and BASE_SHA in call for call in verify_calls)
     assert all("--deny-self-hosted-runners" in call for call in verify_calls)
 
 
@@ -248,12 +253,14 @@ def test_attestation_json_rejects_prefix_or_wrong_signer_identity():
     payload = [{
         "verificationResult": {
             "signature": {"certificate": {
-                "subjectAlternativeName": (
+                "subjectAlternativeName": {"type": "URI", "value": (
                     "https://github.com/nonkun12/line-bot/"
                     ".github/workflows/orca-failure-evidence-attestor.yml-malicious@refs/heads/main"
-                ),
+                )},
                 "issuer": "https://token.actions.githubusercontent.com",
-                "sourceRepository": "https://github.com/nonkun12/line-bot",
+                "sourceRepositoryURI": "https://github.com/nonkun12/line-bot",
+                "sourceRepositoryIdentifier": "123456789",
+                "sourceRepositoryDigest": BASE_SHA,
                 "sourceRepositoryRef": "refs/heads/main",
             }},
             "statement": {"subject": [{
@@ -268,6 +275,8 @@ def test_attestation_json_rejects_prefix_or_wrong_signer_identity():
             expected_name="minimal-autonomous-loop.jsonl",
             expected_sha256="a" * 64,
             repository=REPOSITORY,
+            repository_id="123456789",
+            source_sha=BASE_SHA,
         )
 
 
@@ -277,12 +286,14 @@ def test_attestation_json_rejects_wrong_subject_digest():
     payload = [{
         "verificationResult": {
             "signature": {"certificate": {
-                "subjectAlternativeName": (
+                "subjectAlternativeName": {"type": "URI", "value": (
                     "https://github.com/nonkun12/line-bot/"
                     ".github/workflows/orca-failure-evidence-attestor.yml@refs/heads/main"
-                ),
+                )},
                 "issuer": "https://token.actions.githubusercontent.com",
-                "sourceRepository": "https://github.com/nonkun12/line-bot",
+                "sourceRepositoryURI": "https://github.com/nonkun12/line-bot",
+                "sourceRepositoryIdentifier": "123456789",
+                "sourceRepositoryDigest": BASE_SHA,
                 "sourceRepositoryRef": "refs/heads/main",
             }},
             "statement": {"subject": [{
