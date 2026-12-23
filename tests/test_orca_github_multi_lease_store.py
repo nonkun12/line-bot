@@ -60,7 +60,8 @@ def test_commit_uses_contents_api_compare_and_swap_and_sequential_revision():
     store = make(gh)
     changed = {**STATE, "revision": 1}
     assert store.commit(expected_ref_sha=REF, new_state=changed) == "e" * 40
-    assert gh.calls[-1] == "PUT"
+    assert "PUT" in gh.calls
+    assert gh.calls[-1] == "GET"
 
 
 def test_commit_fails_closed_when_exact_commit_readback_differs():
