@@ -55,6 +55,11 @@ def validate_evidence_directory(
     for key, expected in expected_manifest.items():
         if manifest.get(key) != expected:
             raise FailureEvidenceAttestationError("failure_evidence_manifest_binding_mismatch")
+    # The source event is part of the attested manifest. Reject PR-originated
+    # evidence even if its remaining metadata and subject hashes are consistent.
+    source_event = manifest.get("source_run_event")
+    if not isinstance(source_event, str) or not source_event or source_event == "pull_request":
+        raise FailureEvidenceAttestationError("failure_evidence_source_event_invalid")
     task_ids = manifest.get("task_ids")
     if (not isinstance(task_ids, list) or not task_ids
             or any(not isinstance(value, str) or not value for value in task_ids)
