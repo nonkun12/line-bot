@@ -342,3 +342,55 @@ def test_retry_admission_verifier_rejects_vulnerable_gh_cli(tmp_path, monkeypatc
             gh_token="test-token",
         )
     assert calls == [["--version"]]
+
+
+
+def test_attestation_json_rejects_wrong_repository_identity_or_source_revision():
+    from scripts.orca_failure_evidence_attestation import _verify_attestation_json
+
+    certificate = {
+        "subjectAlternativeName": {"type": "URI", "value": (
+            "https://github.com/nonkun12/line-bot/"
+            ".github/workflows/orca-failure-evidence-attestor.yml@refs/heads/main"
+        )},
+        "issuer": "https://token.actions.githubusercontent.com",
+        "sourceRepositoryURI": "https://github.com/nonkun12/line-bot",
+        "sourceRepositoryIdentifier": "123456789",
+        "sourceRepositoryDigest": BASE_SHA,
+        "sourceRepositoryRef": "refs/heads/main",
+    }
+    payload = [{
+        "verificationResult": {
+            "signature": {"certificate": certificate},
+            "statement": {"subject": [{
+                "name": "minimal-autonomous-loop.jsonl",
+                "digest": {"sha256": "a" * 64},
+            }]},
+        }
+    }]
+    for key, wrong_value in (
+        ("sourceRepositoryIdentifier", "987654321"),
+        ("sourceRepositoryDigest", "f" * 40),
+    ):
+        certificate[key] = wrong_value
+        with pytest.raises(FailureEvidenceAttestationError, match="certificate_or_subject_mismatch"):
+            _verify_attestation_json(
+                json.dumps(payload),
+                expected_name="minimal-autonomous-loop.jsonl",
+                expected_sha256="a" * 64,
+                repository=REPOSITORY,
+                repository_id="123456789",
+                source_sha=BASE_SHA,
+            )
+        certificate[key] = "123456789" if key == "sourceRepositoryIdentifier" else BASE_SHA
+
+
+def test_attestor_workflow_requires_actual_github_task_step_failure():
+    workflow = Path(".github/workflows/orca-failure-evidence-attestor.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "actions/runs/$SOURCE_RUN_ID/jobs?per_page=100" in workflow
+    assert 'job.get("name") == "minimal-loop"' in workflow
+    assert 'step.get("name") == "Run one bounded autonomous task"' in workflow
+    assert 'steps[0].get("conclusion") != "failure"' in workflow
+    assert "SOURCE_TASK_STEP_NUMBER" in workflow
