@@ -263,7 +263,7 @@ jobs:
           def block(reason):
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                   output.write("proceed=false\n")
-                  output.write("reason=" + reason + "\\n")
+                  output.write("reason=" + reason + "\n")
               print("REPAIR_START=BLOCKED reason=" + reason)
               raise SystemExit(0)
 
