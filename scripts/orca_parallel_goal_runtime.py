@@ -115,6 +115,11 @@ class _IsolatedGoalRuntimeWorker:
                         current = current / part
                         if current.is_symlink():
                             raise IsolatedGoalRuntimeError("worker_symlink_path_rejected")
+                # Failed tasks retain their structured failure receipt only.
+                # Never export a candidate patch from a failed worker.
+                worker_result = receipt.get("result")
+                if isinstance(worker_result, dict) and worker_result.get("status") in {"FAIL", "TIMEOUT"}:
+                    return receipt
                 # Preserve a bounded binary diff before deleting the disposable
                 # worktree. Intent-to-add makes new files appear in git diff.
                 if untracked:
