@@ -37,7 +37,7 @@ def validate_three_child_runs(
             or len(expected_tasks) != 3 or not isinstance(task_run_attempts, dict)
             or set(task_run_attempts) != expected_tasks
             or any(type(value) is not int or value < 1 for value in task_run_attempts.values())
-            or set(worker_slots) != expected_tasks
+            or not isinstance(worker_slots, dict) or set(worker_slots) != expected_tasks
             or set(worker_slots.values()) != {"1", "2", "3"}
             or any(not isinstance(task, str) or not _TASK_ID.fullmatch(task) for task in expected_tasks)
             or any(not isinstance(run_id, str) or not _RUN_ID.fullmatch(run_id)
