@@ -40,7 +40,7 @@ def test_child_workflow_requires_parent_nonce_slot_and_sigstore_attestation():
 def test_child_claim_is_blocked_until_three_real_child_runs_are_present():
     source = Path("scripts/orca_independent_child_worker.py").read_text(encoding="utf-8")
     assert "_wait_for_three_child_barrier" in source
-    assert "three_child_barrier_timeout" in source
+    assert "three_child_dispatch_barrier_timeout" in source
     assert "_validate_parent_run" in source
 
 
