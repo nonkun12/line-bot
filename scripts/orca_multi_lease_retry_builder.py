@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from scripts.orca_task_approval_signer import build_signed_task_approval
 from scripts.recovery_ai import RecoveryStore
-from scripts.orca_failure_evidence_attestation import verify_source_failure_attestation
+from scripts.orca_failure_evidence_attestation import verify_source_three_worker_failure_attestation
 
 LOGICAL_TASK_IDS = (
     "task-refill-cli-test-20261102",
@@ -129,7 +129,7 @@ def build_retry_inputs(*, env: dict[str, str] | None = None, now=None,
         if source.get("active_lease_id") is not None or source.get("base_sha") != source_sha:
             raise RetryBuilderError("retry_source_identity_mismatch:" + logical_id)
         if (not isinstance(worker_run_id, str)
-                or not re.fullmatch(re.escape(expected_run_prefix) + r"[1-3]", worker_run_id)):
+                or not re.fullmatch(r"[1-9][0-9]{0,19}", worker_run_id)):
             raise RetryBuilderError("retry_source_worker_run_id_invalid:" + logical_id)
         receipts = [row for row in queue_results if isinstance(row, dict)
                     and row.get("task_id") == source.get("task_id")
@@ -156,9 +156,11 @@ def build_retry_inputs(*, env: dict[str, str] | None = None, now=None,
             raise RetryBuilderError("retry_source_evidence_bundle_invalid:" + logical_id)
 
         attestation_verifier(
-            repository=repository, worker_run_id=worker_run_id,
-            source_run_attempt=int(source_attempt), task_id=source.get("task_id", logical_id), base_sha=source_sha,
-            lease_id=lease_id, queue_evidence_sha256=digest, gh_token=token,
+            repository=repository, source_run_id=source_run_id,
+            source_run_attempt=int(source_attempt), source_run_sha=source_sha,
+            worker_run_id=worker_run_id, task_id=source.get("task_id", logical_id),
+            base_sha=source_sha, lease_id=lease_id,
+            queue_evidence_sha256=digest, gh_token=token,
         )
         failing_tests = record.get("last_failing_tests")
         if (not isinstance(failing_tests, list)
