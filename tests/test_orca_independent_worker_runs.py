@@ -97,7 +97,7 @@ def test_rejects_parent_or_substituted_run_identity():
             _valid_runs(), repository=REPOSITORY, workflow_id=WORKFLOW_ID,
             expected_sha=SHA, expected_branch="main",
             task_run_ids={**TASK_RUN_IDS, "task-a": "9999999999"},
-            worker_slots=SLOTS, correlation_id=NONCE, parent_run_id=PARENT_RUN_ID,
+            task_run_attempts={task: 1 for task in TASKS}, worker_slots=SLOTS, correlation_id=NONCE, parent_run_id=PARENT_RUN_ID,
         )
 
 
