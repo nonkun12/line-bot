@@ -103,8 +103,9 @@ def reconcile_child_batch(
             failure_row["worker_receipt"] = worker_receipt
             failures.append(failure_row)
         elif status == "REVIEW_PENDING":
-            if receipt["status"] != "completed":
-                raise ChildBatchReconcileError("child_batch_completion_receipt_mismatch")
+            if (receipt["status"] != "completed"
+                    or child_recovery["tasks"].get(task_id) != baseline["tasks"].get(task_id)):
+                raise ChildBatchReconcileError("child_batch_completion_receipt_or_recovery_mismatch")
         else:
             raise ChildBatchReconcileError("child_batch_worker_not_terminal")
         run_attempt = child.get("run_attempt")
