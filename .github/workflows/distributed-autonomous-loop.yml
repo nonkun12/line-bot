@@ -2218,7 +2218,7 @@ jobs:
               raise SystemExit("invalid task result evidence")
           if all(row.get("status") in {"BLOCKED", "NOT_RUN"} for row in rows):
               print("SKIP")
-          elif 1 <= len(rows) <= 4 and all(row.get("status") in {"FAIL", "TIMEOUT"} for row in rows):
+          elif len(rows) == 3 and all(row.get("status") in {"FAIL", "TIMEOUT"} for row in rows):
               task_ids = [row.get("task_id") for row in rows]
               if not all(isinstance(task_id, str) and task_id for task_id in task_ids):
                   raise SystemExit("invalid task identity in failure batch; refusing HOLD persistence")
