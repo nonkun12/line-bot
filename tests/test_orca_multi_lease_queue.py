@@ -168,3 +168,21 @@ def test_three_worker_claim_requires_same_source_and_exact_worker_suffixes():
     )
     assert len(leases) == 3
     assert claimed["revision"] == 1
+
+
+def test_three_workers_may_share_owner_when_run_ids_are_distinct():
+    initial = new_state(tasks=[task(i) for i in range(3)])
+    same_owner_workers = [
+        {"owner": "github-actions[bot]", "run_id": "51300000000:1"},
+        {"owner": "github-actions[bot]", "run_id": "51300000000:2"},
+        {"owner": "github-actions[bot]", "run_id": "51300000000:3"},
+    ]
+    claimed, leases = claim_batch(
+        initial, expected_revision=0, workers=same_owner_workers,
+        approval_verifier=lambda *_: True, task_validator=lambda *_: True,
+        require_three_worker_ids=True, now=NOW,
+    )
+    assert len(leases) == 3
+    assert claimed["revision"] == 1
+    assert {lease["owner"] for lease in leases} == {"github-actions[bot]"}
+    assert len({lease["run_id"] for lease in leases}) == 3
