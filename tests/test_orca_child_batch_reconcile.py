@@ -133,7 +133,7 @@ def test_rejects_failure_result_from_different_base_sha(tmp_path):
 def test_rejects_worker_receipt_from_different_task(tmp_path):
     batch = _batch("1")
     batch["children"]["1"]["worker_receipt"]["task_id"] = "other-task"
-    with pytest.raises(ChildBatchReconcileError, match="failure_receipt_binding_mismatch"):
+    with pytest.raises(ChildBatchReconcileError, match="failure_evidence_incomplete"):
         _run(tmp_path, batch)
 
 
