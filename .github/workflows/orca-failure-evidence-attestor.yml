@@ -89,10 +89,10 @@ jobs:
           if not isinstance(step_number, int) or step_number <= 0:
               raise SystemExit("source_task_step_number_invalid")
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as handle:
-              handle.write("SOURCE_TASK_JOB_NAME=minimal-loop\\n")
-              handle.write("SOURCE_TASK_STEP_NAME=Run one bounded autonomous task\\n")
-              handle.write(f"SOURCE_TASK_STEP_NUMBER={step_number}\\n")
-              handle.write("SOURCE_TASK_STEP_CONCLUSION=failure\\n")
+              handle.write("SOURCE_TASK_JOB_NAME=minimal-loop\n")
+              handle.write("SOURCE_TASK_STEP_NAME=Run one bounded autonomous task\n")
+              handle.write(f"SOURCE_TASK_STEP_NUMBER={step_number}\n")
+              handle.write("SOURCE_TASK_STEP_CONCLUSION=failure\n")
           print("SOURCE_TASK_FAILURE_CORROBORATED=true")
           PY
           evidence_dir="$RUNNER_TEMP/orca-source-evidence"
