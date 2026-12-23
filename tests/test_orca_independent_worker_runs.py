@@ -23,7 +23,7 @@ def _run(index: int, task: str) -> dict:
         "workflow_id": WORKFLOW_ID,
         "path": ".github/workflows/orca-independent-worker.yml",
         "event": "workflow_dispatch",
-        "run_name": "ASDI Worker: " + task,
+        "display_title": "ASDI Worker: " + task,
         "status": "completed",
         "conclusion": "success",
         "head_sha": SHA,
@@ -65,8 +65,8 @@ def test_accepts_three_distinct_real_api_run_ids_and_returns_task_binding():
     lambda rows: rows[0].update(head_branch="feature"),
     lambda rows: rows[0].update(repository={"full_name": "attacker/fork"}),
     lambda rows: rows[0].update(head_repository={"full_name": "attacker/fork"}),
-    lambda rows: rows[0].update(run_name="ASDI Worker: task-not-in-batch"),
-    lambda rows: rows[1].update(run_name="ASDI Worker: task-a"),
+    lambda rows: rows[0].update(display_title="ASDI Worker: task-not-in-batch"),
+    lambda rows: rows[1].update(display_title="ASDI Worker: task-a"),
 ])
 def test_rejects_forged_or_mismatched_child_run_metadata(mutator):
     rows = copy.deepcopy(_valid_runs())
