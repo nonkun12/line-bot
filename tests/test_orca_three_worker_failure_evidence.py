@@ -166,7 +166,7 @@ def test_failed_worker_passes_only_with_exact_canonical_recovery_record(tmp_path
             "worker_receipt": worker_receipt,
             "worker_receipt_sha256": receipt_digest,
             "evidence_bundle": evidence_bundle,
-            "child_archive_sha256": evidence_bundle_digest,
+            "evidence_bundle_sha256": evidence_bundle_digest,
         },
     }
     _put(tmp_path / "recovery-ai-state.json", local_snapshot)
