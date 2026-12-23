@@ -276,6 +276,11 @@ def dispatch_and_wait(
                                 )
                             except ChildEvidenceAttestationError:
                                 raise ChildDispatchError("child_evidence_attestation_rejected") from None
+                            expected_lease = claimed_leases_by_slot[slot]
+                            if (evidence["lease_id"] != expected_lease.get("lease_id")
+                                    or evidence["task_id"] != expected_lease.get("task_id")
+                                    or expected_lease.get("run_id") != child_id):
+                                raise ChildDispatchError("child_artifact_parent_claim_mismatch")
                             verified_children[slot] = {
                                 **child, "task_id": evidence["task_id"],
                                 "lease_id": evidence["lease_id"],
