@@ -240,5 +240,5 @@ jobs:
             echo "- Child run: `$GITHUB_RUN_ID` (attempt `$GITHUB_RUN_ATTEMPT`)"
             echo "- Patch apply: disabled"
             echo "- Merge/deploy: disabled"
-            echo "- Artifact is unsigned and cannot authorize retry or integration."
+            echo "- Child evidence archive is OIDC-attested; it cannot authorize retry or integration without parent verification."
           } >> "$GITHUB_STEP_SUMMARY"
