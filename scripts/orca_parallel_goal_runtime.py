@@ -98,7 +98,7 @@ class _IsolatedGoalRuntimeWorker:
                     or "checkpoint" not in local_recovery
                 ):
                     raise IsolatedGoalRuntimeError("worker_recovery_state_invalid")
-                receipt["local_recovery_ai_state"] = local_recovery
+                receipt["_local_recovery_ai_state"] = local_recovery
                 if _git(worktree, "rev-parse", "HEAD") != base_sha:
                     raise IsolatedGoalRuntimeError("worker_head_moved")
                 untracked = set(filter(None, _git(
