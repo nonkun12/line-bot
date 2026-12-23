@@ -38,7 +38,11 @@ def _bundle(root):
         "status": "FINISHED_WITH_ISOLATED_RESULTS", "claimed": 3, "workers": workers,
     })
     _put(root / "orca-multi-lease-queue.json", {"results": receipts})
-    recovery = {"schema_version": 1, "checkpoint": {}, "tasks": {}, "state_updated_at": "2026-12-23T10:05:00Z"}
+    recovery = {
+        "schema_version": 1, "checkpoint": {}, "tasks": {},
+        "state_updated_at": "2026-12-23T10:05:00Z",
+        "last_source_run": {"run_id": RUN, "run_attempt": ATTEMPT, "head_sha": SHA},
+    }
     _put(root / "recovery-ai-state.json", recovery)
     _put(root / "recovery-ai-state-readback.json", {"recovery_ai": recovery})
     return leases, receipts, recovery
