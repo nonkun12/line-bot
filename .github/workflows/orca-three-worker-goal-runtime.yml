@@ -25,10 +25,13 @@ jobs:
     environment: orca-admission
     permissions:
       contents: write
+      actions: write
     env:
       PYTHONPATH: ${{ github.workspace }}
       GITHUB_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
+      GITHUB_REPOSITORY_ID: ${{ github.repository_id }}
+      CONFIRM_THREE_WORKER_EXECUTION: ${{ inputs.confirm_three_worker_execution }}
       GITHUB_SHA: ${{ github.sha }}
       GITHUB_RUN_ID: ${{ github.run_id }}
       GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -197,9 +200,23 @@ jobs:
           PY
           test -n "$ORCA_APPROVAL_PUBLIC_KEYS_JSON"
 
-      - name: Claim and execute exactly three signed tasks in isolated workers
+      - name: Dispatch and verify exactly three independent child runs
         id: execute
-        run: python scripts/orca_multi_lease_goal_runtime_adapter.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORCA_CHILD_BATCH_OUTPUT: /tmp/orca-three-child-batch.json
+        run: python scripts/orca_dispatch_independent_workers.py
+
+      - name: Reconcile three signed child receipts and Recovery AI evidence
+        run: |
+          set -euo pipefail
+          test -s /tmp/orca-three-child-batch.json
+          PYTHONPATH=. python -m scripts.orca_child_batch_reconcile \
+            --batch /tmp/orca-three-child-batch.json \
+            --recovery-state /tmp/recovery-ai-state.json \
+            --results /tmp/minimal-autonomous-loop.jsonl \
+            --queue /tmp/orca-multi-lease-queue.json \
+            --summary /tmp/orca-multi-lease-results.json
 
       - name: Persist verified worker failure evidence to canonical Recovery AI ledger
         if: always() && !cancelled()
