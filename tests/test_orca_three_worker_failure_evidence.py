@@ -50,7 +50,6 @@ def test_three_worker_bundle_requires_three_distinct_receipts_and_writes_manifes
         tmp_path, repository="nonkun12/line-bot", source_run_id=RUN,
         source_run_attempt=ATTEMPT, source_run_sha=SHA,
             source_run_started_at=STARTED, source_run_completed_at=COMPLETED,
-        source_run_started_at=STARTED, source_run_completed_at=COMPLETED,
     )
     assert manifest["worker_run_ids"] == [f"{RUN}:1", f"{RUN}:2", f"{RUN}:3"]
     assert manifest["task_ids"] == list(TASKS)
@@ -157,6 +156,5 @@ def test_stale_canonical_readback_from_prior_attempt_is_rejected(tmp_path):
         validate_three_worker_bundle(
             tmp_path, repository="nonkun12/line-bot", source_run_id=RUN,
             source_run_attempt=ATTEMPT, source_run_sha=SHA,
-            source_run_started_at=STARTED, source_run_completed_at=COMPLETED,
             source_run_started_at=STARTED, source_run_completed_at=COMPLETED,
         )
