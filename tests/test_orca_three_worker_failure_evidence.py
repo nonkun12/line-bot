@@ -49,6 +49,7 @@ def test_three_worker_bundle_requires_three_distinct_receipts_and_writes_manifes
     manifest = validate_three_worker_bundle(
         tmp_path, repository="nonkun12/line-bot", source_run_id=RUN,
         source_run_attempt=ATTEMPT, source_run_sha=SHA,
+            source_run_started_at=STARTED, source_run_completed_at=COMPLETED,
         source_run_started_at=STARTED, source_run_completed_at=COMPLETED,
     )
     assert manifest["worker_run_ids"] == [f"{RUN}:1", f"{RUN}:2", f"{RUN}:3"]
@@ -67,6 +68,7 @@ def test_failed_worker_requires_matching_canonical_recovery_readback(tmp_path):
         validate_three_worker_bundle(
             tmp_path, repository="nonkun12/line-bot", source_run_id=RUN,
             source_run_attempt=ATTEMPT, source_run_sha=SHA,
+            source_run_started_at=STARTED, source_run_completed_at=COMPLETED,
         )
 
 
@@ -78,6 +80,7 @@ def test_duplicate_worker_run_id_rejects_entire_batch(tmp_path):
         validate_three_worker_bundle(
             tmp_path, repository="nonkun12/line-bot", source_run_id=RUN,
             source_run_attempt=ATTEMPT, source_run_sha=SHA,
+            source_run_started_at=STARTED, source_run_completed_at=COMPLETED,
         )
 
 
@@ -89,6 +92,7 @@ def test_worker_receipt_must_match_exact_task_and_lease(tmp_path):
         validate_three_worker_bundle(
             tmp_path, repository="nonkun12/line-bot", source_run_id=RUN,
             source_run_attempt=ATTEMPT, source_run_sha=SHA,
+            source_run_started_at=STARTED, source_run_completed_at=COMPLETED,
         )
 
 
@@ -134,6 +138,7 @@ def test_failed_worker_passes_only_with_exact_canonical_recovery_record(tmp_path
     manifest = validate_three_worker_bundle(
         tmp_path, repository="nonkun12/line-bot", source_run_id=RUN,
         source_run_attempt=ATTEMPT, source_run_sha=SHA,
+            source_run_started_at=STARTED, source_run_completed_at=COMPLETED,
     )
     assert manifest["worker_run_ids"] == [f"{RUN}:1", f"{RUN}:2", f"{RUN}:3"]
 
@@ -152,5 +157,6 @@ def test_stale_canonical_readback_from_prior_attempt_is_rejected(tmp_path):
         validate_three_worker_bundle(
             tmp_path, repository="nonkun12/line-bot", source_run_id=RUN,
             source_run_attempt=ATTEMPT, source_run_sha=SHA,
+            source_run_started_at=STARTED, source_run_completed_at=COMPLETED,
             source_run_started_at=STARTED, source_run_completed_at=COMPLETED,
         )
