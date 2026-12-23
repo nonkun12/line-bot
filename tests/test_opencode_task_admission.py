@@ -38,7 +38,7 @@ def test_opencode_approval_is_bound_to_exact_test_task():
     )
     assert result["status"] == "APPROVED"
     assert result["task_id"] == TASK["id"]
-    assert result["decision_source"] == "ollama_local_gemma4_e2b"
+    assert result["decision_source"] == "litert_local_gemma4_e2b"
     assert FakeClient.last_kwargs["response_format"] == {"type": "json_object"}
     assert FakeClient.last_kwargs["include_reasoning"] is False
     assert result["allowed_paths"] == ["tests/test_example.py"]
