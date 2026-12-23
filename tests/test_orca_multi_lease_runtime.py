@@ -140,6 +140,8 @@ def test_validated_task_failure_preserves_receipt_for_recovery_persistence():
     assert failed["status"] == "FAILED"
     assert failed["result_status"] == "FAIL"
     assert failed["task_result"]["task_id"] == "task-a"
+    assert failed["worker_receipt"]["task_id"] == "task-a"
+    assert failed["worker_receipt"]["result"]["status"] == "FAIL"
     assert failed["orca_lease"]["lease_id"] == failed["lease_id"]
     assert failed["recovery_ai_state"]["tasks"]["task-a"]["consecutive_failures"] == 1
     assert next(t for t in store.state["tasks"] if t["task_id"] == "task-a")["status"] == "failed"
