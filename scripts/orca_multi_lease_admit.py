@@ -4,21 +4,13 @@ import base64, copy, hashlib, json, os, re, urllib.parse, urllib.request
 from datetime import datetime, timezone
 from typing import Any
 from scripts.orca_approval_verifier import ApprovalVerificationError, verify_ed25519_approval
-from scripts.orca_github_multi_lease_store import (
-    GitHubMultiLeaseStateStore, MultiLeaseStateConflict, MultiLeaseStoreError,
-)
-from scripts.orca_multi_lease_queue import (
-    MultiLeaseError, logical_task_id, readmit_failed_tasks, validate_state,
-)
+from scripts.orca_github_multi_lease_store import (GitHubMultiLeaseStateStore, MultiLeaseStateConflict, MultiLeaseStoreError)
+from scripts.orca_multi_lease_queue import (MultiLeaseError, logical_task_id, readmit_failed_tasks, validate_state)
 from scripts.orca_state_branch_guard import OrcaStateBranchGuardError, require_protected_branch
-from scripts.recovery_ai import (
-    MAX_RETRY_FUTURE_SKEW_SECONDS, MAX_RETRY_STATE_AGE_SECONDS,
-    RecoveryStore, RecoveryStateError,
-)
+from scripts.recovery_ai import (MAX_RETRY_FUTURE_SKEW_SECONDS, MAX_RETRY_STATE_AGE_SECONDS, RecoveryStore, RecoveryStateError)
 
 class AdmissionError(ValueError):
     """A signed task batch cannot be safely admitted."""
-
 
 def _verify_canonical_recovery_snapshot(store, expected_recovery: dict[str, Any]) -> None:
     """Re-read the canonical branch immediately before the Orca queue commit."""
@@ -49,120 +41,6 @@ def _verify_canonical_recovery_snapshot(store, expected_recovery: dict[str, Any]
         raise AdmissionError("recovery_ai_remote_snapshot_unavailable") from None
     if not isinstance(current_recovery, dict) or current_recovery != expected_recovery:
         raise AdmissionError("recovery_ai_snapshot_changed")
-
-
-_ALLOWED_TASK_FIELDS = {"task_id", "base_sha", "allowed_paths", "instruction_sha256"}
-_SHA40 = re.compile(r"^[0-9a-f]{40}$")
-_ALLOWED_TRIAL_TASK_IDS = frozenset({
-    "ai-speaker-empty-transcript-no-brain-call",
-    "recovery-ai-state-isolation",
-    "router-regression-general-request-metadata",
-})
-
-def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
-                      catalog: dict[str, Any], expected_base_sha: str,
-                      public_keys: dict[str, str], state: dict[str, Any]) -> dict[str, Any]:
-    if not isinstance(task, dict) or set(task) != _ALLOWED_TASK_FIELDS:
-        raise AdmissionError("admission_task_fields_invalid")
-    if not isinstance(catalog, dict) or not isinstance(catalog.get("tasks"), list):
-        raise AdmissionError("admission_catalog_invalid")
-    if not isinstance(expected_base_sha, str) or not _SHA40.fullmatch(expected_base_sha):
-        raise AdmissionError("admission_expected_base_sha_invalid")
-    if task.get("base_sha") != expected_base_sha:
-        raise AdmissionError("admission_base_sha_mismatch")
-    if task.get("task_id") not in _ALLOWED_TRIAL_TASK_IDS:
-        raise AdmissionError("admission_task_not_in_three_worker_trial")
-    matches = [item for item in catalog["tasks"]
-               if isinstance(item, dict) and item.get("id") == task.get("task_id")]
-    if len(matches) != 1:
-        raise AdmissionError("admission_catalog_task_missing_or_ambiguous")
-    entry = matches[0]
-    if entry.get("execution_approved") is not True:
-        raise AdmissionError("admission_catalog_execution_not_approved")
-    instruction, paths = entry.get("instruction"), entry.get("allowed_paths")
-    if not isinstance(instruction, str) or not instruction.strip():
-        raise AdmissionError("admission_catalog_instruction_invalid")
-    if not isinstance(paths, list) or not paths or task.get("allowed_paths") != paths:
-        raise AdmissionError("admission_catalog_path_scope_mismatch")
-    if any(not isinstance(p, str) or not p.startswith("tests/") or ".." in p.split("/")
-           or "*" in p or "\\\\" in p for p in paths):
-        raise AdmissionError("admission_test_scope_only")
-    import hashlib
-    if task.get("instruction_sha256") != hashlib.sha256(instruction.encode()).hexdigest():
-        raise AdmissionError("admission_instruction_digest_mismatch")
-    if not isinstance(task.get("task_id"), str) or not task["task_id"].strip():
-        raise AdmissionError("admission_task_id_invalid")
-    validate_state(state)
-    if state["global_hold"] is not False:
-        raise AdmissionError("multi_lease_global_hold_active")
-    if state["emergency_stop"] is not False:
-        raise AdmissionError("multi_lease_emergency_stop_active")
-    approval_id = approval.get("approval_id") if isinstance(approval, dict) else None
-    if not isinstance(approval_id, str) or not approval_id.strip():
-        raise AdmissionError("approval_id_invalid")
-    if any(isinstance(row.get("approval"), dict)
-           and row["approval"].get("approval_id") == approval_id for row in state["tasks"]):
-        raise AdmissionError("approval_replay_detected")
-    queued = {**task, "status": "queued", "attempts": 0,
-              "max_attempts": 1, "active_lease_id": None}
-    try:
-        verify_ed25519_approval(approval, queued, public_keys)
-    except ApprovalVerificationError as exc:
-        raise AdmissionError("approval_rejected:" + str(exc)) from None
-    return {**queued, "approval": copy.deepcopy(approval)}
-
-def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, store) -> str:
-    """Validate exactly three task-bound approvals, then CAS-commit once."""
-    if not isinstance(tasks, list) or len(tasks) != 3:
-        raise AdmissionError("admission_batch_must_contain_exactly_three_tasks")
-    if not isinstance(approvals, list) or len(approvals) != 3:
-        raise AdmissionError("admission_batch_must_contain_exactly_three_approvals")
-    task_ids = [item.get("task_id") if isinstance(item, dict) else None for item in tasks]
-    if len(set(task_ids)) != 3 or set(task_ids) != _ALLOWED_TRIAL_TASK_IDS:
-        raise AdmissionError("admission_batch_task_set_mismatch")
-    approval_ids = [item.get("approval_id") if isinstance(item, dict) else None
-                    for item in approvals]
-    if any(not isinstance(value, str) or not value.strip() for value in approval_ids):
-        raise AdmissionError("approval_id_invalid")
-    if len(set(approval_ids)) != 3:
-        raise AdmissionError("admission_batch_duplicate_approval_id")
-    ref_sha, state = store.load()
-    # Re-admission may replace only the exact stale, never-attempted trial rows.
-    # Never overwrite active, leased, attempted, current-base, or unrelated work.
-    existing_by_id = {}
-    for row in state["tasks"]:
-        task_id = row.get("task_id")
-        if task_id in _ALLOWED_TRIAL_TASK_IDS:
-            existing_by_id.setdefault(task_id, []).append(row)
-    replace_ids = set()
-    for task_id in _ALLOWED_TRIAL_TASK_IDS:
-        matches = existing_by_id.get(task_id, [])
-        if len(matches) > 1:
-            raise AdmissionError("multi_lease_existing_trial_task_ambiguous")
-        if not matches:
-            continue
-        row = matches[0]
-        if row.get("base_sha") == expected_base_sha:
-            raise AdmissionError("multi_lease_task_already_exists")
-        if (row.get("status") != "queued" or row.get("attempts") != 0
-                or row.get("active_lease_id") is not None):
-            raise AdmissionError("multi_lease_existing_trial_task_not_replaceable")
-        replace_ids.add(task_id)
-    queued_by_id = {}
-    for task, approval in zip(tasks, approvals):
-        queued_by_id[task["task_id"]] = build_queued_task(
-            task=task, approval=approval, catalog=catalog,
-            expected_base_sha=expected_base_sha, public_keys=public_keys, state=state)
-    updated = copy.deepcopy(state)
-    if replace_ids:
-        updated["tasks"] = [
-            row for row in updated["tasks"]
-            if row.get("task_id") not in replace_ids
-        ]
-    updated["tasks"].extend(queued_by_id[task_id] for task_id in task_ids)
-    updated["revision"] += 1
-    validate_state(updated)
-    return store.commit(expected_ref_sha=ref_sha, new_state=updated)
 
 
 def _catalog_entry(*, catalog: dict[str, Any], logical_id: str) -> dict[str, Any]:
@@ -440,6 +318,119 @@ def readmit_failed_batch(
         raise AdmissionError(str(exc)) from None
 
 
+_ALLOWED_TASK_FIELDS = {"task_id", "base_sha", "allowed_paths", "instruction_sha256"}
+_SHA40 = re.compile(r"^[0-9a-f]{40}$")
+_ALLOWED_TRIAL_TASK_IDS = frozenset({
+    "task-refill-cli-test-20261102",
+    "catalog-exhaustion-analyzer-main-fail-closed-20261105",
+    "chain-job-ai-rejects-more-than-max-results-20261127",
+})
+
+def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
+                      catalog: dict[str, Any], expected_base_sha: str,
+                      public_keys: dict[str, str], state: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(task, dict) or set(task) != _ALLOWED_TASK_FIELDS:
+        raise AdmissionError("admission_task_fields_invalid")
+    if not isinstance(catalog, dict) or not isinstance(catalog.get("tasks"), list):
+        raise AdmissionError("admission_catalog_invalid")
+    if not isinstance(expected_base_sha, str) or not _SHA40.fullmatch(expected_base_sha):
+        raise AdmissionError("admission_expected_base_sha_invalid")
+    if task.get("base_sha") != expected_base_sha:
+        raise AdmissionError("admission_base_sha_mismatch")
+    if task.get("task_id") not in _ALLOWED_TRIAL_TASK_IDS:
+        raise AdmissionError("admission_task_not_in_three_worker_trial")
+    matches = [item for item in catalog["tasks"]
+               if isinstance(item, dict) and item.get("id") == task.get("task_id")]
+    if len(matches) != 1:
+        raise AdmissionError("admission_catalog_task_missing_or_ambiguous")
+    entry = matches[0]
+    if entry.get("execution_approved") is not True:
+        raise AdmissionError("admission_catalog_execution_not_approved")
+    instruction, paths = entry.get("instruction"), entry.get("allowed_paths")
+    if not isinstance(instruction, str) or not instruction.strip():
+        raise AdmissionError("admission_catalog_instruction_invalid")
+    if not isinstance(paths, list) or not paths or task.get("allowed_paths") != paths:
+        raise AdmissionError("admission_catalog_path_scope_mismatch")
+    if any(not isinstance(p, str) or not p.startswith("tests/") or ".." in p.split("/")
+           or "*" in p or "\\\\" in p for p in paths):
+        raise AdmissionError("admission_test_scope_only")
+    import hashlib
+    if task.get("instruction_sha256") != hashlib.sha256(instruction.encode()).hexdigest():
+        raise AdmissionError("admission_instruction_digest_mismatch")
+    if not isinstance(task.get("task_id"), str) or not task["task_id"].strip():
+        raise AdmissionError("admission_task_id_invalid")
+    validate_state(state)
+    if state["global_hold"] is not False:
+        raise AdmissionError("multi_lease_global_hold_active")
+    if state["emergency_stop"] is not False:
+        raise AdmissionError("multi_lease_emergency_stop_active")
+    approval_id = approval.get("approval_id") if isinstance(approval, dict) else None
+    if not isinstance(approval_id, str) or not approval_id.strip():
+        raise AdmissionError("approval_id_invalid")
+    if any(isinstance(row.get("approval"), dict)
+           and row["approval"].get("approval_id") == approval_id for row in state["tasks"]):
+        raise AdmissionError("approval_replay_detected")
+    queued = {**task, "status": "queued", "attempts": 0,
+              "max_attempts": 1, "active_lease_id": None}
+    try:
+        verify_ed25519_approval(approval, queued, public_keys)
+    except ApprovalVerificationError as exc:
+        raise AdmissionError("approval_rejected:" + str(exc)) from None
+    return {**queued, "approval": copy.deepcopy(approval)}
+
+def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, store) -> str:
+    """Validate exactly three task-bound approvals, then CAS-commit once."""
+    if not isinstance(tasks, list) or len(tasks) != 3:
+        raise AdmissionError("admission_batch_must_contain_exactly_three_tasks")
+    if not isinstance(approvals, list) or len(approvals) != 3:
+        raise AdmissionError("admission_batch_must_contain_exactly_three_approvals")
+    task_ids = [item.get("task_id") if isinstance(item, dict) else None for item in tasks]
+    if len(set(task_ids)) != 3 or set(task_ids) != _ALLOWED_TRIAL_TASK_IDS:
+        raise AdmissionError("admission_batch_task_set_mismatch")
+    approval_ids = [item.get("approval_id") if isinstance(item, dict) else None
+                    for item in approvals]
+    if any(not isinstance(value, str) or not value.strip() for value in approval_ids):
+        raise AdmissionError("approval_id_invalid")
+    if len(set(approval_ids)) != 3:
+        raise AdmissionError("admission_batch_duplicate_approval_id")
+    ref_sha, state = store.load()
+    # Re-admission may replace only the exact stale, never-attempted trial rows.
+    # Never overwrite active, leased, attempted, current-base, or unrelated work.
+    existing_by_id = {}
+    for row in state["tasks"]:
+        task_id = row.get("task_id")
+        if task_id in _ALLOWED_TRIAL_TASK_IDS:
+            existing_by_id.setdefault(task_id, []).append(row)
+    replace_ids = set()
+    for task_id in _ALLOWED_TRIAL_TASK_IDS:
+        matches = existing_by_id.get(task_id, [])
+        if len(matches) > 1:
+            raise AdmissionError("multi_lease_existing_trial_task_ambiguous")
+        if not matches:
+            continue
+        row = matches[0]
+        if row.get("base_sha") == expected_base_sha:
+            raise AdmissionError("multi_lease_task_already_exists")
+        if (row.get("status") != "queued" or row.get("attempts") != 0
+                or row.get("active_lease_id") is not None):
+            raise AdmissionError("multi_lease_existing_trial_task_not_replaceable")
+        replace_ids.add(task_id)
+    queued_by_id = {}
+    for task, approval in zip(tasks, approvals):
+        queued_by_id[task["task_id"]] = build_queued_task(
+            task=task, approval=approval, catalog=catalog,
+            expected_base_sha=expected_base_sha, public_keys=public_keys, state=state)
+    updated = copy.deepcopy(state)
+    if replace_ids:
+        updated["tasks"] = [
+            row for row in updated["tasks"]
+            if row.get("task_id") not in replace_ids
+        ]
+    updated["tasks"].extend(queued_by_id[task_id] for task_id in task_ids)
+    updated["revision"] += 1
+    validate_state(updated)
+    return store.commit(expected_ref_sha=ref_sha, new_state=updated)
+
 def _json_env(name):
     try:
         value = json.loads(os.environ.get(name, ""))
@@ -478,11 +469,9 @@ def main() -> int:
             if not recovery_path or not os.path.isfile(recovery_path):
                 raise AdmissionError("recovery_ai_state_missing")
             recovery_store = RecoveryStore(recovery_path)
-            commit_sha = readmit_failed_batch(
-                tasks=tasks, approvals=approvals, catalog=catalog,
-                expected_base_sha=base_sha, public_keys=public_keys,
-                store=store, recovery_store=recovery_store,
-            )
+            commit_sha = readmit_failed_batch(tasks=tasks, approvals=approvals, catalog=catalog,
+                expected_base_sha=base_sha, public_keys=public_keys, store=store,
+                recovery_store=recovery_store)
             task_ids = [t["attempt_id"] for t in tasks]
             status = "READMITTED"
         elif mode == "initial":
