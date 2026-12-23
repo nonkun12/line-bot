@@ -1,4 +1,4 @@
-"""Read-only smoke test for OpenCode using the runner-local LFM3 model."""
+"""Read-only smoke test for OpenCode using hosted Gemma 4 E2B through LiteRT-LM."""
 from __future__ import annotations
 
 from core.opencode_local_model_client import (
