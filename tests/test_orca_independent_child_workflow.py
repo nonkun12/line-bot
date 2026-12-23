@@ -38,3 +38,10 @@ def test_child_claim_is_blocked_until_three_real_child_runs_are_present():
     assert "_wait_for_three_children" in source
     assert "three_child_dispatch_barrier_timeout" in source
     assert "_validate_parent_run" in source
+
+
+def test_child_lease_exceeds_child_workflow_timeout():
+    workflow = Path(".github/workflows/orca-independent-worker.yml").read_text(encoding="utf-8")
+    adapter = Path("scripts/orca_independent_child_worker.py").read_text(encoding="utf-8")
+    assert "timeout-minutes: 35" in workflow
+    assert "lease_seconds=2400" in adapter
