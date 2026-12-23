@@ -126,7 +126,7 @@ def verify_ed25519_approval(
     worker_run_bound = "source_worker_run_id" in approval
     if worker_run_bound and (
         not isinstance(approval["source_worker_run_id"], str)
-        or not re.fullmatch(r"[1-9][0-9]{0,19}:[1-3]", approval["source_worker_run_id"])
+        or not re.fullmatch(r"[1-9][0-9]{0,19}", approval["source_worker_run_id"])
     ):
         raise ApprovalVerificationError("source_worker_run_id_invalid")
     identity_mismatch = False
