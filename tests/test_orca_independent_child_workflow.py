@@ -46,3 +46,12 @@ def test_child_lease_exceeds_child_workflow_timeout():
     adapter = Path("scripts/orca_independent_child_worker.py").read_text(encoding="utf-8")
     assert "timeout-minutes: 35" in workflow
     assert "lease_seconds=2400" in adapter
+
+
+def test_parent_batch_attestor_is_bound_to_exact_source_run_attempt():
+    workflow = Path(".github/workflows/orca-three-worker-failure-attestor.yml").read_text(encoding="utf-8")
+    assert "parent=${{ github.event.workflow_run.id }}" in workflow
+    assert "attempt=${{ github.event.workflow_run.run_attempt }}" in workflow
+    assert "artifact-metadata: write" in workflow
+    assert "--source-run-observed-at" in workflow
+    assert "--source-run-completed-at" not in workflow
