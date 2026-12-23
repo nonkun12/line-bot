@@ -61,6 +61,40 @@ jobs:
           [[ "$SOURCE_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
           [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
           [[ "$SOURCE_RUN_SHA" =~ ^[0-9a-f]{40}$ ]]
+          # Corroborate the actual task-run step outcome from GitHub's immutable run/job metadata.
+          gh api --paginate --slurp \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/jobs?per_page=100" \
+            > "$RUNNER_TEMP/source-run-jobs.json"
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          pages = json.loads((Path(os.environ["RUNNER_TEMP"]) / "source-run-jobs.json").read_text())
+          jobs = [job for page in pages for job in page.get("jobs", [])]
+          matches = [
+              job for job in jobs
+              if job.get("name") == "minimal-loop"
+              and job.get("run_attempt") == int(os.environ["SOURCE_RUN_ATTEMPT"])
+          ]
+          if len(matches) != 1:
+              raise SystemExit("source_task_job_missing_or_ambiguous")
+          steps = [
+              step for step in matches[0].get("steps", [])
+              if step.get("name") == "Run one bounded autonomous task"
+          ]
+          if len(steps) != 1 or steps[0].get("conclusion") != "failure":
+              raise SystemExit("source_task_step_not_failed")
+          step_number = steps[0].get("number")
+          if not isinstance(step_number, int) or step_number <= 0:
+              raise SystemExit("source_task_step_number_invalid")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as handle:
+              handle.write("SOURCE_TASK_JOB_NAME=minimal-loop\\n")
+              handle.write("SOURCE_TASK_STEP_NAME=Run one bounded autonomous task\\n")
+              handle.write(f"SOURCE_TASK_STEP_NUMBER={step_number}\\n")
+              handle.write("SOURCE_TASK_STEP_CONCLUSION=failure\\n")
+          print("SOURCE_TASK_FAILURE_CORROBORATED=true")
+          PY
           evidence_dir="$RUNNER_TEMP/orca-source-evidence"
           mkdir -p "$evidence_dir"
           gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
@@ -141,6 +175,10 @@ jobs:
               "source_workflow_path": ".github/workflows/distributed-autonomous-loop.yml",
               "source_run_branch": os.environ["SOURCE_RUN_BRANCH"],
               "source_run_sha": os.environ["SOURCE_RUN_SHA"],
+              "source_task_job_name": os.environ["SOURCE_TASK_JOB_NAME"],
+              "source_task_step_name": os.environ["SOURCE_TASK_STEP_NAME"],
+              "source_task_step_number": int(os.environ["SOURCE_TASK_STEP_NUMBER"]),
+              "source_task_step_conclusion": os.environ["SOURCE_TASK_STEP_CONCLUSION"],
               "task_ids": sorted(task_ids),
               "subjects": {
                   name: hashlib.sha256((root / name).read_bytes()).hexdigest()
