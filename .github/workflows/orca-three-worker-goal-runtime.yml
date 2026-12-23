@@ -21,7 +21,7 @@ jobs:
   execute-three-workers:
     if: github.repository == 'nonkun12/line-bot' && github.ref == 'refs/heads/main' && inputs.confirm_three_worker_execution == true
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 65
     environment: orca-admission
     permissions:
       contents: write
@@ -55,13 +55,6 @@ jobs:
       CONTROL_TOWER_KILL_SWITCH: ${{ vars.CONTROL_TOWER_KILL_SWITCH || 'false' }}
       AUTO_APPLY_PATCH: 'false'
       AUTO_DEPLOY: 'false'
-      LOCAL_MODEL_PROVIDER: litert-lm
-      RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b
-      RSI_LOCAL_MODEL_NAME: gemma4-e2b
-      RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
-      RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
-      RSI_LOCAL_MODEL_TIMEOUT: '240'
-      MAX_TASKS: '3'
     steps:
       # Fail before model download, queue reads, or lease claims. The old
       # implementation creates three synthetic identities in one process;
@@ -97,54 +90,6 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
-
-      - name: Install LiteRT-LM and import Gemma 4 E2B
-        shell: bash
-        run: |
-          set -euo pipefail
-          python -m pip install --upgrade "litert-lm==0.21.0"
-          litert-lm import \
-            --from-huggingface-repo=litert-community/gemma-4-E2B-it-litert-lm \
-            gemma-4-E2B-it.litertlm \
-            gemma4-e2b
-
-      - name: Start loopback LiteRT-LM server and verify Gemma 4 E2B CPU inference
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Force the Linux CPU backend; Apple NPU is not present on this runner.
-          mkdir -p "$HOME/.litert-lm"
-          printf '%s\n' '{"default":{"backend":"cpu"},"models":{"gemma4-e2b":{"backend":"cpu"}}}' > "$HOME/.litert-lm/config.json"
-          litert-lm serve --host 127.0.0.1 --port 9379 > "${RUNNER_TEMP}/litert-lm.log" 2>&1 &
-          echo $! > "${RUNNER_TEMP}/litert-lm.pid"
-          ready=false
-          for attempt in $(seq 1 120); do
-            if curl --connect-timeout 2 --max-time 5 --fail --silent http://127.0.0.1:9379/v1/models > "${RUNNER_TEMP}/litert-models.json"; then
-              ready=true
-              break
-            fi
-            if ! kill -0 "$(cat "${RUNNER_TEMP}/litert-lm.pid")" 2>/dev/null; then break; fi
-            sleep 2
-          done
-          test "$ready" = true
-          RSI_LOCAL_MODEL_BASE_URL=http://127.0.0.1:9379/v1 \
-          RSI_LOCAL_MODEL_NAME=gemma4-e2b \
-          RSI_LOCAL_MODEL_PROTOCOL=openai-compatible \
-          RSI_LOCAL_MODEL_TIMEOUT=240 \
-          PYTHONPATH=. python -m scripts.local_model_smoke_test
-          python - <<'PY'
-          import json, os
-          from pathlib import Path
-          data = json.loads((Path(os.environ["RUNNER_TEMP"]) / "litert-models.json").read_text())
-          models = data.get("data") if isinstance(data, dict) else None
-          if not isinstance(models, list) or not any(
-              isinstance(row, dict) and row.get("id") == "gemma4-e2b" for row in models
-          ):
-              raise SystemExit("gemma4_e2b_model_not_served")
-          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-              env.write("LOCAL_MODEL_INFERENCE_VERIFIED=true" + chr(10))
-          print("LOCAL_MODEL_INFERENCE_VERIFIED=true model=gemma4-e2b backend=linux-cpu")
-          PY
 
       - name: Prepare canonical Recovery AI snapshot for isolated workers
         shell: bash
