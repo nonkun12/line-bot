@@ -254,7 +254,7 @@ jobs:
                   }
                   tasks.append(task)
                   approvals.append(build_signed_task_approval(
-                      signed_task, private, key_id=key_id, ttl_seconds=900))
+                      signed_task, private, key_id=key_id, ttl_seconds=1800))
           else:
               for task_id in task_ids:
                   row = entries.get(task_id)
@@ -272,7 +272,7 @@ jobs:
                   }
                   tasks.append(task)
                   approvals.append(build_signed_task_approval(
-                      task, private, key_id=key_id, ttl_seconds=900))
+                      task, private, key_id=key_id, ttl_seconds=1800))
 
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
               env.write("ORCA_MULTI_LEASE_ADMISSION_TASKS_JSON=" +
