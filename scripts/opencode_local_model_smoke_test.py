@@ -28,7 +28,7 @@ def main() -> int:
             return 1
         print(
             "OPENCODE_LOCAL_MODEL=PASS "
-            f"provider=ollama model={client.model} response_chars={len(content)}"
+            f"provider=litert-local model={client.model} response_chars={len(content)}"
         )
         return 0
     except OpenCodeLocalModelError as exc:
