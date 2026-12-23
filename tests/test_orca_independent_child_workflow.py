@@ -8,6 +8,9 @@ def test_parent_dispatches_only_verified_independent_child_runs():
     assert "CONFIRM_THREE_WORKER_EXECUTION: ${{ inputs.confirm_three_worker_execution }}" in workflow
     assert "scripts/orca_dispatch_independent_workers.py" in workflow
     assert "scripts.orca_child_batch_reconcile" in workflow
+    assert "scripts/orca_runner_billing_guard.py" in workflow
+    assert "ORCA_RUNNER_BILLING_GUARD_VERIFIED" in workflow
+    assert "scripts/orca_budget_attestation.py" not in workflow
     assert "scripts/orca_multi_lease_goal_runtime_adapter.py" not in workflow
     # The fail-closed guard stays ahead of checkout and all queue/model work
     # until the external review and complete end-to-end evidence gate pass.
