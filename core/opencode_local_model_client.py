@@ -161,8 +161,8 @@ class _Completions:
             if token_limit > 128:
                 raise OpenCodeLocalModelError("opencode_admission_token_limit_invalid")
             providers = config.get("providers")
-            ollama = providers.get("litert-local") if isinstance(providers, dict) else None
-            models = ollama.get("models") if isinstance(ollama, dict) else None
+            provider_config = providers.get("litert-local") if isinstance(providers, dict) else None
+            models = provider_config.get("models") if isinstance(provider_config, dict) else None
             base_model = models.get(self._client.model) if isinstance(models, dict) else None
             if not isinstance(base_model, dict):
                 raise OpenCodeLocalModelError("opencode_guarded_model_config_missing")
