@@ -147,7 +147,7 @@ def test_three_worker_claim_rejects_synthetic_and_duplicate_run_ids():
     initial = new_state(tasks=[task(i) for i in range(3)])
     bad_sets = [
         [
-            {"owner": "worker-1", "run_id": "513000000001"},
+            {"owner": "worker-1", "run_id": "51300000000:1"},
             {"owner": "worker-2", "run_id": "513000000002"},
             {"owner": "worker-3", "run_id": "513000000003"},
         ],
