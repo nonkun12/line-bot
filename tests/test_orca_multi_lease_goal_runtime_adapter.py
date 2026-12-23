@@ -19,8 +19,8 @@ def valid_env():
         "ORCA_BUDGET_EVIDENCE_VERIFIED": "true",
         "FREE_ONLY_BILLING_GUARD_CONFIRMED": "true",
         "LOCAL_MODEL_INFERENCE_VERIFIED": "true",
-        "LOCAL_MODEL_PROVIDER": "ollama",
-        "RSI_LOCAL_TASK_MODEL_NAME": "lfm3:1.7b-qad-q4_0",
+        "LOCAL_MODEL_PROVIDER": "litert-local",
+        "RSI_LOCAL_TASK_MODEL_NAME": "gemma4-e2b-32k",
         "MAX_TASKS": "3",
         "AUTO_APPLY_PATCH": "false",
         "AUTO_DEPLOY": "false",
@@ -63,11 +63,13 @@ def test_unsafe_runtime_switch_fails_closed(key, value):
 
 
 @pytest.mark.parametrize(("key", "value", "reason"), [
-    ("LOCAL_MODEL_PROVIDER", "gemini", "local_model_provider_not_ollama"),
-    ("RSI_LOCAL_TASK_MODEL_NAME", "gemma4:12b", "required_local_lfm3_model_not_verified"),
+    ("LOCAL_MODEL_PROVIDER", "ollama", "local_model_provider_not_litert_local"),
+    ("LOCAL_MODEL_PROVIDER", "openai", "local_model_provider_not_litert_local"),
+    ("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0", "required_local_gemma4_e2b_model_not_verified"),
+    ("RSI_LOCAL_TASK_MODEL_NAME", "gemma4:12b", "required_local_gemma4_e2b_model_not_verified"),
     ("MAX_TASKS", "1", "three_worker_dispatch_requires_max_tasks_3"),
 ])
-def test_non_lfm3_or_non_three_worker_configuration_is_rejected(key, value, reason):
+def test_non_gemma_local_runtime_or_non_three_worker_configuration_is_rejected(key, value, reason):
     env = valid_env()
     env[key] = value
     with pytest.raises(MultiLeaseAdapterError, match=reason):
