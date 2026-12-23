@@ -90,3 +90,16 @@ def test_rejects_ambiguous_or_unbound_dispatch_failure_manifest(tmp_path, mutati
         persist_dispatch_failure_hold(manifest_path, durable, queue)
     saved = json.loads(durable.read_text(encoding="utf-8"))
     assert saved["recovery_ai"]["tasks"] == {}
+
+
+def test_rejects_pre_cas_intent_when_queue_has_no_matching_leases(tmp_path):
+    manifest, durable, _, queue = _fixture(tmp_path)
+    empty_queue = {
+        "schema_version": 1, "revision": 0, "global_hold": False,
+        "emergency_stop": False, "tasks": [], "leases": {}, "results": [],
+    }
+    queue.write_text(json.dumps(empty_queue), encoding="utf-8")
+    with pytest.raises(DispatchFailureHoldError, match="claimed_lease_not_present"):
+        persist_dispatch_failure_hold(manifest, durable, queue)
+    saved = json.loads(durable.read_text(encoding="utf-8"))
+    assert saved["recovery_ai"]["tasks"] == {}
