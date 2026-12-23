@@ -138,6 +138,19 @@ def _claim_three_child_tasks(
         if len(leases) != 3:
             raise ChildDispatchError("parent_atomic_three_task_claim_unavailable")
         store.commit(expected_ref_sha=ref_sha, new_state=claimed_state)
+        # Write a local recovery journal immediately after the durable CAS.
+        # It lets the outer exception handler preserve task identity even if
+        # the subsequent read-back fails.
+        claim_journal = Path(env.get(
+            "ORCA_CLAIMED_LEASE_MANIFEST", "/tmp/orca-parent-claimed-leases.json"
+        ))
+        claim_journal.parent.mkdir(parents=True, exist_ok=True)
+        claim_journal.write_text(
+            json.dumps({"leases_by_slot": {
+                slot: lease for slot, lease in zip(("1", "2", "3"), leases)
+            }}, ensure_ascii=False, sort_keys=True) + "\\n",
+            encoding="utf-8",
+        )
         _, readback = store.load()
         if readback.get("revision") != claimed_state.get("revision"):
             raise ChildDispatchError("parent_atomic_claim_readback_revision_mismatch")
@@ -311,6 +324,17 @@ def dispatch_and_wait(
         # an orchestration-level HOLD manifest. This is not a child failure
         # receipt and cannot authorize retry; it records only that the parent
         # could not verify the complete signed batch.
+        if not isinstance(claimed_leases_by_slot, dict):
+            journal = Path(values.get(
+                "ORCA_CLAIMED_LEASE_MANIFEST", "/tmp/orca-parent-claimed-leases.json"
+            ))
+            try:
+                journal_value = json.loads(journal.read_text(encoding="utf-8"))
+                journal_leases = journal_value.get("leases_by_slot") if isinstance(journal_value, dict) else None
+                if isinstance(journal_leases, dict):
+                    claimed_leases_by_slot = journal_leases
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                claimed_leases_by_slot = None
         if isinstance(claimed_leases_by_slot, dict) and set(claimed_leases_by_slot) == {"1", "2", "3"}:
             reason_code = str(exc) if isinstance(exc, ChildDispatchError) else "child_dispatch_failed"
             failure_manifest = {
