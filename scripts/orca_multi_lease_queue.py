@@ -192,10 +192,12 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
     if require_three_worker_ids:
         if max_claims != 3 or len(workers) != 3:
             raise MultiLeaseError("three_worker_identity_set_required")
-        parsed = [re.fullmatch(r"([1-9][0-9]{0,19}):([1-3])", pair[1]) for pair in identities]
-        if (any(match is None for match in parsed)
-                or len({match.group(1) for match in parsed if match}) != 1
-                or {match.group(2) for match in parsed if match} != {"1", "2", "3"}):
+        # Each worker must be a real, independently addressable GitHub
+        # Actions run. Parent-run suffixes (for example "123:1") are synthetic
+        # identities and are never admissible execution principals.
+        run_ids = [pair[1] for pair in identities]
+        if (any(not re.fullmatch(r"[1-9][0-9]{0,19}", run_id) for run_id in run_ids)
+                or len(set(run_ids)) != 3):
             raise MultiLeaseError("three_worker_run_id_set_invalid")
     if result["leases"]:
         # Existing leases may coexist; only tasks without an active lease are eligible.
