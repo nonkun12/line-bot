@@ -148,7 +148,7 @@ def _claim_three_child_tasks(
         claim_journal.write_text(
             json.dumps({"leases_by_slot": {
                 slot: lease for slot, lease in zip(("1", "2", "3"), leases)
-            }}, ensure_ascii=False, sort_keys=True) + "\\n",
+            }}, ensure_ascii=False, sort_keys=True) + "\n",
             encoding="utf-8",
         )
         _, readback = store.load()
@@ -351,7 +351,7 @@ def dispatch_and_wait(
             ))
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(
-                json.dumps(failure_manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\\n",
+                json.dumps(failure_manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
                 encoding="utf-8",
             )
         # A partial dispatch is never treated as a successful batch. Discover
