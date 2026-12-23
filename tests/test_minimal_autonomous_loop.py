@@ -561,14 +561,14 @@ def test_distributed_loop_child_preserves_local_gemma4_e2b_provider_identity(mon
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
     monkeypatch.setenv("RSI_MODEL_PROVIDER", "litert-local")
     monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "gemma4-e2b-32k")
-    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
-    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
+    monkeypatch.setenv("LOCAL_MODEL_PROVIDER", "litert-local")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "litert-local")
 
     runtime_env, result = _capture_task_provider_env(
         monkeypatch, tmp_path, task,
         capture_keys={
             "AUTONOMOUS_RUN_SOURCE", "RSI_MODEL_PROVIDER",
-            "RSI_LOCAL_TASK_MODEL_NAME", "RSI_LOCAL_MODEL_BASE_URL",
+            "LOCAL_MODEL_PROVIDER", "RSI_LOCAL_TASK_MODEL_NAME",
             "RSI_LOCAL_MODEL_PROTOCOL",
         },
     )
@@ -576,10 +576,10 @@ def test_distributed_loop_child_preserves_local_gemma4_e2b_provider_identity(mon
     assert result["status"] == "NO_CHANGE"
     assert runtime_env == {
         "AUTONOMOUS_RUN_SOURCE": "distributed-loop",
-        "RSI_MODEL_PROVIDER": "ollama",
+        "RSI_MODEL_PROVIDER": "litert-local",
+        "LOCAL_MODEL_PROVIDER": "litert-local",
         "RSI_LOCAL_TASK_MODEL_NAME": "gemma4-e2b-32k",
-        "RSI_LOCAL_MODEL_BASE_URL": "http://127.0.0.1:11434",
-        "RSI_LOCAL_MODEL_PROTOCOL": "ollama",
+        "RSI_LOCAL_MODEL_PROTOCOL": "litert-local",
     }
 
 
