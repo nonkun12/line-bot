@@ -182,7 +182,7 @@ jobs:
           target.write_text(json.dumps(recovery, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
           PY
 
-      - name: Build run-bound free-only budget attestation
+      - name: Build and verify run-bound free-only budget attestation
         run: python scripts/orca_budget_attestation.py
 
       - name: Verify execution gates
