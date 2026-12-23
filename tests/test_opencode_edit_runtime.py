@@ -28,9 +28,9 @@ def _client(tmp_path):
     target = tmp_path / "tests" / "test_sample.py"
     target.write_text("def test_existing():\n    assert True\n", encoding="utf-8")
     return OpenCodeLocalModelClient(
-        "http://127.0.0.1:11434",
-        "lfm3:1.7b-qad-q4_0",
-        "ollama",
+        "http://127.0.0.1:9379",
+        "gemma4-e2b-32k",
+        "openai-compatible",
         repo_root=tmp_path,
     ), target
 
@@ -138,7 +138,7 @@ def test_review_gap_runtime_uses_opencode_candidate_then_safe_append_only_apply(
     monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", '["tests/test_sample.py"]')
 
     class FakeEditor:
-        protocol = "opencode-ollama"
+        protocol = "opencode-litert-local"
 
         def edit_file_candidate(self, *, path, instruction, failure_context=""):
             assert path == "tests/test_sample.py"
