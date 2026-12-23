@@ -209,18 +209,21 @@ jobs:
       - name: Claim and execute exactly one task under this child Run ID
         run: python scripts/orca_independent_child_worker.py
 
-      - name: Upload child execution evidence (unsigned; not retry authority)
-        if: always()
+      - name: Package exact child run evidence
+        run: python scripts/orca_child_evidence_bundle.py --evidence-dir /tmp --output /tmp/orca-child-evidence.tar.gz
+
+      - name: Generate Sigstore provenance for child evidence
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: /tmp/orca-child-evidence.tar.gz
+
+      - name: Upload attested child evidence archive
         uses: actions/upload-artifact@0b7f8abb1508181956e8e162db84b466c27e18ce # v4.6.2
         with:
           name: orca-child-${{ github.run_id }}-${{ github.run_attempt }}
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 14
-          path: |
-            /tmp/orca-child-worker-results.json
-            /tmp/orca-multi-lease-queue.json
-            /tmp/minimal-autonomous-loop.jsonl
-            /tmp/recovery-ai-state.json
+          path: /tmp/orca-child-evidence.tar.gz
 
       - name: Publish child execution summary
         if: always()
