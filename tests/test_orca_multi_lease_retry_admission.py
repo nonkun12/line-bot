@@ -867,7 +867,7 @@ def test_retry_source_selection_uses_explicit_failed_attempt_when_history_has_mu
     approvals, keys = _signed_approvals(ATTEMPT_IDS)
 
     # The requested retry explicitly names the original immutable failure.
-    result = _admit(store, recovery, approvals, keys)
-    assert result["admitted"] is True
+    committed_ref = _admit(store, recovery, approvals, keys)
+    assert committed_ref == store.ref
     assert store.commits == 1
     assert any(row["task_id"] == ATTEMPT_IDS[0] for row in store.state["tasks"])
