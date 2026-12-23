@@ -97,10 +97,33 @@ def persist_dispatch_failure_hold(
         task = task_by_id.get(lease["task_id"])
         stored = queue_state["leases"].get(lease["lease_id"])
         if (
+            isinstance(task, dict)
+            and task.get("status") == "leased"
+            and task.get("active_lease_id") == lease["lease_id"]
+            and stored == lease
+        ):
+            continue
+        # The dispatcher can time out after the 40-minute lease expires.
+        # Accept only the queue's immutable expiry record for this exact lease;
+        # it is not a worker receipt and cannot authorize retry.
+        expired = [
+            row for row in queue_state["results"]
+            if isinstance(row, dict) and row.get("lease_id") == lease["lease_id"]
+        ]
+        expected_digest = hashlib.sha256(
+            ("expired:" + lease["lease_id"]).encode("utf-8")
+        ).hexdigest()
+        if (
             not isinstance(task, dict)
-            or task.get("status") != "leased"
-            or task.get("active_lease_id") != lease["lease_id"]
-            or stored != lease
+            or task.get("status") != "failed"
+            or task.get("active_lease_id") is not None
+            or len(expired) != 1
+            or expired[0].get("task_id") != lease["task_id"]
+            or expired[0].get("run_id") != lease["run_id"]
+            or expired[0].get("owner") != lease["owner"]
+            or expired[0].get("base_sha") != lease["base_sha"]
+            or expired[0].get("status") != "expired"
+            or expired[0].get("evidence_sha256") != expected_digest
         ):
             raise DispatchFailureHoldError("claimed_lease_not_present_in_durable_queue")
 
