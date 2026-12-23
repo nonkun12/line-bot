@@ -67,7 +67,7 @@ def test_opencode_client_invokes_only_the_configured_local_agent(monkeypatch, tm
         "run", "--standalone", "--agent", "loop-developer"
     ]
     assert captured["command"][5:7] == [
-        "--model", "ollama/gemma4-e2b-32k"
+        "--model", "litert-local/gemma4-e2b-32k"
     ]
     prompt = captured["command"][-1]
     assert "[SYSTEM MESSAGE]\nReturn a plan." in prompt
@@ -371,12 +371,12 @@ def test_opencode_client_can_use_tool_free_admission_agent(tmp_path, monkeypatch
         max_completion_tokens=96,
     )
     assert captured["command"][1:5] == ["run", "--standalone", "--agent", "loop-admission"]
-    assert captured["command"][5:7] == ["--model", "ollama/lfm3-admission-bounded"]
+    assert captured["command"][5:7] == ["--model", "litert-local/gemma4-admission-bounded"]
     config = json.loads(captured["kwargs"]["env"]["OPENCODE_CONFIG_CONTENT"])
-    bounded = config["providers"]["litert-local"]["models"]["lfm3-admission-bounded"]
+    bounded = config["providers"]["litert-local"]["models"]["gemma4-admission-bounded"]
     assert bounded["modelID"] == "gemma4-e2b-32k"
     assert bounded["limit"]["output"] == 96
-    assert config["agents"]["loop-admission"]["model"] == "ollama/lfm3-admission-bounded"
+    assert config["agents"]["loop-admission"]["model"] == "litert-local/gemma4-admission-bounded"
     assert config["providers"]["litert-local"]["models"]["gemma4-e2b-32k"]["limit"]["output"] == 2500
 
 
