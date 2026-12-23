@@ -152,7 +152,7 @@ _OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 
 def _require_hardened_gh_cli(*, env: dict[str, str]) -> None:
     output = _run_gh(["--version"], env=env)
-    match = re.search(r"gh version (\\d+)\\.(\\d+)\\.(\\d+)", output)
+    match = re.search(r"gh version (\d+)\.(\d+)\.(\d+)", output)
     if not match:
         raise FailureEvidenceAttestationError("failure_evidence_gh_version_unparseable")
     version = tuple(int(part) for part in match.groups())
