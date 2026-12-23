@@ -162,7 +162,9 @@ def _require_hardened_gh_cli(*, env: dict[str, str]) -> None:
     if not match:
         raise FailureEvidenceAttestationError("failure_evidence_gh_version_unparseable")
     version = tuple(int(part) for part in match.groups())
-    if version != _PINNED_GH_VERSION:
+    if version < _PINNED_GH_VERSION:
+        raise FailureEvidenceAttestationError("failure_evidence_gh_version_vulnerable")
+    if version > _PINNED_GH_VERSION:
         raise FailureEvidenceAttestationError("failure_evidence_gh_version_not_pinned")
 
 
