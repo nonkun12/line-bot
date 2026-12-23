@@ -271,6 +271,26 @@ def test_retryable_transient_failure_is_persisted_and_authorized_without_fake_te
     assert durable_state["recovery_ai"]["tasks"]["task-failed"]["held"] is False
 
 
+def test_rejects_worker_receipt_bytes_that_do_not_match_queue_digest(tmp_path):
+    durable, local, results, _, row = _fixture(tmp_path)
+    lease_id = "f" * 64
+    run_id = "987654321"
+    row["orca_lease"] = {"lease_id": lease_id, "run_id": run_id}
+    _bind_worker_receipt(row)
+    row["worker_receipt"]["result"]["exit_code"] = 2
+    results.write_text(json.dumps(row) + "\\n", encoding="utf-8")
+    queue_path = tmp_path / "orca-queue.json"
+    queue_path.write_text(json.dumps({"results": [{
+        "task_id": "task-failed", "status": "failed",
+        "lease_id": lease_id, "run_id": run_id,
+        "base_sha": "a" * 40, "evidence_sha256": "e" * 64,
+    }]}), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="worker receipt bytes"):
+        persist_failure_hold(durable, local, results, orca_queue_path=queue_path)
+    assert json.loads(durable.read_text(encoding="utf-8"))["recovery_ai"]["tasks"] == {}
+
+
 def test_persists_source_failure_binding_only_for_matching_orca_receipt(tmp_path):
     durable, local, results, _, row = _fixture(tmp_path)
     lease_id = "f" * 64
