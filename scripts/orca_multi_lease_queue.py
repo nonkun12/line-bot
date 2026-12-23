@@ -493,7 +493,10 @@ def expire_leases(state, *, expected_revision, now=None):
         task = next(t for t in result["tasks"] if t["task_id"] == lease["task_id"])
         del result["leases"][lease_id]
         task["active_lease_id"] = None
-        task["status"] = "queued" if task["attempts"] < task["max_attempts"] else "failed"
+        # An expired lease has no verified worker receipt. Never silently
+        # requeue it under the original approval: Recovery AI must inspect the
+        # expiry evidence and issue a separately signed retry admission.
+        task["status"] = "failed"
         task["updated_at"] = _iso(current)
         digest = hashlib.sha256(("expired:" + lease_id).encode()).hexdigest()
         result["results"].append({
