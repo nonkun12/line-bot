@@ -51,7 +51,7 @@ def build_retry_inputs(*, env: dict[str, str] | None = None, now=None,
     source_run_id = values.get("SOURCE_RUN_ID", "").strip()
     source_attempt = values.get("SOURCE_RUN_ATTEMPT", "").strip()
     source_sha = values.get("SOURCE_SHA", "").strip()
-    expected_run_id = f"{source_run_id}:{source_attempt}"
+    expected_run_prefix = source_run_id + ":"
     base_sha = values.get("GITHUB_SHA", "").strip()
     repository = values.get("GITHUB_REPOSITORY", "").strip()
     token = values.get("GH_TOKEN") or values.get("GITHUB_TOKEN")
@@ -116,11 +116,15 @@ def build_retry_inputs(*, env: dict[str, str] | None = None, now=None,
         if not isinstance(binding, dict):
             raise RetryBuilderError("retry_source_failure_evidence_missing:" + logical_id)
         lease_id = binding.get("lease_id")
+        worker_run_id = binding.get("run_id")
+        if (not isinstance(worker_run_id, str)
+                or not re.fullmatch(re.escape(expected_run_prefix) + r"[1-3]", worker_run_id)):
+            raise RetryBuilderError("retry_source_worker_run_id_invalid:" + logical_id)
         receipts = [row for row in queue_results if isinstance(row, dict)
                     and row.get("task_id") == source.get("task_id")
                     and row.get("status") == "failed"
                     and row.get("lease_id") == lease_id
-                    and row.get("run_id") == expected_run_id
+                    and row.get("run_id") == worker_run_id
                     and row.get("base_sha") == source_sha]
         if len(receipts) != 1:
             raise RetryBuilderError("retry_source_receipt_not_bound_to_exact_run:" + logical_id)
@@ -129,7 +133,7 @@ def build_retry_inputs(*, env: dict[str, str] | None = None, now=None,
         worker_receipt = binding.get("worker_receipt")
         if (not isinstance(digest, str) or not _SHA64.fullmatch(digest)
                 or binding.get("task_id") != logical_id or binding.get("base_sha") != source_sha
-                or binding.get("run_id") != expected_run_id
+                or binding.get("run_id") != worker_run_id
                 or binding.get("queue_evidence_sha256") != digest
                 or not isinstance(worker_receipt, dict) or _digest(worker_receipt) != digest):
             raise RetryBuilderError("retry_source_receipt_digest_mismatch:" + logical_id)
@@ -141,7 +145,7 @@ def build_retry_inputs(*, env: dict[str, str] | None = None, now=None,
             raise RetryBuilderError("retry_source_evidence_bundle_invalid:" + logical_id)
 
         attestation_verifier(
-            repository=repository, worker_run_id=expected_run_id,
+            repository=repository, worker_run_id=worker_run_id,
             task_id=source.get("task_id", logical_id), base_sha=source_sha,
             lease_id=lease_id, queue_evidence_sha256=digest, gh_token=token,
         )
@@ -169,6 +173,7 @@ def build_retry_inputs(*, env: dict[str, str] | None = None, now=None,
         attempt_id = "r" + uuid.uuid4().hex
         task = {
             "logical_task_id": logical_id, "source_task_id": source["task_id"],
+            "source_worker_run_id": worker_run_id,
             "attempt_id": attempt_id, "retry_authorization_id": decision.authorization_id,
             "source_evidence_sha256": bundle_digest, "base_sha": base_sha,
             "failing_tests": failing_tests, "allowed_paths": allowed_paths,
@@ -177,6 +182,7 @@ def build_retry_inputs(*, env: dict[str, str] | None = None, now=None,
         signed_task = {
             "task_id": attempt_id, "logical_task_id": logical_id,
             "source_task_id": source["task_id"],
+            "source_worker_run_id": worker_run_id,
             "retry_authorization_id": decision.authorization_id,
             "source_evidence_sha256": bundle_digest, "base_sha": base_sha,
             "allowed_paths": allowed_paths, "instruction_sha256": instruction_sha,
@@ -192,7 +198,9 @@ def build_retry_inputs(*, env: dict[str, str] | None = None, now=None,
     with open(github_env, "a", encoding="utf-8") as output:
         output.write("ORCA_RECOVERY_AI_STATE_PATH=" + str(recovery_path.resolve()) + chr(10))
         output.write("ORCA_MULTI_LEASE_ADMISSION_MODE=retry" + chr(10))
-        output.write("EXPECTED_SOURCE_RUN_ID=" + expected_run_id + chr(10))
+        output.write("EXPECTED_SOURCE_RUN_IDS_JSON=" + json.dumps({
+            task["logical_task_id"]: task["source_worker_run_id"] for task in tasks
+        }, separators=(",", ":")) + chr(10))
         output.write("EXPECTED_SOURCE_SHA=" + source_sha + chr(10))
         output.write("ORCA_MULTI_LEASE_ADMISSION_TASKS_JSON=" +
                      json.dumps(tasks, separators=(",", ":")) + chr(10))
