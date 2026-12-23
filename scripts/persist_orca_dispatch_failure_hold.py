@@ -96,7 +96,7 @@ def persist_dispatch_failure_hold(
 
     local_path = durable_state_path.with_name(durable_state_path.name + ".dispatch-recovery")
     local_path.write_text(
-        json.dumps(recovery, ensure_ascii=False, sort_keys=True) + "\\n",
+        json.dumps(recovery, ensure_ascii=False, sort_keys=True) + "\n",
         encoding="utf-8",
     )
     store = RecoveryStore(local_path)
@@ -129,7 +129,7 @@ def persist_dispatch_failure_hold(
         updated_recovery = json.loads(local_path.read_text(encoding="utf-8"))
         durable["recovery_ai"] = updated_recovery
         durable_state_path.write_text(
-            json.dumps(durable, ensure_ascii=False, sort_keys=True, indent=2) + "\\n",
+            json.dumps(durable, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
             encoding="utf-8",
         )
     finally:
