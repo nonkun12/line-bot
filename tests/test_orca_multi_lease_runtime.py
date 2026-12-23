@@ -56,7 +56,10 @@ class Worker:
 
 
 def workers():
-    return [{"owner": f"worker-{i}", "run_id": f"51300000000:{i + 1}"} for i in range(3)]
+    return [
+        {"owner": "github-actions:orca-independent-worker", "run_id": f"51300000000{i + 1}"}
+        for i in range(3)
+    ]
 
 
 def test_three_workers_claim_and_execute_concurrently_with_independent_results():
@@ -351,3 +354,62 @@ def test_verified_worker_failure_uses_real_receipt_digest_and_is_not_completed()
     assert failed["local_recovery_ai_state"] == recovery_snapshot
     assert failed["patch_authorized"] is False
     assert store.state["tasks"][1]["status"] == "failed"
+
+
+def test_preclaimed_child_lease_executes_without_second_claim():
+    from scripts.orca_multi_lease_queue import claim_batch
+
+    store = MemoryStore()
+    worker_rows = workers()
+    ref_sha, initial = store.load()
+    claimed, leases = claim_batch(
+        initial, expected_revision=initial["revision"], workers=worker_rows,
+        approval_verifier=lambda *_: True, task_validator=lambda *_: True,
+        max_claims=3, lease_seconds=2400, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        require_three_worker_ids=True,
+    )
+    store.commit(expected_ref_sha=ref_sha, new_state=claimed)
+    target = worker_rows[1]
+    lease = next(row for row in leases if row["run_id"] == target["run_id"])
+    revision_before_execution = store.state["revision"]
+    barrier = Barrier(1)
+    result = run_parallel(
+        store=store, workers=[target],
+        catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+        expected_base_sha=BASE, approval_verifier=lambda *_: True,
+        worker_factory=lambda task, *_: Worker(task, barrier),
+        max_workers=1, preclaimed_lease=lease,
+        now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        receipt_validator=lambda task, receipt: {"status": "PASS", "produced_sha": BASE},
+    )
+    assert result["claimed"] == 1
+    assert list(result["workers"]) == [lease["task_id"]]
+    assert store.state["revision"] == revision_before_execution + 1
+    assert store.state["tasks"][TASK_IDS.index(lease["task_id"])]["status"] == "review_pending"
+
+
+def test_preclaimed_child_lease_rejects_another_child_run_before_worker_start():
+    from scripts.orca_multi_lease_queue import claim_batch
+
+    store = MemoryStore()
+    worker_rows = workers()
+    ref_sha, initial = store.load()
+    claimed, leases = claim_batch(
+        initial, expected_revision=initial["revision"], workers=worker_rows,
+        approval_verifier=lambda *_: True, task_validator=lambda *_: True,
+        max_claims=3, lease_seconds=2400, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        require_three_worker_ids=True,
+    )
+    store.commit(expected_ref_sha=ref_sha, new_state=claimed)
+    lease = leases[0]
+    started = []
+    with pytest.raises(MultiLeaseRuntimeError, match="claim_rejected"):
+        run_parallel(
+            store=store, workers=[{"owner": lease["owner"], "run_id": "99999999999"}],
+            catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+            expected_base_sha=BASE, approval_verifier=lambda *_: True,
+            worker_factory=lambda *args: started.append(args),
+            max_workers=1, preclaimed_lease=lease,
+            now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        )
+    assert started == []
