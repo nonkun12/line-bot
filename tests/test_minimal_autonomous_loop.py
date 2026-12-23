@@ -1555,11 +1555,11 @@ def test_distributed_loop_does_not_inject_metered_model_credentials():
 
     # Task execution uses OpenCode only after its loopback Gemma smoke test passes;
     # the independent Orca worker lane remains on direct LiteRT-LM.
-    assert "RSI_MODEL_PROVIDER: opencode-litert-local" in run_task
+    assert "RSI_MODEL_PROVIDER: ${{ vars.ORCA_WORKER_ENABLED == 'true' && 'opencode-litert-local' || 'litert-local' }}" in run_task
     assert "OPENCODE_LOCAL_INFERENCE_VERIFIED:" in run_task
     assert "RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379" in run_task
     assert "LOCAL_MODEL_PROVIDER: litert-local" in run_task
-    assert "RSI_LOCAL_MODEL_PROTOCOL: openai-compatible" in run_task
+    assert "RSI_LOCAL_MODEL_PROTOCOL: ${{ vars.ORCA_WORKER_ENABLED == 'true' && 'openai-compatible' || 'litert-local' }}" in run_task
     assert "RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b-32k" in run_task
 
 
