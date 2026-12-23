@@ -57,7 +57,7 @@ def _batch(failed_slot=None):
             status, queue_status = "REVIEW_PENDING", "completed"
         children[slot] = {
             "run_id": run, "run_attempt": 1, "task_id": task, "lease_id": lease,
-            "worker_status": status, "evidence_bundle_sha256": "e" * 64,
+            "worker_status": status, "child_archive_sha256": "e" * 64,
             "queue_receipt": _receipt(task, run, lease, queue_status, digest),
             "worker_result": worker_result, "worker_receipt": worker_receipt,
             "recovery_ai_state": child_recovery,
