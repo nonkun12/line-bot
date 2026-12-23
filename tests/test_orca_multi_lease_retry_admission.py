@@ -748,3 +748,62 @@ def test_recovery_workflow_has_read_permission_for_sigstore_attestation_verifica
     workflow = Path(".github/workflows/distributed-loop-auto-recovery.yml").read_text(encoding="utf-8")
     permissions = workflow.split("permissions:", 1)[1].split("\njobs:", 1)[0]
     assert "attestations: read" in permissions
+
+
+def test_worker_run_identity_is_cryptographically_bound_to_retry_approval():
+    from scripts.orca_approval_verifier import ApprovalVerificationError, verify_ed25519_approval
+    from scripts.orca_task_approval_signer import build_signed_task_approval
+
+    private = Ed25519PrivateKey.generate()
+    public = base64.b64encode(private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )).decode("ascii")
+    task = {
+        "task_id": "trial-one.retry-worker-bound",
+        "logical_task_id": "trial-one",
+        "source_task_id": "trial-one",
+        "retry_authorization_id": "retry-auth-1",
+        "source_evidence_sha256": "d" * 64,
+        "source_worker_run_id": "123456789:1",
+        "base_sha": BASE,
+        "allowed_paths": ["tests/test_retry_0.py"],
+        "instruction_sha256": hashlib.sha256(INSTRUCTION.encode()).hexdigest(),
+    }
+    approval = build_signed_task_approval(
+        task, private, key_id="worker-bound-key", now=NOW,
+    )
+    assert approval["source_worker_run_id"] == "123456789:1"
+    assert verify_ed25519_approval(
+        approval, task, {"worker-bound-key": public}, now=NOW,
+    ) is True
+
+    substituted = {**task, "source_worker_run_id": "123456789:2"}
+    with pytest.raises(ApprovalVerificationError, match="approval_scope_mismatch"):
+        verify_ed25519_approval(
+            approval, substituted, {"worker-bound-key": public}, now=NOW,
+        )
+
+
+def test_three_worker_source_run_ids_are_distinct_and_exact():
+    from scripts.orca_multi_lease_admit import _validate_retry_source_run_binding
+
+    source = {"base_sha": BASE}
+    for worker_index in (1, 2, 3):
+        run_id = f"123456789:{worker_index}"
+        receipt = {"base_sha": BASE, "run_id": run_id}
+        _validate_retry_source_run_binding(
+            source, receipt, expected_source_run_id=run_id,
+            expected_source_sha=BASE,
+        )
+        wrong = f"123456789:{(worker_index % 3) + 1}"
+        with pytest.raises(AdmissionError, match="retry_source_run_identity_mismatch"):
+            _validate_retry_source_run_binding(
+                source, receipt, expected_source_run_id=wrong,
+                expected_source_sha=BASE,
+            )
+    for invalid in ("123456789:0", "123456789:4", "123456789:2:1", "run-1"):
+        with pytest.raises(AdmissionError, match="retry_source_run_identity_mismatch"):
+            _validate_retry_source_run_binding(
+                source, {"base_sha": BASE, "run_id": invalid},
+                expected_source_run_id=invalid, expected_source_sha=BASE,
+            )
