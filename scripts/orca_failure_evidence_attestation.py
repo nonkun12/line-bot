@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -171,6 +172,7 @@ def _require_hardened_gh_cli(*, env: dict[str, str]) -> None:
 def _verify_attestation_json(
     output: str, *, expected_name: str, expected_sha256: str,
     repository: str, repository_id: str, source_sha: str,
+    source_run_started_at: datetime, source_run_completed_at: datetime,
 ) -> None:
     try:
         entries = json.loads(output)
@@ -188,6 +190,29 @@ def _verify_attestation_json(
         certificate = signature.get("certificate") if isinstance(signature, dict) else None
         statement = result.get("statement")
         if not isinstance(certificate, dict) or not isinstance(statement, dict):
+            continue
+        timestamps = result.get("verifiedTimestamps")
+        if not isinstance(timestamps, list):
+            continue
+        lower = source_run_started_at - timedelta(minutes=5)
+        upper = source_run_completed_at + timedelta(minutes=5)
+        valid_tlog_time = False
+        for witnessed in timestamps:
+            if not isinstance(witnessed, dict) or witnessed.get("type") != "Tlog":
+                continue
+            raw_timestamp = witnessed.get("timestamp")
+            if not isinstance(raw_timestamp, str):
+                continue
+            try:
+                witnessed_at = datetime.fromisoformat(raw_timestamp.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if witnessed_at.tzinfo is None:
+                continue
+            if lower <= witnessed_at.astimezone(timezone.utc) <= upper:
+                valid_tlog_time = True
+                break
+        if not valid_tlog_time:
             continue
         # These certificate fields are populated from GitHub's signed OIDC token.
         san = certificate.get("subjectAlternativeName")
@@ -242,6 +267,24 @@ def verify_source_failure_attestation(
     ).strip()
     if not re.fullmatch(r"[0-9]+", repository_id):
         raise FailureEvidenceAttestationError("failure_evidence_repository_id_invalid")
+    try:
+        source_run = json.loads(_run_gh(
+            ["api", f"repos/{repository}/actions/runs/{source_run_id}"], env=env
+        ))
+        if (source_run.get("run_attempt") != source_run_attempt
+                or source_run.get("head_sha") != base_sha
+                or source_run.get("status") != "completed"):
+            raise ValueError("source run identity mismatch")
+        source_run_started_at = datetime.fromisoformat(
+            source_run["run_started_at"].replace("Z", "+00:00")
+        ).astimezone(timezone.utc)
+        source_run_completed_at = datetime.fromisoformat(
+            source_run["updated_at"].replace("Z", "+00:00")
+        ).astimezone(timezone.utc)
+        if source_run_completed_at < source_run_started_at:
+            raise ValueError("source run time range invalid")
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+        raise FailureEvidenceAttestationError("failure_evidence_source_run_time_invalid") from None
 
     names = _run_gh([
         "api", "--paginate",
@@ -288,6 +331,8 @@ def verify_source_failure_attestation(
                         output, expected_name=name, expected_sha256=digest,
                         repository=repository, repository_id=repository_id,
                         source_sha=base_sha,
+                        source_run_started_at=source_run_started_at,
+                        source_run_completed_at=source_run_completed_at,
                     )
                 verified.append(manifest)
             except FailureEvidenceAttestationError:
