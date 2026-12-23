@@ -512,6 +512,12 @@ def main() -> int:
             raise AdmissionError("github_runtime_identity_missing")
         if not _SHA40.fullmatch(base_sha):
             raise AdmissionError("github_base_sha_invalid")
+        # Both durable ledgers must reject unprotected direct writes. The
+        # canonical Recovery AI ledger is read from autonomous-loop-state;
+        # protecting only the Orca queue branch leaves a cross-workflow race.
+        require_protected_branch(
+            repository=repository, branch="autonomous-loop-state", token=token,
+        )
         branch = os.environ.get("ORCA_STATE_BRANCH", "orca-state")
         require_protected_branch(repository=repository, branch=branch, token=token)
         store = GitHubMultiLeaseStateStore(token=token, repository=repository,
