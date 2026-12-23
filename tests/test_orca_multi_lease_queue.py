@@ -147,9 +147,9 @@ def test_three_worker_claim_rejects_synthetic_and_duplicate_run_ids():
     initial = new_state(tasks=[task(i) for i in range(3)])
     bad_sets = [
         [
-            {"owner": "worker-1", "run_id": "51300000000:1"},
-            {"owner": "worker-2", "run_id": "51300000000:2"},
-            {"owner": "worker-3", "run_id": "51300000000:3"},
+            {"owner": "worker-1", "run_id": "513000000001"},
+            {"owner": "worker-2", "run_id": "513000000002"},
+            {"owner": "worker-3", "run_id": "513000000003"},
         ],
         [
             {"owner": "worker-1", "run_id": "513000000001"},
@@ -187,9 +187,9 @@ def test_three_worker_claim_accepts_three_distinct_real_run_ids():
 def test_three_workers_may_share_owner_when_run_ids_are_distinct():
     initial = new_state(tasks=[task(i) for i in range(3)])
     same_owner_workers = [
-        {"owner": "github-actions[bot]", "run_id": "51300000000:1"},
-        {"owner": "github-actions[bot]", "run_id": "51300000000:2"},
-        {"owner": "github-actions[bot]", "run_id": "51300000000:3"},
+        {"owner": "github-actions[bot]", "run_id": "513000000001"},
+        {"owner": "github-actions[bot]", "run_id": "513000000002"},
+        {"owner": "github-actions[bot]", "run_id": "513000000003"},
     ]
     claimed, leases = claim_batch(
         initial, expected_revision=0, workers=same_owner_workers,
