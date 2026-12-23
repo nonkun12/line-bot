@@ -73,7 +73,7 @@ def _claim_env(tmp_path):
         "AUTONOMOUS_TEST_ADMISSION_POLICY": "true",
         "ORCA_GLOBAL_HOLD_CLEAR": "true",
         "FREE_ONLY_BILLING_GUARD_CONFIRMED": "true",
-        "ORCA_BUDGET_EVIDENCE_VERIFIED": "true",
+        "ORCA_RUNNER_BILLING_GUARD_VERIFIED": "true",
         "CONFIRM_THREE_WORKER_EXECUTION": "true",
         "AUTO_APPLY_PATCH": "false",
         "AUTO_DEPLOY": "false",
