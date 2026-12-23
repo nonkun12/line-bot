@@ -75,6 +75,7 @@ def dispatch_and_wait(
     *, env: dict[str, str] | None = None, opener: Callable = urllib.request.urlopen,
     sleep: Callable = time.sleep, monotonic: Callable = time.monotonic,
     timeout_seconds: int = 1800, poll_seconds: int = 5,
+    runner: Callable = subprocess.run,
 ) -> dict[str, Any]:
     values = dict(os.environ if env is None else env)
     repository = values.get("GITHUB_REPOSITORY", "").strip()
