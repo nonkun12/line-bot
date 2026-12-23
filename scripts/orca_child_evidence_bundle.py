@@ -20,6 +20,7 @@ _REQUIRED = (
     "orca-child-worker-results.json",
     "orca-multi-lease-queue.json",
     "recovery-ai-state.json",
+    "orca-budget-attestation.json",
 )
 
 
