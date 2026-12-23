@@ -77,6 +77,20 @@ def _claim_three_child_tasks(
 ) -> dict[str, dict[str, Any]]:
     """Atomically claim exactly three tasks, already bound to real child run IDs."""
     try:
+        for key in (
+            "ORCA_MULTI_LEASE_ENABLED", "ORCA_WORKER_ENABLED",
+            "AUTONOMOUS_LOOP_EXECUTION_ENABLED",
+            "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY",
+            "AUTONOMOUS_TEST_ADMISSION_POLICY", "ORCA_GLOBAL_HOLD_CLEAR",
+            "FREE_ONLY_BILLING_GUARD_CONFIRMED",
+        ):
+            if env.get(key, "").strip().lower() != "true":
+                raise ChildDispatchError("parent_claim_gate_missing:" + key.lower())
+        if env.get("CONFIRM_THREE_WORKER_EXECUTION") != "true":
+            raise ChildDispatchError("parent_claim_explicit_approval_missing")
+        for key in ("AUTO_APPLY_PATCH", "AUTO_DEPLOY", "CONTROL_TOWER_KILL_SWITCH"):
+            if env.get(key, "false").strip().lower() != "false":
+                raise ChildDispatchError("parent_claim_safety_flag_enabled:" + key.lower())
         from scripts.orca_approval_verifier import build_ed25519_verifier
         from scripts.orca_github_multi_lease_store import (
             GitHubMultiLeaseStateStore, MultiLeaseStateConflict,
