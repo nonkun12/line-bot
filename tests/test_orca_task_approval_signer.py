@@ -87,3 +87,11 @@ def test_output_is_owner_only_and_never_overwritten(tmp_path):
     assert os.stat(path).st_mode & 0o777 == 0o600
     with pytest.raises(TaskApprovalSigningError, match="output_already_exists"):
         write_approval_file(approval, path)
+
+
+def test_default_approval_ttl_covers_recovery_workflow_timeout():
+    private, _ = key_pair()
+    approval = build_signed_task_approval(TASK, private, key_id="test-key", now=NOW)
+    issued = datetime.fromisoformat(approval["issued_at"].replace("Z", "+00:00"))
+    expires = datetime.fromisoformat(approval["expires_at"].replace("Z", "+00:00"))
+    assert (expires - issued).total_seconds() == 1800
