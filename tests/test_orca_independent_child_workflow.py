@@ -55,3 +55,17 @@ def test_parent_batch_attestor_is_bound_to_exact_source_run_attempt():
     assert "artifact-metadata: write" in workflow
     assert "--source-run-observed-at" in workflow
     assert "--source-run-completed-at" not in workflow
+
+
+def test_parent_atomically_preclaims_three_real_child_run_leases():
+    dispatcher = Path("scripts/orca_dispatch_independent_workers.py").read_text(encoding="utf-8")
+    child = Path("scripts/orca_independent_child_worker.py").read_text(encoding="utf-8")
+    runtime = Path("scripts/orca_multi_lease_runtime.py").read_text(encoding="utf-8")
+    assert "_claim_three_child_tasks" in dispatcher
+    assert "all(row.get(\"status\") == \"in_progress\" for row in chosen)" in dispatcher
+    assert "max_claims=3" in dispatcher
+    assert "lease_seconds=2400" in dispatcher
+    assert "_wait_for_preclaimed_lease" in child
+    assert "preclaimed_lease=preclaimed_lease" in child
+    assert "preclaimed_lease: dict[str, Any] | None = None" in runtime
+    assert "preclaimed_lease_binding_mismatch" in runtime
