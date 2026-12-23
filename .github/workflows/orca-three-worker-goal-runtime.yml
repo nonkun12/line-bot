@@ -165,8 +165,8 @@ jobs:
             exit 0
           fi
           test -s recovery-state/.autonomous-loop-state.json
-          PYTHONPATH=. python -m scripts.persist_orca_dispatch_failure_hold \\
-            --manifest /tmp/orca-dispatch-failure.json \\
+          PYTHONPATH=. python -m scripts.persist_orca_dispatch_failure_hold \
+            --manifest /tmp/orca-dispatch-failure.json \
             --durable-state recovery-state/.autonomous-loop-state.json
           git -C recovery-state config user.name "github-actions[bot]"
           git -C recovery-state config user.email "41898282+github-actions[bot]@users.noreply.github.com"
