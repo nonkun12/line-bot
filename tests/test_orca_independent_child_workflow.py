@@ -4,6 +4,7 @@ from pathlib import Path
 def test_parent_dispatches_only_verified_independent_child_runs():
     workflow = Path(".github/workflows/orca-three-worker-goal-runtime.yml").read_text(encoding="utf-8")
     assert "actions: write" in workflow
+    assert "attestations: read" in workflow
     assert "CONFIRM_THREE_WORKER_EXECUTION: ${{ inputs.confirm_three_worker_execution }}" in workflow
     assert "scripts/orca_dispatch_independent_workers.py" in workflow
     assert "scripts.orca_child_batch_reconcile" in workflow
