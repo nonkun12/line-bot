@@ -181,12 +181,12 @@ def readmit_failed_batch(
     for item, approval in zip(tasks, approvals):
         logical_id = item["logical_task_id"]
         attempt_id = item["attempt_id"]
-        sources = by_logical.get(logical_id, [])
+        source_task_id = item.get("source_task_id")
+        sources = [row for row in by_logical.get(logical_id, [])
+                   if row.get("task_id") == source_task_id]
         if len(sources) != 1:
-            raise AdmissionError("retry_failed_task_missing_or_ambiguous")
+            raise AdmissionError("retry_source_failed_attempt_missing_or_ambiguous")
         source = sources[0]
-        if item.get("source_task_id") != source.get("task_id"):
-            raise AdmissionError("retry_source_identity_mismatch")
         if source.get("status") != "failed" or source.get("active_lease_id") is not None:
             raise AdmissionError("retry_task_not_failed")
         source_receipts = [
