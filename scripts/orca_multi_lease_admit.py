@@ -71,10 +71,29 @@ def _catalog_entry(*, catalog: dict[str, Any], logical_id: str) -> dict[str, Any
     }
 
 
+def _validate_retry_source_run_binding(
+    source: dict[str, Any], receipt: dict[str, Any], *,
+    expected_source_run_id: str | None, expected_source_sha: str | None,
+) -> None:
+    """Bind every retry source to the exact failed Loop run that dispatched Recovery AI."""
+    if expected_source_run_id is None and expected_source_sha is None:
+        return
+    if (
+        not isinstance(expected_source_run_id, str) or not expected_source_run_id.strip()
+        or not isinstance(expected_source_sha, str) or not _SHA40.fullmatch(expected_source_sha)
+        or source.get("base_sha") != expected_source_sha
+        or receipt.get("base_sha") != expected_source_sha
+        or receipt.get("run_id") != expected_source_run_id
+    ):
+        raise AdmissionError("retry_source_run_identity_mismatch")
+
+
 def readmit_failed_batch(
     *, store, recovery_store: RecoveryStore, tasks: list[dict[str, Any]],
     approvals: list[dict[str, Any]], catalog: dict[str, Any],
     expected_base_sha: str, public_keys: dict[str, str], now=None,
+    expected_source_run_id: str | None = None,
+    expected_source_sha: str | None = None,
 ) -> str:
     """Re-admit exactly three failed tasks in one CAS commit, fail-closed.
 
@@ -161,6 +180,11 @@ def readmit_failed_batch(
         if len(source_receipts) != 1:
             raise AdmissionError("retry_source_failure_receipt_missing_or_ambiguous")
         source_receipt = source_receipts[0]
+        _validate_retry_source_run_binding(
+            source, source_receipt,
+            expected_source_run_id=expected_source_run_id,
+            expected_source_sha=expected_source_sha,
+        )
         recovery_record = recovery_store.task_status(logical_id)
         evidence_binding = recovery_record.get("source_failure_evidence")
         if (
@@ -471,7 +495,9 @@ def main() -> int:
             recovery_store = RecoveryStore(recovery_path)
             commit_sha = readmit_failed_batch(tasks=tasks, approvals=approvals, catalog=catalog,
                 expected_base_sha=base_sha, public_keys=public_keys, store=store,
-                recovery_store=recovery_store)
+                recovery_store=recovery_store,
+                expected_source_run_id=os.environ.get("EXPECTED_SOURCE_RUN_ID") or None,
+                expected_source_sha=os.environ.get("EXPECTED_SOURCE_SHA") or None)
             task_ids = [t["attempt_id"] for t in tasks]
             status = "READMITTED"
         elif mode == "initial":
@@ -485,6 +511,11 @@ def main() -> int:
             "queue_commit_sha":commit_sha,"atomic_batch_size":3,
             "workers_started":False,"execution_authorized":False,
             "patch_authorized":False,"merge_deploy_authorized":False}, sort_keys=True))
+        if mode == "retry" and os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                output.write("authorized=true" + chr(10))
+                output.write("status=READMITTED" + chr(10))
+                output.write("atomic_batch_size=3" + chr(10))
         return 0
     except Exception as exc:
         safe = (AdmissionError, ApprovalVerificationError, MultiLeaseError,

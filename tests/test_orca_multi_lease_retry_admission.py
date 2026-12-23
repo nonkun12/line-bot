@@ -707,3 +707,22 @@ def test_retry_rejects_tampered_source_failure_evidence_bundle(tmp_path):
         _admit(store, recovery, approvals, keys)
     assert store.commits == 0
     assert len(store.state["tasks"]) == 3
+
+
+
+def test_retry_source_run_binding_rejects_receipt_from_another_run():
+    from scripts.orca_multi_lease_admit import _validate_retry_source_run_binding
+
+    source = {"base_sha": BASE}
+    receipt = {"base_sha": BASE, "run_id": "12345:2"}
+    _validate_retry_source_run_binding(
+        source, receipt, expected_source_run_id="12345:2", expected_source_sha=BASE,
+    )
+    with pytest.raises(AdmissionError, match="retry_source_run_identity_mismatch"):
+        _validate_retry_source_run_binding(
+            source, receipt, expected_source_run_id="12345:3", expected_source_sha=BASE,
+        )
+    with pytest.raises(AdmissionError, match="retry_source_run_identity_mismatch"):
+        _validate_retry_source_run_binding(
+            source, receipt, expected_source_run_id="12345:2", expected_source_sha="b" * 40,
+        )

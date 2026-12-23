@@ -41,7 +41,14 @@ jobs:
       inputs.source_run_attempt != ''
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    environment: orca-admission
     env:
+      ORCA_APPROVAL_PRIVATE_KEY_PEM: ${{ secrets.ORCA_APPROVAL_PRIVATE_KEY_PEM }}
+      ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
+      ORCA_APPROVAL_KEY_ID: iphone-ed25519-01
+      ORCA_STATE_BRANCH: orca-state
+      ORCA_MULTI_LEASE_STATE_PATH: state/multi-lease-queue.json
+      AUTONOMOUS_LOOP_TASK_CATALOG: .github/autonomous-loop-task-catalog.json
       GH_TOKEN: ${{ github.token }}
       GITHUB_TOKEN: ${{ github.token }}
       SOURCE_RUN_ID: ${{ inputs.source_run_id }}
@@ -146,6 +153,20 @@ jobs:
           fetch-depth: 0
           persist-credentials: true
 
+      - name: Checkout durable Orca queue
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: orca-state
+          path: orca-state
+          persist-credentials: false
+
+      - name: Checkout canonical Recovery AI ledger
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: autonomous-loop-state
+          path: autonomous-loop-state
+          persist-credentials: false
+
       - name: Download source Loop evidence
         id: evidence
         continue-on-error: true
@@ -215,16 +236,14 @@ jobs:
           print("AUTO_RECOVERY_SAFETY=PASS")
           PY
 
-      - name: Fail closed until signed Retry Admission is integrated
+      - name: Build exact-source signed Retry Admission inputs
+        if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success'
+        run: python -m scripts.orca_multi_lease_retry_builder
+
+      - name: Verify and atomically commit signed Retry Admission
         id: retry_admission
-        run: |
-          set -euo pipefail
-          # The legacy recovery workflow does not yet bind source run_attempt,
-          # task/lease identity, durable Recovery AI readback freshness, and
-          # the Sigstore attestation into one Retry Admission decision.
-          # Never infer authorization from artifact download success.
-          echo "authorized=false" >> "$GITHUB_OUTPUT"
-          echo "RETRY_ADMISSION=HOLD reason=signed_failure_evidence_gate_not_integrated"
+        if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success'
+        run: python -c "from scripts.orca_multi_lease_admit import main; raise SystemExit(main())"
 
       - name: Start and verify provider-free Gemma 4 E2B LiteRT-LM repair runtime
         if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.authorized == 'true'
