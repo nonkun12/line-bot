@@ -19,7 +19,7 @@ def test_parent_runner_guard_does_not_require_local_model_inference():
 
 
 def test_parent_runner_guard_rejects_private_repo_and_unconfirmed_budget():
-    with pytest.raises(RunnerBillingGuardError, match="runner_guard_rejected"):
+    with pytest.raises(RunnerBillingGuardError, match="runner_guard_billing_blocked"):
         build_runner_guard(
             repository="nonkun12/line-bot", repository_private=True,
             runner_label="ubuntu-24.04", owner_confirmed="false",
