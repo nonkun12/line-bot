@@ -57,9 +57,9 @@ def reconcile_child_batch(
                 or not isinstance(task_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", task_id)
                 or not isinstance(lease_id, str) or not re.fullmatch(r"[0-9a-f]{64}", lease_id)):
             raise ChildBatchReconcileError("child_batch_worker_identity_invalid")
-        evidence_bundle_sha256 = child.get("evidence_bundle_sha256")
-        if (not isinstance(evidence_bundle_sha256, str)
-                or not re.fullmatch(r"[0-9a-f]{64}", evidence_bundle_sha256)):
+        child_archive_sha256 = child.get("child_archive_sha256")
+        if (not isinstance(child_archive_sha256, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", child_archive_sha256)):
             raise ChildBatchReconcileError("child_batch_evidence_bundle_digest_invalid")
         parent_lease = batch["leases_by_slot"][slot]
         if (not isinstance(parent_lease, dict)
@@ -128,7 +128,7 @@ def reconcile_child_batch(
         workers[task_id] = {
             "status": status, "run_id": run_id, "run_attempt": run_attempt,
             "lease_id": lease_id, "queue_status": receipt["status"], "slot": slot,
-            "evidence_bundle_sha256": evidence_bundle_sha256,
+            "child_archive_sha256": child_archive_sha256,
         }
     if len(set(run_ids)) != 3 or len(set(task_ids)) != 3:
         raise ChildBatchReconcileError("child_batch_identity_reused")
@@ -153,8 +153,8 @@ def reconcile_child_batch(
         "workers": workers, "worker_run_ids": sorted(run_ids),
         "worker_run_ids_by_task": {task_id: row["run_id"] for task_id, row in workers.items()},
         "worker_run_attempts_by_task": {task_id: row["run_attempt"] for task_id, row in workers.items()},
-        "worker_evidence_bundle_sha256_by_task": {
-            task_id: row["evidence_bundle_sha256"] for task_id, row in workers.items()
+        "worker_child_archive_sha256_by_task": {
+            task_id: row["child_archive_sha256"] for task_id, row in workers.items()
         },
         "worker_slots": {task_id: row["slot"] for task_id, row in workers.items()},
         "correlation_id": batch["correlation_id"],
