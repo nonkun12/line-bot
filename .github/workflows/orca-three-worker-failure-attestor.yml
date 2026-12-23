@@ -71,7 +71,7 @@ jobs:
                    if item.get("expired") is False]
           available = names.count(os.environ["ARTIFACT_NAME"]) == 1
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("available=" + ("true" if available else "false") + "\\n")
+              output.write("available=" + ("true" if available else "false") + "\n")
           print("THREE_WORKER_EVIDENCE_ARTIFACT_AVAILABLE=" + str(available).lower())
           PY
 
