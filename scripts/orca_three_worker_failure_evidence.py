@@ -99,7 +99,7 @@ def validate_three_worker_bundle(
             and item.get("task_id") == task_id and item.get("lease_id") == lease_id
             and item.get("base_sha") == source_run_sha
             and isinstance(item.get("run_id"), str)
-            and item.get("run_id").startswith(source_run_id + ":")
+            and re.fullmatch(r"[1-9][0-9]{0,19}", item.get("run_id"))
             and item.get("status") in {"completed", "failed"}
         ]
         if len(matches) != 1:
@@ -149,12 +149,8 @@ def validate_three_worker_bundle(
                 raise ThreeWorkerEvidenceError("three_worker_completion_receipt_mismatch")
         else:
             raise ThreeWorkerEvidenceError("three_worker_result_not_terminal")
-    parsed = [
-        re.fullmatch(re.escape(source_run_id) + r":([1-3])", value)
-        for value in worker_ids
-    ]
-    if (len(set(worker_ids)) != 3 or any(match is None for match in parsed)
-            or {match.group(1) for match in parsed if match} != {"1", "2", "3"}):
+    if (len(set(worker_ids)) != 3 or any(
+            not re.fullmatch(r"[1-9][0-9]{0,19}", value) for value in worker_ids)):
         raise ThreeWorkerEvidenceError("three_worker_run_id_set_invalid")
 
     names = (
