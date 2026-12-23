@@ -1,19 +1,7 @@
 # actionlint 1.7.12 predates GitHub Actions concurrency.queue.
-# Ignore only its unknown-key diagnostic for workflows using the documented
-# queue:max feature. All other actionlint checks remain enabled.
+# Ignore only its unknown-key diagnostic for the single workflow that uses
+# GitHub's documented queue:max feature. All other checks remain enabled.
 paths:
   ".github/workflows/distributed-autonomous-loop.yml":
-    ignore:
-      - 'unexpected key "queue" for "concurrency" section'
-  ".github/workflows/distributed-loop-auto-recovery.yml":
-    ignore:
-      - 'unexpected key "queue" for "concurrency" section'
-  ".github/workflows/orca-multi-lease-signed-admission.yml":
-    ignore:
-      - 'unexpected key "queue" for "concurrency" section'
-  ".github/workflows/recovery-ai-resume-review.yml":
-    ignore:
-      - 'unexpected key "queue" for "concurrency" section'
-  ".github/workflows/register-resume-review.yml":
     ignore:
       - 'unexpected key "queue" for "concurrency" section'

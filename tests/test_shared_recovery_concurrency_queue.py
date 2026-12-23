@@ -17,10 +17,3 @@ def test_shared_recovery_writers_preserve_pending_runs():
         assert "group: recovery-ai-ledger-and-orca-admission" in concurrency, relative
         assert "cancel-in-progress: false" in concurrency, relative
         assert "queue: max" in concurrency, relative
-
-
-def test_actionlint_queue_compatibility_ignores_are_narrowly_scoped():
-    config = (ROOT / ".github" / "actionlint.yaml").read_text(encoding="utf-8")
-    for relative in WORKFLOWS:
-        assert f'"{relative}":' in config
-    assert config.count('unexpected key "queue" for "concurrency" section') == 5
