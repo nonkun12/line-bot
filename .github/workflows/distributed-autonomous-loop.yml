@@ -271,105 +271,47 @@ jobs:
         run: |
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
 
-      - name: Cache Gemma 4 E2B LiteRT-LM model
+      - name: Cache hosted Gemma 4 E2B model
         uses: actions/cache@v4
         with:
-          path: ~/.litert-lm/models
-          key: litert-lm-gemma4-e2b-${{ runner.os }}-v1
+          path: ~/.cache/gemma4-e2b
+          key: gemma4-e2b-litert-${{ runner.os }}-v2
 
-      - name: Start and verify hosted Gemma 4 E2B LiteRT-LM inference
+      - name: Install and verify Gemma 4 E2B on hosted CPU
+        id: local_model_smoke
         run: |
           set -euo pipefail
-          python -m pip install --user 'litert-lm==0.21.0'
+          python -m pip install --user 'litert-lm==0.21.0' 'huggingface_hub[cli]'
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/bin:$PATH"
-          command -v litert-lm
-          litert-lm --help >/dev/null
-          # CPU backend on GitHub-hosted Ubuntu: no Mac, Apple NPU, Ollama,
-          # hosted inference provider, or paid API is required.
-          litert-lm import \
-            --from-huggingface-repo=litert-community/gemma-4-E2B-it-litert-lm \
+          mkdir -p "$HOME/.cache/gemma4-e2b"
+          hf download litert-community/gemma-4-E2B-it-litert-lm \
             gemma-4-E2B-it.litertlm \
-            gemma4-e2b
-          mkdir -p "$HOME/.litert-lm"
-          cat > "$HOME/.litert-lm/config.json" <<'JSON'
-          {
-            "default": {
-              "backend": "cpu"
-            },
-            "models": {
-              "gemma4-e2b": {
-                "backend": "cpu"
-              }
-            }
-          }
-          JSON
-          nohup litert-lm serve --host 127.0.0.1 --port 9379 >/tmp/litert-lm-serve.log 2>&1 &
-          ready=false
-          for attempt in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:9379/v1/models >/tmp/litert-models.json; then
-              ready=true
-              break
-            fi
-            sleep 2
-          done
-          if [ "$ready" != "true" ]; then
-            tail -n 100 /tmp/litert-lm-serve.log || true
-            echo "::error::LiteRT-LM OpenAI-compatible server did not become ready."
-            exit 1
-          fi
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          models = json.loads(Path("/tmp/litert-models.json").read_text(encoding="utf-8"))
-          ids = {row.get("id") for row in models.get("data", []) if isinstance(row, dict)}
-          if "gemma4-e2b" not in ids:
-              raise SystemExit("required_gemma4_e2b_model_not_registered")
-          PY
-          RSI_LOCAL_MODEL_BASE_URL=http://127.0.0.1:9379/v1 \
-          RSI_LOCAL_MODEL_NAME=gemma4-e2b \
-          RSI_LOCAL_MODEL_PROTOCOL=openai-compatible \
+            --local-dir "$HOME/.cache/gemma4-e2b"
+          model_path="$HOME/.cache/gemma4-e2b/gemma-4-E2B-it.litertlm"
+          test -s "$model_path"
+          echo "RSI_LOCAL_MODEL_PATH=$model_path" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_NAME=gemma4-e2b-32k" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_PROTOCOL=litert-local" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_TIMEOUT=240" >> "$GITHUB_ENV"
+          RSI_LOCAL_MODEL_PATH="$model_path" \
+          RSI_LOCAL_MODEL_NAME=gemma4-e2b-32k \
+          RSI_LOCAL_MODEL_PROTOCOL=litert-local \
           RSI_LOCAL_MODEL_TIMEOUT=240 \
             PYTHONPATH=. python -m scripts.local_model_smoke_test
           echo "LOCAL_MODEL_INFERENCE_VERIFIED=true" >> "$GITHUB_ENV"
           echo "LOCAL_MODEL_PROVIDER=litert-local" >> "$GITHUB_ENV"
           echo "RSI_LOCAL_TASK_MODEL_NAME=gemma4-e2b-32k" >> "$GITHUB_ENV"
-          echo "RSI_LOCAL_MODEL_NAME=gemma4-e2b" >> "$GITHUB_ENV"
-          echo "RSI_LOCAL_MODEL_BASE_URL=http://127.0.0.1:9379/v1" >> "$GITHUB_ENV"
-          echo "RSI_LOCAL_MODEL_PROTOCOL=openai-compatible" >> "$GITHUB_ENV"
-          echo "Verified local-only Gemma 4 E2B LiteRT-LM inference on hosted Ubuntu CPU."
+          echo "Verified direct LiteRT-LM Python Engine inference on hosted Ubuntu CPU."
 
-      # OpenCode is optional. It uses the same runner-local LiteRT-LM server;
-      # failure of this optional integration never falls back to a paid API.
-      - name: Install OpenCode CLI
-        id: opencode_install
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          opencode_prefix="$RUNNER_TEMP/opencode"
-          mkdir -p "$opencode_prefix"
-          npm install --global --prefix "$opencode_prefix" @opencode/cli@2.5.1
-          echo "$opencode_prefix/bin" >> "$GITHUB_PATH"
-          export PATH="$opencode_prefix/bin:$PATH"
-          command -v opencode
-          opencode --version
-
-      - name: Verify OpenCode with runner-local Gemma 4 E2B
+      # OpenCode's current adapter is Ollama-specific; do not misreport it as
+      # Gemma-ready. The guarded Python worker uses the direct LiteRT-LM API.
+      - name: Skip incompatible optional OpenCode Ollama adapter
         id: opencode_smoke
-        if: always() && steps.opencode_install.outcome == 'success'
-        continue-on-error: true
-        env:
-          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
-          RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b-32k
-          RSI_LOCAL_MODEL_NAME: gemma4-e2b
-          RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
-          RSI_LOCAL_MODEL_TIMEOUT: "240"
-          GITHUB_WORKSPACE: ${{ github.workspace }}
+        if: always()
         run: |
-          set -euo pipefail
-          PYTHONPATH=. python -m scripts.opencode_local_model_smoke_test
-          echo "OPENCODE_LOCAL_INFERENCE_VERIFIED=true" >> "$GITHUB_ENV"
-          echo "OPENCODE_DEVELOPER=READY model=litert-local/gemma4-e2b-32k" >> "$GITHUB_STEP_SUMMARY"
+          echo "OPENCODE_LOCAL_INFERENCE_VERIFIED=false" >> "$GITHUB_ENV"
+          echo "OpenCode Ollama adapter is not part of the verified LiteRT lane." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Collect Orca read-only state snapshot
         id: orca_observer
@@ -507,8 +449,7 @@ jobs:
           RSI_MODEL_PROVIDER: litert-local
           AUTONOMOUS_RUN_SOURCE: distributed-loop
           RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b-32k
-          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
-          RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
+                    RSI_LOCAL_MODEL_PROTOCOL: litert-local
           RSI_LOCAL_MODEL_TIMEOUT: "240"
         run: |
           set -euo pipefail
@@ -990,10 +931,9 @@ jobs:
         if: success() && env.TRIGGER_MODE == 'normal' && env.ENABLE_THREE_WORKER_TRIAL != 'true'
         env:
           APPROVAL_QUEUE_PATH: ${{ env.AUTONOMOUS_LOOP_TASK_QUEUE || '/tmp/autonomous-loop-policy-runtime-queue.json' }}
-          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
-          RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b-32k
-          RSI_LOCAL_MODEL_NAME: gemma4-e2b
-          RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
+                    RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b-32k
+          RSI_LOCAL_MODEL_NAME: gemma4-e2b-32k
+          RSI_LOCAL_MODEL_PROTOCOL: litert-local
           # Bound the runner-local LiteRT-LM request; a stalled inference fails closed.
           RSI_LOCAL_MODEL_TIMEOUT: "240"
           GITHUB_WORKSPACE: ${{ github.workspace }}
@@ -1051,11 +991,10 @@ jobs:
           RUNNER_LABEL: ubuntu-24.04
           RSI_MODEL_PROVIDER: litert-local
           OPENCODE_LOCAL_INFERENCE_VERIFIED: ${{ steps.opencode_smoke.outcome == 'success' && 'true' || 'false' }}
-          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
-          RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b-32k
+                    RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b-32k
           # The local model client reads RSI_LOCAL_MODEL_NAME; keep it aligned with the task model.
-          RSI_LOCAL_MODEL_NAME: gemma4-e2b
-          RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
+          RSI_LOCAL_MODEL_NAME: gemma4-e2b-32k
+          RSI_LOCAL_MODEL_PROTOCOL: litert-local
           RSI_LOCAL_MODEL_TIMEOUT: "240"
           AUTONOMOUS_RUN_SOURCE: distributed-loop
           SELF_IMPROVEMENT_HISTORY_PATH: /tmp/line-bot-self-improvement.jsonl
