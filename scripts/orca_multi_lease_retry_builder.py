@@ -146,7 +146,7 @@ def build_retry_inputs(*, env: dict[str, str] | None = None, now=None,
 
         attestation_verifier(
             repository=repository, worker_run_id=worker_run_id,
-            task_id=source.get("task_id", logical_id), base_sha=source_sha,
+            source_run_attempt=int(source_attempt), task_id=source.get("task_id", logical_id), base_sha=source_sha,
             lease_id=lease_id, queue_evidence_sha256=digest, gh_token=token,
         )
         failing_tests = record.get("last_failing_tests")
