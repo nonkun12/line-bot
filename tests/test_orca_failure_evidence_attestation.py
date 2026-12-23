@@ -394,3 +394,5 @@ def test_attestor_workflow_requires_actual_github_task_step_failure():
     assert 'step.get("name") == "Run one bounded autonomous task"' in workflow
     assert 'steps[0].get("conclusion") != "failure"' in workflow
     assert "SOURCE_TASK_STEP_NUMBER" in workflow
+    assert 'handle.write("SOURCE_TASK_JOB_NAME=minimal-loop\\n")' in workflow
+    assert 'handle.write("SOURCE_TASK_JOB_NAME=minimal-loop\\\\n")' not in workflow
