@@ -140,6 +140,10 @@ def test_failed_worker_passes_only_with_exact_canonical_recovery_record(tmp_path
 
 def test_stale_canonical_readback_from_prior_attempt_is_rejected(tmp_path):
     _bundle(tmp_path)
+    results_path = tmp_path / "orca-multi-lease-results.json"
+    results = json.loads(results_path.read_text())
+    results["workers"]["task-a"]["status"] = "FAILED"
+    _put(results_path, results)
     durable_path = tmp_path / "recovery-ai-state-readback.json"
     durable = json.loads(durable_path.read_text())
     durable["recovery_ai"]["state_updated_at"] = "2026-12-23T09:00:00Z"
