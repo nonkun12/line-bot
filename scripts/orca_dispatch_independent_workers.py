@@ -137,10 +137,9 @@ def _claim_three_child_tasks(
         )
         if len(leases) != 3:
             raise ChildDispatchError("parent_atomic_three_task_claim_unavailable")
-        store.commit(expected_ref_sha=ref_sha, new_state=claimed_state)
-        # Write a local recovery journal immediately after the durable CAS.
-        # It lets the outer exception handler preserve task identity even if
-        # the subsequent read-back fails.
+        # Write the claim intent before the CAS. If the API response is lost
+        # after GitHub commits, the exception path can still place a conservative
+        # Recovery AI HOLD on these exact task identities.
         claim_journal = Path(env.get(
             "ORCA_CLAIMED_LEASE_MANIFEST", "/tmp/orca-parent-claimed-leases.json"
         ))
@@ -151,6 +150,7 @@ def _claim_three_child_tasks(
             }}, ensure_ascii=False, sort_keys=True) + "\n",
             encoding="utf-8",
         )
+        store.commit(expected_ref_sha=ref_sha, new_state=claimed_state)
         _, readback = store.load()
         if readback.get("revision") != claimed_state.get("revision"):
             raise ChildDispatchError("parent_atomic_claim_readback_revision_mismatch")
