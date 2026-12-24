@@ -30,7 +30,8 @@ permissions:
 
 concurrency:
   group: quarantine-checks-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a run during GitHub Issue writes; serialize daily/manual executions.
+  cancel-in-progress: false
 
 env:
   TZ: UTC
