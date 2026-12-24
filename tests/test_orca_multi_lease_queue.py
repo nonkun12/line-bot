@@ -21,7 +21,7 @@ def task(i, *, attempts=0, maximum=2):
 
 def workers(n=3):
     return [{"owner": f"worker-{i}", "run_id": f"run-{i}",
-             "source_run_id": str(515000 + i), "source_run_attempt": 1} for i in range(n)]
+             "source_run_id": "515000", "source_run_attempt": 1} for i in range(n)]
 
 
 def claim(state, n=3, seconds=300):
@@ -33,6 +33,27 @@ def claim(state, n=3, seconds=300):
 
 
 class MultiLeaseQueueTests(unittest.TestCase):
+    def test_worker_source_run_attempt_is_required_and_persisted(self):
+        initial = new_state(tasks=[task(0)])
+        invalid = workers(1)
+        invalid[0].pop("source_run_attempt")
+        with self.assertRaisesRegex(MultiLeaseError, "worker_source_run_identity_invalid"):
+            claim_batch(initial, expected_revision=0, workers=invalid,
+                        approval_verifier=lambda *_: True, task_validator=lambda *_: True, now=NOW)
+        self.assertEqual(initial["revision"], 0)
+        claimed, leases = claim(new_state(tasks=[task(0)]), n=1)
+        lease = leases[0]
+        self.assertEqual(lease["source_run_id"], "515000")
+        self.assertEqual(lease["source_run_attempt"], 1)
+        finished = fail_lease(claimed, expected_revision=claimed["revision"],
+                              lease_id=lease["lease_id"], owner=lease["owner"],
+                              run_id=lease["run_id"], base_sha=BASE,
+                              evidence_sha256=DIGEST, now=NOW)
+        receipt = finished["results"][0]
+        self.assertEqual(receipt["attempt"], lease["attempt"])
+        self.assertEqual(receipt["source_run_id"], "515000")
+        self.assertEqual(receipt["source_run_attempt"], 1)
+
     def test_claims_three_distinct_tasks_for_three_workers(self):
         state, leases = claim(new_state(tasks=[task(i) for i in range(3)]))
         self.assertEqual(len(leases), 3)
