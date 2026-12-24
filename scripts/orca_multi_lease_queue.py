@@ -177,20 +177,33 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
             "base_sha": task["base_sha"], "expires_at": expiry,
             "attempt": task["attempts"],
         }
-        provenance_keys = ("source_run_id", "source_run_attempt", "source_workflow", "source_repository")
-        supplied = [key in worker for key in provenance_keys]
-        if any(supplied) and not all(supplied):
+        has_source_id = "source_run_id" in worker
+        has_source_attempt = "source_run_attempt" in worker
+        has_source_workflow = "source_workflow" in worker
+        has_source_repository = "source_repository" in worker
+        if has_source_id != has_source_attempt or has_source_workflow != has_source_repository:
             raise MultiLeaseError("worker_source_provenance_incomplete")
-        if any(supplied):
+        if has_source_workflow and not has_source_id:
+            raise MultiLeaseError("worker_source_provenance_incomplete")
+        if has_source_id:
             source_run_id = worker["source_run_id"]
             source_attempt = worker["source_run_attempt"]
             if (not isinstance(source_run_id, str) or not source_run_id.isdigit()
                     or int(source_run_id) <= 0
-                    or type(source_attempt) is not int or source_attempt <= 0
-                    or not isinstance(worker["source_workflow"], str) or not worker["source_workflow"].strip()
+                    or type(source_attempt) is not int or source_attempt <= 0):
+                raise MultiLeaseError("worker_source_provenance_invalid")
+            lease.update({
+                "source_run_id": source_run_id,
+                "source_run_attempt": source_attempt,
+            })
+        if has_source_workflow:
+            if (not isinstance(worker["source_workflow"], str) or not worker["source_workflow"].strip()
                     or not isinstance(worker["source_repository"], str) or not worker["source_repository"].strip()):
                 raise MultiLeaseError("worker_source_provenance_invalid")
-            lease.update({key: worker[key] for key in provenance_keys})
+            lease.update({
+                "source_workflow": worker["source_workflow"],
+                "source_repository": worker["source_repository"],
+            })
         task["active_lease_id"] = lease_id
         result["leases"][lease_id] = lease
         claims.append(copy.deepcopy(lease))
