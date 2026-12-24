@@ -34,7 +34,7 @@ def _git(*args: str) -> str:
     ).stdout
 
 
-def inspect_diff(base_ref: str, head_ref: str) -> dict[str, Any]:
+def inspect_diff(base_ref: str, head_ref: str, *, max_diff_bytes: int = 1_000_000) -> dict[str, Any]:
     result: dict[str, Any] = {
         "schema_version": 1,
         "checker_version": CHECKER_VERSION,
@@ -51,12 +51,22 @@ def inspect_diff(base_ref: str, head_ref: str) -> dict[str, Any]:
         head_sha = _git("rev-parse", "--verify", f"{head_ref}^{{commit}}").strip()
         if not HEX40.fullmatch(base_sha) or not HEX40.fullmatch(head_sha):
             raise ValueError("invalid_git_commit_identity")
-        patch = _git("diff", "--no-ext-diff", "--no-renames", "--unified=0",
-                     f"{base_sha}...{head_sha}", "--", "tests/")
-        result.update(base_sha=base_sha, head_sha=head_sha,
-                      diff_sha256=hashlib.sha256(patch.encode("utf-8")).hexdigest())
+        full_patch = _git("diff", "--no-ext-diff", "--no-renames",
+                          f"{base_sha}...{head_sha}")
+        test_patch = _git("diff", "--no-ext-diff", "--no-renames", "--unified=0",
+                          f"{base_sha}...{head_sha}", "--", "tests/")
+        patch_bytes = len(full_patch.encode("utf-8"))
+        result.update(
+            base_sha=base_sha, head_sha=head_sha,
+            diff_sha256=hashlib.sha256(full_patch.encode("utf-8")).hexdigest(),
+            diff_bytes=patch_bytes, max_diff_bytes=max_diff_bytes,
+        )
         findings = []
-        for line_no, line in enumerate(patch.splitlines(), 1):
+        if type(max_diff_bytes) is not int or max_diff_bytes < 1:
+            raise ValueError("invalid_max_diff_bytes")
+        if patch_bytes > max_diff_bytes:
+            findings.append({"kind": "diff_too_large", "diff_bytes": patch_bytes})
+        for line_no, line in enumerate(test_patch.splitlines(), 1):
             if line.startswith("+++ ") or line.startswith("--- ") or not line:
                 continue
             if line.startswith("+") and not line.startswith("+++"):
@@ -80,9 +90,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-ref", required=True)
     parser.add_argument("--head-ref", default="HEAD")
+    parser.add_argument("--max-diff-bytes", type=int, default=1_000_000)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    result = inspect_diff(args.base_ref, args.head_ref)
+    result = inspect_diff(args.base_ref, args.head_ref, max_diff_bytes=args.max_diff_bytes)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     temporary = args.out.with_name(args.out.name + ".tmp")
     temporary.write_text(json.dumps(result, sort_keys=True, indent=2) + "\n", encoding="utf-8")
