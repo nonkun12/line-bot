@@ -89,11 +89,11 @@ def fixture():
         bindings, private, key_id="test-key", now=NOW,
         approval_id="approval-1", nonce="nonce-1",
     )
-    return FakeStore(state), bindings, admission, public
+    return FakeStore(state), bindings, admission, public, private
 
 
 def test_signed_retry_admission_and_nonce_commit_in_same_queue_revision():
-    store, bindings, admission, public = fixture()
+    store, bindings, admission, public, _private = fixture()
     result = consume_retry_admission_atomically(
         store, admission, bindings, public, now=NOW
     )
@@ -108,8 +108,8 @@ def test_signed_retry_admission_and_nonce_commit_in_same_queue_revision():
     assert result["merge_deploy_authorized"] is False
 
 
-def test_stale_signed_admission_replay_is_rejected_after_atomic_queue_commit():
-    store, bindings, admission, public = fixture()
+def test_stale_signed_admission_is_rejected_by_queue_revision():
+    store, bindings, admission, public, _private = fixture()
     consume_retry_admission_atomically(store, admission, bindings, public, now=NOW)
     # The original signature is bound to revision 1; after commit the queue is
     # revision 2, so stale replay is rejected before nonce-ledger evaluation.
@@ -117,8 +117,25 @@ def test_stale_signed_admission_replay_is_rejected_after_atomic_queue_commit():
         consume_retry_admission_atomically(store, admission, bindings, public, now=NOW)
 
 
+def test_nonce_replay_is_rejected_even_with_current_queue_revision():
+    store, bindings, admission, public, private = fixture()
+    consume_retry_admission_atomically(store, admission, bindings, public, now=NOW)
+    # Re-sign the same approval/nonce against the new revision to reach the
+    # replay ledger check rather than the earlier stale-revision guard.
+    current_bindings = {**bindings, "queue_revision": store.state["revision"]}
+    current_admission = build_signed_retry_admission(
+        current_bindings, private, key_id="test-key", now=NOW,
+        approval_id=admission["approval_id"], nonce=admission["nonce"],
+    )
+    with pytest.raises(AtomicRetryAdmissionError, match="replay_rejected"):
+        consume_retry_admission_atomically(
+            store, current_admission, current_bindings, public, now=NOW
+        )
+    assert store.state["revision"] == 2
+
+
 def test_queue_revision_or_lease_provenance_mismatch_fails_closed():
-    store, bindings, admission, public = fixture()
+    store, bindings, admission, public, _private = fixture()
     with pytest.raises(AtomicRetryAdmissionError, match="queue_revision_mismatch"):
         consume_retry_admission_atomically(
             store, admission, {**bindings, "queue_revision": 99}, public, now=NOW
@@ -132,7 +149,7 @@ def test_queue_revision_or_lease_provenance_mismatch_fails_closed():
 
 
 def test_commit_conflict_never_returns_consumed_status():
-    store, bindings, admission, public = fixture()
+    store, bindings, admission, public, _private = fixture()
     original_commit = store.commit
 
     def conflict(**_kwargs):
