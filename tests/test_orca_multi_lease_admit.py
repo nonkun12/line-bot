@@ -11,9 +11,9 @@ from scripts.orca_multi_lease_queue import new_state, validate_state
 
 BASE = "a" * 40
 TASK_IDS = [
-    "task-refill-cli-test-20261225",
-    "catalog-exhaustion-analyzer-main-fail-closed-20261225",
-    "chain-job-ai-rejects-more-than-max-results-20261225",
+    "task-refill-read-json-test-20261102",
+    "proposal-generator-unknown-goal-status-exclusion-regression-20261125",
+    "queue-progress-rejects-whitespace-only-task-id-20261204",
 ]
 INSTRUCTION = "Add one scoped regression test"
 
@@ -191,9 +191,9 @@ def test_new_trial_batch_admits_without_reusing_legacy_failed_task_ids():
     tasks, approvals, keys, catalog = make_batch()
     store = MemoryStore()
     legacy_ids = [
-        "ai-speaker-empty-transcript-no-brain-call",
-        "recovery-ai-state-isolation",
-        "router-regression-general-request-metadata",
+        "task-refill-cli-test-20261225",
+        "catalog-exhaustion-analyzer-main-fail-closed-20261225",
+        "chain-job-ai-rejects-more-than-max-results-20261225",
     ]
     store.state["tasks"] = [{
         "task_id": task_id,
