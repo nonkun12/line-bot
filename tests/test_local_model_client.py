@@ -488,7 +488,8 @@ def test_local_model_client_reads_240_second_timeout_from_environment(monkeypatc
 
     client = create_local_model_client_from_env()
 
-    assert client.timeout == 240.0\n
+    assert client.timeout == 240.0
+
 
 def test_gemma4_e2b_environment_selects_loopback_litert_endpoint(monkeypatch):
     from core.local_model_client import create_local_model_client_from_env
