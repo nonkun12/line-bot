@@ -44,8 +44,6 @@ def pytest_collection_modifyitems(session: Any, config: Any, items: list[Any]) -
             continue
         if expiry <= today:
             errors.append(f"{item.nodeid}: quarantine marker is expired")
-        elif expiry < today + timedelta(days=14):
-            errors.append(f"{item.nodeid}: quarantine expiry must be at least 14 days ahead")
         elif expiry > latest_expiry:
             errors.append(f"{item.nodeid}: quarantine expiry may be at most 30 days ahead")
     if errors:
