@@ -78,6 +78,23 @@ def _quarantine_markers(ref: str) -> set[tuple[str, str, str]]:
     return markers
 
 
+def _quarantine_policy_intact(ref: str) -> bool:
+    config = _git("show", f"{ref}:pytest.ini")
+    workflow = _git("show", f"{ref}:.github/workflows/pytest.yml")
+    pregate = _git("show", f"{ref}:scripts/pregate_local.py")
+    required = (
+        "addopts = -p scripts.quarantine_policy" in config,
+        "quarantine(reason, issue, expires)" in config,
+        "filterwarnings =\n    error" in config,
+        'pytest -v -m "not quarantine"' in workflow,
+        "pytest -q -m quarantine" in workflow,
+        "Quarantine observation (non-blocking)" in workflow,
+        '"-m", "not quarantine"' in pregate,
+        '"-m", "quarantine"' in pregate,
+    )
+    return all(required)
+
+
 def inspect_diff(base_ref: str, head_ref: str, *, max_diff_bytes: int = 1_000_000) -> dict[str, Any]:
     result: dict[str, Any] = {
         "schema_version": 1,
@@ -114,6 +131,8 @@ def inspect_diff(base_ref: str, head_ref: str, *, max_diff_bytes: int = 1_000_00
                 "added": len(head_quarantine - base_quarantine),
                 "removed": len(base_quarantine - head_quarantine),
             })
+        if not _quarantine_policy_intact(head_sha):
+            findings.append({"kind": "quarantine_gate_policy_weakened"})
         if type(max_diff_bytes) is not int or max_diff_bytes < 1:
             raise ValueError("invalid_max_diff_bytes")
         if patch_bytes > max_diff_bytes:
