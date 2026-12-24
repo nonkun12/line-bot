@@ -62,7 +62,7 @@ def fixture():
     lease = leases[0]
     # The dependent provenance PR adds immutable source identity to the lease
     # and copies it into the terminal receipt when the worker fails.
-    state["leases"][lease["lease_id"]]["source_run_id"] = "700001"
+    state["leases"][lease["lease_id"]]["source_run_id"] = 700001
     state["leases"][lease["lease_id"]]["source_run_attempt"] = 2
     state = fail_lease(
         state, expected_revision=state["revision"],
@@ -72,7 +72,7 @@ def fixture():
     bindings = {
         "source_repository": "nonkun12/line-bot",
         "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
-        "source_run_id": "700001",
+        "source_run_id": 700001,
         "source_run_attempt": 2,
         "source_sha": BASE,
         "artifact_sha256": "b" * 64,
