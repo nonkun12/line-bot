@@ -162,6 +162,23 @@ class MultiLeaseQueueTests(unittest.TestCase):
         self.assertEqual(receipt["source_workflow"], worker["source_workflow"])
         self.assertEqual(receipt["source_repository"], "nonkun12/line-bot")
 
+    def test_failure_receipt_atomically_contains_recovery_ai_hold_without_authority(self):
+        state, leases = claim(new_state(tasks=[task(0)]), n=1)
+        failed = fail_lease(
+            state, expected_revision=state["revision"], lease_id=leases[0]["lease_id"],
+            owner="worker-0", run_id="run-0", base_sha=BASE,
+            evidence_sha256=DIGEST, now=NOW,
+        )
+        hold = failed["results"][0]["recovery_ai_hold"]
+        self.assertEqual(hold["decision"], "HOLD")
+        self.assertEqual(hold["fingerprint"], DIGEST)
+        self.assertTrue(hold["requires_human"])
+        for key in ("retry_authorized", "resume_authorized", "hold_clear_authorized",
+                    "execution_authorized", "patch_authorized", "merge_deploy_authorized"):
+            self.assertFalse(hold[key])
+        self.assertEqual(failed["revision"], state["revision"] + 1)
+        self.assertEqual(failed["tasks"][0]["status"], "failed")
+
     def test_partial_or_invalid_source_run_provenance_is_rejected(self):
         for worker in (
             {"owner": "worker-0", "run_id": "run-0", "source_run_id": "700001"},
