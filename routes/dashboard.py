@@ -2,6 +2,7 @@ from functools import wraps
 from datetime import datetime, timezone
 import httpx
 import hashlib
+from contextlib import closing
 import hmac
 import json
 import os
@@ -240,7 +241,7 @@ def receive_oracle_status():
         if not isinstance(payload, dict):
             raise ValueError("payload must be an object")
         received_at = time.time()
-        with get_conn() as conn:
+        with closing(get_conn()) as conn, conn:
             conn.execute("""
                 INSERT INTO oracle_status(id, payload, received_at) VALUES(1, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, received_at=excluded.received_at
@@ -398,7 +399,7 @@ def receive_orca_status():
         if not isinstance(payload, dict):
             raise ValueError("payload must be an object")
         clean, captured_at = _sanitize_orca_payload(payload)
-        with get_conn() as conn:
+        with closing(get_conn()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT payload FROM orca_status WHERE id=1").fetchone()
             if row:
@@ -433,7 +434,7 @@ def _orca_snapshot_timestamp_allow_stale(value):
 def orca_status():
     now = time.time()
     try:
-        with get_conn() as conn:
+        with closing(get_conn()) as conn, conn:
             row = conn.execute("SELECT payload, received_at FROM orca_status WHERE id=1").fetchone()
         if not row:
             return jsonify({"ok": True, "status": "offline", "age_sec": None,
@@ -457,7 +458,7 @@ def system_status():
     now = time.time()
     result = {"ok": True, "render": {"status": "online", "timestamp": now}}
     try:
-        with get_conn() as conn:
+        with closing(get_conn()) as conn, conn:
             row = conn.execute("SELECT payload, received_at FROM oracle_status WHERE id=1").fetchone()
         if row:
             payload = json.loads(row[0])
