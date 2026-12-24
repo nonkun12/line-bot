@@ -252,6 +252,7 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write("authorized=false\n")
               output.write("consumed_for_review=" + ("true" if consumed else "false") + "\n")
+              output.write("reason_code=" + reason + "\n")
           print("RETRY_ADMISSION=" + str(status or "HOLD"))
           print(json.dumps({
               "reason_code": result.get("reason_code"),
