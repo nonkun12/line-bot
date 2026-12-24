@@ -36,8 +36,8 @@ def build_markdown(report: dict[str, Any], repo: str = "", run_url: str = "") ->
         "## Quarantine TTL Report",
         f"- **As of:** `{_escape_md_cell(str(report.get('as_of', '')))}`",
         f"- **Scanned files:** `{int(report.get('scanned_files', 0))}`",
-        f"- **FAIL (Expired / Invalid)**: `{len(fails)}`",
-        f"- **WARN (Expiring soon)**: `{len(warns)}`",
+        f"- **FAIL (Expired / Invalid):** `{len(fails)}`",
+        f"- **WARN (Expiring soon):** `{len(warns)}`",
     ]
     if repo:
         lines.append(f"- **Repository:** `{_escape_md_cell(repo)}`")
