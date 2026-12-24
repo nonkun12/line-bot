@@ -137,7 +137,7 @@ def _provisional_result(task: dict[str, Any], receipt: Any) -> dict[str, Any] | 
 def run_parallel(
     *,
     store,
-    workers: list[dict[str, str]],
+    workers: list[dict[str, Any]],
     catalog: dict[str, Any],
     expected_base_sha: str,
     approval_verifier: Callable,
