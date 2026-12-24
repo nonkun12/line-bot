@@ -195,6 +195,8 @@ def plan_actions(report: dict[str, Any],
 def parse_allowed_actions(raw: str) -> set[str]:
     """Parse an explicit action allowlist; reject unknown values."""
     actions = {item.strip().upper() for item in raw.split(",") if item.strip()}
+    if not actions:
+        raise ValueError("--allow-actions must contain at least one action")
     unknown = actions - VALID_ACTIONS
     if unknown:
         raise ValueError(f"Unknown actions in --allow-actions: {sorted(unknown)}")
