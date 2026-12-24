@@ -145,7 +145,7 @@ def test_queue_revision_or_lease_provenance_mismatch_fails_closed():
         consume_retry_admission_atomically(
             store, admission, {**bindings, "queue_revision": 99}, public, now=NOW
         )
-    with pytest.raises(AtomicRetryAdmissionError, match="source_provenance_mismatch"):
+    with pytest.raises(AtomicRetryAdmissionError, match="retry_failure_provenance_mismatch"):
         consume_retry_admission_atomically(
             store, admission, {**bindings, "source_run_attempt": 3}, public, now=NOW
         )
