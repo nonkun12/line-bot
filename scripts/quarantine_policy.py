@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-ISSUE = re.compile(r"(?:#([1-9][0-9]*)|https://github\.com/nonkun12/line-bot/issues/([1-9][0-9]*))\Z")
+ISSUE = re.compile(r"(?:#[1-9][0-9]*|[A-Z][A-Z0-9]*-[1-9][0-9]*|https://github\.com/nonkun12/line-bot/issues/[1-9][0-9]*)\Z")
 REQUIRED = {"reason", "issue", "expires"}
 
 
