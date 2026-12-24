@@ -185,7 +185,7 @@ def _retry_authorization_id(logical_id):
         store = RecoveryStore(Path(directory) / "recovery.json")
         store.record_failure(logical_id, "test_regression", ["tests/test_retry.py::test_x"])
         data = store._read()
-        data["tasks"][logical_id]["updated_at"] = (NOW - timedelta(seconds=1)).isoformat()
+        data["tasks"][logical_id]["updated_at"] = (_now() - timedelta(seconds=1)).isoformat()
         data["tasks"][logical_id]["source_failure_evidence"] = _source_evidence(logical_id, data["tasks"][logical_id])
         store._write(data)
         return store.issue_retry_authorization(
@@ -202,7 +202,7 @@ def _recovery_store(tmp_path):
         decision = store.record_failure(logical_id, "test_regression", ["tests/test_retry.py::test_x"])
         assert decision.action == "REPAIR_ONCE"
         data = store._read()
-        data["tasks"][logical_id]["updated_at"] = (NOW - timedelta(seconds=1)).isoformat()
+        data["tasks"][logical_id]["updated_at"] = (_now() - timedelta(seconds=1)).isoformat()
         data["tasks"][logical_id]["source_failure_evidence"] = _source_evidence(logical_id, data["tasks"][logical_id])
         store._write(data)
     return store
@@ -221,7 +221,7 @@ def _catalog():
 
 
 def _signed_approvals(
-    attempt_ids, *, now=NOW, ttl_seconds=600, approval_ids=None,
+    attempt_ids, *, now=None, ttl_seconds=600, approval_ids=None,
     base_sha=BASE, retry_authorization_ids=None,
     source_evidence_sha256s=None,
 ):
@@ -284,7 +284,7 @@ def _tasks(base_sha=BASE, retry_authorization_ids=None, failing_tests=None,
     ]
 
 
-def _admit(store, recovery, approvals, keys, *, catalog=None, tasks=None, now=NOW,
+def _admit(store, recovery, approvals, keys, *, catalog=None, tasks=None, now=None,
            expected_base_sha=BASE, expected_source_run_ids=None):
     now = now or _now()
     # The canonical Recovery AI ledger is separate from the Orca lease queue.
@@ -468,7 +468,7 @@ def test_retry_task_stays_catalog_bound_for_worker_validation(tmp_path):
 
 def test_expired_approval_rejects_entire_batch(tmp_path):
     store = MemoryStore(_state_with_failed_three())
-    approvals, keys = _signed_approvals(ATTEMPT_IDS, now=NOW - timedelta(hours=2), ttl_seconds=60)
+    approvals, keys = _signed_approvals(ATTEMPT_IDS, now=None - timedelta(hours=2), ttl_seconds=60)
     with pytest.raises(AdmissionError, match="retry_approval_rejected"):
         _admit(store, _recovery_store(tmp_path), approvals, keys)
     assert store.commits == 0
@@ -780,17 +780,17 @@ def test_worker_run_identity_is_cryptographically_bound_to_retry_approval():
         "instruction_sha256": hashlib.sha256(INSTRUCTION.encode()).hexdigest(),
     }
     approval = build_signed_task_approval(
-        task, private, key_id="worker-bound-key", now=NOW,
+        task, private, key_id="worker-bound-key", now=None,
     )
     assert approval["source_worker_run_id"] == "90000000001"
     assert verify_ed25519_approval(
-        approval, task, {"worker-bound-key": public}, now=NOW,
+        approval, task, {"worker-bound-key": public}, now=None,
     ) is True
 
     substituted = {**task, "source_worker_run_id": "90000000002"}
     with pytest.raises(ApprovalVerificationError, match="approval_scope_mismatch"):
         verify_ed25519_approval(
-            approval, substituted, {"worker-bound-key": public}, now=NOW,
+            approval, substituted, {"worker-bound-key": public}, now=None,
         )
 
 
@@ -881,7 +881,7 @@ def test_retry_source_selection_uses_explicit_failed_attempt_when_history_has_mu
         "base_sha": BASE,
         "status": "failed",
         "evidence_sha256": hashlib.sha256(b"prior-retry-failure").hexdigest(),
-        "recorded_at": NOW.isoformat(),
+        "recorded_at": _now().isoformat(),
     })
     validate_state(state)
 
