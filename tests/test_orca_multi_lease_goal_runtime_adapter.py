@@ -143,7 +143,7 @@ def test_receipt_evidence_excludes_receipts_from_other_source_runs():
 
     current = {
         "task_id": "task-current", "lease_id": "lease-current",
-        "status": "failed", "source_run_id": "700001",
+        "status": "completed", "source_run_id": "700001",
         "source_run_attempt": 2, "base_sha": "a" * 40,
     }
     historical = {
