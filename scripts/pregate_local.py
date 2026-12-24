@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -77,7 +78,7 @@ def main() -> int:
         )
         if drift.returncode != 0:
             raise ValueError("l1_environment_drift_check_failed")
-        drift_text = (drift.stdout or "") + "\\n" + (drift.stderr or "")
+        drift_text = (drift.stdout or "") + "\n" + (drift.stderr or "")
         drift_sha = hashlib.sha256(drift_text.encode("utf-8")).hexdigest()
         pytest = subprocess.run(
             [sys.executable, "-m", "pytest", "-q", "-o", "cache_dir=/tmp/pytest_l1_cache"],
