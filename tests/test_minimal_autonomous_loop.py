@@ -1553,15 +1553,14 @@ def test_distributed_loop_does_not_inject_metered_model_credentials():
     ):
         assert credential not in execution_config
 
-    # OpenCode is selected only after its runner-local LFM3 smoke test passes;
-    # otherwise the existing direct Ollama provider remains the fallback.
+    # OpenCode remains optional; direct Gemma 4 E2B LiteRT-LM is the local fallback.
     assert "RSI_MODEL_PROVIDER:" in run_task
-    assert "RSI_MODEL_PROVIDER: ollama" in run_task
+    assert "RSI_MODEL_PROVIDER: litert-lm" in run_task
     assert "opencode-ollama" not in run_task
     assert "OPENCODE_LOCAL_INFERENCE_VERIFIED:" in run_task
-    assert "RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434" in run_task
-    assert "RSI_LOCAL_MODEL_PROTOCOL: ollama" in run_task
-    assert "RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0" in run_task
+    assert "RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1" in run_task
+    assert "RSI_LOCAL_MODEL_PROTOCOL: openai-compatible" in run_task
+    assert "RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b" in run_task
 
 
 def test_lfm3_shadow_advisory_is_disabled_by_default(monkeypatch, tmp_path):
