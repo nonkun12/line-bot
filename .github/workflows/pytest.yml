@@ -328,7 +328,7 @@ jobs:
               "feeds_main_gate": False,
               "result_file_present": xml_present,
               "log_file_present": log_present,
-          }, sort_keys=True, indent=2) + "\\n", encoding="utf-8")
+          }, sort_keys=True, indent=2) + "\n", encoding="utf-8")
           PY
 
       - name: Upload quarantine observation evidence
