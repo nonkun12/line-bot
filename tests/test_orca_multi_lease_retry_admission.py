@@ -161,7 +161,7 @@ def test_commit_conflict_never_returns_consumed_status():
         raise RuntimeError("stale_ref")
 
     store.commit = conflict
-    with pytest.raises(AtomicRetryAdmissionError, match="atomic_consume_failed"):
+    with pytest.raises(AtomicRetryAdmissionError, match="retry_admission_atomic_consume_failed"):
         consume_retry_admission_atomically(store, admission, bindings, public, now=NOW)
     assert "retry_admission_ledger" not in store.state
     store.commit = original_commit
