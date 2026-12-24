@@ -2,19 +2,6 @@
   "emergency_stop": false,
   "global_hold": false,
   "leases": {
-    "9a6350ba602081a43852d90073c539509456ad2ea6a966ed913aaa5d6141d625": {
-      "attempt": 1,
-      "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
-      "expires_at": "2026-12-24T23:23:54.585690Z",
-      "lease_id": "9a6350ba602081a43852d90073c539509456ad2ea6a966ed913aaa5d6141d625",
-      "owner": "github-actions:nonkun12:worker-3",
-      "run_id": "51683663805:3",
-      "source_repository": "nonkun12/line-bot",
-      "source_run_attempt": 1,
-      "source_run_id": "51683663805",
-      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
-      "task_id": "chain-job-ai-rejects-more-than-max-results-20261225"
-    },
     "b6a965c717206534c0e624f3c922c0e8a38871ec73c820ec57a6c96a297962f0": {
       "attempt": 1,
       "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
@@ -116,9 +103,36 @@
       "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
       "status": "failed",
       "task_id": "catalog-exhaustion-analyzer-main-fail-closed-20261225"
+    },
+    {
+      "attempt": 1,
+      "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
+      "evidence_sha256": "0e8507cf9f4cd6ec84dc02af1a886d3b509b3271834eb12d0a1d344a3028cbe1",
+      "lease_id": "9a6350ba602081a43852d90073c539509456ad2ea6a966ed913aaa5d6141d625",
+      "owner": "github-actions:nonkun12:worker-3",
+      "recorded_at": "2026-12-24T23:09:05.284869Z",
+      "recovery_ai_hold": {
+        "decision": "HOLD",
+        "execution_authorized": false,
+        "fingerprint": "0e8507cf9f4cd6ec84dc02af1a886d3b509b3271834eb12d0a1d344a3028cbe1",
+        "hold_clear_authorized": false,
+        "merge_deploy_authorized": false,
+        "patch_authorized": false,
+        "reason_code": "worker_failure_receipt",
+        "requires_human": true,
+        "resume_authorized": false,
+        "retry_authorized": false
+      },
+      "run_id": "51683663805:3",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "51683663805",
+      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+      "status": "failed",
+      "task_id": "chain-job-ai-rejects-more-than-max-results-20261225"
     }
   ],
-  "revision": 17,
+  "revision": 18,
   "schema_version": 1,
   "tasks": [
     {
@@ -337,7 +351,7 @@
       "updated_at": "2026-12-24T23:09:03.036303Z"
     },
     {
-      "active_lease_id": "9a6350ba602081a43852d90073c539509456ad2ea6a966ed913aaa5d6141d625",
+      "active_lease_id": null,
       "allowed_paths": [
         "tests/test_chain_job_ai.py"
       ],
@@ -359,8 +373,9 @@
       "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
       "instruction_sha256": "371ab6b697258e8a1f80fe7f0e50d09b8264794c7bfd3db579a62852dcd08602",
       "max_attempts": 1,
-      "status": "leased",
-      "task_id": "chain-job-ai-rejects-more-than-max-results-20261225"
+      "status": "failed",
+      "task_id": "chain-job-ai-rejects-more-than-max-results-20261225",
+      "updated_at": "2026-12-24T23:09:05.284869Z"
     }
   ]
 }
