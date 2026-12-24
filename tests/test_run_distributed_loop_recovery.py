@@ -408,3 +408,20 @@ def test_allows_local_lfm3_without_static_patch_but_requires_repair_approval(tmp
     )
     assert result["status"] == "SKIPPED"
     assert calls == []
+
+
+def test_signed_retry_signer_uses_separate_reviewed_environment_and_never_authorizes_retry():
+    workflow = (
+        Path(__file__).resolve().parents[1]
+        / ".github" / "workflows" / "orca-recovery-signed-admission.yml"
+    ).read_text(encoding="utf-8")
+    assert "environment: orca-recovery-admission" in workflow
+    assert "ORCA_RECOVERY_APPROVAL_PRIVATE_KEY_PEM" in workflow
+    assert "ORCA_RECOVERY_APPROVAL_PUBLIC_KEYS_JSON" in workflow
+    assert "ORCA_RECOVERY_APPROVAL_KEY_ID" in workflow
+    assert "ORCA_APPROVAL_PRIVATE_KEY_PEM" not in workflow
+    assert "prepare_only=True" in workflow
+    assert "source_bindings_changed_after_environment_approval" in workflow
+    assert "verify_signed_retry_admission" in workflow
+    assert "distributed-loop-auto-recovery.yml" in workflow
+    assert "Retry, dispatch, patch, HOLD clear, merge, deploy: **not authorized**" in workflow
