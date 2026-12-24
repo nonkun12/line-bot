@@ -173,14 +173,34 @@ def test_apply_actions_uses_api_for_create_comment_only(monkeypatch) -> None:
     monkeypatch.setattr(sync, "_api_request",
                         lambda method, url, token, payload=None, timeout_sec=15:
                         calls.append((method, url, payload)))
+    monkeypatch.setattr(sync, "_has_comment_marker", lambda *args, **kwargs: False)
     create = sync.IssueAction("CREATE", "a" * 64, "title", "body")
+    marker = "<!-- quarantine-sync: fp=" + "b" * 64 + " as_of=2026-12-24 kind=resolved -->"
     comment = sync.IssueAction("CLOSE_CANDIDATE", "b" * 64, "title",
-                               "resolved; no close", issue_number=77)
+                               "resolved; no close\\n\\n" + marker, issue_number=77)
     sync.apply_actions("owner/repo", "token", [create, comment])
     assert len(calls) == 2
     assert calls[0][0] == "POST" and calls[0][1].endswith("/issues")
     assert calls[1][0] == "POST" and calls[1][1].endswith("/issues/77/comments")
     assert all("state" not in (call[2] or {}) for call in calls)
+
+
+def test_apply_actions_skips_comment_with_existing_idempotency_marker(monkeypatch) -> None:
+    calls = []
+    marker = "<!-- quarantine-sync: fp=" + "c" * 64 + " as_of=2026-12-24 kind=EXPIRED -->"
+    action = sync.IssueAction(
+        "COMMENT", "c" * 64, "title", "repeat\\n\\n" + marker, issue_number=91
+    )
+    monkeypatch.setattr(sync, "_has_comment_marker", lambda *args, **kwargs: True)
+    monkeypatch.setattr(
+        sync, "_api_request",
+        lambda method, url, token, payload=None, timeout_sec=15:
+        calls.append((method, url, payload)),
+    )
+
+    sync.apply_actions("owner/repo", "token", [action])
+
+    assert calls == []
 
 
 # ---------------------------------------------------------------------------
