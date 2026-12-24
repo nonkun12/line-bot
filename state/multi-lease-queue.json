@@ -64,7 +64,7 @@
       "task_id": "task-refill-cli-test-20261102"
     }
   ],
-  "revision": 14,
+  "revision": 15,
   "schema_version": 1,
   "tasks": [
     {
@@ -238,18 +238,18 @@
         "allowed_paths": [
           "tests/test_autonomous_task_refill.py"
         ],
-        "approval_id": "2d352260-1bce-40f9-893b-cc2b06e9e999",
-        "base_sha": "c3a52f3d331ff252c65be9d29c23bba10e37154f",
-        "expires_at": "2026-12-24T23:12:08.525533Z",
+        "approval_id": "5e848ecc-c788-43b1-bc27-6cd7870f9c03",
+        "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
+        "expires_at": "2026-12-24T23:20:54.013298Z",
         "instruction_sha256": "df2b6556066ffd6c2860a5323973152c2e963d0543a19575c37b4ddeccc1e52b",
-        "issued_at": "2026-12-24T22:57:08.525533Z",
+        "issued_at": "2026-12-24T23:05:54.013298Z",
         "key_id": "iphone-ed25519-01",
         "schema_version": 1,
-        "signature": "6c2swgG5TkMmNKHp9o+8w/YRHgBTJnqcpqFryG6p5FBxqlYiA4A9RCQxLi+NeEE+k6rIpWEjGi99SAvn77TuBQ==",
+        "signature": "CPRmPAZCqpYRWe7eOOApw2gQMFzIEMfom8H+R4OnK89oJOlUU8DBGcFFtGW2nIXOUGpPgUIUIfJP4ugzLk+ZBA==",
         "task_id": "task-refill-cli-test-20261225"
       },
       "attempts": 0,
-      "base_sha": "c3a52f3d331ff252c65be9d29c23bba10e37154f",
+      "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
       "instruction_sha256": "df2b6556066ffd6c2860a5323973152c2e963d0543a19575c37b4ddeccc1e52b",
       "max_attempts": 1,
       "status": "queued",
@@ -264,18 +264,18 @@
         "allowed_paths": [
           "tests/test_catalog_exhaustion_analyzer.py"
         ],
-        "approval_id": "d0c7f91c-4d0d-42cd-a269-21a879cb8f48",
-        "base_sha": "c3a52f3d331ff252c65be9d29c23bba10e37154f",
-        "expires_at": "2026-12-24T23:12:08.525724Z",
+        "approval_id": "c8747b11-5230-4153-813d-b64ab939c3f4",
+        "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
+        "expires_at": "2026-12-24T23:20:54.013511Z",
         "instruction_sha256": "9e45862946aaa87db8879e0debe260fff4c3bc6ff2898c2f44b1db808a4beab9",
-        "issued_at": "2026-12-24T22:57:08.525724Z",
+        "issued_at": "2026-12-24T23:05:54.013511Z",
         "key_id": "iphone-ed25519-01",
         "schema_version": 1,
-        "signature": "HMeUuvyc/FgF6Y8wTPoU8Yf+cDcpxWdK/yqDGJ5GDyo2AqhijOyzzO3ergfXNQmfE4h184RJ0wze9nfaERyBAA==",
+        "signature": "z1udZW8SqayqEmDxZi7/1Fa+hmdYnW1sXeXTz/CmQE/HwiH4ulyE8YsZ57omaMwghvF9er73WAiq2WGKSbYJBg==",
         "task_id": "catalog-exhaustion-analyzer-main-fail-closed-20261225"
       },
       "attempts": 0,
-      "base_sha": "c3a52f3d331ff252c65be9d29c23bba10e37154f",
+      "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
       "instruction_sha256": "9e45862946aaa87db8879e0debe260fff4c3bc6ff2898c2f44b1db808a4beab9",
       "max_attempts": 1,
       "status": "queued",
@@ -290,18 +290,18 @@
         "allowed_paths": [
           "tests/test_chain_job_ai.py"
         ],
-        "approval_id": "f57c18e4-3346-4c45-a7f7-7241d2b600c1",
-        "base_sha": "c3a52f3d331ff252c65be9d29c23bba10e37154f",
-        "expires_at": "2026-12-24T23:12:08.525787Z",
+        "approval_id": "c9b5ad07-6942-4f1a-89af-0a523ea5f06d",
+        "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
+        "expires_at": "2026-12-24T23:20:54.013593Z",
         "instruction_sha256": "371ab6b697258e8a1f80fe7f0e50d09b8264794c7bfd3db579a62852dcd08602",
-        "issued_at": "2026-12-24T22:57:08.525787Z",
+        "issued_at": "2026-12-24T23:05:54.013593Z",
         "key_id": "iphone-ed25519-01",
         "schema_version": 1,
-        "signature": "B3WHPZwtMZKEV4mToqThCmAgRteHNnkLeY75Q7SI6dLtJaItNrhJYYlHSCT2aEJDuuuoX7yl4syku5d+YhGGBg==",
+        "signature": "cMtHpyip9EibMGaU3cu4eEc2RiHOHHqsUWQ+kgtMAmrkmy+jgohVNFZ1Nl/RzaW5WeB+ci0Z27c3/tse09O5DA==",
         "task_id": "chain-job-ai-rejects-more-than-max-results-20261225"
       },
       "attempts": 0,
-      "base_sha": "c3a52f3d331ff252c65be9d29c23bba10e37154f",
+      "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
       "instruction_sha256": "371ab6b697258e8a1f80fe7f0e50d09b8264794c7bfd3db579a62852dcd08602",
       "max_attempts": 1,
       "status": "queued",
