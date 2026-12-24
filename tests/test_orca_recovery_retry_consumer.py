@@ -243,7 +243,7 @@ def test_prepare_for_signing_returns_verified_bindings_without_consuming_nonce()
 
 def test_current_durable_state_reads_verified_git_blob_and_checks_branch_tip(monkeypatch):
     raw = b'{"recovery_ai":{"schema_version":1,"tasks":{}}}'
-    blob_sha = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\\0" + raw).hexdigest()
+    blob_sha = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
     calls = {"branch": 0}
 
     def fake_api(repository, token, path):
