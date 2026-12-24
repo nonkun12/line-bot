@@ -1,7 +1,47 @@
 {
   "emergency_stop": false,
   "global_hold": false,
-  "leases": {},
+  "leases": {
+    "1db495e0a637e2da14eec8cf7ce4880ed2b5cf58fa953b4eee2a4456853f7109": {
+      "attempt": 1,
+      "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
+      "expires_at": "2026-12-24T23:23:54.585690Z",
+      "lease_id": "1db495e0a637e2da14eec8cf7ce4880ed2b5cf58fa953b4eee2a4456853f7109",
+      "owner": "github-actions:nonkun12:worker-2",
+      "run_id": "51683663805:2",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "51683663805",
+      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+      "task_id": "catalog-exhaustion-analyzer-main-fail-closed-20261225"
+    },
+    "9a6350ba602081a43852d90073c539509456ad2ea6a966ed913aaa5d6141d625": {
+      "attempt": 1,
+      "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
+      "expires_at": "2026-12-24T23:23:54.585690Z",
+      "lease_id": "9a6350ba602081a43852d90073c539509456ad2ea6a966ed913aaa5d6141d625",
+      "owner": "github-actions:nonkun12:worker-3",
+      "run_id": "51683663805:3",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "51683663805",
+      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+      "task_id": "chain-job-ai-rejects-more-than-max-results-20261225"
+    },
+    "b6a965c717206534c0e624f3c922c0e8a38871ec73c820ec57a6c96a297962f0": {
+      "attempt": 1,
+      "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
+      "expires_at": "2026-12-24T23:23:54.585690Z",
+      "lease_id": "b6a965c717206534c0e624f3c922c0e8a38871ec73c820ec57a6c96a297962f0",
+      "owner": "github-actions:nonkun12:worker-1",
+      "run_id": "51683663805:1",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "51683663805",
+      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+      "task_id": "task-refill-cli-test-20261225"
+    }
+  },
   "results": [
     {
       "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
@@ -64,7 +104,7 @@
       "task_id": "task-refill-cli-test-20261102"
     }
   ],
-  "revision": 15,
+  "revision": 16,
   "schema_version": 1,
   "tasks": [
     {
@@ -230,7 +270,7 @@
       "updated_at": "2026-12-21T22:25:24.617341Z"
     },
     {
-      "active_lease_id": null,
+      "active_lease_id": "b6a965c717206534c0e624f3c922c0e8a38871ec73c820ec57a6c96a297962f0",
       "allowed_paths": [
         "tests/test_autonomous_task_refill.py"
       ],
@@ -248,15 +288,15 @@
         "signature": "CPRmPAZCqpYRWe7eOOApw2gQMFzIEMfom8H+R4OnK89oJOlUU8DBGcFFtGW2nIXOUGpPgUIUIfJP4ugzLk+ZBA==",
         "task_id": "task-refill-cli-test-20261225"
       },
-      "attempts": 0,
+      "attempts": 1,
       "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
       "instruction_sha256": "df2b6556066ffd6c2860a5323973152c2e963d0543a19575c37b4ddeccc1e52b",
       "max_attempts": 1,
-      "status": "queued",
+      "status": "leased",
       "task_id": "task-refill-cli-test-20261225"
     },
     {
-      "active_lease_id": null,
+      "active_lease_id": "1db495e0a637e2da14eec8cf7ce4880ed2b5cf58fa953b4eee2a4456853f7109",
       "allowed_paths": [
         "tests/test_catalog_exhaustion_analyzer.py"
       ],
@@ -274,15 +314,15 @@
         "signature": "z1udZW8SqayqEmDxZi7/1Fa+hmdYnW1sXeXTz/CmQE/HwiH4ulyE8YsZ57omaMwghvF9er73WAiq2WGKSbYJBg==",
         "task_id": "catalog-exhaustion-analyzer-main-fail-closed-20261225"
       },
-      "attempts": 0,
+      "attempts": 1,
       "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
       "instruction_sha256": "9e45862946aaa87db8879e0debe260fff4c3bc6ff2898c2f44b1db808a4beab9",
       "max_attempts": 1,
-      "status": "queued",
+      "status": "leased",
       "task_id": "catalog-exhaustion-analyzer-main-fail-closed-20261225"
     },
     {
-      "active_lease_id": null,
+      "active_lease_id": "9a6350ba602081a43852d90073c539509456ad2ea6a966ed913aaa5d6141d625",
       "allowed_paths": [
         "tests/test_chain_job_ai.py"
       ],
@@ -300,11 +340,11 @@
         "signature": "cMtHpyip9EibMGaU3cu4eEc2RiHOHHqsUWQ+kgtMAmrkmy+jgohVNFZ1Nl/RzaW5WeB+ci0Z27c3/tse09O5DA==",
         "task_id": "chain-job-ai-rejects-more-than-max-results-20261225"
       },
-      "attempts": 0,
+      "attempts": 1,
       "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
       "instruction_sha256": "371ab6b697258e8a1f80fe7f0e50d09b8264794c7bfd3db579a62852dcd08602",
       "max_attempts": 1,
-      "status": "queued",
+      "status": "leased",
       "task_id": "chain-job-ai-rejects-more-than-max-results-20261225"
     }
   ]
