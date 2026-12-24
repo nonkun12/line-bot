@@ -15,6 +15,7 @@ def _item(**kwargs):
         name="test_network",
         originalname="test_network",
         iter_markers=lambda name: [mark],
+        own_markers=[mark],
     )
 
 
@@ -22,7 +23,7 @@ def test_valid_quarantine_metadata_is_accepted():
     item = _item(
         reason="External service is nondeterministic",
         issue="#123",
-        expires=(date.today() + timedelta(days=10)).isoformat(),
+        expires=(date.today() + timedelta(days=14)).isoformat(),
     )
     pytest_collection_modifyitems(None, None, [item])
 
@@ -42,4 +43,9 @@ def test_quarantine_requires_issue_reference():
 def test_quarantine_ttl_is_limited_to_30_days():
     item = _item(reason="Known flake", issue="#123", expires=(date.today() + timedelta(days=31)).isoformat())
     with pytest.raises(pytest.UsageError, match="at most 30 days"):
+        pytest_collection_modifyitems(None, None, [item])
+
+def test_quarantine_ttl_must_be_at_least_14_days():
+    item = _item(reason="Known flake", issue="#123", expires=(date.today() + timedelta(days=13)).isoformat())
+    with pytest.raises(pytest.UsageError, match="at least 14 days"):
         pytest_collection_modifyitems(None, None, [item])
