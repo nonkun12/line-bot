@@ -27,6 +27,7 @@ def fetch_workflow_runs(
     expected = urllib.parse.urlsplit(base)
     visited: set[str] = set()
     rows: list[dict] = []
+    current_page = 1
     for _ in range(max_pages):
         if next_url in visited:
             raise ActionsRunPaginationError("workflow_run_pagination_loop")
@@ -75,7 +76,8 @@ def fetch_workflow_runs(
                 or query.get("per_page") != ["100"]
                 or len(query.get("page", [])) != 1
                 or not query["page"][0].isdigit()
-                or int(query["page"][0]) < 2):
+                or int(query["page"][0]) != current_page + 1):
             raise ActionsRunPaginationError("workflow_run_pagination_link_rejected")
+        current_page += 1
         next_url = candidate
     raise ActionsRunPaginationError("workflow_run_pagination_page_limit_exceeded")
