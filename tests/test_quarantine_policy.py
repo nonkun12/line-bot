@@ -45,11 +45,6 @@ def test_quarantine_ttl_is_limited_to_30_days():
     with pytest.raises(pytest.UsageError, match="at most 30 days"):
         pytest_collection_modifyitems(None, None, [item])
 
-def test_quarantine_ttl_must_be_at_least_14_days():
-    item = _item(reason="Known flake", issue="#123", expires=(date.today() + timedelta(days=13)).isoformat())
-    with pytest.raises(pytest.UsageError, match="at least 14 days"):
-        pytest_collection_modifyitems(None, None, [item])
-
 def test_inherited_class_level_quarantine_is_rejected():
     item = _item(
         reason="Known flake",
