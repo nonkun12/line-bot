@@ -13,6 +13,7 @@ PARENT_TREE = "b" * 40
 BLOB = "c" * 40
 TREE = "d" * 40
 COMMIT = "e" * 40
+COMPETING_COMMIT = "9" * 40
 STATE = new_state()
 
 
@@ -95,6 +96,32 @@ def test_commit_uses_exact_parent_git_ref_cas_and_sequential_revision():
     )
     assert commit_payload["parents"] == [REF]
     assert not any(method == "PUT" for method, _ in gh.calls)
+
+
+def test_concurrent_ref_advance_rejects_cas_without_overwriting_winner():
+    import urllib.error
+
+    github = FakeGitHub()
+
+    def competing_writer_wins(request, timeout=15):
+        if request.get_method() == "PATCH":
+            # Another writer advances the branch after this writer built its
+            # commit from REF but immediately before its non-force ref update.
+            github.calls.append((request.get_method(), request.full_url))
+            github.payloads.append(json.loads(request.data))
+            github.ref = COMPETING_COMMIT
+            raise urllib.error.HTTPError(
+                request.full_url, 422, "Unprocessable Entity", {}, None
+            )
+        return github(request, timeout=timeout)
+
+    with pytest.raises(MultiLeaseStateConflict, match="ref_conflict"):
+        GitHubMultiLeaseStateStore(
+            token="test", repository="owner/repo", opener=competing_writer_wins
+        ).commit(expected_ref_sha=REF, new_state={**STATE, "revision": 1})
+
+    assert github.ref == COMPETING_COMMIT
+    assert [method for method, _ in github.calls][-1] == "PATCH"
 
 
 def test_stale_ref_fails_before_any_write():
