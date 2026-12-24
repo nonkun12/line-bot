@@ -488,4 +488,61 @@ def test_local_model_client_reads_240_second_timeout_from_environment(monkeypatc
 
     client = create_local_model_client_from_env()
 
+    assert client.timeout == 240.0\n
+
+def test_gemma4_e2b_environment_selects_loopback_litert_endpoint(monkeypatch):
+    from core.local_model_client import create_local_model_client_from_env
+
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:9379/v1")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4-e2b")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "openai-compatible")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_TIMEOUT", "240")
+
+    client = create_local_model_client_from_env()
+
+    assert client.base_url == "http://127.0.0.1:9379/v1"
+    assert client.model == "gemma4-e2b"
+    assert client.protocol == "openai-compatible"
     assert client.timeout == 240.0
+
+
+def test_gemma4_e2b_request_uses_exact_model_and_openai_compatible_route(monkeypatch):
+    from core.local_model_client import create_local_model_client_from_env
+
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:9379/v1")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4-e2b")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "openai-compatible")
+
+    client = create_local_model_client_from_env()
+    captured = {}
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self, _limit):
+            return b'{"choices":[{"message":{"content":"READY"},"finish_reason":"stop"}]}'
+
+    class Opener:
+        def open(self, req, timeout):
+            captured["url"] = req.full_url
+            captured["payload"] = json.loads(req.data)
+            captured["timeout"] = timeout
+            return Response()
+
+    client.opener = Opener()
+    response = client.chat.completions.create(
+        model="gemma4-e2b",
+        messages=[{"role": "user", "content": "Reply exactly READY."}],
+        max_completion_tokens=32,
+    )
+
+    assert captured["url"] == "http://127.0.0.1:9379/v1/chat/completions"
+    assert captured["payload"]["model"] == "gemma4-e2b"
+    assert captured["payload"]["max_tokens"] == 32
+    assert captured["timeout"] == 60.0
+    assert response.choices[0].message.content == "READY"
+    assert response.choices[0].finish_reason == "stop"
