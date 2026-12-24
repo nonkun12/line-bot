@@ -11,6 +11,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from scripts.orca_multi_lease_queue import validate_state
+
 
 class RecoveryEvidenceBridgeError(ValueError):
     pass
@@ -19,6 +21,7 @@ class RecoveryEvidenceBridgeError(ValueError):
 def build_recovery_hold(
     evidence: dict[str, Any], *, repository: str, run_id: str,
     run_attempt: int, source_sha: str,
+    queue_state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if not isinstance(evidence, dict) or evidence.get("schema_version") != 1:
         raise RecoveryEvidenceBridgeError("multi_lease_evidence_schema_invalid")
@@ -44,6 +47,17 @@ def build_recovery_hold(
         or queue["revision"] < 0
     ):
         raise RecoveryEvidenceBridgeError("multi_lease_queue_pointer_invalid")
+    if queue_state is not None:
+        try:
+            validate_state(queue_state)
+        except Exception:
+            raise RecoveryEvidenceBridgeError("multi_lease_authoritative_queue_invalid") from None
+        if queue_state.get("revision") != queue.get("revision"):
+            raise RecoveryEvidenceBridgeError("multi_lease_queue_revision_mismatch")
+        durable_receipts = queue_state.get("results", [])
+        for row in receipts:
+            if row not in durable_receipts:
+                raise RecoveryEvidenceBridgeError("multi_lease_receipt_not_in_authoritative_queue")
     failed = []
     for row in receipts:
         if not isinstance(row, dict):
@@ -105,11 +119,16 @@ def main() -> int:
     ))
     try:
         evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+        queue_state = None
+        queue_path = os.environ.get("ORCA_MULTI_LEASE_QUEUE_SNAPSHOT_PATH", "")
+        if queue_path:
+            queue_state = json.loads(Path(queue_path).read_text(encoding="utf-8"))
         result = build_recovery_hold(
             evidence, repository=os.environ["REPOSITORY"],
             run_id=os.environ["SOURCE_RUN_ID"],
             run_attempt=int(os.environ["SOURCE_RUN_ATTEMPT"]),
             source_sha=os.environ["SOURCE_SHA"],
+            queue_state=queue_state,
         )
     except Exception as exc:
         reason = str(exc) if isinstance(exc, RecoveryEvidenceBridgeError) else "multi_lease_evidence_unavailable_or_invalid"
