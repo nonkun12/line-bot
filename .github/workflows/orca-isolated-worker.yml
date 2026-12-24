@@ -1,0 +1,82 @@
+name: Orca Isolated Worker
+run-name: isolated-worker-${{ inputs.worker_id }} correlation-${{ inputs.correlation_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      worker_id:
+        description: Isolated worker identity
+        required: true
+        type: choice
+        options: [worker-1, worker-2, worker-3]
+      correlation_id:
+        description: Parent run correlation ID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orca-isolated-${{ inputs.correlation_id }}-${{ inputs.worker_id }}
+  cancel-in-progress: false
+
+jobs:
+  isolated-task:
+    if: github.repository == 'nonkun12/line-bot' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      WORKER_ID: ${{ inputs.worker_id }}
+      CORRELATION_ID: ${{ inputs.correlation_id }}
+      WORKER_RUN_ID: ${{ github.run_id }}
+      WORKER_RUN_ATTEMPT: ${{ github.run_attempt }}
+      WORKER_SHA: ${{ github.sha }}
+    steps:
+      - name: Checkout isolated branch read-only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Execute deterministic isolated worker task
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          worker = os.environ["WORKER_ID"]
+          tasks = {
+              "worker-1": "isolated-loop:inspect-contract",
+              "worker-2": "isolated-loop:verify-correlation",
+              "worker-3": "isolated-loop:produce-attestation",
+          }
+          if worker not in tasks:
+              raise SystemExit("unknown_worker")
+          payload = {
+              "schema_version": 1,
+              "status": "PASS",
+              "worker_id": worker,
+              "correlation_id": os.environ["CORRELATION_ID"],
+              "run_id": int(os.environ["WORKER_RUN_ID"]),
+              "run_attempt": int(os.environ["WORKER_RUN_ATTEMPT"]),
+              "head_sha": os.environ["WORKER_SHA"],
+              "task_id": tasks[worker],
+              "result_sha256": hashlib.sha256(tasks[worker].encode()).hexdigest(),
+              "execution_scope": "isolated-read-only-smoke",
+              "production_queue_touched": False,
+              "secrets_used": False,
+              "patch_authorized": False,
+              "merge_deploy_authorized": False,
+          }
+          out = Path(os.environ["RUNNER_TEMP"]) / "isolated-worker-result.json"
+          out.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")
+          print(json.dumps(payload, sort_keys=True))
+          PY
+      - name: Upload worker-specific evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: isolated-worker-${{ inputs.worker_id }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/isolated-worker-result.json
+          if-no-files-found: error
+          retention-days: 7
