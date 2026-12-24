@@ -13,3 +13,6 @@ ai_client.py.backup_before_groq_fix
 *.fixed
 
 .DS_Store
+
+# Local-only pre-gate state and receipts
+.loop_state/
