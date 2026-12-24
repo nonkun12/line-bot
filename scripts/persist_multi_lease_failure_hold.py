@@ -90,8 +90,11 @@ def _failure_rows(runtime: dict, receipts_doc: dict, *, run_id: str, attempt: in
                 or not re.fullmatch(re.escape(run_id) + r":[123]", run_identity)):
             raise MultiLeaseFailureHoldError("failed_worker_receipt_provenance_mismatch")
         failure_code = worker.get("failure_reason_code")
-        if failure_code is not None and not is_safe_failure_code(failure_code):
-            raise MultiLeaseFailureHoldError("worker_failure_code_not_allowlisted")
+        # Runtime exception labels are diagnostic hints, not trusted failure
+        # taxonomy. Persist only canonical allowlisted codes; unknown labels
+        # are discarded and Recovery AI records an unclassified human HOLD.
+        if not is_safe_failure_code(failure_code):
+            failure_code = None
         rows.append((task_id, receipt, failure_code))
     if not rows:
         raise MultiLeaseFailureHoldError("no_failed_worker_receipts")
