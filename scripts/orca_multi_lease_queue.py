@@ -177,6 +177,20 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
             "base_sha": task["base_sha"], "expires_at": expiry,
             "attempt": task["attempts"],
         }
+        provenance_keys = ("source_run_id", "source_run_attempt", "source_workflow", "source_repository")
+        supplied = [key in worker for key in provenance_keys]
+        if any(supplied) and not all(supplied):
+            raise MultiLeaseError("worker_source_provenance_incomplete")
+        if all(supplied):
+            source_run_id = worker["source_run_id"]
+            source_attempt = worker["source_run_attempt"]
+            if (not isinstance(source_run_id, str) or not source_run_id.isdigit()
+                    or int(source_run_id) <= 0
+                    or type(source_attempt) is not int or source_attempt <= 0
+                    or not isinstance(worker["source_workflow"], str) or not worker["source_workflow"].strip()
+                    or not isinstance(worker["source_repository"], str) or not worker["source_repository"].strip()):
+                raise MultiLeaseError("worker_source_provenance_invalid")
+            lease.update({key: worker[key] for key in provenance_keys})
         task["active_lease_id"] = lease_id
         result["leases"][lease_id] = lease
         claims.append(copy.deepcopy(lease))
@@ -262,12 +276,16 @@ def expire_leases(state, *, expected_revision, now=None):
         task["status"] = "queued" if task["attempts"] < task["max_attempts"] else "failed"
         task["updated_at"] = _iso(current)
         digest = hashlib.sha256(("expired:" + lease_id).encode()).hexdigest()
-        result["results"].append({
+        receipt = {
             "lease_id": lease_id, "task_id": task["task_id"],
             "owner": lease["owner"], "run_id": lease["run_id"],
             "base_sha": lease["base_sha"], "status": "expired",
             "evidence_sha256": digest, "recorded_at": _iso(current),
-        })
+        }
+        for key in ("source_run_id", "source_run_attempt", "source_workflow", "source_repository"):
+            if key in lease:
+                receipt[key] = lease[key]
+        result["results"].append(receipt)
     result["revision"] += 1
     validate_state(result)
     return result
