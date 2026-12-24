@@ -199,7 +199,22 @@ jobs:
           name: quarantine-ttl-audit-${{ github.run_id }}
           path: .loop_artifacts/ttl_downloaded
 
-      - name: Resolve action allowlist from TTL result\n        id: policy\n        env:\n          TTL_EXIT: ${{ needs.quarantine-ttl-audit.outputs.ttl_exit }}\n        run: |\n          set -euo pipefail\n          if [[ "$TTL_EXIT" == "0" ]]; then\n            echo "allow_actions=CREATE,COMMENT" >> "$GITHUB_OUTPUT"\n          elif [[ "$TTL_EXIT" == "1" ]]; then\n            echo "allow_actions=CREATE,COMMENT" >> "$GITHUB_OUTPUT"\n          else\n            echo "::error::Missing or invalid TTL exit code; refusing Issue sync"\n            exit 1\n          fi\n\n      - name: Validate report and dry-run plan before apply
+      - name: Resolve action allowlist from TTL result
+        id: policy
+        env:
+          TTL_EXIT: ${{ needs.quarantine-ttl-audit.outputs.ttl_exit }}
+        run: |
+          set -euo pipefail
+          if [[ "$TTL_EXIT" == "0" ]]; then
+            echo "allow_actions=CREATE,COMMENT" >> "$GITHUB_OUTPUT"
+          elif [[ "$TTL_EXIT" == "1" ]]; then
+            echo "allow_actions=CREATE,COMMENT" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Missing or invalid TTL exit code; refusing Issue sync"
+            exit 1
+          fi
+
+      - name: Validate report and dry-run plan before apply
         shell: bash
         run: |
           set -euo pipefail
@@ -314,6 +329,7 @@ jobs:
             --report .loop_artifacts/ttl_downloaded/quarantine_report.json \
             --repo "${{ github.repository }}" \
             --token-env GH_TOKEN \
+            --allow-actions "${{ steps.policy.outputs.allow_actions }}" \
             --plan-out .loop_artifacts/ttl_downloaded/quarantine_issue_plan.applied.json \
             --apply
 
