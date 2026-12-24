@@ -4,6 +4,7 @@ import hashlib
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 from scripts.run_distributed_loop_recovery import run_recovery
 
@@ -408,3 +409,35 @@ def test_allows_local_lfm3_without_static_patch_but_requires_repair_approval(tmp
     )
     assert result["status"] == "SKIPPED"
     assert calls == []
+
+
+def test_signed_retry_signer_uses_separate_reviewed_environment_and_never_authorizes_retry():
+    workflow = (
+        Path(__file__).resolve().parents[1]
+        / ".github" / "workflows" / "orca-recovery-signed-admission.yml"
+    ).read_text(encoding="utf-8")
+    assert "environment: orca-recovery-admission" in workflow
+    assert 'rule.get("type") == "required_reviewers"' in workflow
+    assert "recovery_signing_environment_required_reviewers_missing" in workflow
+    assert "ORCA_RECOVERY_APPROVAL_PRIVATE_KEY_PEM" in workflow
+    assert "ORCA_RECOVERY_APPROVAL_PUBLIC_KEYS_JSON" in workflow
+    assert "ORCA_RECOVERY_APPROVAL_KEY_ID" in workflow
+    assert "ORCA_APPROVAL_PRIVATE_KEY_PEM" not in workflow
+    assert "prepare_only=True" in workflow
+    assert "source_bindings_changed_after_environment_approval" in workflow
+    assert "verify_signed_retry_admission" in workflow
+    assert "distributed-loop-auto-recovery.yml" in workflow
+    assert "Retry, dispatch, patch, HOLD clear, merge, deploy: **not authorized**" in workflow
+
+
+def test_recovery_repair_runtime_uses_local_gemma_litert_without_ollama():
+    workflow = (
+        Path(__file__).resolve().parents[1]
+        / ".github" / "workflows" / "distributed-loop-auto-recovery.yml"
+    ).read_text(encoding="utf-8").lower()
+    assert "lfm3" not in workflow
+    assert "ollama" not in workflow
+    assert 'litert-lm==0.21.0' in workflow
+    assert "gemma4-e2b" in workflow
+    assert "local_model_provider=litert-lm" in workflow
+    assert "stop local gemma 4 e2b litert-lm repair runtime" in workflow

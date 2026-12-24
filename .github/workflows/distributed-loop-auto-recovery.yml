@@ -19,6 +19,11 @@ on:
         description: "Exact source Loop run attempt"
         required: true
         type: string
+      signed_retry_admission_json:
+        description: "Compact Control Tower Ed25519 Retry Admission JSON; public-key verification only"
+        required: false
+        default: ""
+        type: string
 
 # Serialize recovery with the 30-minute scheduler so a task cannot be picked
 # again while its verified repair is being recorded for human review.
@@ -215,46 +220,112 @@ jobs:
           print("AUTO_RECOVERY_SAFETY=PASS")
           PY
 
-      - name: Fail closed until signed Retry Admission is integrated
+      - name: Verify signed Retry Admission and consume for human review only
         id: retry_admission
+        if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SIGNED_RETRY_ADMISSION_JSON: ${{ inputs.signed_retry_admission_json }}
+          ORCA_RECOVERY_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_RECOVERY_APPROVAL_PUBLIC_KEYS_JSON }}
+          ORCA_STATE_BRANCH: orca-state
+          ORCA_MULTI_LEASE_STATE_PATH: state/multi-lease-queue.json
         run: |
           set -euo pipefail
-          # The legacy recovery workflow does not yet bind source run_attempt,
-          # task/lease identity, durable Recovery AI readback freshness, and
-          # the Sigstore attestation into one Retry Admission decision.
-          # Never infer authorization from artifact download success.
-          echo "authorized=false" >> "$GITHUB_OUTPUT"
-          echo "RETRY_ADMISSION=HOLD reason=signed_failure_evidence_gate_not_integrated"
+          PYTHONPATH=. python -m scripts.orca_recovery_retry_consumer \
+            --source-run-id "$SOURCE_RUN_ID" \
+            --source-run-attempt "$SOURCE_RUN_ATTEMPT" \
+            --source-sha "$SOURCE_SHA" > /tmp/orca-retry-admission-result.json
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
 
-      - name: Start and verify provider-free local LFM3 repair runtime
+          result = json.loads(Path("/tmp/orca-retry-admission-result.json").read_text(encoding="utf-8"))
+          status = result.get("status")
+          consumed = status == "CONSUMED_FOR_REVIEW" and result.get("nonce_consumed") is True
+          reason = result.get("reason_code") or (
+              "signed_admission_consumed_for_human_review" if consumed
+              else "signed_retry_admission_not_consumed"
+          )
+          # Consuming a signed admission is not retry authorization. This
+          # workflow deliberately leaves every execution path disabled.
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("authorized=false\n")
+              output.write("consumed_for_review=" + ("true" if consumed else "false") + "\n")
+              output.write("reason_code=" + reason + "\n")
+          print("RETRY_ADMISSION=" + str(status or "HOLD"))
+          print(json.dumps({
+              "reason_code": result.get("reason_code"),
+              "nonce_consumed": result.get("nonce_consumed", False),
+              "retry_authorized": False,
+              "dispatch_authorized": False,
+              "patch_authorized": False,
+              "hold_clear_authorized": False,
+              "merge_deploy_authorized": False,
+          }, sort_keys=True))
+          PY
+
+      - name: Start and verify local Gemma 4 E2B LiteRT-LM repair runtime
         if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.authorized == 'true'
+        env:
+          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
+          RSI_LOCAL_MODEL_NAME: gemma4-e2b
+          RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
+          RSI_LOCAL_MODEL_TIMEOUT: "240"
         run: |
           set -euo pipefail
-          curl -fsSL https://ollama.com/install.sh | sh
-          if command -v systemctl >/dev/null 2>&1; then
-            sudo systemctl stop ollama 2>/dev/null || true
-            sudo systemctl disable ollama 2>/dev/null || true
+          python -m pip install "litert-lm==0.21.0"
+          imported=false
+          for attempt in 1 2 3 4 5; do
+            if litert-lm import \
+              --from-huggingface-repo=litert-community/gemma-4-E2B-it-litert-lm \
+              gemma-4-E2B-it.litertlm gemma4-e2b; then
+              imported=true
+              break
+            fi
+            if [ "$attempt" -lt 5 ]; then sleep $((attempt * 30)); fi
+          done
+          if [ "$imported" != true ]; then
+            echo "GEMMA4_E2B_MODEL_IMPORT=FAIL"
+            exit 1
           fi
-          mkdir -p "$HOME/.ollama/models"
-          export OLLAMA_HOST=127.0.0.1:11434
-          export OLLAMA_MODELS="$HOME/.ollama/models"
-          nohup ollama serve >/tmp/recovery-ollama.log 2>&1 &
+          mkdir -p "$HOME/.litert-lm"
+          printf '%s\n' '{"default":{"backend":"cpu"},"models":{"gemma4-e2b":{"backend":"cpu"}}}' > "$HOME/.litert-lm/config.json"
+          litert-lm serve --host 127.0.0.1 --port 9379 > "$RUNNER_TEMP/recovery-litert-lm.log" 2>&1 < /dev/null &
+          echo $! > "$RUNNER_TEMP/recovery-litert-lm.pid"
           ready=false
-          for attempt in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then ready=true; break; fi
+          for attempt in $(seq 1 120); do
+            if curl --connect-timeout 2 --max-time 5 --fail --silent http://127.0.0.1:9379/v1/models > "$RUNNER_TEMP/recovery-litert-models.json"; then
+              ready=true
+              break
+            fi
+            if ! kill -0 "$(cat "$RUNNER_TEMP/recovery-litert-lm.pid")" 2>/dev/null; then break; fi
             sleep 2
           done
-          if [ "$ready" != "true" ]; then cat /tmp/recovery-ollama.log; exit 1; fi
-          ollama pull lfm3:1.7b-qad-q4_0
-          ollama show lfm3:1.7b-qad-q4_0 >/dev/null
-          RSI_LOCAL_MODEL_BASE_URL=http://127.0.0.1:11434 RSI_LOCAL_MODEL_NAME=lfm3:1.7b-qad-q4_0 RSI_LOCAL_MODEL_PROTOCOL=ollama RSI_LOCAL_MODEL_TIMEOUT=240 PYTHONPATH=. python -m scripts.local_model_smoke_test
+          if [ "$ready" != true ]; then
+            cat "$RUNNER_TEMP/recovery-litert-lm.log"
+            echo "::error::Local Gemma 4 E2B LiteRT-LM endpoint did not become ready."
+            exit 1
+          fi
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          payload = json.loads((Path(os.environ["RUNNER_TEMP"]) / "recovery-litert-models.json").read_text())
+          models = payload.get("data") if isinstance(payload, dict) else None
+          if not isinstance(models, list) or not any(
+              isinstance(item, dict) and item.get("id") == "gemma4-e2b" for item in models
+          ):
+              raise SystemExit("gemma4_e2b_model_not_served")
+          PY
+          PYTHONPATH=. python -m scripts.local_model_smoke_test
           echo "LOCAL_MODEL_INFERENCE_VERIFIED=true" >> "$GITHUB_ENV"
-          echo "RSI_LOCAL_MODEL_BASE_URL=http://127.0.0.1:11434" >> "$GITHUB_ENV"
-          echo "RSI_LOCAL_MODEL_NAME=lfm3:1.7b-qad-q4_0" >> "$GITHUB_ENV"
-          echo "RSI_LOCAL_TASK_MODEL_NAME=lfm3:1.7b-qad-q4_0" >> "$GITHUB_ENV"
-          echo "RSI_LOCAL_MODEL_PROTOCOL=ollama" >> "$GITHUB_ENV"
+          echo "LOCAL_MODEL_PROVIDER=litert-lm" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_BASE_URL=http://127.0.0.1:9379/v1" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_NAME=gemma4-e2b" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_TASK_MODEL_NAME=gemma4-e2b" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_PROTOCOL=openai-compatible" >> "$GITHUB_ENV"
           echo "RSI_LOCAL_MODEL_TIMEOUT=240" >> "$GITHUB_ENV"
-          echo "Verified provider-free Recovery AI repair runtime."
+          echo "Verified free local Gemma 4 E2B LiteRT-LM repair runtime."
 
       - name: Run one catalog-approved recovery attempt
         id: recovery
@@ -572,6 +643,9 @@ jobs:
           SAFETY_OUTCOME: ${{ steps.safety.outcome }}
           SAFETY_PROCEED: ${{ steps.safety.outputs.proceed }}
           EVIDENCE_OUTCOME: ${{ steps.evidence.outcome }}
+          RETRY_ADMISSION_OUTCOME: ${{ steps.retry_admission.outcome }}
+          RETRY_ADMISSION_CONSUMED: ${{ steps.retry_admission.outputs.consumed_for_review }}
+          RETRY_ADMISSION_REASON: ${{ steps.retry_admission.outputs.reason_code }}
           RECOVERY_OUTCOME: ${{ steps.recovery.outcome }}
           DECISION_STATUS: ${{ steps.decision.outputs.status }}
           DECISION_REASON: ${{ steps.decision.outputs.reason_code }}
@@ -586,8 +660,14 @@ jobs:
               status="SKIPPED"; reason="safety_gate_not_clear"
             elif [ "$EVIDENCE_OUTCOME" != "success" ]; then
               status="SKIPPED"; reason="source_evidence_unavailable"
+            elif [ "$RETRY_ADMISSION_OUTCOME" != "success" ]; then
+              status="BLOCKED"; reason="retry_admission_step_failed"
+            elif [ "$RETRY_ADMISSION_CONSUMED" = "true" ]; then
+              status="SKIPPED"; reason="signed_admission_consumed_for_human_review"
+            elif [ -n "$RETRY_ADMISSION_REASON" ]; then
+              status="SKIPPED"; reason="$RETRY_ADMISSION_REASON"
             elif [ "$RECOVERY_OUTCOME" != "success" ]; then
-              status="BLOCKED"; reason="recovery_step_failed_or_blocked"
+              status="SKIPPED"; reason="retry_not_authorized"
             else
               status="BLOCKED"; reason="recovery_decision_missing"
             fi
@@ -601,6 +681,31 @@ jobs:
             echo "- HOLD release, task resume, merge, and deploy remain unauthorized."
           } >> "$GITHUB_STEP_SUMMARY"
           echo "FINAL_RECOVERY_STATUS=$status reason=$reason"
+
+      - name: Stop local Gemma 4 E2B LiteRT-LM repair runtime
+        if: always()
+        run: |
+          set -euo pipefail
+          pid_file="$RUNNER_TEMP/recovery-litert-lm.pid"
+          if [ ! -f "$pid_file" ]; then
+            echo "RECOVERY_LITERT_LM_CLEANUP=NO_PROCESS"
+            exit 0
+          fi
+          pid="$(cat "$pid_file")"
+          if ! [[ "$pid" =~ ^[0-9]+$ ]]; then
+            echo "::error::Recovery LiteRT-LM PID file is invalid."
+            exit 1
+          fi
+          kill "$pid" 2>/dev/null || true
+          for _ in $(seq 1 20); do
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "RECOVERY_LITERT_LM_CLEANUP=PASS"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::Recovery LiteRT-LM process remained after cleanup."
+          exit 1
 
       - name: Upload auto-recovery evidence
         if: always()
