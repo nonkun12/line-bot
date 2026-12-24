@@ -9,11 +9,58 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 
 class MultiLeaseAdapterError(RuntimeError):
     """The three-worker runtime cannot safely start."""
+
+
+def build_receipt_evidence(
+    *, repository: str, run_id: str, run_attempt: int, base_sha: str,
+    queue_branch: str, queue_path: str, queue_ref_sha: str,
+    queue_revision: int, receipts: list[dict],
+) -> dict:
+    """Build a minimal provenance envelope around immutable queue receipts.
+
+    The artifact is a pointer/evidence bundle, not a replacement for the
+    authoritative queue document. It intentionally excludes tasks, approvals,
+    active leases, and retry ledgers.
+    """
+    if (not isinstance(repository, str) or repository.count("/") != 1
+            or not isinstance(run_id, str) or not run_id.isdigit() or int(run_id) <= 0
+            or type(run_attempt) is not int or run_attempt <= 0
+            or not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha)
+            or not isinstance(queue_branch, str) or not queue_branch
+            or not isinstance(queue_path, str) or not queue_path
+            or not isinstance(queue_ref_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", queue_ref_sha)
+            or type(queue_revision) is not int or queue_revision < 0
+            or not isinstance(receipts, list)
+            or any(not isinstance(row, dict) for row in receipts)):
+        raise MultiLeaseAdapterError("multi_lease_receipt_evidence_invalid")
+    return {
+        "schema_version": 1,
+        "source": {
+            "repository": repository,
+            "run_id": run_id,
+            "run_attempt": run_attempt,
+            "workflow": ".github/workflows/distributed-autonomous-loop.yml",
+            "base_sha": base_sha,
+        },
+        "queue": {
+            "branch": queue_branch,
+            "path": queue_path,
+            "ref_sha": queue_ref_sha,
+            "revision": queue_revision,
+        },
+        "results": receipts,
+        "execution_authorized": False,
+        "retry_authorized": False,
+        "hold_clear_authorized": False,
+        "patch_authorized": False,
+        "merge_deploy_authorized": False,
+    }
 
 
 def _require_true(env: dict[str, str], key: str) -> None:
@@ -144,16 +191,25 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     # Export only the canonical queue receipts needed by the independent
     # failure-evidence attestor. Never export approvals, task instructions, or
     # other queue state into the run artifact.
-    _, final_state = store.load()
+    final_ref_sha, final_state = store.load()
     evidence_path = Path(values.get(
         "ORCA_MULTI_LEASE_EVIDENCE_PATH", "/tmp/orca-multi-lease-queue.json"
     ))
-    evidence_path.parent.mkdir(parents=True, exist_ok=True)
     receipts = final_state.get("results", [])
-    if not isinstance(receipts, list):
-        raise MultiLeaseAdapterError("multi_lease_receipts_invalid")
+    evidence = build_receipt_evidence(
+        repository=repository,
+        run_id=run_id,
+        run_attempt=int(source_run_attempt),
+        base_sha=base_sha,
+        queue_branch=branch,
+        queue_path=values.get("ORCA_MULTI_LEASE_STATE_PATH", "state/multi-lease-queue.json"),
+        queue_ref_sha=final_ref_sha,
+        queue_revision=final_state.get("revision"),
+        receipts=receipts,
+    )
+    evidence_path.parent.mkdir(parents=True, exist_ok=True)
     evidence_path.write_text(
-        json.dumps({"results": receipts}, ensure_ascii=False, sort_keys=True) + "\n",
+        json.dumps(evidence, ensure_ascii=False, sort_keys=True) + "\n",
         encoding="utf-8",
     )
     return result
