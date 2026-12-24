@@ -2215,6 +2215,7 @@ jobs:
               --source-run-id "$GITHUB_RUN_ID" \
               --source-run-attempt "$GITHUB_RUN_ATTEMPT" \
               --source-workflow-ref "$GITHUB_WORKFLOW_REF" \
+              --source-repository "$GITHUB_REPOSITORY" \
               --base-sha "$GITHUB_SHA"
             git -C /tmp/recovery-ai-multi-lease-failure-worktree config user.name "github-actions[bot]"
             git -C /tmp/recovery-ai-multi-lease-failure-worktree config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -2233,6 +2234,7 @@ jobs:
               --source-run-id "$GITHUB_RUN_ID" \
               --source-run-attempt "$GITHUB_RUN_ATTEMPT" \
               --source-workflow-ref "$GITHUB_WORKFLOW_REF" \
+              --source-repository "$GITHUB_REPOSITORY" \
               --base-sha "$GITHUB_SHA" \
               --verify-only
             echo "Multi-lease worker failure persisted as durable Recovery AI HOLD; human review remains required."
