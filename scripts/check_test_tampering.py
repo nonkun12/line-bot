@@ -56,6 +56,11 @@ def _quarantine_markers(ref: str) -> set[tuple[str, str, str]]:
         source = _git("show", f"{ref}:{path}")
         tree = ast.parse(source, filename=path)
 
+        def add_marker(expr: ast.AST, name: str) -> None:
+            target = expr.func if isinstance(expr, ast.Call) else expr
+            if _dotted_name(target) == "pytest.mark.quarantine":
+                markers.add((path, name, ast.dump(expr, include_attributes=False)))
+
         def walk(node: ast.AST, scope: str) -> None:
             body = getattr(node, "body", ())
             if not isinstance(body, list):
@@ -64,10 +69,17 @@ def _quarantine_markers(ref: str) -> set[tuple[str, str, str]]:
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                     name = f"{scope}.{child.name}" if scope else child.name
                     for decorator in child.decorator_list:
-                        target = decorator.func if isinstance(decorator, ast.Call) else decorator
-                        if _dotted_name(target) == "pytest.mark.quarantine":
-                            markers.add((path, name, ast.dump(decorator, include_attributes=False)))
+                        add_marker(decorator, name)
                     walk(child, name)
+                elif isinstance(child, (ast.Assign, ast.AnnAssign)):
+                    targets = child.targets if isinstance(child, ast.Assign) else [child.target]
+                    if any(isinstance(target, ast.Name) and target.id == "pytestmark" for target in targets):
+                        value = child.value
+                        if isinstance(value, (ast.List, ast.Tuple, ast.Set)):
+                            for entry in value.elts:
+                                add_marker(entry, f"{scope}.pytestmark")
+                        elif value is not None:
+                            add_marker(value, f"{scope}.pytestmark")
                 elif isinstance(child, (ast.If, ast.Try, ast.With, ast.For, ast.AsyncFor, ast.While)):
                     for field in ("body", "orelse", "finalbody"):
                         nested = getattr(child, field, ())
