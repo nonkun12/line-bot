@@ -102,12 +102,15 @@ jobs:
           python --version | tee .loop_state/l2/python_version.txt
           git status --porcelain > .loop_state/l2/git_status.txt
           git ls-files --others --exclude-standard > .loop_state/l2/untracked_files.txt
-          git ls-files --others --ignored --exclude-standard \\
-            | grep -E '^(tests/|test/|fixtures/|config/)|(^|/)(\\.env|\\.env\\.test|pytest\\.ini\\.local)
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          # Keep CI's FastAPI test client compatible with the pinned Starlette.
-          pip install 'fastapi<0.116'
+          git ls-files --others --ignored --exclude-standard \
+            | grep -E '^(tests/|test/|fixtures/|config/)|(^|/)(\.env|\.env\.test|pytest\.ini\.local)$' \
+            > .loop_state/l2/ignored_relevant_files.txt || true
+          if [ -s .loop_state/l2/untracked_files.txt ] || [ -s .loop_state/l2/ignored_relevant_files.txt ]; then
+            echo "L2_ENVIRONMENT_DRIFT=BLOCKED"
+            cat .loop_state/l2/untracked_files.txt
+            cat .loop_state/l2/ignored_relevant_files.txt
+            exit 1
+          fi
 
       - name: Verify production pytest sandbox boundary
         shell: bash
@@ -280,7 +283,7 @@ jobs:
         run: |
           set -o pipefail
           echo "Running pytest..."
-          pytest -v 2>&1 | tee pytest_output.log
+          pytest -v -o cache_dir=/tmp/pytest_l2_cache 2>&1 | tee pytest_output.log
 
       - name: Enforce L2 diff and pytest gates
         if: always()
