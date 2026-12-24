@@ -49,16 +49,17 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
+          mkdir -p .loop_state/l2
           base="$PR_BASE_SHA"
           if [[ ! "$base" =~ ^[0-9a-f]{40}$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             if git show-ref --verify --quiet refs/remotes/origin/main; then
               base="$(git merge-base origin/main "$PR_HEAD_SHA")"
             else
+              echo '{"status":"BLOCKED","reason":"base_commit_unavailable"}' > .loop_state/l2/audit_verdict.json
               echo "L2_BLOCKED=base_commit_unavailable"
               exit 1
             fi
           fi
-          mkdir -p .loop_state/l2
           printf '%s\n' "$base" > .loop_state/l2/base_sha.txt
           printf '%s\n' "$PR_HEAD_SHA" > .loop_state/l2/head_sha.txt
           python scripts/check_test_tampering.py \
