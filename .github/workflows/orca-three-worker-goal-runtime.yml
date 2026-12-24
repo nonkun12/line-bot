@@ -200,9 +200,9 @@ jobs:
                   task, private, key_id=os.environ["ORCA_APPROVAL_KEY_ID"], ttl_seconds=900))
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
               env.write("ORCA_MULTI_LEASE_ADMISSION_TASKS_JSON=" +
-                        json.dumps(tasks, separators=(",", ":")) + "\\n")
+                        json.dumps(tasks, separators=(",", ":")) + "\n")
               env.write("ORCA_MULTI_LEASE_ADMISSION_APPROVALS_JSON=" +
-                        json.dumps(approvals, separators=(",", ":")) + "\\n")
+                        json.dumps(approvals, separators=(",", ":")) + "\n")
           print(json.dumps({"signed_task_count": len(tasks), "base_sha": os.environ["GITHUB_SHA"],
                             "private_key_material_emitted": False}))
           PY
@@ -222,18 +222,18 @@ jobs:
           path = Path("/tmp/orca-multi-lease-results.json")
           summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
           if not path.is_file():
-              summary.write_text("# Orca three-worker execution\\n\\n- Result: **BLOCKED before worker result artifact**\\n", encoding="utf-8")
+              summary.write_text("# Orca three-worker execution\n\n- Result: **BLOCKED before worker result artifact**\n", encoding="utf-8")
               raise SystemExit(0)
           data = json.loads(path.read_text())
           with summary.open("a", encoding="utf-8") as out:
-              out.write("# Orca three-worker execution\\n\\n")
-              out.write(f"- Runtime status: **{data.get('status')}**\\n")
-              out.write(f"- Claimed workers: **{data.get('claimed')}**\\n")
-              out.write("- Patch application / merge / deploy: **disabled**\\n")
+              out.write("# Orca three-worker execution\n\n")
+              out.write(f"- Runtime status: **{data.get('status')}**\n")
+              out.write(f"- Claimed workers: **{data.get('claimed')}**\n")
+              out.write("- Patch application / merge / deploy: **disabled**\n")
               for task_id, result in sorted(data.get("workers", {}).items()):
                   reason = result.get("failure_reason_code")
                   suffix = f" (reason: {reason})" if reason else ""
-                  out.write(f"- {task_id}: **{result.get('status')}**{suffix}\\n")
+                  out.write(f"- {task_id}: **{result.get('status')}**{suffix}\n")
           PY
 
       - name: Stop LiteRT-LM inference server
