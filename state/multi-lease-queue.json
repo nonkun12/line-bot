@@ -2,19 +2,6 @@
   "emergency_stop": false,
   "global_hold": false,
   "leases": {
-    "1db495e0a637e2da14eec8cf7ce4880ed2b5cf58fa953b4eee2a4456853f7109": {
-      "attempt": 1,
-      "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
-      "expires_at": "2026-12-24T23:23:54.585690Z",
-      "lease_id": "1db495e0a637e2da14eec8cf7ce4880ed2b5cf58fa953b4eee2a4456853f7109",
-      "owner": "github-actions:nonkun12:worker-2",
-      "run_id": "51683663805:2",
-      "source_repository": "nonkun12/line-bot",
-      "source_run_attempt": 1,
-      "source_run_id": "51683663805",
-      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
-      "task_id": "catalog-exhaustion-analyzer-main-fail-closed-20261225"
-    },
     "9a6350ba602081a43852d90073c539509456ad2ea6a966ed913aaa5d6141d625": {
       "attempt": 1,
       "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
@@ -102,9 +89,36 @@
       "run_id": "50913566059:1",
       "status": "failed",
       "task_id": "task-refill-cli-test-20261102"
+    },
+    {
+      "attempt": 1,
+      "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
+      "evidence_sha256": "6cbdf3e307d5c4a9c6530b6ea0d2171af821e261495019a70d51023c7a9f07e9",
+      "lease_id": "1db495e0a637e2da14eec8cf7ce4880ed2b5cf58fa953b4eee2a4456853f7109",
+      "owner": "github-actions:nonkun12:worker-2",
+      "recorded_at": "2026-12-24T23:09:03.036303Z",
+      "recovery_ai_hold": {
+        "decision": "HOLD",
+        "execution_authorized": false,
+        "fingerprint": "6cbdf3e307d5c4a9c6530b6ea0d2171af821e261495019a70d51023c7a9f07e9",
+        "hold_clear_authorized": false,
+        "merge_deploy_authorized": false,
+        "patch_authorized": false,
+        "reason_code": "worker_failure_receipt",
+        "requires_human": true,
+        "resume_authorized": false,
+        "retry_authorized": false
+      },
+      "run_id": "51683663805:2",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "51683663805",
+      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+      "status": "failed",
+      "task_id": "catalog-exhaustion-analyzer-main-fail-closed-20261225"
     }
   ],
-  "revision": 16,
+  "revision": 17,
   "schema_version": 1,
   "tasks": [
     {
@@ -296,7 +310,7 @@
       "task_id": "task-refill-cli-test-20261225"
     },
     {
-      "active_lease_id": "1db495e0a637e2da14eec8cf7ce4880ed2b5cf58fa953b4eee2a4456853f7109",
+      "active_lease_id": null,
       "allowed_paths": [
         "tests/test_catalog_exhaustion_analyzer.py"
       ],
@@ -318,8 +332,9 @@
       "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
       "instruction_sha256": "9e45862946aaa87db8879e0debe260fff4c3bc6ff2898c2f44b1db808a4beab9",
       "max_attempts": 1,
-      "status": "leased",
-      "task_id": "catalog-exhaustion-analyzer-main-fail-closed-20261225"
+      "status": "failed",
+      "task_id": "catalog-exhaustion-analyzer-main-fail-closed-20261225",
+      "updated_at": "2026-12-24T23:09:03.036303Z"
     },
     {
       "active_lease_id": "9a6350ba602081a43852d90073c539509456ad2ea6a966ed913aaa5d6141d625",
