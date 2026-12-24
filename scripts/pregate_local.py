@@ -1,0 +1,105 @@
+"""Optional zero-cost local pre-gate; its receipt never authorizes a merge."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from check_test_tampering import CHECKER_VERSION, inspect_diff
+
+RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+HEX40 = re.compile(r"[0-9a-f]{40}")
+
+
+def git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args], check=check, capture_output=True, text=True,
+        encoding="utf-8", errors="replace",
+    )
+
+
+def atomic_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(payload, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(path)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base-ref", required=True,
+                        help="Exact commit/tag/ref before the change; never use an implicit moving base.")
+    parser.add_argument("--head-ref", default="HEAD")
+    parser.add_argument("--run-id", required=True)
+    parser.add_argument("--state-file", type=Path, default=Path(".loop_state/l1_state.json"))
+    parser.add_argument("--attestation-file", type=Path, default=Path(".loop_state/l1_attestation.json"))
+    args = parser.parse_args()
+
+    state: dict[str, Any] = {
+        "schema_version": 1, "run_id": args.run_id, "decision": "HALT",
+        "reason": "pre_gate_not_completed", "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    try:
+        if not RUN_ID.fullmatch(args.run_id):
+            raise ValueError("invalid_run_id")
+        base_sha = git("rev-parse", "--verify", f"{args.base_ref}^{{commit}}").stdout.strip()
+        head_sha = git("rev-parse", "--verify", f"{args.head_ref}^{{commit}}").stdout.strip()
+        if not HEX40.fullmatch(base_sha) or not HEX40.fullmatch(head_sha):
+            raise ValueError("invalid_commit_identity")
+        untracked = git("ls-files", "--others", "--exclude-standard").stdout.splitlines()
+        if untracked:
+            raise ValueError("untracked_files_present_commit_or_remove_them_before_l1")
+        diff = git("diff", "--no-ext-diff", "--no-renames", base_sha).stdout
+        touched = sorted(filter(None, git("diff", "--name-only", base_sha).stdout.splitlines()))
+        tamper = inspect_diff(base_sha, head_sha)
+        # The local working tree may contain edits not represented by head_sha.
+        # L1 only attests a clean, committed snapshot so the exact diff is reproducible.
+        if base_sha != head_sha and git("status", "--porcelain").stdout.strip():
+            raise ValueError("working_tree_not_clean_commit_changes_before_l1")
+        pytest = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q"], capture_output=True, text=True,
+            encoding="utf-8", errors="replace",
+        )
+        test_log = (pytest.stdout or "") + "\n" + (pytest.stderr or "")
+        test_log_sha = hashlib.sha256(test_log.encode("utf-8")).hexdigest()
+        passed = pytest.returncode == 0 and tamper["status"] == "CLEAR"
+        state = {
+            "schema_version": 1, "run_id": args.run_id, "base_sha": base_sha,
+            "head_sha": head_sha, "diff_sha256": hashlib.sha256(diff.encode("utf-8")).hexdigest(),
+            "touched_files": touched, "test_log_sha256": test_log_sha,
+            "pytest_exit_code": pytest.returncode, "tamper_checker_version": CHECKER_VERSION,
+            "tamper_status": tamper["status"], "decision": "PASS" if passed else "HALT",
+            "reason": "all_local_checks_passed" if passed else "pytest_or_tamper_check_failed",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        atomic_json(args.state_file, state)
+        if not passed:
+            print("[L1 HALT] " + state["reason"], file=sys.stderr)
+            return 1
+        receipt = {
+            "schema_version": 1, "receipt_type": "optional_l1_pre_gate",
+            "run_id": args.run_id, "base_sha": base_sha, "head_sha": head_sha,
+            "diff_sha256": state["diff_sha256"], "touched_files": touched,
+            "pytest_exit_code": 0, "test_log_sha256": test_log_sha,
+            "tamper_checker_version": CHECKER_VERSION, "tamper_status": "CLEAR",
+            "l1_decision": "PASS", "issued_at": datetime.now(timezone.utc).isoformat(),
+            "authority": {"merge": False, "patch": False, "dispatch": False, "deploy": False},
+        }
+        atomic_json(args.attestation_file, receipt)
+        print("[L1 PASS] local pre-gate receipt created; no merge or execution authority granted")
+        return 0
+    except Exception as exc:
+        state["reason"] = type(exc).__name__ + ":" + str(exc)[:240]
+        atomic_json(args.state_file, state)
+        print("[L1 HALT] " + state["reason"], file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
