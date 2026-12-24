@@ -65,9 +65,24 @@ def main() -> int:
         merge_base = git("merge-base", base_sha, head_sha).stdout.strip()
         if merge_base != base_sha:
             raise ValueError("base_ref_must_be_ancestor_of_head_ref")
+        deterministic_env = os.environ.copy()
+        deterministic_env.update({
+            "TZ": "UTC", "LC_ALL": "C.UTF-8", "LANG": "C.UTF-8",
+            "PYTHONHASHSEED": "0", "PYTHONDONTWRITEBYTECODE": "1",
+        })
+        drift = subprocess.run(
+            [sys.executable, "scripts/check_l1_drift.py"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            env=deterministic_env,
+        )
+        if drift.returncode != 0:
+            raise ValueError("l1_environment_drift_check_failed")
+        drift_text = (drift.stdout or "") + "\\n" + (drift.stderr or "")
+        drift_sha = hashlib.sha256(drift_text.encode("utf-8")).hexdigest()
         pytest = subprocess.run(
-            [sys.executable, "-m", "pytest", "-q"], capture_output=True, text=True,
-            encoding="utf-8", errors="replace",
+            [sys.executable, "-m", "pytest", "-q", "-o", "cache_dir=/tmp/pytest_l1_cache"],
+            capture_output=True, text=True, encoding="utf-8",", "errors": "replace",
+            env=deterministic_env,
         )
         test_log = (pytest.stdout or "") + "\n" + (pytest.stderr or "")
         test_log_sha = hashlib.sha256(test_log.encode("utf-8")).hexdigest()
@@ -75,7 +90,7 @@ def main() -> int:
         state = {
             "schema_version": 1, "run_id": args.run_id, "base_sha": base_sha,
             "head_sha": head_sha, "diff_sha256": hashlib.sha256(diff.encode("utf-8")).hexdigest(),
-            "touched_files": touched, "test_log_sha256": test_log_sha,
+            "touched_files": touched, "test_log_sha256": test_log_sha, "environment_check_sha256": drift_sha,
             "pytest_exit_code": pytest.returncode, "tamper_checker_version": CHECKER_VERSION,
             "tamper_status": tamper["status"], "decision": "PASS" if passed else "HALT",
             "reason": "all_local_checks_passed" if passed else "pytest_or_tamper_check_failed",
@@ -89,7 +104,7 @@ def main() -> int:
             "schema_version": 1, "receipt_type": "optional_l1_pre_gate",
             "run_id": args.run_id, "base_sha": base_sha, "head_sha": head_sha,
             "diff_sha256": state["diff_sha256"], "touched_files": touched,
-            "pytest_exit_code": 0, "test_log_sha256": test_log_sha,
+            "pytest_exit_code": 0, "test_log_sha256": test_log_sha, "environment_check_sha256": drift_sha,
             "tamper_checker_version": CHECKER_VERSION, "tamper_status": "CLEAR",
             "l1_decision": "PASS", "issued_at": datetime.now(timezone.utc).isoformat(),
             "authority": {"merge": False, "patch": False, "dispatch": False, "deploy": False},
