@@ -51,7 +51,8 @@ def call(paths, *, verify_only=False, run_id=RUN):
         durable_state_path=durable, local_recovery_state_path=local,
         runtime_path=runtime, receipts_path=receipts,
         source_run_id=run_id, source_run_attempt=ATTEMPT,
-        source_workflow_ref=WORKFLOW_REF, base_sha=BASE,
+        source_workflow_ref=WORKFLOW_REF, source_repository="nonkun12/line-bot",
+        base_sha=BASE,
         verify_only=verify_only,
     )
 
@@ -68,6 +69,7 @@ def test_persists_exact_worker_failure_as_human_review_hold(tmp_path):
     assert record["hold_reason"] == "unclassified_failure_requires_human_review"
     assert record["failure_provenance"]["source_run_id"] == int(RUN)
     assert record["failure_provenance"]["source_run_attempt"] == ATTEMPT
+    assert record["failure_provenance"]["source_repository"] == "nonkun12/line-bot"
     assert record["failure_provenance"]["base_sha"] == BASE
     assert record["failure_provenance"]["lease_id"] == LEASE
     assert record["failure_provenance"]["failure_code"] == "provider_local_model_error"
