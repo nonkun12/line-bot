@@ -173,8 +173,10 @@ def persist_multi_lease_failure_holds(
                 raise MultiLeaseFailureHoldError("worker_failure_not_held_for_human_review")
             previous = durable_recovery["tasks"].get(task_id)
             if previous is not None:
+                if not isinstance(previous, dict):
+                    raise MultiLeaseFailureHoldError("durable_failure_record_invalid")
                 old_count, new_count = previous.get("consecutive_failures"), record.get("consecutive_failures")
-                if (not isinstance(previous, dict) or previous.get("held") is True and record.get("held") is not True
+                if (previous.get("held") is True and record.get("held") is not True
                         or type(old_count) is not int or type(new_count) is not int or new_count < old_count):
                     raise MultiLeaseFailureHoldError("durable_failure_history_not_monotonic")
             durable_recovery["tasks"][task_id] = dict(record)
