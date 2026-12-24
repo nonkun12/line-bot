@@ -45,7 +45,7 @@ def test_clear_test_diff_is_clear(tmp_path: Path, monkeypatch):
     head = _git(root, "rev-parse", "HEAD")
     monkeypatch.chdir(root)
     result = inspect_diff(base, head)
-    assert result["status"] == "CLEAR"
+    assert result["status"] == "CLEAR", result
     assert result["test_tampering"] is False
     assert result["base_sha"] == base
     assert result["head_sha"] == head
