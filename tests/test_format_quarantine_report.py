@@ -34,7 +34,7 @@ def test_markdown_separates_fail_and_warn_and_escapes_table_cells():
     assert "FAIL (Expired / Invalid): `1`" in output
     assert "WARN (Expiring soon): `1`" in output
     assert "EXPIRED" in output and "EXPIRING_SOON" in output
-    assert r"expired \\| fix" in output
+    assert r"expired \| fix" in output
 
 
 def test_payload_contains_text_blocks_and_run_link():
