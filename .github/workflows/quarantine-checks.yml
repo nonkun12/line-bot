@@ -173,8 +173,11 @@ jobs:
 
   sync-quarantine-issues:
     runs-on: ubuntu-latest
-    needs: [quarantine-ttl-audit]
-    if: github.event_name == 'schedule' && needs.quarantine-ttl-audit.result == 'success'
+    needs: [pipeline-unit-tests, quarantine-ttl-audit]
+    if: >-
+      github.event_name == 'schedule' &&
+      needs.pipeline-unit-tests.result == 'success' &&
+      needs.quarantine-ttl-audit.result == 'success'
     permissions:
       contents: read
       issues: write
