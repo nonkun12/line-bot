@@ -88,3 +88,92 @@ def test_owner_three_worker_comment_selects_signed_multi_lease_path():
     start = workflow.index(marker)
     end = workflow.index("- name: Run one bounded autonomous task", start)
     assert "env.ENABLE_THREE_WORKER_TRIAL != 'true'" in workflow[start:end]
+
+
+
+def test_receipt_evidence_binds_source_run_and_authoritative_queue_snapshot():
+    from scripts.orca_multi_lease_goal_runtime_adapter import build_receipt_evidence
+
+    receipt = {
+        "task_id": "task-1", "lease_id": "lease-1", "status": "failed",
+        "source_run_id": "700001", "source_run_attempt": 2,
+        "base_sha": "a" * 40, "evidence_sha256": "b" * 64,
+        "recovery_ai_hold": {"decision": "HOLD", "retry_authorized": False},
+    }
+    evidence = build_receipt_evidence(
+        repository="nonkun12/line-bot", run_id="700001", run_attempt=2,
+        base_sha="a" * 40, queue_branch="orca-state",
+        queue_path="state/multi-lease-queue.json", queue_ref_sha="c" * 40,
+        queue_revision=19, receipts=[receipt],
+    )
+    assert evidence["source"]["run_id"] == "700001"
+    assert evidence["source"]["run_attempt"] == 2
+    assert evidence["queue"] == {
+        "branch": "orca-state", "path": "state/multi-lease-queue.json",
+        "ref_sha": "c" * 40, "revision": 19,
+    }
+    assert evidence["results"] == [receipt]
+    assert evidence["execution_authorized"] is False
+    assert evidence["retry_authorized"] is False
+    assert evidence["hold_clear_authorized"] is False
+    assert "tasks" not in evidence and "approvals" not in evidence
+
+
+@pytest.mark.parametrize("override", [
+    {"run_id": "0"}, {"run_attempt": 0}, {"base_sha": "bad"},
+    {"queue_ref_sha": "bad"}, {"queue_revision": True}, {"receipts": ["not-a-receipt"]},
+])
+def test_receipt_evidence_rejects_invalid_provenance(override):
+    from scripts.orca_multi_lease_goal_runtime_adapter import build_receipt_evidence
+
+    values = {
+        "repository": "nonkun12/line-bot", "run_id": "700001",
+        "run_attempt": 2, "base_sha": "a" * 40,
+        "queue_branch": "orca-state", "queue_path": "state/multi-lease-queue.json",
+        "queue_ref_sha": "c" * 40, "queue_revision": 19, "receipts": [],
+    }
+    values.update(override)
+    with pytest.raises(MultiLeaseAdapterError, match="multi_lease_receipt_evidence_invalid"):
+        build_receipt_evidence(**values)
+
+
+
+def test_receipt_evidence_excludes_receipts_from_other_source_runs():
+    from scripts.orca_multi_lease_goal_runtime_adapter import build_receipt_evidence
+
+    current = {
+        "task_id": "task-current", "lease_id": "lease-current",
+        "status": "completed", "source_run_id": "700001",
+        "source_run_attempt": 2, "base_sha": "a" * 40,
+    }
+    historical = {
+        "task_id": "task-old", "lease_id": "lease-old",
+        "status": "failed", "source_run_id": "699999",
+        "source_run_attempt": 1, "base_sha": "b" * 40,
+    }
+    evidence = build_receipt_evidence(
+        repository="nonkun12/line-bot", run_id="700001", run_attempt=2,
+        base_sha="a" * 40, queue_branch="orca-state",
+        queue_path="state/multi-lease-queue.json", queue_ref_sha="c" * 40,
+        queue_revision=20, receipts=[historical, current],
+    )
+    assert evidence["results"] == [current]
+
+
+def test_receipt_evidence_rejects_current_run_receipt_with_wrong_base_sha():
+    from scripts.orca_multi_lease_goal_runtime_adapter import (
+        MultiLeaseAdapterError, build_receipt_evidence,
+    )
+
+    receipt = {
+        "task_id": "task-current", "lease_id": "lease-current",
+        "status": "failed", "source_run_id": "700001",
+        "source_run_attempt": 2, "base_sha": "b" * 40,
+    }
+    with pytest.raises(MultiLeaseAdapterError, match="multi_lease_receipt_provenance_mismatch"):
+        build_receipt_evidence(
+            repository="nonkun12/line-bot", run_id="700001", run_attempt=2,
+            base_sha="a" * 40, queue_branch="orca-state",
+            queue_path="state/multi-lease-queue.json", queue_ref_sha="c" * 40,
+            queue_revision=20, receipts=[receipt],
+        )

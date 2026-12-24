@@ -215,16 +215,76 @@ jobs:
           print("AUTO_RECOVERY_SAFETY=PASS")
           PY
 
+      - name: Bridge multi-lease receipts into Recovery AI HOLD (read-only)
+        id: multi_lease_recovery_bridge
+        if: steps.evidence.outcome == 'success'
+        env:
+          ORCA_MULTI_LEASE_EVIDENCE_PATH: ${{ runner.temp }}/recovery-evidence/orca-multi-lease-queue.json
+          ORCA_MULTI_LEASE_QUEUE_SNAPSHOT_PATH: ${{ runner.temp }}/recovery-evidence/orca-authoritative-queue.json
+          REPOSITORY: ${{ env.REPOSITORY }}
+          SOURCE_RUN_ID: ${{ env.SOURCE_RUN_ID }}
+          SOURCE_RUN_ATTEMPT: ${{ env.SOURCE_RUN_ATTEMPT }}
+          SOURCE_SHA: ${{ env.SOURCE_SHA }}
+        run: |
+          set -euo pipefail
+          if [ ! -s "$ORCA_MULTI_LEASE_EVIDENCE_PATH" ]; then
+            echo "status=NOT_PRESENT" >> "$GITHUB_OUTPUT"
+            echo "MULTI_LEASE_RECOVERY_BRIDGE=NOT_PRESENT (legacy source run)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python - <<'PY'
+          import base64
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          evidence = json.loads(Path(os.environ["ORCA_MULTI_LEASE_EVIDENCE_PATH"]).read_text(encoding="utf-8"))
+          queue = evidence.get("queue") if isinstance(evidence, dict) else None
+          ref_sha = queue.get("ref_sha") if isinstance(queue, dict) else None
+          if not isinstance(ref_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", ref_sha):
+              raise SystemExit("multi-lease queue commit pointer invalid")
+          route = (
+              f"repos/{os.environ['REPOSITORY']}/contents/"
+              f"state/multi-lease-queue.json?ref={ref_sha}"
+          )
+          response = json.loads(subprocess.run(
+              ["gh", "api", route], check=True, capture_output=True,
+              text=True, timeout=20,
+          ).stdout)
+          if response.get("encoding") != "base64" or not isinstance(response.get("content"), str):
+              raise SystemExit("authoritative multi-lease queue snapshot unavailable")
+          try:
+              raw = base64.b64decode("".join(response["content"].split()), validate=True)
+              json.loads(raw.decode("utf-8"))
+          except (ValueError, UnicodeError, json.JSONDecodeError):
+              raise SystemExit("authoritative multi-lease queue snapshot invalid")
+          Path(os.environ["ORCA_MULTI_LEASE_QUEUE_SNAPSHOT_PATH"]).write_bytes(raw)
+          PY
+          PYTHONPATH=. python -m scripts.orca_recovery_evidence_bridge
+          echo "Multi-lease failure receipts were matched against the immutable queue commit snapshot and exposed to Recovery AI as read-only HOLD evidence." >> "$GITHUB_STEP_SUMMARY"
+          echo "Retry / resume / HOLD clear / execution / patch / merge / deploy remain unauthorized." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Fail closed until signed Retry Admission is integrated
         id: retry_admission
         run: |
           set -euo pipefail
-          # The legacy recovery workflow does not yet bind source run_attempt,
-          # task/lease identity, durable Recovery AI readback freshness, and
-          # the Sigstore attestation into one Retry Admission decision.
-          # Never infer authorization from artifact download success.
+          # The multi-lease evidence bridge supplies exact-run, task/lease-bound
+          # failure receipts as read-only HOLD input. It is not a signed retry
+          # approval and must never be promoted into execution authority.
+          bridge_status="${{ steps.multi_lease_recovery_bridge.outputs.status }}"
+          if [ "$bridge_status" = "REVIEW_REQUIRED" ]; then
+            echo "reason=multi_lease_failure_receipt_requires_signed_retry_admission" >> "$GITHUB_OUTPUT"
+            echo "RETRY_ADMISSION=HOLD reason=multi_lease_failure_receipt_requires_signed_retry_admission"
+          elif [ "$bridge_status" = "NO_FAILURE_RECEIPTS" ]; then
+            echo "reason=no_multi_lease_failure_receipts" >> "$GITHUB_OUTPUT"
+            echo "RETRY_ADMISSION=HOLD reason=no_multi_lease_failure_receipts"
+          else
+            echo "reason=signed_failure_evidence_gate_not_integrated" >> "$GITHUB_OUTPUT"
+            echo "RETRY_ADMISSION=HOLD reason=signed_failure_evidence_gate_not_integrated"
+          fi
           echo "authorized=false" >> "$GITHUB_OUTPUT"
-          echo "RETRY_ADMISSION=HOLD reason=signed_failure_evidence_gate_not_integrated"
 
       - name: Start and verify provider-free local LFM3 repair runtime
         if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.authorized == 'true'

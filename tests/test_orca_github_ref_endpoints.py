@@ -46,14 +46,16 @@ def test_commit_uses_store_specific_write_endpoint(store_class, module, monkeypa
     def request(method, route, payload=None):
         calls.append((method, route))
         if is_multi_lease:
-            if method == "GET" and route == (
-                "/repos/owner/repo/contents/state/multi-lease-queue.json?ref=" + REF
-            ):
-                return {"sha": "f" * 40}
-            if method == "PUT" and route == "/repos/owner/repo/contents/state/multi-lease-queue.json":
-                assert payload["sha"] == "f" * 40
-                assert payload["branch"] == "orca-state"
-                return {"commit": {"sha": "e" * 40}}
+            if method == "POST" and route.endswith("/git/blobs"):
+                return {"sha": "b" * 40}
+            if method == "GET" and route.endswith("/git/commits/" + REF):
+                return {"tree": {"sha": "c" * 40}}
+            if method == "POST" and route.endswith("/git/trees"):
+                return {"sha": "d" * 40}
+            if method == "POST" and route.endswith("/git/commits"):
+                return {"sha": "e" * 40}
+            if method == "PATCH" and route == "/repos/owner/repo/git/refs/heads/orca-state":
+                return {"object": {"sha": "e" * 40}}
         else:
             if method == "POST" and route.endswith("/git/blobs"):
                 return {"sha": "b" * 40}
@@ -71,9 +73,9 @@ def test_commit_uses_store_specific_write_endpoint(store_class, module, monkeypa
 
     assert store.commit(expected_ref_sha=REF, new_state={"revision": 1}) == "e" * 40
     if is_multi_lease:
-        writes = [(method, route) for method, route in calls if method == "PUT"]
+        writes = [(method, route) for method, route in calls if method == "PATCH"]
         assert writes == [
-            ("PUT", "/repos/owner/repo/contents/state/multi-lease-queue.json")
+            ("PATCH", "/repos/owner/repo/git/refs/heads/orca-state")
         ]
     else:
         patches = [(method, route) for method, route in calls if method == "PATCH"]

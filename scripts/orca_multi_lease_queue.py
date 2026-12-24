@@ -136,13 +136,6 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
     identities = [(w.get("owner"), w.get("run_id")) for w in workers if isinstance(w, dict)]
     if len(identities) != len(workers) or any(not isinstance(a, str) or not a.strip() for pair in identities for a in pair):
         raise MultiLeaseError("worker_identity_invalid")
-    for worker in workers:
-        source_run_id = worker.get("source_run_id")
-        source_run_attempt = worker.get("source_run_attempt")
-        if (not isinstance(source_run_id, str) or not source_run_id.isdigit()
-                or int(source_run_id) <= 0 or type(source_run_attempt) is not int
-                or source_run_attempt <= 0):
-            raise MultiLeaseError("worker_source_run_identity_invalid")
     if len(set(identities)) != len(identities) or len({a for a, _ in identities}) != len(identities):
         raise MultiLeaseError("worker_identity_reused")
     if result["leases"]:
@@ -183,9 +176,34 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
             "owner": worker["owner"], "run_id": worker["run_id"],
             "base_sha": task["base_sha"], "expires_at": expiry,
             "attempt": task["attempts"],
-            "source_run_id": worker["source_run_id"],
-            "source_run_attempt": worker["source_run_attempt"],
         }
+        has_source_id = "source_run_id" in worker
+        has_source_attempt = "source_run_attempt" in worker
+        has_source_workflow = "source_workflow" in worker
+        has_source_repository = "source_repository" in worker
+        if has_source_id != has_source_attempt or has_source_workflow != has_source_repository:
+            raise MultiLeaseError("worker_source_provenance_incomplete")
+        if has_source_workflow and not has_source_id:
+            raise MultiLeaseError("worker_source_provenance_incomplete")
+        if has_source_id:
+            source_run_id = worker["source_run_id"]
+            source_attempt = worker["source_run_attempt"]
+            if (not isinstance(source_run_id, str) or not source_run_id.isdigit()
+                    or int(source_run_id) <= 0
+                    or type(source_attempt) is not int or source_attempt <= 0):
+                raise MultiLeaseError("worker_source_provenance_invalid")
+            lease.update({
+                "source_run_id": source_run_id,
+                "source_run_attempt": source_attempt,
+            })
+        if has_source_workflow:
+            if (not isinstance(worker["source_workflow"], str) or not worker["source_workflow"].strip()
+                    or not isinstance(worker["source_repository"], str) or not worker["source_repository"].strip()):
+                raise MultiLeaseError("worker_source_provenance_invalid")
+            lease.update({
+                "source_workflow": worker["source_workflow"],
+                "source_repository": worker["source_repository"],
+            })
         task["active_lease_id"] = lease_id
         result["leases"][lease_id] = lease
         claims.append(copy.deepcopy(lease))
@@ -224,14 +242,34 @@ def _finish(state, *, expected_revision, lease_id, owner, run_id, base_sha,
     elif status == "failed":
         task["status"] = "queued" if retryable is True and task["attempts"] < task["max_attempts"] else "failed"
     task["updated_at"] = _iso(current)
-    result["results"].append({
+    receipt = {
         "lease_id": lease_id, "task_id": task["task_id"], "owner": owner,
         "run_id": run_id, "base_sha": base_sha, "status": status,
         "attempt": lease["attempt"],
-        "source_run_id": lease.get("source_run_id"),
-        "source_run_attempt": lease.get("source_run_attempt"),
         "evidence_sha256": evidence_sha256, "recorded_at": _iso(current),
-    })
+    }
+    if status == "failed":
+        # Persist the Recovery AI's conservative decision in the same CAS
+        # transaction as the terminal receipt. This is a HOLD event only:
+        # it does not assert REA/Control Tower PASS or authorize retry/resume.
+        receipt["recovery_ai_hold"] = {
+            "decision": "HOLD",
+            "reason_code": "worker_failure_receipt",
+            "fingerprint": evidence_sha256,
+            "requires_human": True,
+            "retry_authorized": False,
+            "resume_authorized": False,
+            "hold_clear_authorized": False,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "merge_deploy_authorized": False,
+        }
+    # Preserve the exact source workflow attempt identity from the lease in
+    # the immutable terminal receipt; retry admission must not infer it later.
+    for key in ("source_run_id", "source_run_attempt", "source_workflow", "source_repository"):
+        if key in lease:
+            receipt[key] = lease[key]
+    result["results"].append(receipt)
     result["revision"] += 1
     validate_state(result)
     return result
@@ -268,15 +306,31 @@ def expire_leases(state, *, expected_revision, now=None):
         task["status"] = "queued" if task["attempts"] < task["max_attempts"] else "failed"
         task["updated_at"] = _iso(current)
         digest = hashlib.sha256(("expired:" + lease_id).encode()).hexdigest()
-        result["results"].append({
+        receipt = {
             "lease_id": lease_id, "task_id": task["task_id"],
             "owner": lease["owner"], "run_id": lease["run_id"],
             "base_sha": lease["base_sha"], "status": "expired",
-            "attempt": lease.get("attempt"),
-            "source_run_id": lease.get("source_run_id"),
-            "source_run_attempt": lease.get("source_run_attempt"),
+            "attempt": lease["attempt"],
             "evidence_sha256": digest, "recorded_at": _iso(current),
-        })
+            # Expiry is a worker failure signal too. Persist the conservative
+            # Recovery AI HOLD in the same queue CAS as its immutable receipt.
+            "recovery_ai_hold": {
+                "decision": "HOLD",
+                "reason_code": "worker_lease_expired",
+                "fingerprint": digest,
+                "requires_human": True,
+                "retry_authorized": False,
+                "resume_authorized": False,
+                "hold_clear_authorized": False,
+                "execution_authorized": False,
+                "patch_authorized": False,
+                "merge_deploy_authorized": False,
+            },
+        }
+        for key in ("source_run_id", "source_run_attempt", "source_workflow", "source_repository"):
+            if key in lease:
+                receipt[key] = lease[key]
+        result["results"].append(receipt)
     result["revision"] += 1
     validate_state(result)
     return result

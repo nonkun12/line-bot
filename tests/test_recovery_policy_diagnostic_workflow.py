@@ -14,7 +14,7 @@ def test_policy_skipped_loop_keeps_diagnosis_local_without_recovery_dispatch():
     step = workflow[start:end]
     assert "autonomous-loop-policy-admission.json" in step
     assert "ELIGIBLE_POLICY_DIAGNOSTIC" in step
-    assert 'if [ "$decision" != "ELIGIBLE" ]; then' in step
+    assert 'if [ "$decision" != "ELIGIBLE" ] && [ "$decision" != "ELIGIBLE_MULTI_LEASE" ]; then' in step
     assert "no exact failed task" in step
     assert "execution_approval_blocked_no_task_ran" not in step
     assert '"POLICY_SKIPPED", "POLICY_BLOCKED"' in step
@@ -69,7 +69,7 @@ def test_only_exact_failed_task_can_dispatch_recovery():
     start = workflow.index("- name: Dispatch bounded Recovery AI for failed Loop")
     next_step = workflow.find("\n      - name:", start + 10)
     step = workflow[start:next_step if next_step >= 0 else len(workflow)]
-    assert 'if [ "$decision" != "ELIGIBLE" ]; then' in step
+    assert 'if [ "$decision" != "ELIGIBLE" ] && [ "$decision" != "ELIGIBLE_MULTI_LEASE" ]; then' in step
     assert 'gh workflow run distributed-loop-auto-recovery.yml' in step
     assert 'ELIGIBLE_PRE_TASK_DISCOVERY" ] &&' not in step
     assert 'ELIGIBLE_POLICY_DIAGNOSTIC" ]; then' not in step

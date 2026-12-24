@@ -2871,17 +2871,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ github.run_id }}
+          SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
           SOURCE_SHA: ${{ github.sha }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           # A policy-skipped run still needs a bounded, read-only Recovery AI diagnosis.
           # This does not grant execution, repair, HOLD-clear, resume, merge, or deploy authority.
-          if [ ! -s /tmp/recovery-ai-state.json ]; then
-            echo "RECOVERY_DISPATCH=SKIPPED reason=recovery_state_evidence_missing" >> "$GITHUB_STEP_SUMMARY"
+          if [ ! -s /tmp/recovery-ai-state.json ] && [ ! -s /tmp/orca-multi-lease-queue.json ]; then
+            echo "RECOVERY_DISPATCH=SKIPPED reason=recovery_state_and_multi_lease_evidence_missing" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] && [ ! -s /tmp/work-finder-discovery-failed.json ] && [ ! -s /tmp/autonomous-loop-policy-admission.json ]; then
+          if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] && [ ! -s /tmp/work-finder-discovery-failed.json ] && [ ! -s /tmp/autonomous-loop-policy-admission.json ] && [ ! -s /tmp/orca-multi-lease-queue.json ]; then
             echo "RECOVERY_DISPATCH=SKIPPED reason=task_discovery_and_policy_evidence_missing" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -2893,6 +2894,26 @@ jobs:
 
           def skip(reason):
               print("SKIPPED " + reason)
+              raise SystemExit(0)
+
+          multi_lease_path = Path("/tmp/orca-multi-lease-queue.json")
+          if multi_lease_path.is_file() and multi_lease_path.stat().st_size:
+              import subprocess
+              bridge = subprocess.run(
+                  ["python", "-m", "scripts.orca_recovery_evidence_bridge"],
+                  capture_output=True, text=True, timeout=30,
+              )
+              if bridge.returncode != 0:
+                  skip("multi_lease_recovery_evidence_invalid")
+              bridge_path = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "orca-recovery-hold-evidence.json"
+              try:
+                  bridge_result = json.loads(bridge_path.read_text(encoding="utf-8"))
+              except (OSError, UnicodeError, json.JSONDecodeError):
+                  skip("multi_lease_recovery_bridge_output_missing")
+              failed = bridge_result.get("failed_receipts")
+              if bridge_result.get("status") != "REVIEW_REQUIRED" or not isinstance(failed, list) or not failed:
+                  skip("multi_lease_no_failed_receipts")
+              print("ELIGIBLE_MULTI_LEASE")
               raise SystemExit(0)
 
           try:
@@ -2991,7 +3012,7 @@ jobs:
           # Only an exact failed task with a validated Recovery AI record may
           # dispatch the Recovery workflow. Empty queues and pre-task/policy
           # diagnostics remain local read-only evidence; they are never retries.
-          if [ "$decision" != "ELIGIBLE" ]; then
+          if [ "$decision" != "ELIGIBLE" ] && [ "$decision" != "ELIGIBLE_MULTI_LEASE" ]; then
             echo "RECOVERY_DISPATCH=SKIPPED_$decision" >> "$GITHUB_STEP_SUMMARY"
             echo "Recovery AI dispatch skipped (no exact failed task): $decision"
             exit 0

@@ -20,8 +20,7 @@ def task(i, *, attempts=0, maximum=2):
 
 
 def workers(n=3):
-    return [{"owner": f"worker-{i}", "run_id": f"run-{i}",
-             "source_run_id": "515000", "source_run_attempt": 1} for i in range(n)]
+    return [{"owner": f"worker-{i}", "run_id": f"run-{i}"} for i in range(n)]
 
 
 def claim(state, n=3, seconds=300):
@@ -33,27 +32,6 @@ def claim(state, n=3, seconds=300):
 
 
 class MultiLeaseQueueTests(unittest.TestCase):
-    def test_worker_source_run_attempt_is_required_and_persisted(self):
-        initial = new_state(tasks=[task(0)])
-        invalid = workers(1)
-        invalid[0].pop("source_run_attempt")
-        with self.assertRaisesRegex(MultiLeaseError, "worker_source_run_identity_invalid"):
-            claim_batch(initial, expected_revision=0, workers=invalid,
-                        approval_verifier=lambda *_: True, task_validator=lambda *_: True, now=NOW)
-        self.assertEqual(initial["revision"], 0)
-        claimed, leases = claim(new_state(tasks=[task(0)]), n=1)
-        lease = leases[0]
-        self.assertEqual(lease["source_run_id"], "515000")
-        self.assertEqual(lease["source_run_attempt"], 1)
-        finished = fail_lease(claimed, expected_revision=claimed["revision"],
-                              lease_id=lease["lease_id"], owner=lease["owner"],
-                              run_id=lease["run_id"], base_sha=BASE,
-                              evidence_sha256=DIGEST, now=NOW)
-        receipt = finished["results"][0]
-        self.assertEqual(receipt["attempt"], lease["attempt"])
-        self.assertEqual(receipt["source_run_id"], "515000")
-        self.assertEqual(receipt["source_run_attempt"], 1)
-
     def test_claims_three_distinct_tasks_for_three_workers(self):
         state, leases = claim(new_state(tasks=[task(i) for i in range(3)]))
         self.assertEqual(len(leases), 3)
@@ -128,6 +106,15 @@ class MultiLeaseQueueTests(unittest.TestCase):
         self.assertEqual(len(expired["results"]), 3)
         self.assertTrue(all(x["status"] == "expired" for x in expired["results"]))
         self.assertTrue(all(t["status"] == "queued" for t in expired["tasks"]))
+        for receipt in expired["results"]:
+            hold = receipt["recovery_ai_hold"]
+            self.assertEqual(hold["decision"], "HOLD")
+            self.assertEqual(hold["reason_code"], "worker_lease_expired")
+            self.assertEqual(hold["fingerprint"], receipt["evidence_sha256"])
+            self.assertTrue(hold["requires_human"])
+            for key in ("retry_authorized", "resume_authorized", "hold_clear_authorized",
+                        "execution_authorized", "patch_authorized", "merge_deploy_authorized"):
+                self.assertFalse(hold[key])
 
     def test_hold_and_kill_switch_fail_closed(self):
         for field in ("global_hold", "emergency_stop"):
@@ -160,6 +147,77 @@ class MultiLeaseQueueTests(unittest.TestCase):
                         approval_verifier=lambda *_: True, task_validator=lambda *_: True,
                         max_claims=4, now=NOW)
 
+
+    def test_source_run_provenance_is_copied_to_failure_receipt(self):
+        worker = {
+            "owner": "worker-0", "run_id": "run-0",
+            "source_run_id": "700001", "source_run_attempt": 2,
+            "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+            "source_repository": "nonkun12/line-bot",
+        }
+        state, leases = claim_batch(
+            new_state(tasks=[task(0)]), expected_revision=0, workers=[worker],
+            approval_verifier=lambda *_: True, task_validator=lambda *_: True, now=NOW,
+        )
+        self.assertEqual(leases[0]["source_run_id"], "700001")
+        failed = fail_lease(
+            state, expected_revision=state["revision"], lease_id=leases[0]["lease_id"],
+            owner="worker-0", run_id="run-0", base_sha=BASE,
+            evidence_sha256=DIGEST, now=NOW,
+        )
+        receipt = failed["results"][0]
+        self.assertEqual(receipt["source_run_id"], "700001")
+        self.assertEqual(receipt["source_run_attempt"], 2)
+        self.assertEqual(receipt["source_workflow"], worker["source_workflow"])
+        self.assertEqual(receipt["source_repository"], "nonkun12/line-bot")
+
+    def test_failure_receipt_atomically_contains_recovery_ai_hold_without_authority(self):
+        state, leases = claim(new_state(tasks=[task(0)]), n=1)
+        failed = fail_lease(
+            state, expected_revision=state["revision"], lease_id=leases[0]["lease_id"],
+            owner="worker-0", run_id="run-0", base_sha=BASE,
+            evidence_sha256=DIGEST, now=NOW,
+        )
+        hold = failed["results"][0]["recovery_ai_hold"]
+        self.assertEqual(hold["decision"], "HOLD")
+        self.assertEqual(hold["fingerprint"], DIGEST)
+        self.assertTrue(hold["requires_human"])
+        for key in ("retry_authorized", "resume_authorized", "hold_clear_authorized",
+                    "execution_authorized", "patch_authorized", "merge_deploy_authorized"):
+            self.assertFalse(hold[key])
+        self.assertEqual(failed["revision"], state["revision"] + 1)
+        self.assertEqual(failed["tasks"][0]["status"], "failed")
+
+    def test_partial_or_invalid_source_run_provenance_is_rejected(self):
+        for worker in (
+            {"owner": "worker-0", "run_id": "run-0", "source_run_id": "700001"},
+            {"owner": "worker-0", "run_id": "run-0", "source_run_id": "700001",
+             "source_run_attempt": 0, "source_workflow": "workflow.yml",
+             "source_repository": "nonkun12/line-bot"},
+        ):
+            with self.assertRaisesRegex(MultiLeaseError, "worker_source_provenance"):
+                claim_batch(
+                    new_state(tasks=[task(0)]), expected_revision=0, workers=[worker],
+                    approval_verifier=lambda *_: True, task_validator=lambda *_: True, now=NOW,
+                )
+
+    def test_expiry_receipt_preserves_source_run_provenance(self):
+        worker = {
+            "owner": "worker-0", "run_id": "run-0",
+            "source_run_id": "700001", "source_run_attempt": 3,
+            "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+            "source_repository": "nonkun12/line-bot",
+        }
+        state, leases = claim_batch(
+            new_state(tasks=[task(0)]), expected_revision=0, workers=[worker],
+            approval_verifier=lambda *_: True, task_validator=lambda *_: True,
+            lease_seconds=30, now=NOW,
+        )
+        expired = expire_leases(state, expected_revision=state["revision"],
+                                now=NOW + timedelta(seconds=31))
+        receipt = expired["results"][0]
+        self.assertEqual(receipt["source_run_id"], "700001")
+        self.assertEqual(receipt["source_run_attempt"], 3)
 
 if __name__ == "__main__":
     unittest.main()
