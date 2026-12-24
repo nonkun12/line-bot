@@ -142,6 +142,7 @@ jobs:
             pr_json="$(gh api "repos/$GITHUB_REPOSITORY/commits/$EXPECTED_SHA/pulls")"
             PR_NUMBER="$(python -m scripts.rea_workflow_run_pr_resolver "$EXPECTED_SHA" "$GITHUB_REPOSITORY" <<< "$pr_json")"
             [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+            echo "Resolved workflow_run commit $EXPECTED_SHA to PR #$PR_NUMBER"
           fi
           if [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "pull_request_target" ] || { [ "$EVENT_NAME" = "workflow_run" ] && [ "$UPSTREAM_EVENT" = "pull_request" ]; }; then
             pr_json="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
@@ -156,7 +157,7 @@ jobs:
               echo "::error::Expected SHA does not match the current PR head."
               exit 1
             fi
-            git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
+            git fetch --no-tags origin "$EXPECTED_SHA"
             actual="$(git rev-parse FETCH_HEAD)"
             test "$actual" = "$EXPECTED_SHA"
               base_sha="$(git merge-base "$base_sha" "$actual")"
