@@ -6,6 +6,7 @@ PYTHON ?= python3
 BASE_REF ?= HEAD~1
 RUN_ID ?= local-$(shell date -u +%Y%m%d-%H%M%S)
 PR_BASE_REF ?=
+ALLOW_DIRTY_LOOP ?= 0
 AS_OF ?=
 MAX_TTL_DAYS ?= 30
 WARN_DAYS ?= 5
@@ -128,8 +129,15 @@ pr-snapshot: ## PR転記用のQuarantine件数サマリ行を標準出力
 	PY
 
 
-pr-body-check: ## PR本文転記用に差分統計とQuarantine件数サマリをまとめて出力
+pr-body-check: ## PR本文転記用に差分統計とQuarantine件数サマリをまとめて出力（未追跡証跡があれば停止）
 	@set -eu; \
+	dirty_loop="$(git status --porcelain --untracked-files=all -- "$(STATE_DIR)" "$(ART_DIR)" 2>/dev/null | awk 'substr($0,1,2) == "??" { print substr($0,4) }' || true)"; \
+	if [ -n "$dirty_loop" ] && [ "$(ALLOW_DIRTY_LOOP)" != "1" ]; then \
+		echo "::error::Untracked loop artifacts detected (must not be left in PR):" >&2; \
+		printf '%s\\n' "$dirty_loop" | sed 's/^/  /' >&2; \
+		echo "Run 'make clean-artifacts' and verify .gitignore before generating PR body." >&2; \
+		exit 1; \
+	fi; \
 	RESOLVED_BASE="$(PR_BASE_REF)"; \
 	if [ -z "$RESOLVED_BASE" ]; then \
 		if git rev-parse --verify main >/dev/null 2>&1; then \
