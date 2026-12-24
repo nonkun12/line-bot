@@ -93,3 +93,14 @@ def test_rejects_invalid_page_shape():
             repository="nonkun12/line-bot", token="secret",
             opener=lambda *_args, **_kwargs: BadResponse(),
         )
+
+
+def test_rejects_skipped_page_even_when_next_link_is_same_origin_and_well_formed():
+    response = Response(
+        [], '<https://api.github.com/repos/nonkun12/line-bot/actions/runs?branch=main&event=workflow_dispatch&per_page=100&page=3>; rel="next"',
+    )
+    with pytest.raises(ActionsRunPaginationError, match="link_rejected"):
+        fetch_workflow_runs(
+            repository="nonkun12/line-bot", token="secret",
+            opener=lambda *_args, **_kwargs: response,
+        )
