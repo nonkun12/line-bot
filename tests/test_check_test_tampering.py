@@ -21,7 +21,14 @@ def _repo(tmp_path: Path) -> tuple[Path, str]:
     tests = root / "tests"
     tests.mkdir()
     (tests / "test_sample.py").write_text("def test_ok():\n    assert 1 == 1\n", encoding="utf-8")
-    _git(root, "add", "tests/test_sample.py")
+    (root / "pytest.ini").write_text("addopts = -p scripts.quarantine_policy\nmarkers =\n    quarantine(reason, issue, expires)\nfilterwarnings =\n    error\n", encoding="utf-8")
+    workflow = root / ".github" / "workflows"
+    workflow.mkdir(parents=True)
+    (workflow / "pytest.yml").write_text('pytest -v -m "not quarantine"\npytest -q -m quarantine\nQuarantine observation (non-blocking)\n', encoding="utf-8")
+    scripts = root / "scripts"
+    scripts.mkdir()
+    (scripts / "pregate_local.py").write_text('"-m", "not quarantine"\n"-m", "quarantine"\n', encoding="utf-8")
+    _git(root, "add", "-")
     _git(root, "commit", "-qm", "baseline")
     return root, _git(root, "rev-parse", "HEAD")
 
