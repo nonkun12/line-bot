@@ -108,6 +108,29 @@ def validate_environment(env: dict[str, str] | None = None) -> None:
         raise MultiLeaseAdapterError("three_worker_dispatch_requires_max_tasks_3")
 
 
+def validate_budget_attestation_runtime(
+    attestation: dict, *, repository: str, run_id: str,
+    run_attempt: str, base_sha: str, env: dict[str, str],
+) -> None:
+    from scripts.orca_budget_attestation import validate_attestation
+
+    validate_attestation(
+        attestation,
+        repository=repository,
+        run_id=run_id,
+        run_attempt=run_attempt,
+        base_sha=base_sha,
+    )
+    # A valid zero-cost attestation for another approved local model lane
+    # must not authorize this Gemma 4 E2B worker run.
+    if (
+        attestation.get("provider") != env.get("LOCAL_MODEL_PROVIDER")
+        or attestation.get("model") != env.get("RSI_LOCAL_TASK_MODEL_NAME")
+        or attestation.get("endpoint") != env.get("RSI_LOCAL_MODEL_BASE_URL")
+    ):
+        raise MultiLeaseAdapterError("budget_attestation_model_runtime_mismatch")
+
+
 def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     values = os.environ if env is None else env
     validate_environment(values)
@@ -142,21 +165,14 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     ))
     try:
         attestation = json.loads(attestation_path.read_text(encoding="utf-8"))
-        validate_attestation(
+        validate_budget_attestation_runtime(
             attestation,
             repository=repository,
             run_id=run_id,
             run_attempt=values.get("GITHUB_RUN_ATTEMPT", ""),
             base_sha=base_sha,
+            env=values,
         )
-        # A valid zero-cost attestation for another approved local model lane
-        # must not authorize this Gemma 4 E2B worker run.
-        if (
-            attestation.get("provider") != values.get("LOCAL_MODEL_PROVIDER")
-            or attestation.get("model") != values.get("RSI_LOCAL_TASK_MODEL_NAME")
-            or attestation.get("endpoint") != values.get("RSI_LOCAL_MODEL_BASE_URL")
-        ):
-            raise MultiLeaseAdapterError("budget_attestation_model_runtime_mismatch")
     except Exception:
         raise MultiLeaseAdapterError("budget_attestation_invalid") from None
 
