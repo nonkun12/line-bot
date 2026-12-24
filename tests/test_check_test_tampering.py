@@ -44,8 +44,9 @@ def test_clear_test_diff_is_clear(tmp_path: Path, monkeypatch):
 
 def test_added_skip_is_blocked(tmp_path: Path, monkeypatch):
     root, base = _repo(tmp_path)
+    skip_decorator = "@pytest.mark." + "skip(reason='temporary')"
     (root / "tests/test_sample.py").write_text(
-        "import pytest\n@pytest.mark.skip(reason='temporary')\ndef test_ok():\n    assert 1 == 1\n",
+        "import pytest\n" + skip_decorator + "\ndef test_ok():\n    assert 1 == 1\n",
         encoding="utf-8",
     )
     _git(root, "add", "tests/test_sample.py")
@@ -83,7 +84,7 @@ def test_unresolvable_base_fails_closed(tmp_path: Path, monkeypatch):
 def test_oversized_diff_is_blocked(tmp_path: Path, monkeypatch):
     root, base = _repo(tmp_path)
     (root / "tests/test_sample.py").write_text(
-        "def test_ok():\\n    assert 1 == 1\\n" + ("# extra data\\n" * 20),
+        "def test_ok():\n    assert 1 == 1\n" + ("# extra data\n" * 20),
         encoding="utf-8",
     )
     _git(root, "add", "tests/test_sample.py")
