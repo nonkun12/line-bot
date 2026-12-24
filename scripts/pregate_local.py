@@ -38,6 +38,9 @@ def main() -> int:
                         help="Exact commit/tag/ref before the change; never use an implicit moving base.")
     parser.add_argument("--head-ref", default="HEAD")
     parser.add_argument("--run-id", required=True)
+    parser.add_argument("--stability-check", action="store_true", help="Run deterministic shuffled/repeated pytest passes before promotion.")
+    parser.add_argument("--stability-seeds", default="101,202,303")
+    parser.add_argument("--stability-repeat-count", type=int, default=2)
     parser.add_argument("--state-file", type=Path, default=Path(".loop_state/l1_state.json"))
     parser.add_argument("--attestation-file", type=Path, default=Path(".loop_state/l1_attestation.json"))
     args = parser.parse_args()
@@ -86,13 +89,46 @@ def main() -> int:
             env=deterministic_env,
         )
         test_log = (pytest.stdout or "") + "\n" + (pytest.stderr or "")
+        stability_runs: list[dict[str, Any]] = []
+        if args.stability_check and pytest.returncode == 0:
+            seeds = [int(value.strip()) for value in args.stability_seeds.split(",") if value.strip()]
+            if not seeds or len(set(seeds)) != len(seeds) or any(seed < 0 for seed in seeds):
+                raise ValueError("invalid_stability_seeds")
+            if type(args.stability_repeat_count) is not int or not 2 <= args.stability_repeat_count <= 5:
+                raise ValueError("stability_repeat_count_must_be_2_to_5")
+            for seed in seeds:
+                stability_env = deterministic_env.copy()
+                stability_env["L1_RANDOM_SEED"] = str(seed)
+                stability_env["L1_REPEAT_COUNT"] = str(args.stability_repeat_count)
+                run = subprocess.run(
+                    [sys.executable, "-m", "pytest", "-q", "-p", "scripts.l1_pytest_stability",
+                     "-o", "cache_dir=/tmp/pytest_l1_stability_cache"],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    env=stability_env,
+                )
+                log = (run.stdout or "") + "\n" + (run.stderr or "")
+                test_log += f"\n[L1_STABILITY seed={seed}]\n" + log
+                stability_runs.append({
+                    "seed": seed, "repeat_count": args.stability_repeat_count,
+                    "exit_code": run.returncode,
+                    "log_sha256": hashlib.sha256(log.encode("utf-8")).hexdigest(),
+                    "decision": "PASS" if run.returncode == 0 else "HALT",
+                })
+                if run.returncode != 0:
+                    break
+        elif args.stability_check:
+            stability_runs.append({"decision": "NOT_RUN", "reason": "baseline_pytest_failed"})
         test_log_sha = hashlib.sha256(test_log.encode("utf-8")).hexdigest()
-        passed = pytest.returncode == 0 and tamper["status"] == "CLEAR"
+        stability_passed = not args.stability_check or (
+            len(stability_runs) == len([v for v in args.stability_seeds.split(",") if v.strip()])
+            and all(item["decision"] == "PASS" for item in stability_runs)
+        )
+        passed = pytest.returncode == 0 and stability_passed and tamper["status"] == "CLEAR"
         state = {
             "schema_version": 1, "run_id": args.run_id, "base_sha": base_sha,
             "head_sha": head_sha, "diff_sha256": hashlib.sha256(diff.encode("utf-8")).hexdigest(),
             "touched_files": touched, "test_log_sha256": test_log_sha, "environment_check_sha256": drift_sha,
-            "pytest_exit_code": pytest.returncode, "tamper_checker_version": CHECKER_VERSION,
+            "pytest_exit_code": pytest.returncode, "stability_check_enabled": args.stability_check, "stability_runs": stability_runs, "tamper_checker_version": CHECKER_VERSION,
             "tamper_status": tamper["status"], "decision": "PASS" if passed else "HALT",
             "reason": "all_local_checks_passed" if passed else "pytest_or_tamper_check_failed",
             "created_at": datetime.now(timezone.utc).isoformat(),
@@ -106,6 +142,7 @@ def main() -> int:
             "run_id": args.run_id, "base_sha": base_sha, "head_sha": head_sha,
             "diff_sha256": state["diff_sha256"], "touched_files": touched,
             "pytest_exit_code": 0, "test_log_sha256": test_log_sha, "environment_check_sha256": drift_sha,
+            "stability_check_enabled": args.stability_check, "stability_runs": stability_runs,
             "tamper_checker_version": CHECKER_VERSION, "tamper_status": "CLEAR",
             "l1_decision": "PASS", "issued_at": datetime.now(timezone.utc).isoformat(),
             "authority": {"merge": False, "patch": False, "dispatch": False, "deploy": False},
