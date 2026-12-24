@@ -633,7 +633,7 @@ jobs:
           retention-days: 30
  || true)"
           printf '%s\n' "$ignored" > .loop_state/l2/ignored_relevant_files.txt
-          if [ -n "$untracked" ] || [ -s .loop_state/l2/ignored_relevant_files.txt ]; then
+          if [ -n "$untracked" ] || [ -n "$ignored" ]; then
             echo "L2_ENVIRONMENT_DRIFT=BLOCKED"
             cat .loop_state/l2/untracked_files.txt
             cat .loop_state/l2/ignored_relevant_files.txt
