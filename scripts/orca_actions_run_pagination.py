@@ -59,7 +59,7 @@ def fetch_workflow_runs(
         if not isinstance(page_rows, list) or any(not isinstance(row, dict) for row in page_rows):
             raise ActionsRunPaginationError("workflow_run_page_shape_invalid")
         rows.extend(page_rows)
-                next_links = re.findall(r'<([^>]+)>\s*;\s*rel="next"', link_header)
+        next_links = re.findall(r'<([^>]+)>\s*;\s*rel="next"', link_header)
         if len(next_links) > 1:
             raise ActionsRunPaginationError("workflow_run_pagination_next_ambiguous")
         if not next_links:
