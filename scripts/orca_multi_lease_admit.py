@@ -267,9 +267,12 @@ def readmit_failed_batch(
         ledger_updated = ledger_updated.astimezone(timezone.utc)
         task_age = (current - task_updated).total_seconds()
         receipt_age = (current - receipt_recorded).total_seconds()
+        # The queue receipt and Recovery AI task record are written by
+        # separate components; their timestamps are not a reliable total
+        # ordering. Validate each independently against the canonical ledger
+        # timestamp and freshness window instead of comparing them to each other.
         if (
-            receipt_recorded > task_updated
-            or task_updated > ledger_updated
+            task_updated > ledger_updated
             or receipt_recorded > ledger_updated
             or task_age < -MAX_RETRY_FUTURE_SKEW_SECONDS
             or task_age > MAX_RETRY_STATE_AGE_SECONDS
