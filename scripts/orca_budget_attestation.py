@@ -16,8 +16,10 @@ from urllib.parse import urlsplit
 from scripts.github_actions_billing_guard import evaluate_actions_billing_guard
 
 SCHEMA = "orca-budget-attestation-v1"
-APPROVED_MODEL = "lfm3:1.7b-qad-q4_0"
-APPROVED_PROVIDER = "ollama"
+APPROVED_MODEL_PROFILES = {
+    ("ollama", "lfm3:1.7b-qad-q4_0"): {"port": 11434, "path": ""},
+    ("litert-lm", "gemma4-e2b"): {"port": 9379, "path": "/v1"},
+}
 APPROVED_RUNNERS = {"ubuntu-24.04", "ubuntu-22.04", "ubuntu-latest", "ubuntu-slim"}
 
 
@@ -29,7 +31,10 @@ def _valid_sha(value: object) -> bool:
     return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}", value) is not None
 
 
-def _validate_loopback_endpoint(endpoint: object, *, invalid_code: str, unsafe_code: str) -> None:
+def _validate_loopback_endpoint(
+    endpoint: object, *, expected_port: int, expected_path: str,
+    invalid_code: str, unsafe_code: str,
+) -> None:
     if not isinstance(endpoint, str):
         raise BudgetAttestationError(invalid_code)
     try:
@@ -37,7 +42,12 @@ def _validate_loopback_endpoint(endpoint: object, *, invalid_code: str, unsafe_c
         port = parsed.port
     except ValueError:
         raise BudgetAttestationError(invalid_code) from None
-    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost"} or port != 11434:
+    if (
+        parsed.scheme != "http"
+        or parsed.hostname not in {"127.0.0.1", "localhost"}
+        or port != expected_port
+        or parsed.path.rstrip("/") != expected_path.rstrip("/")
+    ):
         raise BudgetAttestationError(invalid_code)
     if parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise BudgetAttestationError(unsafe_code)
@@ -65,10 +75,13 @@ def build_attestation(
         raise BudgetAttestationError("workflow_commit_identity_invalid")
     if runner_label not in APPROVED_RUNNERS:
         raise BudgetAttestationError("runner_not_in_free_standard_allowlist")
-    if provider != APPROVED_PROVIDER or model != APPROVED_MODEL:
+    profile = APPROVED_MODEL_PROFILES.get((provider, model))
+    if profile is None:
         raise BudgetAttestationError("model_provider_not_approved")
     _validate_loopback_endpoint(
         endpoint,
+        expected_port=profile["port"],
+        expected_path=profile["path"],
         invalid_code="model_endpoint_not_loopback",
         unsafe_code="model_endpoint_has_unsafe_components",
     )
@@ -118,14 +131,17 @@ def validate_attestation(
         "run_id": run_id,
         "run_attempt": run_attempt,
         "base_sha": base_sha,
-        "provider": APPROVED_PROVIDER,
-        "model": APPROVED_MODEL,
+        "provider": evidence.get("provider"),
+        "model": evidence.get("model"),
         "local_inference_verified": True,
         "provider_cost_usd": "0",
         "cost_scope": "local_model_provider_inference_only",
     }
     if any(evidence.get(key) != value for key, value in expected.items()):
         raise BudgetAttestationError("attestation_identity_or_scope_mismatch")
+    profile = APPROVED_MODEL_PROFILES.get((evidence.get("provider"), evidence.get("model")))
+    if profile is None:
+        raise BudgetAttestationError("attestation_model_provider_not_approved")
     runner_label = evidence.get("runner_label")
     repository_private = evidence.get("repository_private")
     owner_confirmed = evidence.get("owner_budget_confirmed")
@@ -140,6 +156,8 @@ def validate_attestation(
         raise BudgetAttestationError("attestation_billing_decision_invalid")
     _validate_loopback_endpoint(
         evidence.get("endpoint"),
+        expected_port=profile["port"],
+        expected_path=profile["path"],
         invalid_code="attestation_endpoint_invalid",
         unsafe_code="attestation_endpoint_has_unsafe_components",
     )

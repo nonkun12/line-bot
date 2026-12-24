@@ -111,6 +111,32 @@ def test_rejects_nonapproved_model_or_provider():
     with pytest.raises(BudgetAttestationError, match="model_provider_not_approved"):
         build(model="paid-provider-model")
 
+def test_accepts_approved_litert_lm_gemma4_profile():
+    evidence = build(
+        provider="litert-lm",
+        model="gemma4-e2b",
+        endpoint="http://127.0.0.1:9379/v1",
+    )
+    assert evidence["provider"] == "litert-lm"
+    assert evidence["model"] == "gemma4-e2b"
+    assert validate_attestation(
+        evidence,
+        repository="nonkun12/line-bot",
+        run_id="48210000000",
+        run_attempt="1",
+        base_sha=BASE,
+    ) == evidence
+
+
+@pytest.mark.parametrize("provider,model,endpoint", [
+    ("litert-lm", "lfm3:1.7b-qad-q4_0", "http://127.0.0.1:11434"),
+    ("ollama", "gemma4-e2b", "http://127.0.0.1:9379/v1"),
+    ("litert-lm", "gemma4-e2b", "http://127.0.0.1:11434"),
+])
+def test_rejects_mismatched_approved_model_provider_endpoint_profile(provider, model, endpoint):
+    with pytest.raises(BudgetAttestationError):
+        build(provider=provider, model=model, endpoint=endpoint)
+
 
 def test_rejects_unverified_repository_billing_context():
     with pytest.raises(BudgetAttestationError, match="actions_billing_guard_blocked"):

@@ -5,6 +5,7 @@ import pytest
 from scripts.orca_multi_lease_goal_runtime_adapter import (
     MultiLeaseAdapterError,
     validate_environment,
+    validate_budget_attestation_runtime,
 )
 
 
@@ -29,6 +30,54 @@ def valid_env():
 
 def test_three_worker_environment_accepts_only_complete_safe_attestations():
     validate_environment(valid_env())
+
+def test_worker_budget_attestation_must_match_gemma4_runtime_profile():
+    from scripts.orca_budget_attestation import build_attestation
+
+    env = valid_env()
+    env["RSI_LOCAL_MODEL_BASE_URL"] = "http://127.0.0.1:9379/v1"
+    evidence = build_attestation(
+        repository="nonkun12/line-bot",
+        repository_private=False,
+        runner_label="ubuntu-24.04",
+        owner_confirmed="false",
+        run_id="700001",
+        run_attempt="1",
+        base_sha="a" * 40,
+        provider="litert-lm",
+        model="gemma4-e2b",
+        endpoint=env["RSI_LOCAL_MODEL_BASE_URL"],
+        inference_verified="true",
+    )
+    validate_budget_attestation_runtime(
+        evidence, repository="nonkun12/line-bot", run_id="700001",
+        run_attempt="1", base_sha="a" * 40, env=env,
+    )
+
+
+def test_other_approved_local_model_attestation_cannot_authorize_gemma4_worker():
+    from scripts.orca_budget_attestation import build_attestation
+
+    env = valid_env()
+    env["RSI_LOCAL_MODEL_BASE_URL"] = "http://127.0.0.1:9379/v1"
+    evidence = build_attestation(
+        repository="nonkun12/line-bot",
+        repository_private=False,
+        runner_label="ubuntu-24.04",
+        owner_confirmed="false",
+        run_id="700001",
+        run_attempt="1",
+        base_sha="a" * 40,
+        provider="ollama",
+        model="lfm3:1.7b-qad-q4_0",
+        endpoint="http://127.0.0.1:11434",
+        inference_verified="true",
+    )
+    with pytest.raises(MultiLeaseAdapterError, match="budget_attestation_model_runtime_mismatch"):
+        validate_budget_attestation_runtime(
+            evidence, repository="nonkun12/line-bot", run_id="700001",
+            run_attempt="1", base_sha="a" * 40, env=env,
+        )
 
 
 @pytest.mark.parametrize("key", [
