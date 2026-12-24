@@ -43,6 +43,7 @@ def test_main_preserves_bounded_github_write_failure_diagnostics(monkeypatch, tm
     assert admission.main() == 2
     output = json.loads(capsys.readouterr().out)
     assert output["status"] == "BLOCKED"
+    assert output["exception_type"] == "MultiLeaseStoreError"
     assert output["reason_code"] == "github_api_git_ref_update_http_403"
     assert output["diagnostic"]["github_message"] == "Resource not accessible by integration"
     assert output["diagnostic"]["documentation_url"] == "https://docs.github.com/rest"
