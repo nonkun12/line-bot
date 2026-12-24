@@ -220,6 +220,7 @@ jobs:
         if: steps.evidence.outcome == 'success'
         env:
           ORCA_MULTI_LEASE_EVIDENCE_PATH: ${{ runner.temp }}/recovery-evidence/orca-multi-lease-queue.json
+          ORCA_MULTI_LEASE_QUEUE_SNAPSHOT_PATH: ${{ runner.temp }}/recovery-evidence/orca-authoritative-queue.json
           REPOSITORY: ${{ env.REPOSITORY }}
           SOURCE_RUN_ID: ${{ env.SOURCE_RUN_ID }}
           SOURCE_RUN_ATTEMPT: ${{ env.SOURCE_RUN_ATTEMPT }}
@@ -231,8 +232,38 @@ jobs:
             echo "MULTI_LEASE_RECOVERY_BRIDGE=NOT_PRESENT (legacy source run)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          python - <<'PY'
+          import base64
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          evidence = json.loads(Path(os.environ["ORCA_MULTI_LEASE_EVIDENCE_PATH"]).read_text(encoding="utf-8"))
+          queue = evidence.get("queue") if isinstance(evidence, dict) else None
+          ref_sha = queue.get("ref_sha") if isinstance(queue, dict) else None
+          if not isinstance(ref_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", ref_sha):
+              raise SystemExit("multi-lease queue commit pointer invalid")
+          route = (
+              f"repos/{os.environ['REPOSITORY']}/contents/"
+              f"state/multi-lease-queue.json?ref={ref_sha}"
+          )
+          response = json.loads(subprocess.run(
+              ["gh", "api", route], check=True, capture_output=True,
+              text=True, timeout=20,
+          ).stdout)
+          if response.get("encoding") != "base64" or not isinstance(response.get("content"), str):
+              raise SystemExit("authoritative multi-lease queue snapshot unavailable")
+          try:
+              raw = base64.b64decode("".join(response["content"].split()), validate=True)
+              json.loads(raw.decode("utf-8"))
+          except (ValueError, UnicodeError, json.JSONDecodeError):
+              raise SystemExit("authoritative multi-lease queue snapshot invalid")
+          Path(os.environ["ORCA_MULTI_LEASE_QUEUE_SNAPSHOT_PATH"]).write_bytes(raw)
+          PY
           PYTHONPATH=. python -m scripts.orca_recovery_evidence_bridge
-          echo "Multi-lease failure receipts were bound to this exact source run and exposed to Recovery AI as read-only HOLD evidence." >> "$GITHUB_STEP_SUMMARY"
+          echo "Multi-lease failure receipts were matched against the immutable queue commit snapshot and exposed to Recovery AI as read-only HOLD evidence." >> "$GITHUB_STEP_SUMMARY"
           echo "Retry / resume / HOLD clear / execution / patch / merge / deploy remain unauthorized." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Fail closed until signed Retry Admission is integrated
