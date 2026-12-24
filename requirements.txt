@@ -6,7 +6,6 @@ python-dotenv
 pytest
 jsonschema
 httpx
-anyio==4.9.0
 langgraph==1.2.10
 langchain-groq
 fastapi
