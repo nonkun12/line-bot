@@ -77,6 +77,7 @@ jobs:
   quarantine-ttl-audit:
     outputs:
       ttl_exit: ${{ steps.ttl.outputs.ttl_exit }}
+      fail_count: ${{ steps.ttl.outputs.fail_count }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -128,7 +129,22 @@ jobs:
             --report .loop_artifacts/ttl/quarantine_report.json \
             --plan-out .loop_artifacts/ttl/quarantine_issue_plan.json
 
+          FAIL_COUNT="$(python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path(".loop_artifacts/ttl/quarantine_report.json").read_text(encoding="utf-8"))
+          value = report.get("fail_count")
+          if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+              raise SystemExit("Invalid or missing report.fail_count")
+          print(value)
+          PY
+          )"
+          if [[ "$FAIL_COUNT" -gt 0 ]]; then
+            TTL_EXIT=1
+          fi
+
           echo "ttl_exit=$TTL_EXIT" >> "$GITHUB_OUTPUT"
+          echo "fail_count=$FAIL_COUNT" >> "$GITHUB_OUTPUT"
           {
             echo "### Quarantine TTL Audit"
             cat .loop_artifacts/ttl/quarantine_summary.md
@@ -146,6 +162,12 @@ jobs:
           path: .loop_artifacts/ttl/**
           if-no-files-found: error
           retention-days: 30
+
+      - name: Enforce strict TTL result after artifact upload
+        if: env.STRICT_INPUT == 'true' && steps.ttl.outputs.ttl_exit != '0'
+        run: |
+          echo "::error::Strict quarantine TTL audit failed after evidence upload (ttl_exit=${{ steps.ttl.outputs.ttl_exit }}, fail_count=${{ steps.ttl.outputs.fail_count }})."
+          exit 1
 
 
   gate-summary:
@@ -175,9 +197,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [pipeline-unit-tests, quarantine-ttl-audit]
     if: >-
+      always() &&
       github.event_name == 'schedule' &&
       needs.pipeline-unit-tests.result == 'success' &&
-      needs.quarantine-ttl-audit.result == 'success'
+      (needs.quarantine-ttl-audit.result == 'success' ||
+       needs.quarantine-ttl-audit.result == 'failure')
     permissions:
       contents: read
       issues: write
@@ -206,9 +230,11 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$TTL_EXIT" == "0" ]]; then
-            echo "allow_actions=CREATE,COMMENT" >> "$GITHUB_OUTPUT"
+            echo "allow_actions=CREATE,COMMENT,CLOSE_CANDIDATE" >> "$GITHUB_OUTPUT"
+            echo "close_resolved=true" >> "$GITHUB_OUTPUT"
           elif [[ "$TTL_EXIT" == "1" ]]; then
             echo "allow_actions=CREATE,COMMENT" >> "$GITHUB_OUTPUT"
+            echo "close_resolved=false" >> "$GITHUB_OUTPUT"
           else
             echo "::error::Missing or invalid TTL exit code; refusing Issue sync"
             exit 1
@@ -325,12 +351,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          CLOSE_ARGS=()
+          if [[ "${{ steps.policy.outputs.close_resolved }}" == "true" ]]; then
+            CLOSE_ARGS+=(--close-resolved)
+          fi
           python scripts/sync_quarantine_issues.py \
             --report .loop_artifacts/ttl_downloaded/quarantine_report.json \
             --repo "${{ github.repository }}" \
             --token-env GH_TOKEN \
             --allow-actions "${{ steps.policy.outputs.allow_actions }}" \
             --plan-out .loop_artifacts/ttl_downloaded/quarantine_issue_plan.applied.json \
+            "${CLOSE_ARGS[@]}" \
             --apply
 
       - name: Upload applied plan artifact
