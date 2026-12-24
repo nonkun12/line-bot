@@ -16,14 +16,16 @@ class MultiLeaseStoreError(RuntimeError):
 
 
 class MultiLeaseStateConflict(MultiLeaseStoreError):
-    """The durable Git ref changed after the caller's snapshot."""
+    """The durable queue document changed after the caller's snapshot."""
 
 
 class GitHubMultiLeaseStateStore:
     """Persist the multi-lease schema independently of the legacy single-lease queue.
 
-    commit() uses a non-force Git ref update whose commit parent is the exact
-    expected ref SHA. A stale writer therefore cannot overwrite another claim.
+    commit() updates only the queue document through GitHub's Contents API.
+    The document blob SHA is the compare-and-swap token: concurrent queue
+    writers cannot overwrite one another, while unrelated commits on the
+    protected state branch are preserved by GitHub's Contents API.
     """
 
     def __init__(
@@ -50,7 +52,7 @@ class GitHubMultiLeaseStateStore:
             else "git_commit_read" if method == "GET" and "/git/commits/" in path
             else "git_tree_create" if method == "POST" and path.endswith("/git/trees")
             else "git_commit_create" if method == "POST" and path.endswith("/git/commits")
-            else "git_ref_update" if method == "PATCH" and path.endswith("/git/refs/heads/" + self.branch)
+            else "contents_update" if method == "PUT" and "/contents/" in path
             else "unknown"
         )
         request = urllib.request.Request(
@@ -124,11 +126,6 @@ class GitHubMultiLeaseStateStore:
         branch = urllib.parse.quote(self.branch, safe="")
         return f"/repos/{repo}/git/ref/heads/{branch}"
 
-    def _ref_update_route(self) -> str:
-        repo = urllib.parse.quote(self.repository, safe="/")
-        branch = urllib.parse.quote(self.branch, safe="")
-        return f"/repos/{repo}/git/refs/heads/{branch}"
-
     def _read_ref(self) -> str:
         obj = self._request("GET", self._ref_route()).get("object")
         sha = obj.get("sha") if isinstance(obj, dict) else None
@@ -136,12 +133,14 @@ class GitHubMultiLeaseStateStore:
             raise MultiLeaseStoreError("multi_lease_ref_sha_invalid")
         return sha
 
-    def load(self) -> tuple[str, dict[str, Any]]:
-        ref_sha = self._read_ref()
+    def _read_document(self, ref_sha: str) -> tuple[dict[str, Any], str]:
         repo = urllib.parse.quote(self.repository, safe="/")
         path = urllib.parse.quote(self.path, safe="/")
         doc = self._request("GET", f"/repos/{repo}/contents/{path}?ref={ref_sha}")
-        if doc.get("encoding") != "base64" or not isinstance(doc.get("content"), str):
+        if (doc.get("encoding") != "base64"
+                or not isinstance(doc.get("content"), str)
+                or not isinstance(doc.get("sha"), str)
+                or len(doc["sha"]) != 40):
             raise MultiLeaseStoreError("multi_lease_document_invalid")
         try:
             raw = base64.b64decode("".join(doc["content"].split()), validate=True)
@@ -149,6 +148,11 @@ class GitHubMultiLeaseStateStore:
             validate_state(state)
         except (ValueError, UnicodeError, json.JSONDecodeError):
             raise MultiLeaseStoreError("multi_lease_document_invalid") from None
+        return state, doc["sha"]
+
+    def load(self) -> tuple[str, dict[str, Any]]:
+        ref_sha = self._read_ref()
+        state, _ = self._read_document(ref_sha)
         return ref_sha, state
 
     def snapshot(self) -> dict[str, Any]:
@@ -162,55 +166,30 @@ class GitHubMultiLeaseStateStore:
             validate_state(new_state)
         except Exception:
             raise MultiLeaseStoreError("multi_lease_state_invalid") from None
-        current_ref, current_state = self.load()
+        current_ref = self._read_ref()
         if current_ref != expected_ref_sha:
             raise MultiLeaseStateConflict("multi_lease_ref_changed")
+        current_state, document_sha = self._read_document(expected_ref_sha)
         if new_state["revision"] != current_state["revision"] + 1:
             raise MultiLeaseStoreError("multi_lease_revision_not_sequential")
 
-        # Build a commit whose sole parent is the exact snapshot the caller
-        # loaded, then advance the branch with force=false. This is a real
-        # Git-ref compare-and-swap: concurrent writers based on the same
-        # parent cannot both advance the ref successfully.
+        # GitHub's Contents API performs an atomic update against the exact
+        # current blob SHA. Competing queue writers therefore conflict instead
+        # of overwriting each other's claims. Its commit is based on the latest
+        # branch head, preserving unrelated commits on the protected branch.
         repo = urllib.parse.quote(self.repository, safe="/")
+        path = urllib.parse.quote(self.path, safe="/")
         encoded = json.dumps(
             new_state, ensure_ascii=False, sort_keys=True, indent=2,
         ) + "\n"
-        blob = self._request("POST", f"/repos/{repo}/git/blobs", {
-            "content": encoded, "encoding": "utf-8",
-        })
-        blob_sha = blob.get("sha")
-        if not isinstance(blob_sha, str) or len(blob_sha) != 40:
-            raise MultiLeaseStoreError("multi_lease_blob_creation_failed")
-
-        parent = self._request("GET", f"/repos/{repo}/git/commits/{expected_ref_sha}")
-        tree_obj = parent.get("tree")
-        base_tree = tree_obj.get("sha") if isinstance(tree_obj, dict) else None
-        if not isinstance(base_tree, str) or len(base_tree) != 40:
-            raise MultiLeaseStoreError("multi_lease_base_tree_invalid")
-        tree = self._request("POST", f"/repos/{repo}/git/trees", {
-            "base_tree": base_tree,
-            "tree": [{
-                "path": self.path, "mode": "100644", "type": "blob", "sha": blob_sha,
-            }],
-        })
-        tree_sha = tree.get("sha")
-        if not isinstance(tree_sha, str) or len(tree_sha) != 40:
-            raise MultiLeaseStoreError("multi_lease_tree_creation_failed")
-        commit = self._request("POST", f"/repos/{repo}/git/commits", {
+        updated = self._request("PUT", f"/repos/{repo}/contents/{path}", {
             "message": f"orca: multi-lease queue revision {new_state['revision']}",
-            "tree": tree_sha,
-            "parents": [expected_ref_sha],
+            "content": base64.b64encode(encoded.encode("utf-8")).decode("ascii"),
+            "sha": document_sha,
+            "branch": self.branch,
         })
-        commit_sha = commit.get("sha")
+        commit = updated.get("commit")
+        commit_sha = commit.get("sha") if isinstance(commit, dict) else None
         if not isinstance(commit_sha, str) or len(commit_sha) != 40:
-            raise MultiLeaseStoreError("multi_lease_commit_creation_failed")
-
-        updated = self._request("PATCH", self._ref_update_route(), {
-            "sha": commit_sha, "force": False,
-        })
-        obj = updated.get("object")
-        actual = obj.get("sha") if isinstance(obj, dict) else None
-        if actual != commit_sha:
-            raise MultiLeaseStoreError("multi_lease_ref_update_unconfirmed")
+            raise MultiLeaseStoreError("multi_lease_contents_update_unconfirmed")
         return commit_sha
