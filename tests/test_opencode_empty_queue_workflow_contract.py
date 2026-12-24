@@ -22,7 +22,7 @@ def test_empty_runtime_queue_skips_opencode_and_is_not_an_approval():
 
 def test_invalid_runtime_queue_schema_remains_fail_closed():
     source = WORKFLOW.read_text(encoding="utf-8")
-    start = source.index("- name: Local LFM3 decides bounded task admission")
+    start = source.index("- name: Local Gemma 4 E2B decides bounded task admission")
     end = source.index("- name: Run one bounded autonomous task", start)
     step = source[start:end]
 
