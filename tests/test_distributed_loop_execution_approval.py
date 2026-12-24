@@ -70,11 +70,11 @@ def test_allowed_path_hash_uses_sorted_canonical_json():
     )
 
 
-def test_distributed_workflow_uses_local_lfm3_admission_before_task_runner():
+def test_distributed_workflow_uses_local_gemma4_admission_before_task_runner():
     from pathlib import Path
 
     workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
-    admission = workflow.index("- name: Local LFM3 decides bounded task admission")
+    admission = workflow.index("- name: Local Gemma 4 E2B decides bounded task admission")
     runner = workflow.index("- name: Run one bounded autonomous task")
     gate = workflow[admission:runner]
     assert admission < runner
