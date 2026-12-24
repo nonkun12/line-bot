@@ -136,6 +136,13 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
     identities = [(w.get("owner"), w.get("run_id")) for w in workers if isinstance(w, dict)]
     if len(identities) != len(workers) or any(not isinstance(a, str) or not a.strip() for pair in identities for a in pair):
         raise MultiLeaseError("worker_identity_invalid")
+    for worker in workers:
+        source_run_id = worker.get("source_run_id")
+        source_run_attempt = worker.get("source_run_attempt")
+        if (not isinstance(source_run_id, str) or not source_run_id.isdigit()
+                or int(source_run_id) <= 0 or type(source_run_attempt) is not int
+                or source_run_attempt <= 0):
+            raise MultiLeaseError("worker_source_run_identity_invalid")
     if len(set(identities)) != len(identities) or len({a for a, _ in identities}) != len(identities):
         raise MultiLeaseError("worker_identity_reused")
     if result["leases"]:
@@ -176,6 +183,8 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
             "owner": worker["owner"], "run_id": worker["run_id"],
             "base_sha": task["base_sha"], "expires_at": expiry,
             "attempt": task["attempts"],
+            "source_run_id": worker["source_run_id"],
+            "source_run_attempt": worker["source_run_attempt"],
         }
         task["active_lease_id"] = lease_id
         result["leases"][lease_id] = lease
@@ -218,6 +227,9 @@ def _finish(state, *, expected_revision, lease_id, owner, run_id, base_sha,
     result["results"].append({
         "lease_id": lease_id, "task_id": task["task_id"], "owner": owner,
         "run_id": run_id, "base_sha": base_sha, "status": status,
+        "attempt": lease["attempt"],
+        "source_run_id": lease.get("source_run_id"),
+        "source_run_attempt": lease.get("source_run_attempt"),
         "evidence_sha256": evidence_sha256, "recorded_at": _iso(current),
     })
     result["revision"] += 1
@@ -260,6 +272,9 @@ def expire_leases(state, *, expected_revision, now=None):
             "lease_id": lease_id, "task_id": task["task_id"],
             "owner": lease["owner"], "run_id": lease["run_id"],
             "base_sha": lease["base_sha"], "status": "expired",
+            "attempt": lease.get("attempt"),
+            "source_run_id": lease.get("source_run_id"),
+            "source_run_attempt": lease.get("source_run_attempt"),
             "evidence_sha256": digest, "recorded_at": _iso(current),
         })
     result["revision"] += 1

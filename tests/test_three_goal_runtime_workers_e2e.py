@@ -96,9 +96,9 @@ def test_three_goal_runtime_workers_use_independent_worktrees_and_task_queues(
         new_state(tasks=queue_tasks),
     )
     leases = _claim(store, [
-        {"owner": "goal-worker-a", "run_id": "goal-runtime-e2e"},
-        {"owner": "goal-worker-b", "run_id": "goal-runtime-e2e"},
-        {"owner": "goal-worker-c", "run_id": "goal-runtime-e2e"},
+        {"owner": "goal-worker-a", "run_id": "goal-runtime-e2e", "source_run_id": "515000", "source_run_attempt": 1},
+        {"owner": "goal-worker-b", "run_id": "goal-runtime-e2e", "source_run_id": "515000", "source_run_attempt": 1},
+        {"owner": "goal-worker-c", "run_id": "goal-runtime-e2e", "source_run_id": "515000", "source_run_attempt": 1},
     ])
     lease_by_task = {lease["task_id"]: lease for lease in leases}
     assert set(lease_by_task) == set(task_ids)

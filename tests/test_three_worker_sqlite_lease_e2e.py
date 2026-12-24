@@ -157,7 +157,7 @@ def test_three_worker_sqlite_lease_e2e_failure_isolation_and_retry(tmp_path: Pat
         new_state(tasks=[_queue_task(task_id) for task_id in ("task-a", "task-b", "task-c")]),
     )
     workers = [
-        {"owner": f"worker-{suffix}", "run_id": "trial-001"}
+        {"owner": f"worker-{suffix}", "run_id": "trial-001", "source_run_id": "515000", "source_run_attempt": 1}
         for suffix in ("a", "b", "c")
     ]
     leases = _claim(store, workers)
@@ -213,7 +213,7 @@ def test_three_worker_sqlite_lease_e2e_failure_isolation_and_retry(tmp_path: Pat
 
     retry_lease = _claim(
         store,
-        [{"owner": "worker-b-retry", "run_id": "trial-002"}],
+        [{"owner": "worker-b-retry", "run_id": "trial-002", "source_run_id": "515000", "source_run_attempt": 1}],
     )[0]
     retry_worktree = tmp_path / "wt-task-b-retry"
     _git(repo, "worktree", "add", "--detach", str(retry_worktree), base)

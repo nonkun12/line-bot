@@ -26,7 +26,7 @@ class SQLiteMultiLeaseStoreTests(unittest.TestCase):
                 expected_revision=0,
                 transition=lambda state: claim_batch(
                     state, expected_revision=0,
-                    workers=[{"owner": "worker", "run_id": "run"}],
+                    workers=[{"owner": "worker", "run_id": "run", "source_run_id": "515000", "source_run_attempt": 1}],
                     approval_verifier=lambda *_: True,
                     task_validator=lambda *_: True, now=NOW,
                 )[0],
@@ -47,7 +47,7 @@ class SQLiteMultiLeaseStoreTests(unittest.TestCase):
                 def transition(state):
                     return claim_batch(
                         state, expected_revision=0,
-                        workers=[{"owner": owner, "run_id": f"run-{owner}"}],
+                        workers=[{"owner": owner, "run_id": f"run-{owner}", "source_run_id": "515000", "source_run_attempt": 1}],
                         approval_verifier=lambda *_: True,
                         task_validator=lambda *_: True, now=NOW,
                     )[0]

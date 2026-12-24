@@ -59,7 +59,11 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     token = values.get("GITHUB_TOKEN", "").strip()
     repository = values.get("GITHUB_REPOSITORY", "").strip()
     run_id = values.get("GITHUB_RUN_ID", "").strip()
+    run_attempt_raw = values.get("GITHUB_RUN_ATTEMPT", "").strip()
     actor = values.get("GITHUB_ACTOR", "").strip()
+    if not run_attempt_raw.isdigit() or int(run_attempt_raw) <= 0:
+        raise MultiLeaseAdapterError("github_run_attempt_invalid")
+    run_attempt = int(run_attempt_raw)
     base_sha = values.get("GITHUB_SHA", "").strip()
     raw_keys = values.get("ORCA_APPROVAL_PUBLIC_KEYS_JSON", "")
     if not token or not repository or not run_id or not actor:
@@ -119,6 +123,8 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
         {
             "owner": f"github-actions:{actor}:worker-{index}",
             "run_id": f"{run_id}:{index}",
+            "source_run_id": run_id,
+            "source_run_attempt": run_attempt,
         }
         for index in range(1, 4)
     ]

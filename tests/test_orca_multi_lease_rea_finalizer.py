@@ -49,7 +49,7 @@ def _fixture():
         state,
         expected_revision=0,
         workers=[
-            {"owner": f"owner-{i}", "run_id": f"run-{i}"}
+            {"owner": f"owner-{i}", "run_id": f"run-{i}", "source_run_id": "515000", "source_run_attempt": 1}
             for i in range(1, 4)
         ],
         approval_verifier=lambda approval, task: True,
