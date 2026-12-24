@@ -1,6 +1,8 @@
 """Persistent, local-only vocabulary rotation and quiz state for the English agent."""
 from __future__ import annotations
 
+from contextlib import closing
+
 import json
 import os
 import sqlite3
