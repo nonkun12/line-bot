@@ -25,13 +25,13 @@ def _write_json(path: Path, value: dict) -> None:
     path.write_text(json.dumps(value, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def _evidence_dir(tmp_path: Path) -> Path:
+def _evidence_dir(tmp_path: Path, worker_run_id: str = WORKER_RUN_ID) -> Path:
     root = tmp_path
     row = {
         "task_id": TASK_ID,
         "status": "FAIL",
         "base_sha": BASE_SHA,
-        "orca_lease": {"lease_id": LEASE_ID, "run_id": WORKER_RUN_ID},
+        "orca_lease": {"lease_id": LEASE_ID, "run_id": worker_run_id},
     }
     (root / "minimal-autonomous-loop.jsonl").write_text(
         json.dumps(row, sort_keys=True) + "\n", encoding="utf-8"
@@ -44,7 +44,7 @@ def _evidence_dir(tmp_path: Path) -> Path:
                 TASK_ID: {
                     "source_failure_evidence": {
                         "lease_id": LEASE_ID,
-                        "run_id": WORKER_RUN_ID,
+                        "run_id": worker_run_id,
                         "queue_evidence_sha256": QUEUE_DIGEST,
                     }
                 }
@@ -56,7 +56,7 @@ def _evidence_dir(tmp_path: Path) -> Path:
             "task_id": TASK_ID,
             "status": "failed",
             "lease_id": LEASE_ID,
-            "run_id": WORKER_RUN_ID,
+            "run_id": worker_run_id,
             "base_sha": BASE_SHA,
             "evidence_sha256": QUEUE_DIGEST,
         }]
@@ -91,7 +91,7 @@ def _evidence_dir(tmp_path: Path) -> Path:
     return root
 
 
-def _validate(root: Path):
+def _validate(root: Path, worker_run_id: str = WORKER_RUN_ID):
     return validate_evidence_directory(
         root,
         repository=REPOSITORY,
@@ -99,7 +99,7 @@ def _validate(root: Path):
         source_run_attempt=RUN_ATTEMPT,
         source_run_sha=BASE_SHA,
         task_id=TASK_ID,
-        worker_run_id=WORKER_RUN_ID,
+        worker_run_id=worker_run_id,
         lease_id=LEASE_ID,
         queue_evidence_sha256=QUEUE_DIGEST,
     )
@@ -109,6 +109,13 @@ def test_valid_failure_evidence_manifest_and_queue_binding_pass(tmp_path):
     manifest = _validate(_evidence_dir(tmp_path))
     assert manifest["task_ids"] == [TASK_ID]
     assert manifest["source_run_attempt"] == RUN_ATTEMPT
+
+
+
+def test_numeric_github_child_run_id_is_accepted_and_bound(tmp_path):
+    worker_run_id = "50930000001"
+    manifest = _validate(_evidence_dir(tmp_path, worker_run_id), worker_run_id)
+    assert manifest["task_ids"] == [TASK_ID]
 
 
 def test_tampered_subject_is_rejected(tmp_path):
