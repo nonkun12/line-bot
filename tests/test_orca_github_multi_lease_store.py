@@ -81,8 +81,8 @@ def test_commit_uses_exact_parent_git_ref_cas_and_sequential_revision():
     store = make(gh)
     changed = {**STATE, "revision": 1}
     assert store.commit(expected_ref_sha=REF, new_state=changed) == COMMIT
-    assert [method for method, _ in gh.calls][-4:] == [
-        "POST", "POST", "POST", "PATCH"
+    assert [method for method, _ in gh.calls] == [
+        "GET", "GET", "POST", "GET", "POST", "POST", "PATCH"
     ]
     patch = next(
         payload for (method, url), payload in zip(gh.calls, gh.payloads)
