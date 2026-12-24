@@ -234,6 +234,22 @@ def _finish(state, *, expected_revision, lease_id, owner, run_id, base_sha,
         "run_id": run_id, "base_sha": base_sha, "status": status,
         "evidence_sha256": evidence_sha256, "recorded_at": _iso(current),
     }
+    if status == "failed":
+        # Persist the Recovery AI's conservative decision in the same CAS
+        # transaction as the terminal receipt. This is a HOLD event only:
+        # it does not assert REA/Control Tower PASS or authorize retry/resume.
+        receipt["recovery_ai_hold"] = {
+            "decision": "HOLD",
+            "reason_code": "worker_failure_receipt",
+            "fingerprint": evidence_sha256,
+            "requires_human": True,
+            "retry_authorized": False,
+            "resume_authorized": False,
+            "hold_clear_authorized": False,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "merge_deploy_authorized": False,
+        }
     # Preserve the exact source workflow attempt identity from the lease in
     # the immutable terminal receipt; retry admission must not infer it later.
     for key in ("source_run_id", "source_run_attempt", "source_workflow", "source_repository"):
