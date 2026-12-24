@@ -5,6 +5,8 @@ mistake categories. Raw learner messages are not stored by this module.
 """
 from __future__ import annotations
 
+from contextlib import closing
+
 import json
 import os
 import re
