@@ -137,10 +137,11 @@ jobs:
         if: always()
         env:
           DIFF_GATE_OUTCOME: ${{ steps.l2_diff_gate.outcome }}
+          L1_RECEIPT_OUTCOME: ${{ steps.l1_receipt_check.outcome }}
           PYTEST_OUTCOME: ${{ steps.pytest.outcome }}
         run: |
-          if [ "$DIFF_GATE_OUTCOME" != "success" ] || [ "$PYTEST_OUTCOME" != "success" ]; then
-            echo "L2_FINAL_GATE=BLOCKED diff=$DIFF_GATE_OUTCOME pytest=$PYTEST_OUTCOME"
+          if [ "$DIFF_GATE_OUTCOME" != "success" ] || [ "$L1_RECEIPT_OUTCOME" != "success" ] || [ "$PYTEST_OUTCOME" != "success" ]; then
+            echo "L2_FINAL_GATE=BLOCKED diff=$DIFF_GATE_OUTCOME l1_receipt=$L1_RECEIPT_OUTCOME pytest=$PYTEST_OUTCOME"
             exit 1
           fi
           echo "L2_FINAL_GATE=PASS"
