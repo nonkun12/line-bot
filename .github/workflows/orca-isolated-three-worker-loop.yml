@@ -39,6 +39,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          worker_ids=()
           for worker in worker-1 worker-2 worker-3; do
             gh api --method POST "repos/$REPOSITORY/actions/workflows/orca-isolated-worker.yml/dispatches" \
               -f "ref=$BRANCH" \
@@ -80,7 +81,8 @@ jobs:
               echo "::error::worker_failed:$worker:$run_id:$conclusion"
               exit 1
             fi
-            artifact_name="isolated-$worker-$run_id-1"
+            run_attempt="$(gh api "repos/$REPOSITORY/actions/runs/$run_id" --jq .run_attempt)"
+            artifact_name="isolated-$worker-$run_id-$run_attempt"
             gh run download "$run_id" --repo "$REPOSITORY" --name "$artifact_name" --dir "$RUNNER_TEMP/isolated-results/$worker"
             python - "$worker" "$PARENT_RUN_ID" "$run_id" "$RUNNER_TEMP/isolated-results/$worker/isolated-worker-result.json" <<'PY'
           import json, pathlib, sys
@@ -97,17 +99,18 @@ jobs:
           assert data["merge_deploy_authorized"] is False
           print(f"VERIFIED worker={worker} run_id={run_id} task={data['task_id']}")
           PY
-            echo "$worker=$run_id" >> "$GITHUB_ENV"
+            worker_ids+=("$run_id")
           done
-          test "$worker-1" != "$worker-2"
-          test "$worker-2" != "$worker-3"
-          test "$worker-1" != "$worker-3"
+          test "${#worker_ids[@]}" -eq 3
+          test "${worker_ids[0]}" != "${worker_ids[1]}"
+          test "${worker_ids[1]}" != "${worker_ids[2]}"
+          test "${worker_ids[0]}" != "${worker_ids[2]}"
           {
             echo "## Isolated three-worker cycle"
             echo "- Parent run: $PARENT_RUN_ID"
-            echo "- Worker 1: $worker-1"
-            echo "- Worker 2: $worker-2"
-            echo "- Worker 3: $worker-3"
+            echo "- Worker 1: ${worker_ids[0]}"
+            echo "- Worker 2: ${worker_ids[1]}"
+            echo "- Worker 3: ${worker_ids[2]}"
             echo "- Scope: isolated read-only smoke only"
             echo "- Production queue / secrets / patches / merge / deploy: untouched / disabled"
           } >> "$GITHUB_STEP_SUMMARY"
