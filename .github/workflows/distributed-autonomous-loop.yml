@@ -344,8 +344,22 @@ jobs:
           echo "RSI_LOCAL_TASK_MODEL_NAME=gemma4-e2b" >> "$GITHUB_ENV"
           echo "Verified free local Gemma 4 E2B LiteRT-LM inference."
 
-      # OpenCode remains an optional control-plane helper. Task admission uses
-      # the independently verified direct Gemma 4 E2B local client.
+      # OpenCode CLI is an optional control-plane helper. Its model smoke is
+      # intentionally not a task-admission dependency; Gemma 4 E2B is verified directly.
+      - name: Install OpenCode CLI
+        id: opencode_install
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          opencode_prefix="$RUNNER_TEMP/opencode"
+          mkdir -p "$opencode_prefix"
+          npm install --global --prefix "$opencode_prefix" @opencode/cli@2.5.1
+          echo "$opencode_prefix/bin" >> "$GITHUB_PATH"
+          export PATH="$opencode_prefix/bin:$PATH"
+          command -v opencode
+          opencode --version
+
       - name: Collect Orca read-only state snapshot
         id: orca_observer
         env:
