@@ -23,7 +23,9 @@ from scripts.orca_worker_bridge import resolve_claimed_instruction
 from scripts.recovery_ai import RecoveryStateError, RecoveryStore
 
 BASE = "a" * 40
-NOW = datetime.now(timezone.utc)
+def _now():
+    """Use a fresh clock per test operation; CI suites can run for many minutes."""
+    return datetime.now(timezone.utc)
 LOGICAL_IDS = ["trial-one", "trial-two", "trial-three"]
 INSTRUCTION = "Add one scoped regression test"
 ATTEMPT_IDS = [f"{name}.retry-1" for name in LOGICAL_IDS]
@@ -94,7 +96,7 @@ def _state_with_failed_three():
                 },
                 ensure_ascii=False, sort_keys=True, separators=(",", ":"),
             ).encode("utf-8")).hexdigest(),
-            "recorded_at": NOW.isoformat(),
+            "recorded_at": _now().isoformat(),
         })
     validate_state(state)
     return state
@@ -223,6 +225,7 @@ def _signed_approvals(
     base_sha=BASE, retry_authorization_ids=None,
     source_evidence_sha256s=None,
 ):
+    now = now or _now()
     approvals, keys = [], {}
     for index, attempt_id in enumerate(attempt_ids):
         private = Ed25519PrivateKey.generate()
@@ -283,6 +286,7 @@ def _tasks(base_sha=BASE, retry_authorization_ids=None, failing_tests=None,
 
 def _admit(store, recovery, approvals, keys, *, catalog=None, tasks=None, now=NOW,
            expected_base_sha=BASE, expected_source_run_ids=None):
+    now = now or _now()
     # The canonical Recovery AI ledger is separate from the Orca lease queue.
     store.state.pop("recovery_ai", None)
     return readmit_failed_batch(
