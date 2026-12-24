@@ -149,6 +149,14 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
             run_attempt=values.get("GITHUB_RUN_ATTEMPT", ""),
             base_sha=base_sha,
         )
+        # A valid zero-cost attestation for another approved local model lane
+        # must not authorize this Gemma 4 E2B worker run.
+        if (
+            attestation.get("provider") != values.get("LOCAL_MODEL_PROVIDER")
+            or attestation.get("model") != values.get("RSI_LOCAL_TASK_MODEL_NAME")
+            or attestation.get("endpoint") != values.get("RSI_LOCAL_MODEL_BASE_URL")
+        ):
+            raise MultiLeaseAdapterError("budget_attestation_model_runtime_mismatch")
     except Exception:
         raise MultiLeaseAdapterError("budget_attestation_invalid") from None
 
