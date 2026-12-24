@@ -5,6 +5,7 @@ This is a signal for human review, not a proof that all test tampering is detect
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import re
@@ -12,7 +13,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-CHECKER_VERSION = "1.0.0"
+CHECKER_VERSION = "1.1.0"
 HEX40 = re.compile(r"[0-9a-f]{40}")
 ADD_PATTERNS = (
     re.compile(r"\bpytest\s*\.\s*mark\s*\.\s*(?:skip|skipif|xfail)\b"),
@@ -32,6 +33,49 @@ def _git(*args: str) -> str:
         ["git", *args], check=True, capture_output=True, text=True,
         encoding="utf-8", errors="replace",
     ).stdout
+
+
+
+def _dotted_name(node: ast.AST) -> str:
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if isinstance(node, ast.Name):
+        parts.append(node.id)
+    return ".".join(reversed(parts))
+
+
+def _quarantine_markers(ref: str) -> set[tuple[str, str, str]]:
+    """Return AST-backed quarantine decorators in tracked test modules."""
+    paths = _git("ls-tree", "-r", "--name-only", ref, "--", "tests/").splitlines()
+    markers: set[tuple[str, str, str]] = set()
+    for path in paths:
+        if not path.endswith(".py"):
+            continue
+        source = _git("show", f"{ref}:{path}")
+        tree = ast.parse(source, filename=path)
+
+        def walk(node: ast.AST, scope: str) -> None:
+            body = getattr(node, "body", ())
+            if not isinstance(body, list):
+                return
+            for child in body:
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    name = f"{scope}.{child.name}" if scope else child.name
+                    for decorator in child.decorator_list:
+                        target = decorator.func if isinstance(decorator, ast.Call) else decorator
+                        if _dotted_name(target) == "pytest.mark.quarantine":
+                            markers.add((path, name, ast.dump(decorator, include_attributes=False)))
+                    walk(child, name)
+                elif isinstance(child, (ast.If, ast.Try, ast.With, ast.For, ast.AsyncFor, ast.While)):
+                    for field in ("body", "orelse", "finalbody"):
+                        nested = getattr(child, field, ())
+                        if isinstance(nested, list):
+                            for entry in nested:
+                                walk(entry, scope)
+        walk(tree, "")
+    return markers
 
 
 def inspect_diff(base_ref: str, head_ref: str, *, max_diff_bytes: int = 1_000_000) -> dict[str, Any]:
@@ -62,6 +106,14 @@ def inspect_diff(base_ref: str, head_ref: str, *, max_diff_bytes: int = 1_000_00
             diff_bytes=patch_bytes, max_diff_bytes=max_diff_bytes,
         )
         findings = []
+        base_quarantine = _quarantine_markers(base_sha)
+        head_quarantine = _quarantine_markers(head_sha)
+        if base_quarantine != head_quarantine:
+            findings.append({
+                "kind": "quarantine_marker_changed",
+                "added": len(head_quarantine - base_quarantine),
+                "removed": len(base_quarantine - head_quarantine),
+            })
         if type(max_diff_bytes) is not int or max_diff_bytes < 1:
             raise ValueError("invalid_max_diff_bytes")
         if patch_bytes > max_diff_bytes:
