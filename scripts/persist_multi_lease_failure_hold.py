@@ -113,12 +113,13 @@ def persist_multi_lease_failure_holds(
         raise MultiLeaseFailureHoldError("source_run_id_invalid")
     if type(source_run_attempt) is not int or source_run_attempt <= 0:
         raise MultiLeaseFailureHoldError("source_run_attempt_invalid")
-    if (not isinstance(source_workflow_ref, str)
-            or "/.github/workflows/distributed-autonomous-loop.yml@" not in source_workflow_ref
-            or len(source_workflow_ref) > 300):
-        raise MultiLeaseFailureHoldError("source_workflow_ref_invalid")
     if not isinstance(source_repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", source_repository):
         raise MultiLeaseFailureHoldError("source_repository_invalid")
+    expected_workflow_prefix = source_repository + "/.github/workflows/distributed-autonomous-loop.yml@"
+    if (not isinstance(source_workflow_ref, str)
+            or not source_workflow_ref.startswith(expected_workflow_prefix)
+            or len(source_workflow_ref) > 300):
+        raise MultiLeaseFailureHoldError("source_workflow_ref_invalid")
     if not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha):
         raise MultiLeaseFailureHoldError("source_base_sha_invalid")
 
