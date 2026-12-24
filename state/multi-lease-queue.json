@@ -64,7 +64,7 @@
       "task_id": "task-refill-cli-test-20261102"
     }
   ],
-  "revision": 12,
+  "revision": 13,
   "schema_version": 1,
   "tasks": [
     {
@@ -228,6 +228,84 @@
       "status": "failed",
       "task_id": "chain-job-ai-rejects-more-than-max-results-20261127",
       "updated_at": "2026-12-21T22:25:24.617341Z"
+    },
+    {
+      "active_lease_id": null,
+      "allowed_paths": [
+        "tests/test_autonomous_task_refill.py"
+      ],
+      "approval": {
+        "allowed_paths": [
+          "tests/test_autonomous_task_refill.py"
+        ],
+        "approval_id": "ae48c1ff-9fd8-45d9-a0a6-a51b3d49b5c6",
+        "base_sha": "9a2f295c431735712b61673decc60118339bef06",
+        "expires_at": "2026-12-24T23:03:47.362823Z",
+        "instruction_sha256": "df2b6556066ffd6c2860a5323973152c2e963d0543a19575c37b4ddeccc1e52b",
+        "issued_at": "2026-12-24T22:48:47.362823Z",
+        "key_id": "iphone-ed25519-01",
+        "schema_version": 1,
+        "signature": "tUKiD4oumRmKH6Q+c2knOIB+cZhk4tL+XDMCiuHBNvq+BvgSj9Mu8Ew1oYtKme5QrRxrBXyXXg1qLPUIaA9pCw==",
+        "task_id": "task-refill-cli-test-20261225"
+      },
+      "attempts": 0,
+      "base_sha": "9a2f295c431735712b61673decc60118339bef06",
+      "instruction_sha256": "df2b6556066ffd6c2860a5323973152c2e963d0543a19575c37b4ddeccc1e52b",
+      "max_attempts": 1,
+      "status": "queued",
+      "task_id": "task-refill-cli-test-20261225"
+    },
+    {
+      "active_lease_id": null,
+      "allowed_paths": [
+        "tests/test_catalog_exhaustion_analyzer.py"
+      ],
+      "approval": {
+        "allowed_paths": [
+          "tests/test_catalog_exhaustion_analyzer.py"
+        ],
+        "approval_id": "6cb96a30-7e70-4792-b01c-5875d1362e10",
+        "base_sha": "9a2f295c431735712b61673decc60118339bef06",
+        "expires_at": "2026-12-24T23:03:47.363048Z",
+        "instruction_sha256": "9e45862946aaa87db8879e0debe260fff4c3bc6ff2898c2f44b1db808a4beab9",
+        "issued_at": "2026-12-24T22:48:47.363048Z",
+        "key_id": "iphone-ed25519-01",
+        "schema_version": 1,
+        "signature": "USSqeLqGFg5v5vRdqUgdw/dGWX3Yr9j3x18hzrZNQRenZ3rrWVm8m8YyB+WrIld7dhvK/AEeL+OmyPIg6obTDw==",
+        "task_id": "catalog-exhaustion-analyzer-main-fail-closed-20261225"
+      },
+      "attempts": 0,
+      "base_sha": "9a2f295c431735712b61673decc60118339bef06",
+      "instruction_sha256": "9e45862946aaa87db8879e0debe260fff4c3bc6ff2898c2f44b1db808a4beab9",
+      "max_attempts": 1,
+      "status": "queued",
+      "task_id": "catalog-exhaustion-analyzer-main-fail-closed-20261225"
+    },
+    {
+      "active_lease_id": null,
+      "allowed_paths": [
+        "tests/test_chain_job_ai.py"
+      ],
+      "approval": {
+        "allowed_paths": [
+          "tests/test_chain_job_ai.py"
+        ],
+        "approval_id": "1a461ca2-8002-4d32-bee4-0e5984f818bf",
+        "base_sha": "9a2f295c431735712b61673decc60118339bef06",
+        "expires_at": "2026-12-24T23:03:47.363127Z",
+        "instruction_sha256": "371ab6b697258e8a1f80fe7f0e50d09b8264794c7bfd3db579a62852dcd08602",
+        "issued_at": "2026-12-24T22:48:47.363127Z",
+        "key_id": "iphone-ed25519-01",
+        "schema_version": 1,
+        "signature": "8vI6am1WtQ8FXMUygtpDe9pGaS5fqyHb8whSxNjrzVCu552ocqxxGeCc4I4VQIl6n5wbr4YMgr/eetVA5LqxAA==",
+        "task_id": "chain-job-ai-rejects-more-than-max-results-20261225"
+      },
+      "attempts": 0,
+      "base_sha": "9a2f295c431735712b61673decc60118339bef06",
+      "instruction_sha256": "371ab6b697258e8a1f80fe7f0e50d09b8264794c7bfd3db579a62852dcd08602",
+      "max_attempts": 1,
+      "status": "queued",
+      "task_id": "chain-job-ai-rejects-more-than-max-results-20261225"
     }
   ]
 }
