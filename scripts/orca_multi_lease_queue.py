@@ -181,7 +181,7 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
         supplied = [key in worker for key in provenance_keys]
         if any(supplied) and not all(supplied):
             raise MultiLeaseError("worker_source_provenance_incomplete")
-        if all(supplied):
+        if any(supplied):
             source_run_id = worker["source_run_id"]
             source_attempt = worker["source_run_attempt"]
             if (not isinstance(source_run_id, str) or not source_run_id.isdigit()
