@@ -19,8 +19,9 @@ def pytest_collection_modifyitems(session: Any, config: Any, items: list[Any]) -
         marks = list(item.iter_markers(name="quarantine"))
         if not marks:
             continue
-        if len(marks) != 1:
-            errors.append(f"{item.nodeid}: exactly one quarantine marker is required")
+        own_marks = [mark for mark in getattr(item, "own_markers", ()) if mark.name == "quarantine"]
+        if len(marks) != 1 or len(own_marks) != 1:
+            errors.append(f"{item.nodeid}: quarantine must be declared once on the individual test function")
             continue
         mark = marks[0]
         if not getattr(item, "originalname", item.name).startswith("test_"):
@@ -43,6 +44,8 @@ def pytest_collection_modifyitems(session: Any, config: Any, items: list[Any]) -
             continue
         if expiry <= today:
             errors.append(f"{item.nodeid}: quarantine marker is expired")
+        elif expiry < today + timedelta(days=14):
+            errors.append(f"{item.nodeid}: quarantine expiry must be at least 14 days ahead")
         elif expiry > latest_expiry:
             errors.append(f"{item.nodeid}: quarantine expiry may be at most 30 days ahead")
     if errors:
