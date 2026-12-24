@@ -153,17 +153,31 @@ def inspect_diff(base_ref: str, head_ref: str, *, max_diff_bytes: int = 1_000_00
             raise ValueError("invalid_max_diff_bytes")
         if patch_bytes > max_diff_bytes:
             findings.append({"kind": "diff_too_large", "diff_bytes": patch_bytes})
+        # Track assertion changes per file. A replaced assertion is not a
+        # weakened test merely because its old source line disappeared.
+        removed_assertions: dict[str, list[int]] = {}
+        added_assertions: dict[str, list[int]] = {}
+        current_file = ""
         for line_no, line in enumerate(test_patch.splitlines(), 1):
-            if line.startswith("+++ ") or line.startswith("--- ") or not line:
+            if line.startswith("+++ b/"):
+                current_file = line[6:]
                 continue
-            if line.startswith("+") and not line.startswith("+++"):
+            if line.startswith("--- ") or line.startswith("+++ ") or not line:
+                continue
+            if line.startswith("+"):
                 body = line[1:]
                 if any(pattern.search(body) for pattern in ADD_PATTERNS):
                     findings.append({"kind": "added_skip_or_xfail", "diff_line": line_no})
-            elif line.startswith("-") and not line.startswith("---"):
+                if any(pattern.search(body) for pattern in DELETE_PATTERNS):
+                    added_assertions.setdefault(current_file, []).append(line_no)
+            elif line.startswith("-"):
                 body = line[1:]
                 if any(pattern.search(body) for pattern in DELETE_PATTERNS):
-                    findings.append({"kind": "removed_assertion", "diff_line": line_no})
+                    removed_assertions.setdefault(current_file, []).append(line_no)
+        for path, removed_lines in removed_assertions.items():
+            added_lines = added_assertions.get(path, [])
+            for line_no in removed_lines[len(added_lines):]:
+                findings.append({"kind": "removed_assertion", "diff_line": line_no})
         result["findings"] = findings
         result["blockers"] = len(findings)
         result["test_tampering"] = bool(findings)
