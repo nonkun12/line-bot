@@ -86,3 +86,45 @@ def test_bridge_reports_no_failure_for_completed_receipt():
     )
     assert result["status"] == "NO_FAILURE_RECEIPTS"
     assert result["failed_receipts"] == []
+
+
+
+def _authoritative_queue(evidence):
+    return {
+        "schema_version": 1, "revision": evidence["queue"]["revision"],
+        "global_hold": False, "emergency_stop": False,
+        "tasks": [], "leases": {},
+        "results": copy.deepcopy(evidence["results"]),
+    }
+
+
+def test_bridge_matches_receipt_to_exact_authoritative_queue_snapshot():
+    evidence = _evidence()
+    result = build_recovery_hold(
+        evidence, repository="nonkun12/line-bot", run_id="700001",
+        run_attempt=2, source_sha="a" * 40,
+        queue_state=_authoritative_queue(evidence),
+    )
+    assert result["status"] == "REVIEW_REQUIRED"
+
+
+def test_bridge_rejects_queue_snapshot_with_missing_receipt():
+    evidence = _evidence()
+    queue_state = _authoritative_queue(evidence)
+    queue_state["results"] = []
+    with pytest.raises(RecoveryEvidenceBridgeError, match="multi_lease_receipt_not_in_authoritative_queue"):
+        build_recovery_hold(
+            evidence, repository="nonkun12/line-bot", run_id="700001",
+            run_attempt=2, source_sha="a" * 40, queue_state=queue_state,
+        )
+
+
+def test_bridge_rejects_queue_snapshot_revision_mismatch():
+    evidence = _evidence()
+    queue_state = _authoritative_queue(evidence)
+    queue_state["revision"] += 1
+    with pytest.raises(RecoveryEvidenceBridgeError, match="multi_lease_queue_revision_mismatch"):
+        build_recovery_hold(
+            evidence, repository="nonkun12/line-bot", run_id="700001",
+            run_attempt=2, source_sha="a" * 40, queue_state=queue_state,
+        )
