@@ -25,6 +25,8 @@ LABEL = "quarantine-ttl"
 FINGERPRINT_RE = re.compile(r"^[0-9a-f]{64}$")
 FINGERPRINT_LINE_RE = re.compile(r"^fingerprint: `([0-9a-f]{64})`$")
 TARGET_SEVERITIES = {"FAIL"}
+VALID_ACTIONS = frozenset({"CREATE", "COMMENT", "CLOSE_CANDIDATE"})
+DEFAULT_ALLOWED_ACTIONS = frozenset({"CREATE", "COMMENT"})
 
 
 @dataclass(frozen=True)
@@ -190,6 +192,20 @@ def plan_actions(report: dict[str, Any],
     return actions
 
 
+def parse_allowed_actions(raw: str) -> set[str]:
+    """Parse an explicit action allowlist; reject unknown values."""
+    actions = {item.strip().upper() for item in raw.split(",") if item.strip()}
+    unknown = actions - VALID_ACTIONS
+    if unknown:
+        raise ValueError(f"Unknown actions in --allow-actions: {sorted(unknown)}")
+    return actions
+
+
+def filter_actions(actions: list[IssueAction], allowed: set[str]) -> list[IssueAction]:
+    """Return only explicitly permitted actions."""
+    return [action for action in actions if action.action in allowed]
+
+
 def apply_actions(repo: str, token: str, actions: list[IssueAction]) -> None:
     encoded_repo = urllib.parse.quote(repo, safe="/")
     for action in actions:
@@ -214,6 +230,10 @@ def main() -> int:
     parser.add_argument("--close-resolved", action="store_true",
                         help="Comment on missing fingerprints; never close Issues")
     parser.add_argument("--include-warnings", action="store_true")
+    parser.add_argument(
+        "--allow-actions", default="CREATE,COMMENT",
+        help="Comma-separated action allowlist: CREATE,COMMENT,CLOSE_CANDIDATE",
+    )
     parser.add_argument("--apply", action="store_true",
                         help="Write CREATE/COMMENT actions (default: dry-run)")
     args = parser.parse_args()
@@ -226,7 +246,14 @@ def main() -> int:
     elif args.apply:
         parser.error("--repo and token environment variable are required with --apply")
 
-    actions = plan_actions(report, existing, args.close_resolved, args.include_warnings)
+    try:
+        allowed_actions = parse_allowed_actions(args.allow_actions)
+    except ValueError as exc:
+        parser.error(str(exc))
+    actions = filter_actions(
+        plan_actions(report, existing, args.close_resolved, args.include_warnings),
+        allowed_actions,
+    )
     args.plan_out.parent.mkdir(parents=True, exist_ok=True)
     plan = {
         "schema_version": 1,
