@@ -83,11 +83,11 @@ def test_rejects_sensitive_metadata_key(tmp_path):
 
 def test_sqlite_connections_are_closed_after_write_and_search(tmp_path, monkeypatch):
     store = RagStore(tmp_path / "rag.sqlite3")
-    original_connect = __import__("sqlite3").connect
+    original_connect = store._connect
     opened = []
 
-    def tracked_connect(*args, **kwargs):
-        connection = original_connect(*args, **kwargs)
+    def tracked_connect():
+        connection = original_connect()
         opened.append(connection)
         return connection
 
