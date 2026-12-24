@@ -215,6 +215,26 @@ jobs:
           print("AUTO_RECOVERY_SAFETY=PASS")
           PY
 
+      - name: Bridge multi-lease receipts into Recovery AI HOLD (read-only)
+        id: multi_lease_recovery_bridge
+        if: steps.evidence.outcome == 'success'
+        env:
+          ORCA_MULTI_LEASE_EVIDENCE_PATH: ${{ runner.temp }}/recovery-evidence/orca-multi-lease-queue.json
+          REPOSITORY: ${{ env.REPOSITORY }}
+          SOURCE_RUN_ID: ${{ env.SOURCE_RUN_ID }}
+          SOURCE_RUN_ATTEMPT: ${{ env.SOURCE_RUN_ATTEMPT }}
+          SOURCE_SHA: ${{ env.SOURCE_SHA }}
+        run: |
+          set -euo pipefail
+          if [ ! -s "$ORCA_MULTI_LEASE_EVIDENCE_PATH" ]; then
+            echo "status=NOT_PRESENT" >> "$GITHUB_OUTPUT"
+            echo "MULTI_LEASE_RECOVERY_BRIDGE=NOT_PRESENT (legacy source run)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          PYTHONPATH=. python -m scripts.orca_recovery_evidence_bridge
+          echo "Multi-lease failure receipts were bound to this exact source run and exposed to Recovery AI as read-only HOLD evidence." >> "$GITHUB_STEP_SUMMARY"
+          echo "Retry / resume / HOLD clear / execution / patch / merge / deploy remain unauthorized." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Fail closed until signed Retry Admission is integrated
         id: retry_admission
         run: |
