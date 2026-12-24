@@ -79,14 +79,36 @@ def _next_link(link_header: str) -> str | None:
     return None
 
 
-def list_open_quarantine_issues(repo: str, token: str) -> dict[str, dict[str, Any]]:
-    """Read every page; ignore pull requests and malformed fingerprints."""
-    url = f"{API_ROOT}/repos/{repo}/issues?state=open&labels={LABEL}&per_page=100"
+def list_open_quarantine_issues(
+    repo: str, token: str, max_pages: int = 10
+) -> dict[str, dict[str, Any]]:
+    """Read all matching Issues, failing closed if the bounded scan is incomplete."""
+    if isinstance(max_pages, bool) or not isinstance(max_pages, int) or max_pages < 1:
+        raise ValueError("max_pages must be a positive integer")
+    encoded_repo = urllib.parse.quote(repo, safe="/")
+    url: str | None = (
+        f"{API_ROOT}/repos/{encoded_repo}/issues"
+        f"?state=open&labels={urllib.parse.quote(LABEL)}&per_page=100"
+    )
+    expected_path = f"/repos/{encoded_repo}/issues"
     indexed: dict[str, dict[str, Any]] = {}
     visited: set[str] = set()
+    pages = 0
     while url:
+        parsed = urlparse(url)
+        if (
+            parsed.scheme != "https"
+            or parsed.netloc != "api.github.com"
+            or parsed.path != expected_path
+        ):
+            raise RuntimeError("GitHub pagination URL escaped the expected repository API endpoint")
         if url in visited:
             raise RuntimeError("GitHub API pagination loop detected")
+        if pages >= max_pages:
+            raise RuntimeError(
+                f"GitHub Issue pagination exceeded max_pages={max_pages}; "
+                "refusing to use an incomplete fingerprint index"
+            )
         visited.add(url)
         request = urllib.request.Request(url, headers={
             "Authorization": f"Bearer {token}",
@@ -105,8 +127,9 @@ def list_open_quarantine_issues(repo: str, token: str) -> dict[str, dict[str, An
             raise RuntimeError(f"GitHub issue listing failed: {exc}") from exc
         if not isinstance(items, list):
             raise RuntimeError("GitHub issue listing returned a non-list response")
+        pages += 1
         for issue in items:
-            if "pull_request" in issue:
+            if not isinstance(issue, dict) or "pull_request" in issue:
                 continue
             body = str(issue.get("body") or "")
             for line in body.splitlines():
