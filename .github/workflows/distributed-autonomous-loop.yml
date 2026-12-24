@@ -268,72 +268,88 @@ jobs:
           cat /tmp/recovery-hold-digest.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install dependencies
-        run: |
-          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
-
-      - name: Cache approved LFM3 model
-        uses: actions/cache@v4
-        with:
-          path: ~/.ollama/models
-          key: ollama-lfm3-1.7b-qad-q4_0-${{ runner.os }}
-
-      - name: Start and verify local LFM3 inference
+        shell: bash
         run: |
           set -euo pipefail
-          # Install the documented Linux tar.zst package directly. The install.sh
-          # legacy .tgz fallback returned HTTP 404 on runner 51188140680.
-          curl -fsSL https://ollama.com/download/ollama-linux-amd64.tar.zst \\
-            | zstd -d \\
-            | sudo tar -xf - -C /usr
-          command -v ollama
-          ollama --version
-          # The installer may create a system service; use one runner-user daemon
-          # so the model cache path is deterministic and loopback-only.
-          if command -v systemctl >/dev/null 2>&1; then
-            sudo systemctl stop ollama 2>/dev/null || true
-            sudo systemctl disable ollama 2>/dev/null || true
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
+          python -m pip install "litert-lm==0.21.0"
+
+      - name: Import approved Gemma 4 E2B LiteRT-LM model
+        shell: bash
+        run: |
+          set -euo pipefail
+          imported=false
+          for attempt in 1 2 3 4 5; do
+            if litert-lm import \
+              --from-huggingface-repo=litert-community/gemma-4-E2B-it-litert-lm \
+              gemma-4-E2B-it.litertlm \
+              gemma4-e2b; then
+              imported=true
+              break
+            fi
+            if [ "$attempt" -lt 5 ]; then
+              delay=$((attempt * 30))
+              echo "Gemma model download failed; retrying in ${delay}s (attempt ${attempt}/5)"
+              sleep "$delay"
+            fi
+          done
+          if [ "$imported" != true ]; then
+            echo "GEMMA4_E2B_MODEL_IMPORT=FAIL"
+            exit 1
           fi
-          mkdir -p "$HOME/.ollama/models"
-          export OLLAMA_HOST=127.0.0.1:11434
-          export OLLAMA_MODELS="$HOME/.ollama/models"
-          nohup ollama serve >/tmp/ollama-serve.log 2>&1 &
+          echo "GEMMA4_E2B_MODEL_IMPORT=PASS"
+
+      - name: Start and verify local Gemma 4 E2B inference
+        shell: bash
+        env:
+          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
+          RSI_LOCAL_MODEL_NAME: gemma4-e2b
+          RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
+          RSI_LOCAL_MODEL_TIMEOUT: "240"
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.litert-lm"
+          printf '%s\n' '{"default":{"backend":"cpu"},"models":{"gemma4-e2b":{"backend":"cpu"}}}' > "$HOME/.litert-lm/config.json"
+          litert-lm serve --host 127.0.0.1 --port 9379 > "$RUNNER_TEMP/litert-lm.log" 2>&1 < /dev/null &
+          echo $! > "$RUNNER_TEMP/litert-lm.pid"
           ready=false
-          for attempt in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then
+          for attempt in $(seq 1 120); do
+            if curl --connect-timeout 2 --max-time 5 --fail --silent http://127.0.0.1:9379/v1/models > "$RUNNER_TEMP/litert-models.json"; then
               ready=true
               break
             fi
+            if ! kill -0 "$(cat "$RUNNER_TEMP/litert-lm.pid")" 2>/dev/null; then break; fi
             sleep 2
           done
-          if [ "$ready" != "true" ]; then
-            cat /tmp/ollama-serve.log
-            echo "::error::Local Ollama endpoint did not become ready."
+          if [ "$ready" != true ]; then
+            cat "$RUNNER_TEMP/litert-lm.log"
+            echo "::error::Local LiteRT-LM endpoint did not become ready."
             exit 1
           fi
-          ollama pull lfm3:1.7b-qad-q4_0
-          ollama show lfm3:1.7b-qad-q4_0 >/dev/null
-          inference_output="$(timeout 240 ollama run lfm3:1.7b-qad-q4_0 "Reply exactly READY.")"
-          printf '%s\n' "$inference_output"
-          grep -q "READY" <<< "$inference_output"
-          # Exercise the exact loopback /api/chat client used by the task worker.
-          # CLI inference alone is insufficient: LFM3 can return empty message.content
-          # on this API path even when `ollama run` succeeds.
-          RSI_LOCAL_MODEL_BASE_URL=http://127.0.0.1:11434 \
-          RSI_LOCAL_MODEL_NAME=lfm3:1.7b-qad-q4_0 \
-          RSI_LOCAL_MODEL_PROTOCOL=ollama \
-          RSI_LOCAL_MODEL_TIMEOUT=240 \
-            PYTHONPATH=. python -m scripts.local_model_smoke_test
-          # Set the proof only after both CLI inference and the worker's API path pass.
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          payload = json.loads((Path(os.environ["RUNNER_TEMP"]) / "litert-models.json").read_text())
+          models = payload.get("data") if isinstance(payload, dict) else None
+          if not isinstance(models, list) or not any(
+              isinstance(item, dict) and item.get("id") == "gemma4-e2b" for item in models
+          ):
+              raise SystemExit("gemma4_e2b_model_not_served")
+          print("GEMMA4_E2B_MODEL_LIST=PASS")
+          PY
+          PYTHONPATH=. python -m scripts.local_model_smoke_test
           echo "LOCAL_MODEL_INFERENCE_VERIFIED=true" >> "$GITHUB_ENV"
-          echo "LOCAL_MODEL_PROVIDER=ollama" >> "$GITHUB_ENV"
-          echo "RSI_LOCAL_TASK_MODEL_NAME=lfm3:1.7b-qad-q4_0" >> "$GITHUB_ENV"
-          echo "Verified local-only LFM3 inference: lfm3:1.7b-qad-q4_0"
+          echo "LOCAL_MODEL_PROVIDER=litert-lm" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_TASK_MODEL_NAME=gemma4-e2b" >> "$GITHUB_ENV"
+          echo "Verified free local Gemma 4 E2B LiteRT-LM inference."
 
-      # OpenCode is optional: if its local Ollama integration fails, the existing
-      # guarded Python worker falls back to the already-verified direct Ollama client.
+      # OpenCode CLI is an optional control-plane helper. Its model smoke is
+      # intentionally not a task-admission dependency; Gemma 4 E2B is verified directly.
       - name: Install OpenCode CLI
         id: opencode_install
         continue-on-error: true
+        shell: bash
         run: |
           set -euo pipefail
           opencode_prefix="$RUNNER_TEMP/opencode"
@@ -343,23 +359,6 @@ jobs:
           export PATH="$opencode_prefix/bin:$PATH"
           command -v opencode
           opencode --version
-
-      - name: Verify OpenCode with runner-local LFM3
-        id: opencode_smoke
-        if: always() && steps.opencode_install.outcome == 'success'
-        continue-on-error: true
-        env:
-          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
-          RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
-          RSI_LOCAL_MODEL_NAME: lfm3:1.7b-qad-q4_0
-          RSI_LOCAL_MODEL_PROTOCOL: ollama
-          RSI_LOCAL_MODEL_TIMEOUT: "240"
-          GITHUB_WORKSPACE: ${{ github.workspace }}
-        run: |
-          set -euo pipefail
-          PYTHONPATH=. python -m scripts.opencode_local_model_smoke_test
-          echo "OPENCODE_LOCAL_INFERENCE_VERIFIED=true" >> "$GITHUB_ENV"
-          echo "OPENCODE_DEVELOPER=READY model=ollama/lfm3:1.7b-qad-q4_0" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Collect Orca read-only state snapshot
         id: orca_observer
@@ -493,12 +492,12 @@ jobs:
           SELECTED_TASK_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.selected_task_id || '' }}
           ISSUE_COMMENT_BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || (github.event_name == 'workflow_dispatch' && github.event.inputs.resume_task_id != '' && github.event.inputs.confirm_cause_fixed == 'true' && github.event.inputs.confirm_resume_review == 'true' && format('/distributed-loop resume_task_id={0} confirm_cause_fixed=true reviewed=true', github.event.inputs.resume_task_id)) || '' }}
           # Model-required catalog tasks are queueable only after the earlier
-          # runner-local LFM3 inference step has verified this exact free lane.
-          RSI_MODEL_PROVIDER: ollama
+          # runner-local Gemma 4 E2B LiteRT-LM inference has verified this exact free lane.
+          RSI_MODEL_PROVIDER: litert-lm
           AUTONOMOUS_RUN_SOURCE: distributed-loop
-          RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
-          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
-          RSI_LOCAL_MODEL_PROTOCOL: ollama
+          RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b
+          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
+          RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
           RSI_LOCAL_MODEL_TIMEOUT: "240"
         run: |
           set -euo pipefail
@@ -851,9 +850,9 @@ jobs:
           }
           report_path.write_text(json.dumps(report, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
           PY
-          # Admit model-dependent work only after this run's local LFM3 inference
+          # Admit model-dependent work only after this run's local Gemma 4 E2B inference
           # has produced the expected response. Never require or fall back to a paid API.
-          elif [ "${LOCAL_MODEL_INFERENCE_VERIFIED:-false}" != "true" ] || [ "${LOCAL_MODEL_PROVIDER:-}" != "ollama" ]; then
+          elif [ "${LOCAL_MODEL_INFERENCE_VERIFIED:-false}" != "true" ] || [ "${LOCAL_MODEL_PROVIDER:-}" != "litert-lm" ]; then
             reason=local_model_inference_unverified
             printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_SKIPPED","reason":"%s","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' "$reason" > "$POLICY_REPORT"
           # Admission remains run-local, sandbox-gated, and STOP-gated.
@@ -973,18 +972,18 @@ jobs:
           done < <(jq -c '.[]' /tmp/autonomous-loop-task-issue-drafts.json)
           echo "Created $count review-only task candidate issue(s); no execution approval was granted."
 
-      # Local LFM3 makes the task-level decision after deterministic scope validation.
-      # Admission uses only the already-verified loopback Ollama endpoint.
-      - name: Local LFM3 decides bounded task admission
+      # Local Gemma 4 E2B makes the task-level decision after deterministic scope validation.
+      # Admission uses only the already-verified loopback LiteRT-LM endpoint.
+      - name: Local Gemma 4 E2B decides bounded task admission
         id: execution_approval
         if: success() && env.TRIGGER_MODE == 'normal' && env.ENABLE_THREE_WORKER_TRIAL != 'true'
         env:
           APPROVAL_QUEUE_PATH: ${{ env.AUTONOMOUS_LOOP_TASK_QUEUE || '/tmp/autonomous-loop-policy-runtime-queue.json' }}
-          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
-          RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
-          RSI_LOCAL_MODEL_NAME: lfm3:1.7b-qad-q4_0
-          RSI_LOCAL_MODEL_PROTOCOL: ollama
-          # Bound the local Ollama request; a stalled inference fails closed.
+          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
+          RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b
+          RSI_LOCAL_MODEL_NAME: gemma4-e2b
+          RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
+          # Bound the local LiteRT-LM request; a stalled inference fails closed.
           RSI_LOCAL_MODEL_TIMEOUT: "240"
           GITHUB_WORKSPACE: ${{ github.workspace }}
         run: |
@@ -1001,13 +1000,13 @@ jobs:
               echo
               echo "- Status: **NO_TASK**"
               echo "- Reason: approved runtime queue is empty."
-              echo "- Local LFM3 was not invoked; no task was approved or executed."
+              echo "- Local Gemma 4 E2B was not invoked; no task was approved or executed."
             } >> "$GITHUB_STEP_SUMMARY"
             echo "OPENCODE_TASK_ADMISSION=NO_TASK reason=approved_queue_empty"
             exit 0
           fi
-          if [ "${LOCAL_MODEL_INFERENCE_VERIFIED}" != "true" ] || [ "${LOCAL_MODEL_PROVIDER}" != "ollama" ]; then
-            echo "::error::Loopback Ollama inference is not verified; task admission denied."
+          if [ "${LOCAL_MODEL_INFERENCE_VERIFIED}" != "true" ] || [ "${LOCAL_MODEL_PROVIDER}" != "litert-lm" ]; then
+            echo "::error::Loopback LiteRT-LM inference is not verified; task admission denied."
             exit 1
           fi
           # Preserve the admission program's sanitized reason even when it fails.
@@ -1020,7 +1019,7 @@ jobs:
           admission_rc=${PIPESTATUS[0]}
           set -e
           if [ "$admission_rc" -ne 0 ]; then
-            echo "Local LFM3 admission failed closed; sanitized reason is archived." >> "$GITHUB_STEP_SUMMARY"
+            echo "Local Gemma 4 E2B admission failed closed; sanitized reason is archived." >> "$GITHUB_STEP_SUMMARY"
             exit "$admission_rc"
           fi
           cat /tmp/opencode-task-admission.json >> "$GITHUB_STEP_SUMMARY"
@@ -1031,7 +1030,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           ORCA_WORKER_ENABLED: ${{ vars.ORCA_WORKER_ENABLED || 'false' }}
           ORCA_MULTI_LEASE_ENABLED: ${{ vars.ORCA_MULTI_LEASE_ENABLED || 'false' }}
-          LOCAL_MODEL_PROVIDER: ollama
+          LOCAL_MODEL_PROVIDER: litert-lm
           ORCA_MULTI_LEASE_STATE_PATH: state/multi-lease-queue.json
           ORCA_MULTI_LEASE_RESULTS_PATH: /tmp/orca-multi-lease-results.json
           ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
@@ -1039,13 +1038,13 @@ jobs:
           ORCA_STATE_PATH: state/queue.json
           FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED || 'false' }}
           RUNNER_LABEL: ubuntu-24.04
-          RSI_MODEL_PROVIDER: ollama
-          OPENCODE_LOCAL_INFERENCE_VERIFIED: ${{ steps.opencode_smoke.outcome == 'success' && 'true' || 'false' }}
-          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
-          RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
+          RSI_MODEL_PROVIDER: litert-lm
+          OPENCODE_LOCAL_INFERENCE_VERIFIED: 'false'
+          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
+          RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b
           # The local model client reads RSI_LOCAL_MODEL_NAME; keep it aligned with the task model.
-          RSI_LOCAL_MODEL_NAME: lfm3:1.7b-qad-q4_0
-          RSI_LOCAL_MODEL_PROTOCOL: ollama
+          RSI_LOCAL_MODEL_NAME: gemma4-e2b
+          RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
           RSI_LOCAL_MODEL_TIMEOUT: "240"
           AUTONOMOUS_RUN_SOURCE: distributed-loop
           SELF_IMPROVEMENT_HISTORY_PATH: /tmp/line-bot-self-improvement.jsonl
@@ -3019,3 +3018,47 @@ jobs:
           done
           echo "::error::Bounded Recovery AI workflow dispatch could not be confirmed."
           exit 1
+
+      - name: Stop local Gemma 4 E2B inference server
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          pid_file="$RUNNER_TEMP/litert-lm.pid"
+          if [ ! -f "$pid_file" ]; then
+            echo "LITERT_LM_CLEANUP=NO_PROCESS"
+            exit 0
+          fi
+          pid="$(cat "$pid_file")"
+          if ! [[ "$pid" =~ ^[0-9]+$ ]] || [ "$pid" -le 1 ]; then
+            echo "::error::LiteRT-LM PID file is invalid."
+            exit 1
+          fi
+          process_alive() {
+            local state
+            state="$(ps -o stat= -p "$pid" 2>/dev/null | tr -d ' ' || true)"
+            [ -n "$state" ] && [[ "$state" != Z* ]]
+          }
+          if process_alive; then
+            kill -TERM "$pid" 2>/dev/null || true
+            for attempt in $(seq 1 10); do
+              if ! process_alive; then
+                break
+              fi
+              sleep 1
+            done
+          fi
+          if process_alive; then
+            kill -KILL "$pid" 2>/dev/null || true
+            for attempt in $(seq 1 5); do
+              if ! process_alive; then
+                break
+              fi
+              sleep 1
+            done
+          fi
+          if process_alive; then
+            echo "::error::LiteRT-LM process remained after cleanup."
+            exit 1
+          fi
+          echo "LITERT_LM_CLEANUP=PASS"

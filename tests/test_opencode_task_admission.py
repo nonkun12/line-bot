@@ -18,7 +18,7 @@ TASK = {
 
 
 class FakeClient:
-    model = "lfm3:1.7b-qad-q4_0"
+    model = "gemma4-e2b"
 
     def __init__(self, content):
         self.content = content
@@ -38,7 +38,7 @@ def test_opencode_approval_is_bound_to_exact_test_task():
     )
     assert result["status"] == "APPROVED"
     assert result["task_id"] == TASK["id"]
-    assert result["decision_source"] == "ollama_local_lfm3"
+    assert result["decision_source"] == "litert_lm_local_gemma4_e2b"
     assert FakeClient.last_kwargs["response_format"] == {"type": "json_object"}
     assert FakeClient.last_kwargs["include_reasoning"] is False
     assert result["allowed_paths"] == ["tests/test_example.py"]
@@ -89,11 +89,11 @@ def test_invalid_model_output_fails_closed(content):
         decide_task_admission({"tasks": [TASK]}, FakeClient(content))
 
 
-def test_workflow_uses_verified_local_lfm3_admission_instead_of_manual_task_approval():
+def test_workflow_uses_verified_local_gemma4_admission_instead_of_manual_task_approval():
     from pathlib import Path
 
     workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
-    gate = workflow.index("- name: Local LFM3 decides bounded task admission")
+    gate = workflow.index("- name: Local Gemma 4 E2B decides bounded task admission")
     runner = workflow.index("- name: Run one bounded autonomous task")
     segment = workflow[gate:runner]
     assert "opencode_task_admission" in segment

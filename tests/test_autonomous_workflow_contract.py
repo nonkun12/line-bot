@@ -134,14 +134,14 @@ def test_rea_handoff_ignores_push_runs_and_accepts_only_bound_active_loop_source
     assert 'patches_tasks_hold_merge_deploy' in validator
 
 
-def test_distributed_loop_refill_receives_only_the_verified_local_lfm3_lane():
+def test_distributed_loop_refill_receives_only_the_verified_local_gemma4_lane():
     text = LOOP_WORKFLOW.read_text(encoding="utf-8")
     start = text.index("- name: Prepare bounded runtime task refill")
     end = text.index("- name: Check whether the bounded runtime queue has work", start)
     refill = text[start:end]
-    assert "RSI_MODEL_PROVIDER: ollama" in refill
+    assert "RSI_MODEL_PROVIDER: litert-lm" in refill
     assert "AUTONOMOUS_RUN_SOURCE: distributed-loop" in refill
-    assert "RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0" in refill
-    assert "RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434" in refill
-    assert "RSI_LOCAL_MODEL_PROTOCOL: ollama" in refill
-    assert text.index("- name: Start and verify local LFM3 inference") < start
+    assert "RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b" in refill
+    assert "RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1" in refill
+    assert "RSI_LOCAL_MODEL_PROTOCOL: openai-compatible" in refill
+    assert text.index("- name: Start and verify local Gemma 4 E2B inference") < start

@@ -106,7 +106,7 @@ def decide_task_admission(queue: dict[str, Any], client: Any) -> dict[str, Any]:
     task_context = {"task_id": task_id, "instruction": instruction, "allowed_paths": paths}
     if task_id.startswith("review-coverage-gap-") and " の末尾に" in instruction:
         # These candidates are emitted by the deterministic test-only policy.
-        # LFM3 has repeatedly rejected the long Japanese instruction as uncertain.
+        # The compact model-facing summary keeps the fixed safety contract explicit.
         # Validate its fixed safety contract, then present the same constraints
         # in concise English without allowing model text to broaden the scope.
         required_fragments = (
@@ -249,7 +249,7 @@ def decide_task_admission(queue: dict[str, Any], client: Any) -> dict[str, Any]:
         raise AdmissionError("opencode_rejected:" + decision["reason_code"])
     return {
         "status": "APPROVED",
-        "decision_source": "ollama_local_lfm3",
+        "decision_source": "litert_lm_local_gemma4_e2b",
         "task_id": task_id,
         "allowed_paths": paths,
         "allowed_paths_sha256": hashlib.sha256(

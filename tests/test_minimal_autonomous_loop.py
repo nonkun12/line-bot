@@ -552,17 +552,17 @@ def _capture_task_provider_env(monkeypatch, tmp_path: Path, task: dict[str, obje
     return observed, result
 
 
-def test_distributed_loop_child_preserves_local_lfm3_provider_identity(monkeypatch, tmp_path: Path):
+def test_distributed_loop_child_preserves_local_gemma4_provider_identity(monkeypatch, tmp_path: Path):
     task = {
         "id": "review-coverage-gap-703fa3c06b",
         "instruction": "新しい回帰テストを1件追加してください。変更は指定テストファイル1つだけ。",
         "allowed_paths": ["tests/test_project_registry.py"],
     }
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
-    monkeypatch.setenv("RSI_MODEL_PROVIDER", "ollama")
-    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
-    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
-    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "litert-lm")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "gemma4-e2b")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:9379/v1")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "openai-compatible")
 
     runtime_env, result = _capture_task_provider_env(
         monkeypatch, tmp_path, task,
@@ -576,10 +576,10 @@ def test_distributed_loop_child_preserves_local_lfm3_provider_identity(monkeypat
     assert result["status"] == "NO_CHANGE"
     assert runtime_env == {
         "AUTONOMOUS_RUN_SOURCE": "distributed-loop",
-        "RSI_MODEL_PROVIDER": "ollama",
-        "RSI_LOCAL_TASK_MODEL_NAME": "lfm3:1.7b-qad-q4_0",
-        "RSI_LOCAL_MODEL_BASE_URL": "http://127.0.0.1:11434",
-        "RSI_LOCAL_MODEL_PROTOCOL": "ollama",
+        "RSI_MODEL_PROVIDER": "litert-lm",
+        "RSI_LOCAL_TASK_MODEL_NAME": "gemma4-e2b",
+        "RSI_LOCAL_MODEL_BASE_URL": "http://127.0.0.1:9379/v1",
+        "RSI_LOCAL_MODEL_PROTOCOL": "openai-compatible",
     }
 
 
@@ -1553,15 +1553,14 @@ def test_distributed_loop_does_not_inject_metered_model_credentials():
     ):
         assert credential not in execution_config
 
-    # OpenCode is selected only after its runner-local LFM3 smoke test passes;
-    # otherwise the existing direct Ollama provider remains the fallback.
+    # OpenCode remains optional; direct Gemma 4 E2B LiteRT-LM is the local fallback.
     assert "RSI_MODEL_PROVIDER:" in run_task
-    assert "RSI_MODEL_PROVIDER: ollama" in run_task
+    assert "RSI_MODEL_PROVIDER: litert-lm" in run_task
     assert "opencode-ollama" not in run_task
     assert "OPENCODE_LOCAL_INFERENCE_VERIFIED:" in run_task
-    assert "RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434" in run_task
-    assert "RSI_LOCAL_MODEL_PROTOCOL: ollama" in run_task
-    assert "RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0" in run_task
+    assert "RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1" in run_task
+    assert "RSI_LOCAL_MODEL_PROTOCOL: openai-compatible" in run_task
+    assert "RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b" in run_task
 
 
 def test_lfm3_shadow_advisory_is_disabled_by_default(monkeypatch, tmp_path):
@@ -1691,8 +1690,8 @@ def _run_local_policy_catalog_fixture(tmp_path, monkeypatch, sha):
         "admitted_allowed_path": test_path,
         "base_sha": sha,
         "local_model_inference_verified": True,
-        "local_model_provider": "ollama",
-        "local_model_name": "lfm3:1.7b-qad-q4_0",
+        "local_model_provider": "litert-lm",
+        "local_model_name": "gemma4-e2b",
         "admitted_catalog_sha256": hashlib.sha256(catalog_bytes).hexdigest(),
     }), encoding="utf-8")
     queue_path = tmp_path / "queue.json"
@@ -1705,9 +1704,9 @@ def _run_local_policy_catalog_fixture(tmp_path, monkeypatch, sha):
     monkeypatch.setattr(loop, "_git_checked", lambda *args: (0, json.dumps({"tasks": base_tasks})))
     monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_POLICY", "true")
     monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_CATALOG", str(catalog_path))
-    monkeypatch.setenv("RSI_MODEL_PROVIDER", "ollama")
-    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0")
-    monkeypatch.setenv("LOCAL_MODEL_PROVIDER", "ollama")
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "litert-lm")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "gemma4-e2b")
+    monkeypatch.setenv("LOCAL_MODEL_PROVIDER", "litert-lm")
     monkeypatch.setenv("LOCAL_MODEL_INFERENCE_VERIFIED", "true")
     return task_id
 
@@ -1721,7 +1720,7 @@ def test_registered_catalog_blocks_run_local_task_when_provider_is_unavailable(t
         loop._load_registered_catalog(sha)
 
 
-def test_registered_catalog_accepts_verified_free_local_lfm3_without_hosted_api(tmp_path, monkeypatch):
+def test_registered_catalog_accepts_verified_free_local_gemma4_without_hosted_api(tmp_path, monkeypatch):
     sha = "d" * 40
     _run_local_policy_catalog_fixture(tmp_path, monkeypatch, sha)
 
