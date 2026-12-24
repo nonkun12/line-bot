@@ -352,19 +352,46 @@ def _download_zip(repository: str, token: str, artifact_id: int) -> bytes:
 
 
 def _current_durable_state(repository: str, token: str) -> bytes:
-    path = (
-        "/contents/" + urllib.parse.quote(DURABLE_STATE_PATH, safe="/")
-        + "?ref=" + urllib.parse.quote(DURABLE_STATE_BRANCH, safe="")
-    )
-    value = _api_json(repository, token, path)
-    if value.get("encoding") != "base64" or not isinstance(value.get("content"), str):
+    # Use Git Data API rather than Contents API so large durable ledgers are
+    # read as verified blobs, not truncated/empty Contents payloads.
+    branch_path = "/branches/" + urllib.parse.quote(DURABLE_STATE_BRANCH, safe="")
+    branch_before = _api_json(repository, token, branch_path)
+    commit_before = branch_before.get("commit")
+    if not isinstance(commit_before, dict) or not isinstance(commit_before.get("sha"), str):
+        raise RecoveryRetryConsumerError("durable_branch_tip_unavailable")
+    commit_sha = commit_before["sha"]
+    commit = _api_json(repository, token, "/git/commits/" + commit_sha)
+    tree_info = commit.get("tree")
+    if not isinstance(tree_info, dict) or not isinstance(tree_info.get("sha"), str):
+        raise RecoveryRetryConsumerError("durable_state_tree_unavailable")
+    tree = _api_json(repository, token, "/git/trees/" + tree_info["sha"])
+    entries = tree.get("tree")
+    if tree.get("truncated") is True or not isinstance(entries, list):
+        raise RecoveryRetryConsumerError("durable_state_tree_invalid")
+    matches = [
+        row for row in entries
+        if isinstance(row, dict) and row.get("path") == DURABLE_STATE_PATH
+        and row.get("type") == "blob" and isinstance(row.get("sha"), str)
+    ]
+    if len(matches) != 1:
+        raise RecoveryRetryConsumerError("current_durable_state_blob_missing_or_ambiguous")
+    blob = _api_json(repository, token, "/git/blobs/" + matches[0]["sha"])
+    if blob.get("encoding") != "base64" or not isinstance(blob.get("content"), str):
         raise RecoveryRetryConsumerError("current_durable_state_blob_unavailable")
     try:
-        raw = base64.b64decode(value["content"], validate=False)
+        encoded = re.sub(r"\\s+", "", blob["content"])
+        raw = base64.b64decode(encoded, validate=True)
     except (ValueError, TypeError):
         raise RecoveryRetryConsumerError("current_durable_state_blob_invalid") from None
     if not raw or len(raw) > 5_000_000:
         raise RecoveryRetryConsumerError("current_durable_state_size_invalid")
+    git_blob_sha = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\\0" + raw).hexdigest()
+    if git_blob_sha != matches[0]["sha"]:
+        raise RecoveryRetryConsumerError("current_durable_state_git_blob_digest_mismatch")
+    branch_after = _api_json(repository, token, branch_path)
+    commit_after = branch_after.get("commit")
+    if not isinstance(commit_after, dict) or commit_after.get("sha") != commit_sha:
+        raise RecoveryRetryConsumerError("current_durable_state_changed_during_read")
     return raw
 
 
