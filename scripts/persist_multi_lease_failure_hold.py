@@ -165,6 +165,7 @@ def persist_multi_lease_failure_holds(
                 "result_status": "FAIL",
                 "failure_reason_sha256": receipt["evidence_sha256"],
                 "base_sha": base_sha,
+                "lease_id": receipt["lease_id"],
                 **({"failure_code": failure_code} if failure_code is not None else {}),
             }
             # Keep the Recovery category explicitly unknown so this path always
