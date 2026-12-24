@@ -556,13 +556,13 @@ def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
         local_model = os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "").strip()
         local_verified = os.environ.get("LOCAL_MODEL_INFERENCE_VERIFIED", "").casefold() == "true"
         if (
-            os.environ.get("RSI_MODEL_PROVIDER", "").casefold() != "ollama"
-            or local_provider != "ollama"
-            or local_model != "lfm3:1.7b-qad-q4_0"
+            os.environ.get("RSI_MODEL_PROVIDER", "").casefold() != "litert-lm"
+            or local_provider != "litert-lm"
+            or local_model != "gemma4-e2b"
             or local_verified is not True
             or report.get("local_model_inference_verified") is not True
-            or report.get("local_model_provider") != "ollama"
-            or report.get("local_model_name") != "lfm3:1.7b-qad-q4_0"
+            or report.get("local_model_provider") != "litert-lm"
+            or report.get("local_model_name") != "gemma4-e2b"
         ):
             raise ValueError("run_local_policy_provider_required")
         # Register only the exact appended test-only task after all report,
@@ -891,7 +891,7 @@ def run_task(
     env["DEV_INSTRUCTION"] = instruction
     env["DEV_ADVISORY_CONTEXT"] = "\n\n".join(advisory_context_parts)
     env["AUTONOMOUS_SUMMARY_PATH"] = str(summary)
-    # Preserve the trusted hosted Loop identity so its runner-local LFM3 provider gate remains valid.
+    # Preserve the trusted hosted Loop identity so its runner-local Gemma 4 E2B provider gate remains valid.
     # Other callers retain the historical minimal-loop identity.
     parent_source = os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower()
     env["AUTONOMOUS_RUN_SOURCE"] = (
