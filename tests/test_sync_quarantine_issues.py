@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import unittest
 
-from scripts.sync_quarantine_issues import make_fingerprint, plan_actions
+from scripts.sync_quarantine_issues import (
+    IssueAction, filter_actions, make_fingerprint, parse_allowed_actions, plan_actions,
+)
 
 
 class QuarantineIssueSyncTests(unittest.TestCase):
@@ -59,6 +61,27 @@ class QuarantineIssueSyncTests(unittest.TestCase):
         ]}
         self.assertEqual(plan_actions(report, {}), [])
         self.assertEqual(len(plan_actions(report, {}, include_warnings=True)), 1)
+
+    def test_allow_actions_defaults_to_create_and_comment(self):
+        self.assertEqual(parse_allowed_actions("CREATE,COMMENT"), {"CREATE", "COMMENT"})
+
+    def test_allow_actions_rejects_unknown_action(self):
+        with self.assertRaisesRegex(ValueError, "Unknown actions"):
+            parse_allowed_actions("CREATE,DELETE")
+
+    def test_filter_actions_excludes_close_candidate_by_default_policy(self):
+        actions = [
+            IssueAction("CREATE", "a" * 64, "new", "body"),
+            IssueAction("COMMENT", "b" * 64, "old", "body", 42),
+            IssueAction("CLOSE_CANDIDATE", "c" * 64, "resolved", "body", 43),
+        ]
+        selected = filter_actions(actions, parse_allowed_actions("CREATE,COMMENT"))
+        self.assertEqual([item.action for item in selected], ["CREATE", "COMMENT"])
+
+    def test_close_candidate_requires_explicit_allowlist(self):
+        candidate = IssueAction("CLOSE_CANDIDATE", "c" * 64, "resolved", "body", 43)
+        self.assertEqual(filter_actions([candidate], {"CREATE", "COMMENT"}), [])
+        self.assertEqual(filter_actions([candidate], {"CLOSE_CANDIDATE"}), [candidate])
 
     def test_expired_is_included_even_if_severity_is_missing(self):
         report = {"as_of": "2026-12-24", "findings": [
