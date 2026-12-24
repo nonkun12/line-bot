@@ -133,6 +133,32 @@ jobs:
             --out .loop_artifacts/quarantine_report.json \
             --strict
 
+      - name: Format quarantine report and notify
+        if: always() && hashFiles('.loop_artifacts/quarantine_report.json') != ''
+        env:
+          QUARANTINE_WEBHOOK_URL: ${{ secrets.QUARANTINE_WEBHOOK_URL }}
+          REPORT_REPO: ${{ github.repository }}
+          REPORT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python scripts/format_quarantine_report.py \
+            --report .loop_artifacts/quarantine_report.json \
+            --md-out .loop_artifacts/quarantine_summary.md \
+            --payload-out .loop_artifacts/quarantine_webhook.json \
+            --repo "$REPORT_REPO" \
+            --run-url "$REPORT_RUN_URL"
+          cat .loop_artifacts/quarantine_summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload quarantine formatted report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quarantine-formatted-report-${{ github.run_id }}
+          path: |
+            .loop_artifacts/quarantine_summary.md
+            .loop_artifacts/quarantine_webhook.json
+          if-no-files-found: warn
+          retention-days: 30
+
       - name: Upload quarantine TTL report
         if: always()
         uses: actions/upload-artifact@v4
