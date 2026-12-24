@@ -51,7 +51,7 @@ def _fixture(tmp_path, *, expiry=NOW + timedelta(minutes=5), task_id="task-1"):
     }
     state = new_state(tasks=[task_data])
     claimed, leases = claim_batch(
-        state, expected_revision=0, workers=[{"owner": "worker-1", "run_id": "run-1"}],
+        state, expected_revision=0, workers=[{"owner": "worker-1", "run_id": "run-1", "source_run_id": "515000", "source_run_attempt": 1}],
         approval_verifier=lambda *_: True, task_validator=lambda *_: True,
         lease_seconds=300, now=NOW,
     )
