@@ -7,7 +7,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from scripts.orca_multi_lease_queue import claim_batch, new_state
+from scripts.orca_multi_lease_queue import claim_batch, fail_lease, new_state
 from scripts.orca_multi_lease_retry_admission import (
     AtomicRetryAdmissionError,
     consume_retry_admission_atomically,
@@ -60,10 +60,15 @@ def fixture():
         now=NOW,
     )
     lease = leases[0]
-    # The dependent provenance PR adds these immutable source fields to leases.
-    # Keep this unit fixture self-contained for push-triggered CI on this branch.
+    # The dependent provenance PR adds immutable source identity to the lease
+    # and copies it into the terminal receipt when the worker fails.
     state["leases"][lease["lease_id"]]["source_run_id"] = "700001"
     state["leases"][lease["lease_id"]]["source_run_attempt"] = 2
+    state = fail_lease(
+        state, expected_revision=state["revision"],
+        lease_id=lease["lease_id"], owner=lease["owner"], run_id=lease["run_id"],
+        base_sha=BASE, evidence_sha256="d" * 64, now=NOW,
+    )
     bindings = {
         "source_repository": "nonkun12/line-bot",
         "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
@@ -98,7 +103,7 @@ def test_signed_retry_admission_and_nonce_commit_in_same_queue_revision():
         store, admission, bindings, public, now=NOW
     )
     assert result["status"] == "CONSUMED_FOR_REVIEW"
-    assert result["queue_revision"] == 2
+    assert result["queue_revision"] == 3
     assert store.state["retry_admission_ledger"]["consumed_nonces"] == ["nonce-1"]
     assert store.state["retry_admission_ledger"]["consumed_approval_ids"] == ["approval-1"]
     assert result["retry_authorized"] is False
@@ -131,7 +136,7 @@ def test_nonce_replay_is_rejected_even_with_current_queue_revision():
         consume_retry_admission_atomically(
             store, current_admission, current_bindings, public, now=NOW
         )
-    assert store.state["revision"] == 2
+    assert store.state["revision"] == 3
 
 
 def test_queue_revision_or_lease_provenance_mismatch_fails_closed():
@@ -144,7 +149,7 @@ def test_queue_revision_or_lease_provenance_mismatch_fails_closed():
         consume_retry_admission_atomically(
             store, admission, {**bindings, "source_run_attempt": 3}, public, now=NOW
         )
-    assert store.state["revision"] == 1
+    assert store.state["revision"] == 2
     assert "retry_admission_ledger" not in store.state
 
 
