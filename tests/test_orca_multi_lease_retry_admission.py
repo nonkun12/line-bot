@@ -476,9 +476,9 @@ def test_expired_approval_rejects_entire_batch(tmp_path):
 
 
 def test_replayed_approval_rejects_batch(tmp_path):
+    store = MemoryStore(_state_with_failed_three())
     recovery = _recovery_store(tmp_path)
     approvals, keys = _signed_approvals(ATTEMPT_IDS)
-    store = MemoryStore(_state_with_failed_three())
     _admit(store, recovery, approvals, keys)
     second = MemoryStore(store.state)
     replay_ids = [attempt + ".replay" for attempt in ATTEMPT_IDS]
@@ -497,9 +497,9 @@ def test_replayed_approval_rejects_batch(tmp_path):
 
 
 def test_retry_limit_blocks_second_re_admission_of_same_failure(tmp_path):
+    store = MemoryStore(_state_with_failed_three())
     recovery = _recovery_store(tmp_path)
     approvals, keys = _signed_approvals(ATTEMPT_IDS)
-    store = MemoryStore(_state_with_failed_three())
     _admit(store, recovery, approvals, keys)
     assert recovery.issue_retry_authorization(LOGICAL_IDS[0], failing_tests=["tests/test_retry.py::test_x"], require_source_evidence=True).authorized is True
     # A new failure for the same fingerprint exhausts the one-repair budget.
@@ -557,9 +557,9 @@ def test_concurrent_re_admission_commits_once(tmp_path):
                 self.commits += 1
                 return self.ref
 
+    store = LockedStore(_state_with_failed_three())
     recovery = _recovery_store(tmp_path)
     approvals, keys = _signed_approvals(ATTEMPT_IDS)
-    store = LockedStore(_state_with_failed_three())
     barrier = threading.Barrier(2)
     outcomes = []
 
