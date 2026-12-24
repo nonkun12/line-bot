@@ -417,6 +417,8 @@ def test_signed_retry_signer_uses_separate_reviewed_environment_and_never_author
         / ".github" / "workflows" / "orca-recovery-signed-admission.yml"
     ).read_text(encoding="utf-8")
     assert "environment: orca-recovery-admission" in workflow
+    assert 'rule.get("type") == "required_reviewers"' in workflow
+    assert "recovery_signing_environment_required_reviewers_missing" in workflow
     assert "ORCA_RECOVERY_APPROVAL_PRIVATE_KEY_PEM" in workflow
     assert "ORCA_RECOVERY_APPROVAL_PUBLIC_KEYS_JSON" in workflow
     assert "ORCA_RECOVERY_APPROVAL_KEY_ID" in workflow
