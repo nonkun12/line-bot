@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import stat
@@ -19,7 +20,7 @@ def test_missing_kanban_database_is_warning_and_is_not_created(tmp_path: Path):
 
 def test_kanban_database_health_check_is_read_only(tmp_path: Path):
     db_path = tmp_path / "kanban.db"
-    with sqlite3.connect(db_path) as conn:
+    with contextlib.closing(sqlite3.connect(db_path)) as conn, conn:
         conn.execute("CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT NOT NULL)")
         conn.executemany(
             "INSERT INTO tasks(id, status) VALUES (?, ?)",
@@ -39,7 +40,7 @@ def test_kanban_database_health_check_is_read_only(tmp_path: Path):
 
 def test_kanban_database_with_missing_tasks_table_fails_closed(tmp_path: Path):
     db_path = tmp_path / "kanban.db"
-    with sqlite3.connect(db_path) as conn:
+    with contextlib.closing(sqlite3.connect(db_path)) as conn, conn:
         conn.execute("CREATE TABLE unrelated (id INTEGER)")
 
     status, detail = readiness.check_kanban_database(db_path)
