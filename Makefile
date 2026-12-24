@@ -5,6 +5,7 @@ SHELL := /bin/bash
 PYTHON ?= python3
 BASE_REF ?= HEAD~1
 RUN_ID ?= local-$(shell date -u +%Y%m%d-%H%M%S)
+PR_BASE_REF ?=
 AS_OF ?=
 MAX_TTL_DAYS ?= 30
 WARN_DAYS ?= 5
@@ -21,7 +22,7 @@ PLAN_JSON ?= $(ART_DIR)/ttl/quarantine_issue_plan.json
 
 .PHONY: help l1-drift l1-pregate l1-main l1-quarantine-observe l1-random \
         test-quarantine-pipeline ttl-check ttl-format ttl-plan-dryrun ttl-dryrun pr-snapshot \
-        gate-l1-bundle clean-artifacts
+        pr-body-check gate-l1-bundle clean-artifacts
 
 help: ## 利用可能なターゲットを表示
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F '## ' '{printf "  %-26s %s\n", $$1, $$2}'
@@ -125,6 +126,34 @@ pr-snapshot: ## PR転記用のQuarantine件数サマリ行を標準出力
 	    f"{bt}CLOSE_CANDIDATE={counts['CLOSE_CANDIDATE']}{bt}"
 	)
 	PY
+
+
+pr-body-check: ## PR本文転記用に差分統計とQuarantine件数サマリをまとめて出力
+	@set -eu; \
+	RESOLVED_BASE="$(PR_BASE_REF)"; \
+	if [ -z "$RESOLVED_BASE" ]; then \
+		if git rev-parse --verify main >/dev/null 2>&1; then \
+			RESOLVED_BASE="$(git merge-base HEAD main 2>/dev/null || true)"; \
+		fi; \
+		if [ -z "$RESOLVED_BASE" ]; then \
+			if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then \
+				RESOLVED_BASE="HEAD~1"; \
+			else \
+				echo "Unable to resolve comparison base (main merge-base and HEAD~1 unavailable)." >&2; \
+				exit 1; \
+			fi; \
+		fi; \
+	fi; \
+	echo "### Diff Stats (base: $RESOLVED_BASE)"; \
+	echo '~~~text'; \
+	git status --short || true; \
+	git diff --stat "$RESOLVED_BASE" || true; \
+	echo '~~~'; \
+	echo ""; \
+	echo "### Quarantine Report Snapshot"; \
+	$(MAKE) --no-print-directory pr-snapshot \
+		REPORT_JSON="$(REPORT_JSON)" \
+		PLAN_JSON="$(PLAN_JSON)"
 
 gate-l1-bundle: l1-pregate test-quarantine-pipeline ttl-dryrun ## L1事前検証＋回帰テスト＋TTLドライランを一括実行
 
