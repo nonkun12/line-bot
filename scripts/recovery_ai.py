@@ -283,7 +283,11 @@ class RecoveryStore:
             action, reason, delay, human = "REPAIR_ONCE", "bounded_repair_attempt", 0, False
         else:
             record["held"] = True
-            action, reason, delay, human = "HOLD", "repair_budget_exhausted", 0, True
+            reason = (
+                "unclassified_failure_requires_human_review"
+                if category == "unknown" else "repair_budget_exhausted"
+            )
+            action, delay, human = "HOLD", 0, True
             record["hold_reason"] = reason
             record["hold_category"] = category
         record["last_decision_action"] = action
