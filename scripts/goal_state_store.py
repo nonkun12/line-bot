@@ -1,6 +1,7 @@
 """Atomic SQLite persistence for the goal autopilot single-task lifecycle."""
 from __future__ import annotations
 import json, sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 from scripts.goal_autopilot import _valid_completion_evidence, evaluate_goal
@@ -10,7 +11,7 @@ class GoalStateStore:
     def __init__(self, db_path: str | Path) -> None:
         self.db_path = str(db_path)
         if self.db_path != ":memory:": Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute("""CREATE TABLE IF NOT EXISTS goal_state (goal_id TEXT PRIMARY KEY, revision INTEGER NOT NULL CHECK(revision >= 0), document TEXT NOT NULL)""")
     def _connect(self):
         conn = sqlite3.connect(self.db_path, timeout=10, isolation_level=None)
@@ -21,7 +22,7 @@ class GoalStateStore:
         decision = evaluate_goal(goal)
         if decision["decision"] == "INVALID": raise ValueError("goal is not eligible for durable registration")
         payload = json.dumps(goal, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
                 conn.execute("INSERT INTO goal_state VALUES (?, 0, ?)", (goal["goal_id"], payload)); conn.commit()
@@ -29,7 +30,7 @@ class GoalStateStore:
                 conn.rollback(); raise ValueError("goal already exists") from exc
         return 0
     def read(self, goal_id: str):
-        with self._connect() as conn: row = conn.execute("SELECT revision, document FROM goal_state WHERE goal_id=?", (goal_id,)).fetchone()
+        with closing(self._connect()) as conn, conn: row = conn.execute("SELECT revision, document FROM goal_state WHERE goal_id=?", (goal_id,)).fetchone()
         if row is None: return None
         value = json.loads(row["document"])
         if not isinstance(value, dict) or value.get("goal_id") != goal_id: raise ValueError("durable goal document is corrupt")
@@ -39,7 +40,7 @@ class GoalStateStore:
         if goal.get("goal_id") != goal_id: raise ValueError("goal ID cannot change")
         if evaluate_goal(goal)["decision"] == "INVALID": raise ValueError("invalid goal state")
         payload = json.dumps(goal, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             cur = conn.execute("UPDATE goal_state SET revision=revision+1, document=? WHERE goal_id=? AND revision=?", (payload, goal_id, expected_revision))
             if cur.rowcount != 1: conn.rollback(); raise RuntimeError("goal revision conflict")
@@ -47,7 +48,7 @@ class GoalStateStore:
         return expected_revision + 1
     def claim_next(self, goal_id: str) -> dict[str, Any]:
         """Atomically persist IN_PROGRESS before any external executor can run."""
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT revision, document FROM goal_state WHERE goal_id=?", (goal_id,)).fetchone()
             if row is None: conn.rollback(); return {"decision":"HOLD","reason":"goal_not_found"}
@@ -63,7 +64,7 @@ class GoalStateStore:
             return {**decision, "decision":"CLAIMED", "revision":revision+1}
     def record_result(self, goal_id: str, task_id: str, *, status: str, completion_evidence: dict[str, Any] | None = None, failure_evidence: dict[str, Any] | None = None) -> int:
         if status not in {"COMPLETED","FAILED","HELD"}: raise ValueError("unsupported terminal task status")
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT revision, document FROM goal_state WHERE goal_id=?", (goal_id,)).fetchone()
             if row is None: conn.rollback(); raise KeyError("goal not found")

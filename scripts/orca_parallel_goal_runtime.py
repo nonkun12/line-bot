@@ -34,10 +34,12 @@ def _within_scope(path: str, allowed_paths: list[str]) -> bool:
 
 class _IsolatedGoalRuntimeWorker:
     def __init__(self, *, repo_root: Path, scratch_root: Path,
-                 task: dict[str, Any], runner=None, current_sha=None):
+                 task: dict[str, Any], recovery_ai_state: dict[str, Any],
+                 runner=None, current_sha=None):
         self.repo_root = repo_root
         self.scratch_root = scratch_root
         self.task = task
+        self.recovery_ai_state = recovery_ai_state
         self.runner = runner
         self.current_sha = current_sha
 
@@ -63,6 +65,15 @@ class _IsolatedGoalRuntimeWorker:
                 state_path.write_text(
                     json.dumps({"completed": []}, sort_keys=True) + "\n", encoding="utf-8"
                 )
+                # GoalRuntimeWorker reads Recovery AI from the same directory as
+                # runtime-state.json. Give every isolated worker its own copy of
+                # the verified canonical snapshot; never share a mutable file
+                # between concurrent workers or infer missing task records.
+                recovery_path = Path(temp) / "recovery-ai-state.json"
+                recovery_path.write_text(
+                    json.dumps(self.recovery_ai_state, ensure_ascii=False, sort_keys=True) + "\n",
+                    encoding="utf-8",
+                )
                 worker = GoalRuntimeWorker(
                     catalog_path=worktree / ".github/autonomous-loop-task-catalog.json",
                     state_path=state_path,
@@ -74,6 +85,20 @@ class _IsolatedGoalRuntimeWorker:
                 receipt = worker.run_claimed_task(
                     task=task, instruction=instruction, allowed_paths=allowed_paths,
                 )
+                if not isinstance(receipt, dict):
+                    raise IsolatedGoalRuntimeError("worker_receipt_shape_invalid")
+                # Capture the exact per-worker Recovery AI snapshot before the
+                # disposable worktree is removed. The orchestrator validates
+                # identity and digest bindings before any durable write-back.
+                local_recovery = json.loads(recovery_path.read_text(encoding="utf-8"))
+                if (
+                    not isinstance(local_recovery, dict)
+                    or local_recovery.get("schema_version") != 1
+                    or not isinstance(local_recovery.get("tasks"), dict)
+                    or "checkpoint" not in local_recovery
+                ):
+                    raise IsolatedGoalRuntimeError("worker_recovery_state_invalid")
+                receipt["_local_recovery_ai_state"] = local_recovery
                 if _git(worktree, "rev-parse", "HEAD") != base_sha:
                     raise IsolatedGoalRuntimeError("worker_head_moved")
                 untracked = set(filter(None, _git(
@@ -90,6 +115,11 @@ class _IsolatedGoalRuntimeWorker:
                         current = current / part
                         if current.is_symlink():
                             raise IsolatedGoalRuntimeError("worker_symlink_path_rejected")
+                # Failed tasks retain their structured failure receipt only.
+                # Never export a candidate patch from a failed worker.
+                worker_result = receipt.get("result")
+                if isinstance(worker_result, dict) and worker_result.get("status") in {"FAIL", "TIMEOUT"}:
+                    return receipt
                 # Preserve a bounded binary diff before deleting the disposable
                 # worktree. Intent-to-add makes new files appear in git diff.
                 if untracked:
@@ -125,11 +155,25 @@ class _IsolatedGoalRuntimeWorker:
 
 def isolated_goal_runtime_worker_factory(
     *, repo_root: str | Path, scratch_root: str | Path,
+    recovery_ai_state_path: str | Path,
     runner: Callable | None = None, current_sha: Callable[[], str] | None = None,
 ):
-    """Return the worker_factory expected by orca_multi_lease_runtime.run_parallel."""
+    """Return a worker factory with an isolated copy of the canonical Recovery AI state."""
     root = Path(repo_root).resolve(strict=True)
     scratch = Path(scratch_root).resolve()
+    try:
+        recovery_source = Path(recovery_ai_state_path).resolve(strict=True)
+        recovery_snapshot = json.loads(recovery_source.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        raise IsolatedGoalRuntimeError("canonical_recovery_ai_state_unreadable") from None
+    if (
+        not isinstance(recovery_snapshot, dict)
+        or type(recovery_snapshot.get("schema_version")) is not int
+        or recovery_snapshot.get("schema_version") != 1
+        or not isinstance(recovery_snapshot.get("tasks"), dict)
+        or "checkpoint" not in recovery_snapshot
+    ):
+        raise IsolatedGoalRuntimeError("canonical_recovery_ai_state_invalid")
     if not root.is_dir() or not (root / ".git").exists():
         raise IsolatedGoalRuntimeError("git_repository_root_required")
     scratch.mkdir(parents=True, exist_ok=True)
@@ -141,6 +185,7 @@ def isolated_goal_runtime_worker_factory(
             raise IsolatedGoalRuntimeError("worker_factory_base_sha_mismatch")
         return _IsolatedGoalRuntimeWorker(
             repo_root=root, scratch_root=scratch, task=task,
+            recovery_ai_state=recovery_snapshot,
             runner=runner, current_sha=current_sha,
         )
     return factory

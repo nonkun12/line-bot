@@ -14,8 +14,15 @@ import routes.dashboard as dashboard
 @pytest.fixture
 def orca_client(tmp_path, monkeypatch):
     db_path = tmp_path / "orca-status.sqlite"
+    class ClosingConnection(sqlite3.Connection):
+        def __exit__(self, exc_type, exc_value, traceback):
+            try:
+                return super().__exit__(exc_type, exc_value, traceback)
+            finally:
+                self.close()
+
     def get_conn():
-        return sqlite3.connect(db_path)
+        return sqlite3.connect(db_path, factory=ClosingConnection)
     monkeypatch.setattr(dashboard, "get_conn", get_conn)
     monkeypatch.setenv("ORCA_STATUS_SECRET", "test-orca-secret")
     monkeypatch.setenv("DASHBOARD_USER", "dashboard-test")

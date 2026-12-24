@@ -16,8 +16,8 @@ from urllib.parse import urlsplit
 from scripts.github_actions_billing_guard import evaluate_actions_billing_guard
 
 SCHEMA = "orca-budget-attestation-v1"
-APPROVED_MODEL = "lfm3:1.7b-qad-q4_0"
-APPROVED_PROVIDER = "ollama"
+APPROVED_MODEL = "gemma4-e2b"
+APPROVED_PROVIDER = "litert-lm"
 APPROVED_RUNNERS = {"ubuntu-24.04", "ubuntu-22.04", "ubuntu-latest", "ubuntu-slim"}
 
 
@@ -37,7 +37,7 @@ def _validate_loopback_endpoint(endpoint: object, *, invalid_code: str, unsafe_c
         port = parsed.port
     except ValueError:
         raise BudgetAttestationError(invalid_code) from None
-    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost"} or port != 11434:
+    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost"} or port != 9379:
         raise BudgetAttestationError(invalid_code)
     if parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise BudgetAttestationError(unsafe_code)
@@ -181,7 +181,7 @@ def main() -> int:
         base_sha=os.environ.get("GITHUB_SHA", ""),
         provider=os.environ.get("RSI_MODEL_PROVIDER", os.environ.get("LOCAL_MODEL_PROVIDER", "")),
         model=os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", ""),
-        endpoint=os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434"),
+        endpoint=os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:9379/v1"),
         inference_verified=os.environ.get("LOCAL_MODEL_INFERENCE_VERIFIED", ""),
     )
     evidence_path.write_text(json.dumps(evidence, sort_keys=True) + "\n", encoding="utf-8")

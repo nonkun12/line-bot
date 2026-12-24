@@ -192,13 +192,20 @@ class GoalRuntimeWorker:
             else:
                 runner = self.runner
             exit_code = runner(args)
-        if type(exit_code) is not int or exit_code != 0:
-            raise GoalRuntimeAdapterError("goal_runtime_exit_not_success")
+        # A non-zero child exit may still have emitted a complete, task-bound
+        # FAIL/TIMEOUT result. Preserve that evidence; never replace it with a
+        # synthetic exception receipt. Missing or ambiguous rows remain blocked.
         rows = _read_result_rows(self.results_path)
         matching = [row for row in rows if row.get("task_id") == task_id]
         if len(rows) != 1 or len(matching) != 1:
             raise GoalRuntimeAdapterError("goal_runtime_result_ambiguous")
         result = matching[0]
+        if type(exit_code) is not int:
+            raise GoalRuntimeAdapterError("goal_runtime_exit_code_invalid")
+        if exit_code != 0 and result.get("status") not in {"FAIL", "TIMEOUT"}:
+            raise GoalRuntimeAdapterError("goal_runtime_exit_not_success")
+        if exit_code == 0 and result.get("status") in {"FAIL", "TIMEOUT"}:
+            raise GoalRuntimeAdapterError("goal_runtime_failure_exit_code_mismatch")
         lease = task.get("orca_lease")
         if not isinstance(lease, dict):
             raise GoalRuntimeAdapterError("orca_lease_binding_missing")

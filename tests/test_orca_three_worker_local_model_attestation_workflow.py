@@ -10,8 +10,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-WORKFLOW = Path(".github/workflows/orca-three-worker-goal-runtime.yml")
-VERIFY_MARKER = "- name: Install Ollama and verify loopback-only LFM3 inference"
+WORKFLOW = Path(".github/workflows/orca-independent-worker.yml")
+VERIFY_MARKER = "- name: Start local Gemma 4 E2B CPU server and verify inference"
 ATTESTATION_MARKER = "- name: Build and verify run-bound free-only budget attestation"
 
 
@@ -65,6 +65,8 @@ def test_verification_step_does_not_write_literal_backslash_n():
 def test_attestation_script_and_gate_both_require_exact_true():
     """Keep the consumers strict; the fix belongs in the producer, not here."""
     workflow = WORKFLOW.read_text(encoding="utf-8")
-    assert 'test "$LOCAL_MODEL_INFERENCE_VERIFIED" = true' in workflow
+    child_adapter = Path("scripts/orca_independent_child_worker.py").read_text(encoding="utf-8")
+    assert '_true(env, key)' in child_adapter
+    assert '"LOCAL_MODEL_INFERENCE_VERIFIED"' in child_adapter
     attestation = Path("scripts/orca_budget_attestation.py").read_text(encoding="utf-8")
     assert 'inference_verified.strip().lower() != "true"' in attestation

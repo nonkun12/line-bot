@@ -208,3 +208,45 @@ def test_unknown_exception_is_fail_closed_without_message_leakage():
     assert classify_adapter_exception(RuntimeError("token=do-not-leak")) == (
         "orca_goal_runtime_adapter_failed", "BLOCKED", 80,
     )
+
+
+
+def test_worker_preserves_exact_failure_result_when_runner_exits_nonzero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    env = _safe_environment(tmp_path)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(adapter, "_validate_budget_attestation", lambda values: None)
+    task_id = "worker-failure-1"
+    instruction = "run bounded task"
+    allowed_paths = ["tests/"]
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps({"tasks": [{
+        "id": task_id, "instruction": instruction,
+        "allowed_paths": allowed_paths, "execution_approved": True,
+    }]}), encoding="utf-8")
+    failure_row = {
+        "task_id": task_id, "base_sha": "a" * 40, "status": "FAIL",
+        "exit_code": 2, "produced_sha": "b" * 40, "run_nonce": "c" * 32,
+        "failure_reason": "test_failure",
+    }
+
+    def runner(args):
+        args.results.write_text(json.dumps(failure_row) + "\n", encoding="utf-8")
+        return 2
+
+    worker = adapter.GoalRuntimeWorker(
+        catalog_path=catalog_path, state_path=tmp_path / "state.json",
+        stop_file=tmp_path / "stop", goal_state_output=tmp_path / "goal.json",
+        results_path=tmp_path / "results.jsonl", runner=runner,
+        current_sha=lambda: "a" * 40, root=tmp_path,
+    )
+    receipt = worker.run_claimed_task(
+        task={"task_id": task_id, "base_sha": "a" * 40,
+              "orca_lease": {"lease_id": "1" * 64}},
+        instruction=instruction, allowed_paths=allowed_paths,
+    )
+    assert receipt["result"]["status"] == "FAIL"
+    assert receipt["result"]["failure_reason"] == "test_failure"
+    assert receipt["result"]["orca_lease"]["lease_id"] == "1" * 64

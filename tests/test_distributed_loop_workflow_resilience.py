@@ -228,7 +228,7 @@ def test_orca_preexecution_safety_blocks_are_recorded_without_fake_task_failures
     rag_start = text.index("- name: Export sanitized Recovery RAG history")
     rag_end = text.index("- name: Verify policy-admitted test change", rag_start)
     assert "autonomous-loop-not-run" in text[rag_start:rag_end]
-    hold_start = text.index("- name: Persist failed task Recovery AI HOLD only")
+    hold_start = text.index("- name: Persist failed task Recovery AI evidence with Orca receipt")
     hold_end = text.index("- name: Advisory Creator-Critic review", hold_start)
     hold = text[hold_start:hold_end]
     assert "steps.run_task.conclusion == 'failure'" in hold

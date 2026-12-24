@@ -1,6 +1,7 @@
 """Tests for durable, allowlisted Recovery RAG history."""
 import json
 import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -37,7 +38,7 @@ def test_import_rejects_unallowlisted_fields_and_status(tmp_path):
     }))
     # Unknown fields are deliberately discarded; only the fixed schema is imported.
     assert import_state(state, db, "distributed-loop") == 1
-    with sqlite3.connect(db) as conn:
+    with closing(sqlite3.connect(db)) as conn, conn:
         metadata = json.loads(conn.execute(
             "SELECT metadata_json FROM rag_documents"
         ).fetchone()[0])

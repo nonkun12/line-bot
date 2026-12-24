@@ -10,6 +10,7 @@ import base64
 import hashlib
 import json
 import re
+from datetime import datetime, timezone
 from pathlib import PurePosixPath
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable
@@ -146,6 +147,7 @@ def run_parallel(
     lease_seconds: int = 900,
     now=None,
     receipt_validator: Callable = validate_worker_receipt,
+    preclaimed_lease: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Claim up to three tasks atomically, then execute them concurrently.
 
@@ -169,12 +171,50 @@ def run_parallel(
         return True
 
     try:
-        claimed_state, leases = claim_batch(
-            state, expected_revision=state["revision"], workers=workers,
-            approval_verifier=approval_verifier, task_validator=validate_task,
-            max_claims=max_workers, lease_seconds=lease_seconds, now=now,
-        )
-        store.commit(expected_ref_sha=ref_sha, new_state=claimed_state)
+        if preclaimed_lease is None:
+            claimed_state, leases = claim_batch(
+                state, expected_revision=state["revision"], workers=workers,
+                approval_verifier=approval_verifier, task_validator=validate_task,
+                max_claims=max_workers, lease_seconds=lease_seconds, now=now,
+                require_three_worker_ids=(max_workers == 3),
+            )
+            store.commit(expected_ref_sha=ref_sha, new_state=claimed_state)
+        else:
+            if max_workers != 1 or len(workers) != 1 or not isinstance(preclaimed_lease, dict):
+                raise MultiLeaseError("preclaimed_lease_single_worker_required")
+            lease_id = preclaimed_lease.get("lease_id")
+            task_id = preclaimed_lease.get("task_id")
+            worker = workers[0]
+            stored_lease = state.get("leases", {}).get(lease_id)
+            task = next((row for row in state.get("tasks", [])
+                         if isinstance(row, dict) and row.get("task_id") == task_id), None)
+            if (not isinstance(lease_id, str) or not isinstance(task_id, str)
+                    or stored_lease != preclaimed_lease
+                    or not isinstance(task, dict)
+                    or task.get("status") != "leased"
+                    or task.get("active_lease_id") != lease_id
+                    or task.get("base_sha") != expected_base_sha
+                    or preclaimed_lease.get("base_sha") != expected_base_sha
+                    or preclaimed_lease.get("owner") != worker.get("owner")
+                    or preclaimed_lease.get("run_id") != worker.get("run_id")):
+                raise MultiLeaseError("preclaimed_lease_binding_mismatch")
+            expiry = preclaimed_lease.get("expires_at")
+            try:
+                expires_at = datetime.fromisoformat(expiry.replace("Z", "+00:00"))
+            except (AttributeError, ValueError):
+                raise MultiLeaseError("preclaimed_lease_expiry_invalid") from None
+            current = now if isinstance(now, datetime) else datetime.now(timezone.utc)
+            if current.tzinfo is None:
+                current = current.replace(tzinfo=timezone.utc)
+            if expires_at.tzinfo is None or expires_at <= current:
+                raise MultiLeaseError("preclaimed_lease_expired")
+            validate_task(dict(task))
+            approval = task.get("approval")
+            if not isinstance(approval, dict) or approval_verifier(
+                dict(approval), dict(task),
+            ) is not True:
+                raise MultiLeaseError("preclaimed_lease_approval_invalid")
+            claimed_state, leases = state, [dict(preclaimed_lease)]
     except MultiLeaseStateConflict:
         raise MultiLeaseRuntimeError("claim_cas_conflict_no_workers_started") from None
     except Exception as exc:
@@ -195,9 +235,13 @@ def run_parallel(
         if not callable(callback):
             raise MultiLeaseRuntimeError("worker_factory_returned_invalid_worker")
         receipt = callback(task=task, instruction=instruction, allowed_paths=paths)
+        local_recovery = (
+            receipt.pop("_local_recovery_ai_state", None)
+            if isinstance(receipt, dict) else None
+        )
         provisional = _provisional_result(task, receipt)
         result = provisional if provisional is not None else receipt_validator(task, receipt)
-        return receipt, result
+        return receipt, result, local_recovery
 
     with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="orca-goal") as pool:
         futures = {pool.submit(execute, lease): lease for lease in leases}
@@ -205,13 +249,32 @@ def run_parallel(
             lease = futures[future]
             task_id = lease["task_id"]
             try:
-                receipt, result = future.result()
+                receipt, result, local_recovery = future.result()
                 provisional = _provisional_result(task_by_id[task_id] | {
                     "orca_lease": {
                         "lease_id": lease["lease_id"], "owner": lease["owner"],
                         "run_id": lease["run_id"], "expires_at": lease["expires_at"],
                     }
                 }, receipt)
+                # A verified FAIL/TIMEOUT is a real worker receipt, not a
+                # successful completion and not an exception-class surrogate.
+                # Bind the queue failure digest to those exact receipt bytes.
+                if provisional is None and result.get("status") in {"FAIL", "TIMEOUT"}:
+                    digest = _digest(receipt)
+                    _transition(store, lease, digest, success=False, now=now)
+                    output[task_id] = {
+                        "status": "FAILED",
+                        "lease_id": lease["lease_id"],
+                        "result_status": result["status"],
+                        "evidence_sha256": digest,
+                        "worker_receipt": receipt,
+                        "worker_result": result,
+                        "local_recovery_ai_state": local_recovery,
+                        "execution_authorized": False,
+                        "patch_authorized": False,
+                        "merge_deploy_authorized": False,
+                    }
+                    continue
                 patch = _patch_envelope(receipt, resolved[task_id][1])
                 if provisional is not None:
                     if patch is None:
@@ -235,6 +298,7 @@ def run_parallel(
                     "status": "REVIEW_PENDING", "lease_id": lease["lease_id"],
                     "result_status": result["status"], "produced_sha": result["produced_sha"],
                     "evidence_sha256": digest,
+                    "worker_receipt": receipt,
                     **(patch or {}),
                 }
             except Exception as exc:

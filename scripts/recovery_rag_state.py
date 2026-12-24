@@ -5,6 +5,7 @@ import argparse
 import json
 import re
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from scripts.recovery_rag import record_outcome
@@ -88,7 +89,7 @@ def clean_rea(value):
 
 def export_state(db_path, output_path, namespace, kind="recovery"):
     source = "rea_evaluation" if kind == "rea" else "recovery_ai"
-    with sqlite3.connect(str(db_path), timeout=5) as connection:
+    with closing(sqlite3.connect(str(db_path), timeout=5)) as connection, connection:
         rows = connection.execute(
             "SELECT metadata_json FROM rag_documents "
             "WHERE namespace=? AND source=? "

@@ -1,0 +1,375 @@
+name: Quarantine Pipeline & TTL Checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/check_quarantine_ttl.py"
+      - "scripts/format_quarantine_report.py"
+      - "scripts/sync_quarantine_issues.py"
+      - "tests/test_quarantine_pipeline.py"
+      - "tests/**/test_*.py"
+      - ".github/workflows/quarantine-checks.yml"
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+    inputs:
+      as_of:
+        description: "基準日 (YYYY-MM-DD、空欄で当日)"
+        required: false
+        type: string
+      strict:
+        description: "FAIL検知時にワークフローを失敗させる"
+        required: false
+        default: "true"
+        type: choice
+        options: ["true", "false"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quarantine-checks-${{ github.ref }}
+  # Never cancel a run during GitHub Issue writes; serialize daily/manual executions.
+  cancel-in-progress: false
+
+env:
+  TZ: UTC
+  LC_ALL: C.UTF-8
+  PYTHONHASHSEED: "0"
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  pipeline-unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install test dependency
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest
+
+      - name: Run quarantine pipeline unit tests
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p .loop_artifacts/unit
+          python -m pytest -q tests/test_quarantine_pipeline.py tests/test_sync_quarantine_issues.py \
+            --junitxml=.loop_artifacts/unit/junit.xml \
+            2>&1 | tee .loop_artifacts/unit/pytest.log
+
+      - name: Upload unit test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quarantine-pipeline-unit-tests-${{ github.run_id }}
+          path: .loop_artifacts/unit/**
+          if-no-files-found: warn
+          retention-days: 14
+
+  quarantine-ttl-audit:
+    outputs:
+      ttl_exit: ${{ steps.ttl.outputs.ttl_exit }}
+      fail_count: ${{ steps.ttl.outputs.fail_count }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      AS_OF_INPUT: ${{ inputs.as_of || '' }}
+      STRICT_INPUT: ${{ inputs.strict || 'true' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Run TTL audit, format reports, and build Issue dry-run plan
+        id: ttl
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .loop_artifacts/ttl
+
+          AS_OF_ARGS=()
+          if [[ -n "$AS_OF_INPUT" ]]; then
+            AS_OF_ARGS+=(--as-of "$AS_OF_INPUT")
+          fi
+
+          set +e
+          python scripts/check_quarantine_ttl.py \
+            --tests-dir tests \
+            --max-ttl-days 30 \
+            --warn-days 5 \
+            --out .loop_artifacts/ttl/quarantine_report.json \
+            "${AS_OF_ARGS[@]}" \
+            --strict
+          TTL_EXIT=$?
+          set -e
+
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          python scripts/format_quarantine_report.py \
+            --report .loop_artifacts/ttl/quarantine_report.json \
+            --md-out .loop_artifacts/ttl/quarantine_summary.md \
+            --payload-out .loop_artifacts/ttl/quarantine_webhook.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --run-url "$RUN_URL"
+
+          # No token or repository is passed: this creates a local plan only.
+          # No GitHub Issue lookup, webhook, comment, or write occurs here.
+          python scripts/sync_quarantine_issues.py \
+            --report .loop_artifacts/ttl/quarantine_report.json \
+            --plan-out .loop_artifacts/ttl/quarantine_issue_plan.json
+
+          FAIL_COUNT="$(python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path(".loop_artifacts/ttl/quarantine_report.json").read_text(encoding="utf-8"))
+          value = report.get("fail_count")
+          if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+              raise SystemExit("Invalid or missing report.fail_count")
+          print(value)
+          PY
+          )"
+          if [[ "$FAIL_COUNT" -gt 0 ]]; then
+            TTL_EXIT=1
+          fi
+
+          echo "ttl_exit=$TTL_EXIT" >> "$GITHUB_OUTPUT"
+          echo "fail_count=$FAIL_COUNT" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Quarantine TTL Audit"
+            cat .loop_artifacts/ttl/quarantine_summary.md
+            echo
+            echo "- **Issue sync:** dry-run plan only (no API access or writes)"
+            echo "- **Strict input:** `$STRICT_INPUT`"
+            echo "- **TTL exit:** `$TTL_EXIT`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload TTL audit artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quarantine-ttl-audit-${{ github.run_id }}
+          path: .loop_artifacts/ttl/**
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Enforce strict TTL result after artifact upload
+        if: env.STRICT_INPUT == 'true' && steps.ttl.outputs.ttl_exit != '0'
+        run: |
+          echo "::error::Strict quarantine TTL audit failed after evidence upload (ttl_exit=${{ steps.ttl.outputs.ttl_exit }}, fail_count=${{ steps.ttl.outputs.fail_count }})."
+          exit 1
+
+
+  gate-summary:
+    runs-on: ubuntu-latest
+    needs: [pipeline-unit-tests, quarantine-ttl-audit]
+    if: always()
+    steps:
+      - name: Report parallel gate status
+        env:
+          UNIT_RESULT: ${{ needs.pipeline-unit-tests.result }}
+          TTL_RESULT: ${{ needs.quarantine-ttl-audit.result }}
+          TTL_EXIT: ${{ needs.quarantine-ttl-audit.outputs.ttl_exit }}
+          STRICT_ENFORCE: ${{ github.event_name != 'workflow_dispatch' || inputs.strict == 'true' }}
+        run: |
+          {
+            echo "### Quarantine Parallel Gate"
+            echo "- **pipeline-unit-tests:** `$UNIT_RESULT`"
+            echo "- **quarantine-ttl-audit:** `$TTL_RESULT` (ttl_exit=$TTL_EXIT)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$UNIT_RESULT" != "success" ] || [ "$TTL_RESULT" != "success" ] || { [ "$STRICT_ENFORCE" = "true" ] && [ "$TTL_EXIT" != "0" ]; }; then
+            echo "::error::Quarantine parallel gate failed."
+            exit 1
+          fi
+
+  sync-quarantine-issues:
+    runs-on: ubuntu-latest
+    needs: [pipeline-unit-tests, quarantine-ttl-audit]
+    if: >-
+      always() &&
+      github.event_name == 'schedule' &&
+      needs.pipeline-unit-tests.result == 'success' &&
+      (needs.quarantine-ttl-audit.result == 'success' ||
+       needs.quarantine-ttl-audit.result == 'failure')
+    permissions:
+      contents: read
+      issues: write
+    environment:
+      name: quarantine-issue-sync
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Download TTL audit artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: quarantine-ttl-audit-${{ github.run_id }}
+          path: .loop_artifacts/ttl_downloaded
+
+      - name: Resolve action allowlist from TTL result
+        id: policy
+        env:
+          TTL_EXIT: ${{ needs.quarantine-ttl-audit.outputs.ttl_exit }}
+        run: |
+          set -euo pipefail
+          if [[ "$TTL_EXIT" == "0" ]]; then
+            echo "allow_actions=CREATE,COMMENT,CLOSE_CANDIDATE" >> "$GITHUB_OUTPUT"
+            echo "close_resolved=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$TTL_EXIT" == "1" ]]; then
+            echo "allow_actions=CREATE,COMMENT" >> "$GITHUB_OUTPUT"
+            echo "close_resolved=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Missing or invalid TTL exit code; refusing Issue sync"
+            exit 1
+          fi
+
+      - name: Validate report and dry-run plan before apply
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import datetime as dt
+          import json
+          import re
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, "scripts")
+          from sync_quarantine_issues import _target_findings, make_fingerprint
+
+          root = Path(".loop_artifacts/ttl_downloaded")
+          plan_path = root / "quarantine_issue_plan.json"
+          report_path = root / "quarantine_report.json"
+          if not plan_path.is_file() or not report_path.is_file():
+              raise SystemExit("Missing downloaded plan or report artifact")
+
+          plan = json.loads(plan_path.read_text(encoding="utf-8"))
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+
+          if not isinstance(report, dict) or report.get("schema_version") != 1:
+              raise SystemExit("Unsupported quarantine report schema")
+          try:
+              dt.date.fromisoformat(report["as_of"])
+          except (KeyError, TypeError, ValueError):
+              raise SystemExit("Invalid report as_of date")
+
+          findings = report.get("findings")
+          if not isinstance(findings, list) or any(not isinstance(x, dict) for x in findings):
+              raise SystemExit("report.findings must be a list of objects")
+          for index, finding in enumerate(findings):
+              if finding.get("severity") not in {"FAIL", "WARN"}:
+                  raise SystemExit(f"Invalid severity in finding {index}")
+              for field in ("file", "node", "kind", "message"):
+                  value = finding.get(field)
+                  if not isinstance(value, str) or not value.strip():
+                      raise SystemExit(f"Invalid {field} in finding {index}")
+              line = finding.get("line")
+              if isinstance(line, bool) or not isinstance(line, int) or line < 0:
+                  raise SystemExit(f"Invalid line in finding {index}")
+
+          def count_severity(value):
+              return sum(1 for item in findings if item.get("severity") == value)
+
+          for key, expected in (("fail_count", count_severity("FAIL")),
+                                ("warn_count", count_severity("WARN"))):
+              actual = report.get(key)
+              if isinstance(actual, bool) or not isinstance(actual, int) or actual < 0 or actual != expected:
+                  raise SystemExit(f"Report {key} mismatch: {actual!r} != {expected}")
+
+          scanned = report.get("scanned_files")
+          if isinstance(scanned, bool) or not isinstance(scanned, int) or scanned < 0:
+              raise SystemExit("Invalid report scanned_files")
+
+          if not isinstance(plan, dict) or plan.get("schema_version") != 1:
+              raise SystemExit("Unsupported quarantine issue plan schema")
+          if plan.get("mode") != "dry-run" or plan.get("existing_issue_lookup") != "skipped":
+              raise SystemExit("Plan must be the expected local-only dry-run artifact")
+          if plan.get("automatic_close") is not False:
+              raise SystemExit("Automatic close must remain disabled")
+
+          actions = plan.get("actions")
+          if not isinstance(actions, list):
+              raise SystemExit("plan.actions must be a list")
+          max_actions = 20
+          if len(actions) > max_actions:
+              raise SystemExit(f"Plan exceeds max_actions ({len(actions)} > {max_actions})")
+
+          allowed = {"CREATE"}
+          seen = set()
+          for index, item in enumerate(actions):
+              if not isinstance(item, dict):
+                  raise SystemExit(f"Action {index} is not an object")
+              action = item.get("action")
+              fp = item.get("fingerprint")
+              title = item.get("title")
+              body = item.get("body")
+              if action not in allowed:
+                  raise SystemExit(f"Disallowed dry-run action at {index}: {action!r}")
+              if not isinstance(fp, str) or not re.fullmatch(r"[0-9a-f]{64}", fp):
+                  raise SystemExit(f"Invalid fingerprint at action {index}")
+              if fp in seen:
+                  raise SystemExit(f"Duplicate fingerprint at action {index}")
+              seen.add(fp)
+              if not isinstance(title, str) or not title.strip() or not isinstance(body, str):
+                  raise SystemExit(f"Invalid title/body at action {index}")
+              if item.get("issue_number") is not None:
+                  raise SystemExit(f"CREATE action {index} must not contain issue_number")
+
+          expected_fps = {
+              make_fingerprint(item)
+              for item in _target_findings(report, include_warnings=False)
+          }
+          if seen != expected_fps:
+              raise SystemExit("Plan fingerprints do not match eligible report findings")
+
+          print(
+              "Validated report and plan: "
+              f"actions={len(actions)} create={len(actions)} "
+              f"fail_count={report['fail_count']} warn_count={report['warn_count']}"
+          )
+          PY
+
+      - name: Apply quarantine issue sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CLOSE_ARGS=()
+          if [[ "${{ steps.policy.outputs.close_resolved }}" == "true" ]]; then
+            CLOSE_ARGS+=(--close-resolved)
+          fi
+          python scripts/sync_quarantine_issues.py \
+            --report .loop_artifacts/ttl_downloaded/quarantine_report.json \
+            --repo "${{ github.repository }}" \
+            --token-env GH_TOKEN \
+            --allow-actions "${{ steps.policy.outputs.allow_actions }}" \
+            --plan-out .loop_artifacts/ttl_downloaded/quarantine_issue_plan.applied.json \
+            "${CLOSE_ARGS[@]}" \
+            --apply
+
+      - name: Upload applied plan artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quarantine-issue-sync-${{ github.run_id }}
+          path: .loop_artifacts/ttl_downloaded/quarantine_issue_plan*.json
+          if-no-files-found: warn
+          retention-days: 30

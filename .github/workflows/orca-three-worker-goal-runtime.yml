@@ -14,21 +14,25 @@ permissions:
   contents: read
 
 concurrency:
-  group: orca-three-worker-goal-runtime
+  group: recovery-ai-ledger-and-orca-admission
   cancel-in-progress: false
 
 jobs:
   execute-three-workers:
     if: github.repository == 'nonkun12/line-bot' && github.ref == 'refs/heads/main' && inputs.confirm_three_worker_execution == true
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 65
     environment: orca-admission
     permissions:
       contents: write
+      actions: write
+      attestations: read
     env:
       PYTHONPATH: ${{ github.workspace }}
       GITHUB_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
+      GITHUB_REPOSITORY_ID: ${{ github.repository_id }}
+      CONFIRM_THREE_WORKER_EXECUTION: ${{ inputs.confirm_three_worker_execution }}
       GITHUB_SHA: ${{ github.sha }}
       GITHUB_RUN_ID: ${{ github.run_id }}
       GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -37,9 +41,10 @@ jobs:
       RUNNER_LABEL: ubuntu-24.04
       ORCA_STATE_BRANCH: orca-state
       ORCA_MULTI_LEASE_STATE_PATH: state/multi-lease-queue.json
+      ORCA_RECOVERY_AI_STATE_PATH: /tmp/recovery-ai-state.json
+      ORCA_MULTI_LEASE_EVIDENCE_PATH: /tmp/orca-multi-lease-queue.json
       ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
       AUTONOMOUS_LOOP_TASK_CATALOG: .github/autonomous-loop-task-catalog.json
-      ORCA_BUDGET_ATTESTATION_PATH: /tmp/orca-budget-attestation.json
       FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED || 'false' }}
       ORCA_MULTI_LEASE_ENABLED: ${{ vars.ORCA_MULTI_LEASE_ENABLED || 'false' }}
       ORCA_WORKER_ENABLED: ${{ vars.ORCA_WORKER_ENABLED || 'false' }}
@@ -50,17 +55,35 @@ jobs:
       CONTROL_TOWER_KILL_SWITCH: ${{ vars.CONTROL_TOWER_KILL_SWITCH || 'false' }}
       AUTO_APPLY_PATCH: 'false'
       AUTO_DEPLOY: 'false'
-      LOCAL_MODEL_PROVIDER: ollama
-      RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
-      RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
-      MAX_TASKS: '3'
     steps:
+      # Hold all live dispatch until this exact parent/child/attestation path
+      # has passing CI, REA, and fresh independent review evidence.
+      - name: Hold live three-worker trial pending independent approval
+        shell: bash
+        run: |
+          echo "BLOCKED: three-worker parent-child path is awaiting CI, REA, and independent review approval"
+          exit 1
+
       - name: Checkout trusted main
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 1
+
+      - name: Checkout canonical Recovery AI ledger
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: autonomous-loop-state
+          path: recovery-state
+          persist-credentials: false
+
+      - name: Checkout durable Orca queue snapshot
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: orca-state
+          path: orca-state
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
@@ -74,46 +97,32 @@ jobs:
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
 
-      - name: Install Ollama and verify loopback-only LFM3 inference
+      - name: Prepare canonical Recovery AI snapshot for isolated workers
         shell: bash
         run: |
           set -euo pipefail
-          if ! command -v zstd >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y zstd
-          fi
-          curl --fail --silent --show-error --location https://ollama.com/download/ollama-linux-amd64.tar.zst | sudo tar --zstd -xf - -C /usr
-          test -x /usr/bin/ollama
-          OLLAMA_HOST=127.0.0.1:11434 /usr/bin/ollama serve > "${RUNNER_TEMP}/ollama.log" 2>&1 &
-          echo $! > "${RUNNER_TEMP}/ollama.pid"
-          ready=false
-          for attempt in $(seq 1 60); do
-            if curl --connect-timeout 2 --max-time 4 --fail --silent http://127.0.0.1:11434/api/tags >/dev/null; then
-              ready=true
-              break
-            fi
-            if ! kill -0 "$(cat "${RUNNER_TEMP}/ollama.pid")" 2>/dev/null; then break; fi
-            sleep 2
-          done
-          test "$ready" = true
-          timeout 20m /usr/bin/ollama pull "$RSI_LOCAL_TASK_MODEL_NAME"
-          curl --connect-timeout 5 --max-time 600 --fail --silent --show-error http://127.0.0.1:11434/api/generate \
-            -H 'Content-Type: application/json' \
-            -d '{"model":"lfm3:1.7b-qad-q4_0","prompt":"Reply with the single word READY.","stream":false}' \
-            > "${RUNNER_TEMP}/orca-inference.json"
           python - <<'PY'
           import json, os
           from pathlib import Path
-          result = json.loads((Path(os.environ["RUNNER_TEMP"]) / "orca-inference.json").read_text())
-          if result.get("done") is not True or not isinstance(result.get("response"), str) or not result["response"].strip():
-              raise SystemExit("local_model_inference_not_verified")
-          with open(os.environ["GITHUB_ENV"], "a") as env:
-              env.write("LOCAL_MODEL_INFERENCE_VERIFIED=true" + chr(10))
-          print("LOCAL_MODEL_INFERENCE_VERIFIED=true")
+          ledger = Path("recovery-state/.autonomous-loop-state.json")
+          if not ledger.is_file():
+              raise SystemExit("canonical_recovery_ai_ledger_missing")
+          root = json.loads(ledger.read_text(encoding="utf-8"))
+          recovery = root.get("recovery_ai") if isinstance(root, dict) else None
+          if (not isinstance(recovery, dict)
+              or type(recovery.get("schema_version")) is not int
+              or recovery.get("schema_version") != 1
+              or not isinstance(recovery.get("tasks"), dict)
+              or "checkpoint" not in recovery):
+              raise SystemExit("canonical_recovery_ai_snapshot_invalid")
+          target = Path(os.environ["ORCA_RECOVERY_AI_STATE_PATH"])
+          target.parent.mkdir(parents=True, exist_ok=True)
+          target.write_text(json.dumps(recovery, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+          print("CANONICAL_RECOVERY_AI_SNAPSHOT=PASS")
           PY
 
-      - name: Build and verify run-bound free-only budget attestation
-        run: python scripts/orca_budget_attestation.py
+      - name: Verify free-only parent runner billing guard
+        run: python scripts/orca_runner_billing_guard.py
 
       - name: Assert explicit execution gates before claiming queue work
         shell: bash
@@ -126,16 +135,135 @@ jobs:
           test "$AUTONOMOUS_TEST_ADMISSION_POLICY" = true
           test "$ORCA_GLOBAL_HOLD_CLEAR" = true
           test "$FREE_ONLY_BILLING_GUARD_CONFIRMED" = true
-          test "$LOCAL_MODEL_INFERENCE_VERIFIED" = true
+          test "$ORCA_RUNNER_BILLING_GUARD_VERIFIED" = true
+          test "$CONFIRM_THREE_WORKER_EXECUTION" = true
           test "$AUTO_APPLY_PATCH" = false
           test "$AUTO_DEPLOY" = false
           test "$CONTROL_TOWER_KILL_SWITCH" = false
-          test "$MAX_TASKS" = 3
+          PYTHONPATH=. python - <<'PY'
+          import os
+          from scripts.orca_state_branch_guard import require_protected_branch
+          require_protected_branch(
+              repository=os.environ["GITHUB_REPOSITORY"],
+              branch="autonomous-loop-state",
+              token=os.environ["GITHUB_TOKEN"],
+          )
+          PY
           test -n "$ORCA_APPROVAL_PUBLIC_KEYS_JSON"
 
-      - name: Claim and execute exactly three signed tasks in isolated workers
+      - name: Dispatch and verify exactly three independent child runs
         id: execute
-        run: python scripts/orca_multi_lease_goal_runtime_adapter.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORCA_CHILD_BATCH_OUTPUT: /tmp/orca-three-child-batch.json
+          ORCA_CLAIMED_LEASE_MANIFEST: /tmp/orca-parent-claimed-leases.json
+          ORCA_DISPATCH_FAILURE_MANIFEST: /tmp/orca-dispatch-failure.json
+        run: python scripts/orca_dispatch_independent_workers.py
+
+      - name: Persist task-scoped HOLD when parent cannot verify a claimed child batch
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ ! -s /tmp/orca-dispatch-failure.json ]; then
+            echo "ORCA_DISPATCH_FAILURE_HOLD=NOT_REQUIRED"
+            exit 0
+          fi
+          test -s recovery-state/.autonomous-loop-state.json
+          git -C orca-state remote set-url origin "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          git -C orca-state fetch --quiet origin orca-state
+          git -C orca-state checkout --detach FETCH_HEAD
+          PYTHONPATH=. python -m scripts.persist_orca_dispatch_failure_hold \
+            --manifest /tmp/orca-dispatch-failure.json \
+            --durable-state recovery-state/.autonomous-loop-state.json \
+            --queue-state orca-state/state/multi-lease-queue.json
+          git -C recovery-state config user.name "github-actions[bot]"
+          git -C recovery-state config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C recovery-state remote set-url origin "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          git -C recovery-state add .autonomous-loop-state.json
+          git -C recovery-state commit -m "Persist Recovery AI HOLD for incomplete child dispatch"
+          git -C recovery-state push origin HEAD:autonomous-loop-state
+          git -C recovery-state fetch origin autonomous-loop-state
+          git -C recovery-state show origin/autonomous-loop-state:.autonomous-loop-state.json > /tmp/orca-dispatch-recovery-readback.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          local = json.loads(Path("recovery-state/.autonomous-loop-state.json").read_text())
+          remote = json.loads(Path("/tmp/orca-dispatch-recovery-readback.json").read_text())
+          if remote.get("recovery_ai") != local.get("recovery_ai"):
+              raise SystemExit("dispatch_recovery_hold_readback_mismatch")
+          tasks = remote["recovery_ai"]["tasks"]
+          manifest = json.loads(Path("/tmp/orca-dispatch-failure.json").read_text())
+          expected = {row["task_id"] for row in manifest["leases_by_slot"].values()}
+          if not expected.issubset(tasks) or any(tasks[key].get("held") is not True for key in expected):
+              raise SystemExit("dispatch_recovery_hold_not_durable")
+          PY
+          cp /tmp/orca-dispatch-recovery-readback.json recovery-state/.autonomous-loop-state.json
+          echo "ORCA_DISPATCH_FAILURE_HOLD=CAS_PUSH_AND_READBACK_PASS"
+
+      - name: Reconcile three signed child receipts and Recovery AI evidence
+        run: |
+          set -euo pipefail
+          test -s /tmp/orca-three-child-batch.json
+          PYTHONPATH=. python -m scripts.orca_child_batch_reconcile \
+            --batch /tmp/orca-three-child-batch.json \
+            --recovery-state /tmp/recovery-ai-state.json \
+            --results /tmp/minimal-autonomous-loop.jsonl \
+            --queue /tmp/orca-multi-lease-queue.json \
+            --summary /tmp/orca-multi-lease-results.json
+
+      - name: Persist verified worker failure evidence to canonical Recovery AI ledger
+        if: always() && !cancelled()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ ! -s /tmp/minimal-autonomous-loop.jsonl ]; then
+            echo "RECOVERY_AI_FAILURE_PERSISTENCE=NOT_REQUIRED"
+            exit 0
+          fi
+          test -s /tmp/recovery-ai-state.json
+          test -s /tmp/orca-multi-lease-queue.json
+          PYTHONPATH=. python - <<'PY'
+          import os
+          from scripts.orca_state_branch_guard import require_protected_branch
+          require_protected_branch(
+              repository=os.environ["GITHUB_REPOSITORY"],
+              branch="autonomous-loop-state",
+              token=os.environ["GH_TOKEN"],
+          )
+          PY
+          git -C recovery-state config user.name "github-actions[bot]"
+          git -C recovery-state config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C recovery-state remote set-url origin "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          PYTHONPATH=. python -m scripts.persist_recovery_failure_hold \
+            --durable-state recovery-state/.autonomous-loop-state.json \
+            --local-recovery-state /tmp/recovery-ai-state.json \
+            --results /tmp/minimal-autonomous-loop.jsonl \
+            --orca-queue-state /tmp/orca-multi-lease-queue.json \
+            --source-run-id "$GITHUB_RUN_ID" \
+            --source-run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --source-run-sha "$GITHUB_SHA"
+          git -C recovery-state add .autonomous-loop-state.json
+          git -C recovery-state commit -m "Persist verified three-worker Recovery AI failure evidence"
+          # A normal fast-forward push is the CAS boundary; never force-push.
+          git -C recovery-state push origin HEAD:autonomous-loop-state
+          git -C recovery-state fetch origin autonomous-loop-state
+          git -C recovery-state show origin/autonomous-loop-state:.autonomous-loop-state.json > /tmp/recovery-ai-state-readback-root.json
+          PYTHONPATH=. python -m scripts.persist_recovery_failure_hold \
+            --durable-state /tmp/recovery-ai-state-readback-root.json \
+            --local-recovery-state /tmp/recovery-ai-state.json \
+            --results /tmp/minimal-autonomous-loop.jsonl \
+            --orca-queue-state /tmp/orca-multi-lease-queue.json \
+            --source-run-id "$GITHUB_RUN_ID" \
+            --source-run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --source-run-sha "$GITHUB_SHA" \
+            --verify-only
+          cp /tmp/recovery-ai-state-readback-root.json recovery-state/.autonomous-loop-state.json
+          echo "RECOVERY_AI_FAILURE_PERSISTENCE=CAS_PUSH_AND_READBACK_PASS"
 
       - name: Publish bounded worker and Recovery AI / REA result summary
         if: always()
@@ -147,25 +275,52 @@ jobs:
           path = Path("/tmp/orca-multi-lease-results.json")
           summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
           if not path.is_file():
-              summary.write_text("# Orca three-worker execution\\n\\n- Result: **BLOCKED before worker result artifact**\\n", encoding="utf-8")
+              summary.write_text("# Orca three-worker execution\n\n- Result: **BLOCKED before worker result artifact**\n", encoding="utf-8")
               raise SystemExit(0)
           data = json.loads(path.read_text())
           with summary.open("a", encoding="utf-8") as out:
-              out.write("# Orca three-worker execution\\n\\n")
-              out.write(f"- Runtime status: **{data.get('status')}**\\n")
-              out.write(f"- Claimed workers: **{data.get('claimed')}**\\n")
-              out.write("- Patch application / merge / deploy: **disabled**\\n")
+              out.write("# Orca three-worker execution\n\n")
+              out.write(f"- Runtime status: **{data.get('status')}**\n")
+              out.write(f"- Claimed workers: **{data.get('claimed')}**\n")
+              out.write("- Patch application / merge / deploy: **disabled**\n")
               for task_id, result in sorted(data.get("workers", {}).items()):
                   reason = result.get("failure_reason_code")
                   suffix = f" (reason: {reason})" if reason else ""
-                  out.write(f"- {task_id}: **{result.get('status')}**{suffix}\\n")
+                  out.write(f"- {task_id}: **{result.get('status')}**{suffix}\n")
           PY
+
+      - name: Assemble and validate exact three-worker evidence bundle
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence_dir="$RUNNER_TEMP/orca-three-worker-evidence"
+          mkdir -p "$evidence_dir"
+          test -s /tmp/orca-multi-lease-results.json
+          test -s /tmp/orca-multi-lease-queue.json
+          test -s /tmp/recovery-ai-state.json
+          test -s recovery-state/.autonomous-loop-state.json
+          cp /tmp/orca-multi-lease-results.json "$evidence_dir/orca-multi-lease-results.json"
+          cp /tmp/orca-multi-lease-queue.json "$evidence_dir/orca-multi-lease-queue.json"
+          cp /tmp/recovery-ai-state.json "$evidence_dir/recovery-ai-state.json"
+          cp recovery-state/.autonomous-loop-state.json "$evidence_dir/recovery-ai-state-readback.json"
+          source_run_started_at="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)"
+          source_run_observed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          test -n "$source_run_started_at"
+          PYTHONPATH=. python -m scripts.orca_three_worker_failure_evidence \
+            --evidence-dir "$evidence_dir" \
+            --repository "$GITHUB_REPOSITORY" \
+            --source-run-id "$GITHUB_RUN_ID" \
+            --source-run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --source-run-sha "$GITHUB_SHA" \
+            --source-run-started-at "$source_run_started_at" \
+            --source-run-observed-at "$source_run_observed_at"
 
       - name: Upload isolated worker evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: orca-three-worker-results-${{ github.run_id }}-${{ github.run_attempt }}
-          path: /tmp/orca-multi-lease-results.json
+          name: orca-three-worker-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/orca-three-worker-evidence/
           if-no-files-found: ignore
           retention-days: 14

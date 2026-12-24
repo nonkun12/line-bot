@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -128,7 +129,7 @@ def test_no_change_is_terminal_and_not_promoted_or_written(tmp_path):
     assert result["diagnosis_ids"] == []
     assert result["authority"]["execution_authorized"] is False
     assert ledger.verify()
-    with sqlite3.connect(ledger.path) as db:
+    with closing(sqlite3.connect(ledger.path)) as db, db:
         assert db.execute("SELECT COUNT(*) FROM rsi_evidence").fetchone()[0] == 0
 
 
@@ -156,7 +157,7 @@ def test_global_hold_prevents_rsi_ingestion(tmp_path):
             created_at=123,
         )
     assert ledger.verify()
-    with sqlite3.connect(ledger.path) as db:
+    with closing(sqlite3.connect(ledger.path)) as db, db:
         assert db.execute("SELECT COUNT(*) FROM rsi_evidence").fetchone()[0] == 0
 
 
@@ -208,7 +209,7 @@ def test_invalid_adapter_signature_is_rejected_before_ledger_write(tmp_path):
             producer_id="looplab-independent-evaluator",
             sign_digest=lambda digest: "sig:" + digest, created_at=123,
         )
-    with sqlite3.connect(ledger.path) as db:
+    with closing(sqlite3.connect(ledger.path)) as db, db:
         assert db.execute("SELECT COUNT(*) FROM rsi_evidence").fetchone()[0] == 0
 
 
@@ -225,7 +226,7 @@ def test_unregistered_or_mismatched_dataset_is_rejected(tmp_path):
             producer_id="looplab-independent-evaluator",
             sign_digest=lambda digest: "sig:" + digest, created_at=123,
         )
-    with sqlite3.connect(ledger.path) as db:
+    with closing(sqlite3.connect(ledger.path)) as db, db:
         assert db.execute("SELECT COUNT(*) FROM rsi_evidence").fetchone()[0] == 0
 
 
@@ -243,7 +244,7 @@ def test_untrusted_or_stale_stop_state_blocks_observation_ingestion(tmp_path):
             created_at=123,
         )
     assert ledger.verify()
-    with sqlite3.connect(ledger.path) as db:
+    with closing(sqlite3.connect(ledger.path)) as db, db:
         assert db.execute("SELECT COUNT(*) FROM rsi_evidence").fetchone()[0] == 0
 
 
@@ -260,7 +261,7 @@ def test_source_evidence_and_observation_roll_back_together_on_verification_fail
             created_at=123,
         )
     assert ledger.verify()
-    with sqlite3.connect(ledger.path) as db:
+    with closing(sqlite3.connect(ledger.path)) as db, db:
         assert db.execute("SELECT COUNT(*) FROM rsi_evidence").fetchone()[0] == 0
         assert db.execute(
             "SELECT COUNT(*) FROM rsi_evidence WHERE event_type='trusted_observation_evidence'"
@@ -280,7 +281,7 @@ def test_source_evidence_and_observation_commit_together_on_success(tmp_path):
         created_at=123,
     )
     assert result["recorded"] is True
-    with sqlite3.connect(ledger.path) as db:
+    with closing(sqlite3.connect(ledger.path)) as db, db:
         rows = db.execute(
             "SELECT event_type FROM rsi_evidence ORDER BY seq"
         ).fetchall()

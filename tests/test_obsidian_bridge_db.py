@@ -1,3 +1,4 @@
+import contextlib
 def test_obsidian_job_claim_and_completion(tmp_path, monkeypatch):
     import db
 
@@ -65,7 +66,7 @@ def test_existing_jobs_db_is_migrated_with_claim_token(tmp_path, monkeypatch):
     database = tmp_path / "jobs.db"
     monkeypatch.setattr(db, "DB", str(database))
 
-    with sqlite3.connect(database) as conn:
+    with contextlib.closing(sqlite3.connect(database)) as conn, conn:
         conn.execute(
             """
             CREATE TABLE jobs(
@@ -88,7 +89,7 @@ def test_existing_jobs_db_is_migrated_with_claim_token(tmp_path, monkeypatch):
 
     db.init_db()
 
-    with sqlite3.connect(database) as conn:
+    with contextlib.closing(sqlite3.connect(database)) as conn, conn:
         columns = {row[1] for row in conn.execute("PRAGMA table_info(jobs)")}
 
     assert "claim_token" in columns

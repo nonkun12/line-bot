@@ -56,7 +56,7 @@ def test_failed_task_has_separate_exact_evidence_recovery_hold_persistence():
         / "distributed-autonomous-loop.yml"
     ).read_text(encoding="utf-8")
 
-    marker = "      - name: Persist failed task Recovery AI HOLD only\n"
+    marker = "      - name: Persist failed task Recovery AI evidence with Orca receipt\n"
     assert workflow.count(marker) == 1
     step = workflow.split(marker, 1)[1].split("\n      - name:", 1)[0]
     condition = next(
@@ -66,8 +66,8 @@ def test_failed_task_has_separate_exact_evidence_recovery_hold_persistence():
     assert "always()" in condition
     assert "!cancelled()" in condition
     assert "steps.run_task.conclusion == 'failure'" in condition
-    assert "steps.persist_recovery_ai.conclusion == 'skipped'" in condition
     assert "persist_recovery_failure_hold" in step
+    assert "--orca-queue-state" in step
     assert "--verify-only" in step
     assert "recovery-ai-state.json" in step
     assert "minimal-autonomous-loop.jsonl" in step

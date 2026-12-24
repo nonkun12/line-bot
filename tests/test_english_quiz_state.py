@@ -1,3 +1,4 @@
+import contextlib
 import json
 import sqlite3
 
@@ -45,7 +46,7 @@ def test_quiz_persists_answer_and_clears_after_grading(tmp_path, monkeypatch):
     prompt = quiz_state.create_quiz("user-1")
     assert "A." in prompt and "B." in prompt and "C." in prompt
     assert quiz_state.has_pending_quiz("user-1")
-    with sqlite3.connect(quiz_state.DB_PATH) as conn:
+    with contextlib.closing(sqlite3.connect(quiz_state.DB_PATH)) as conn, conn:
         correct = conn.execute(
             "SELECT correct_option FROM english_pending_quiz WHERE user_id=?", ("user-1",)
         ).fetchone()[0]
@@ -67,7 +68,7 @@ def test_quiz_wrong_answer_explains_correct_word(tmp_path, monkeypatch):
         },
     )
     quiz_state.create_quiz("user-2")
-    with sqlite3.connect(quiz_state.DB_PATH) as conn:
+    with contextlib.closing(sqlite3.connect(quiz_state.DB_PATH)) as conn, conn:
         correct = conn.execute(
             "SELECT correct_option FROM english_pending_quiz WHERE user_id=?", ("user-2",)
         ).fetchone()[0]
@@ -91,7 +92,7 @@ def test_quiz_uses_words_from_the_most_recently_shown_batch(tmp_path, monkeypatc
     )
     shown = {item[0] for item in quiz_state.select_daily_words("user-1", 3)}
     prompt = quiz_state.create_quiz("user-1")
-    with sqlite3.connect(quiz_state.DB_PATH) as conn:
+    with contextlib.closing(sqlite3.connect(quiz_state.DB_PATH)) as conn, conn:
         row = conn.execute(
             "SELECT word, options_json FROM english_pending_quiz WHERE user_id=?", ("user-1",)
         ).fetchone()

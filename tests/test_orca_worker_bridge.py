@@ -8,6 +8,7 @@ from scripts.orca_worker_bridge import (
     OrcaWorkerBridge,
     OrcaWorkerBridgeError,
     resolve_claimed_instruction,
+    validate_worker_receipt,
 )
 
 
@@ -100,6 +101,46 @@ def valid_receipt(task_id="catalog-task-001"):
         "allowed_paths": ["tests/test_example.py"],
         "result": valid_result(task_id),
     }
+
+def test_worker_bridge_accepts_only_complete_nonexecuting_retry_failure_evidence():
+    task_id = "catalog-task-001"
+    task = {
+        "task_id": task_id, "base_sha": BASE_SHA,
+        "instruction_sha256": DIGEST,
+        "allowed_paths": ["tests/test_example.py"],
+    }
+    result = valid_result(task_id)
+    result.update({
+        "status": "FAIL", "exit_code": 1,
+        "failure_reason": "provider_network_transient",
+        "execution_approval": {
+            "gate": "PASS", "execution_authorized": True,
+            "task_id": task_id, "base_sha": BASE_SHA,
+        },
+        "recovery_ai": {
+            "recorded": True, "status": "FAIL",
+            "decision": {"action": "RETRY", "task_id": task_id},
+        },
+        "control_tower": {
+            "recorded": True,
+            "orchestration": {
+                "phase": "RECOVER", "next_action": "SCHEDULE_BOUNDED_RETRY",
+                "allow_continue": False, "task_id": task_id,
+                "repair_executed": False, "retry_executed": False,
+            },
+        },
+    })
+    receipt = {
+        "task_id": task_id, "base_sha": BASE_SHA,
+        "instruction_sha256": DIGEST,
+        "allowed_paths": ["tests/test_example.py"], "result": result,
+    }
+    assert validate_worker_receipt(task, receipt) is result
+
+    result["control_tower"]["orchestration"]["retry_executed"] = True
+    with pytest.raises(OrcaWorkerBridgeError, match="worker_failure_control_tower_evidence_invalid"):
+        validate_worker_receipt(task, receipt)
+
 
 def setup_bridge(worker):
     store = MemoryStore()
@@ -203,12 +244,16 @@ def test_bridge_rejects_receipt_identity_substitution():
 def test_bridge_rejects_invalid_real_rea_publication_evidence(mutate, value):
     receipt = valid_receipt()
     rea = receipt["result"]["rea"]
-    if mutate == "extra_field":
-        rea[mutate] = value
-    else:
-        rea[mutate] = value
+    rea[mutate] = value
+    expected_error = (
+        "worker_read_only_rea_evidence_missing"
+        if mutate in {"gate", "target_sha"}
+        else "worker_read_only_rea_authority_invalid"
+        if mutate in {"execution_authorized", "patch_authorized", "hold_clear_authorized", "merge_deploy_authorized"}
+        else "worker_publish_gates_invalid"
+    )
     store, _, bridge, catalog = setup_bridge(lambda *_: receipt)
-    with pytest.raises(OrcaWorkerBridgeError, match="worker_publish_gates_invalid"):
+    with pytest.raises(OrcaWorkerBridgeError, match=expected_error):
         bridge.run_one(
             owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
             catalog=catalog, now=NOW,
@@ -302,9 +347,9 @@ def test_orca_claim_hands_exact_task_to_goal_runtime_and_completes_from_its_row(
         run_id="48210000000",
         run_attempt="1",
         base_sha=BASE_SHA,
-        provider="ollama",
-        model="lfm3:1.7b-qad-q4_0",
-        endpoint="http://127.0.0.1:11434",
+        provider="litert-lm",
+        model="gemma4-e2b",
+        endpoint="http://127.0.0.1:9379/v1",
         inference_verified="true",
     )
     budget_path = tmp_path / "orca-budget-attestation.json"
@@ -438,9 +483,9 @@ def test_adapter_refuses_budget_evidence_bound_to_another_run(tmp_path, monkeypa
         run_id="48210000001",
         run_attempt="1",
         base_sha=BASE_SHA,
-        provider="ollama",
-        model="lfm3:1.7b-qad-q4_0",
-        endpoint="http://127.0.0.1:11434",
+        provider="litert-lm",
+        model="gemma4-e2b",
+        endpoint="http://127.0.0.1:9379/v1",
         inference_verified="true",
     )
     evidence_path = tmp_path / "substituted-budget-evidence.json"

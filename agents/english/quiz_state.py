@@ -1,6 +1,8 @@
 """Persistent, local-only vocabulary rotation and quiz state for the English agent."""
 from __future__ import annotations
 
+from contextlib import closing
+
 import json
 import os
 import sqlite3
@@ -62,7 +64,7 @@ def select_daily_words(user_id: str, limit: int = 3) -> list[tuple[str, str, str
         return []
     key = _user_key(user_id)
     now = datetime.now(timezone.utc).isoformat()
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         seen = {
             row[0]: row[1]
             for row in conn.execute(
@@ -86,7 +88,7 @@ def select_daily_words(user_id: str, limit: int = 3) -> list[tuple[str, str, str
 def create_quiz(user_id: str) -> str:
     """Quiz the words most recently shown; only seed a new batch if no words were shown yet."""
     key = _user_key(user_id)
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         recent_words = [
             row[0]
             for row in conn.execute(
@@ -105,7 +107,7 @@ def create_quiz(user_id: str) -> str:
     target = words[0]
     # Advance the selected word's recency so the next quiz chooses a different
     # least-recently-quizzed word instead of repeating the same first entry.
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         conn.execute(
             """INSERT INTO english_word_history(user_id, word, shown_at)
                VALUES (?, ?, ?)
@@ -123,7 +125,7 @@ def create_quiz(user_id: str) -> str:
     options = options[shift:] + options[:shift]
     labels = ("a", "b", "c")
     correct = labels[options.index(target)]
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         conn.execute(
             """INSERT INTO english_pending_quiz(user_id, word, options_json, correct_option, created_at)
                VALUES (?, ?, ?, ?, ?)
@@ -140,7 +142,7 @@ def create_quiz(user_id: str) -> str:
 
 
 def has_pending_quiz(user_id: str) -> bool:
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         return conn.execute(
             "SELECT 1 FROM english_pending_quiz WHERE user_id=?", (_user_key(user_id),)
         ).fetchone() is not None
@@ -151,7 +153,7 @@ def grade_pending_quiz(user_id: str, answer: str) -> str | None:
     value = (answer or "").strip().lower()
     if value not in {"a", "b", "c"}:
         return None
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         row = conn.execute(
             "SELECT word, correct_option FROM english_pending_quiz WHERE user_id=?",
             (_user_key(user_id),),

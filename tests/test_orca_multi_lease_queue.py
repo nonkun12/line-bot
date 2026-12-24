@@ -105,7 +105,12 @@ class MultiLeaseQueueTests(unittest.TestCase):
         self.assertEqual(expired["leases"], {})
         self.assertEqual(len(expired["results"]), 3)
         self.assertTrue(all(x["status"] == "expired" for x in expired["results"]))
-        self.assertTrue(all(t["status"] == "queued" for t in expired["tasks"]))
+        self.assertTrue(all(t["status"] == "failed" for t in expired["tasks"]))
+        self.assertTrue(all(t["active_lease_id"] is None for t in expired["tasks"]))
+        self.assertEqual(
+            {row["task_id"] for row in expired["results"]},
+            {task["task_id"] for task in expired["tasks"]},
+        )
 
     def test_hold_and_kill_switch_fail_closed(self):
         for field in ("global_hold", "emergency_stop"):
@@ -141,3 +146,62 @@ class MultiLeaseQueueTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_three_worker_claim_rejects_synthetic_and_duplicate_run_ids():
+    initial = new_state(tasks=[task(i) for i in range(3)])
+    bad_sets = [
+        [
+            {"owner": "worker-1", "run_id": "51300000000:1"},
+            {"owner": "worker-2", "run_id": "513000000002"},
+            {"owner": "worker-3", "run_id": "513000000003"},
+        ],
+        [
+            {"owner": "worker-1", "run_id": "513000000001"},
+            {"owner": "worker-2", "run_id": "513000000002"},
+            {"owner": "worker-3", "run_id": "513000000002"},
+        ],
+    ]
+    for bad_workers in bad_sets:
+        with unittest.TestCase().assertRaisesRegex(MultiLeaseError, "three_worker_run_id_set_invalid"):
+            claim_batch(
+                initial, expected_revision=0, workers=bad_workers,
+                approval_verifier=lambda *_: True, task_validator=lambda *_: True,
+                require_three_worker_ids=True, now=NOW,
+            )
+
+
+def test_three_worker_claim_accepts_three_distinct_real_run_ids():
+    initial = new_state(tasks=[task(i) for i in range(3)])
+    real_workers = [
+        {"owner": "github-actions[bot]", "run_id": "513000000001"},
+        {"owner": "github-actions[bot]", "run_id": "513000000002"},
+        {"owner": "github-actions[bot]", "run_id": "513000000003"},
+    ]
+    claimed, leases = claim_batch(
+        initial, expected_revision=0, workers=real_workers,
+        approval_verifier=lambda *_: True, task_validator=lambda *_: True,
+        require_three_worker_ids=True, now=NOW,
+    )
+    assert len(leases) == 3
+    assert claimed["revision"] == 1
+    assert {lease["run_id"] for lease in leases} == {
+        "513000000001", "513000000002", "513000000003",
+    }
+
+def test_three_workers_may_share_owner_when_run_ids_are_distinct():
+    initial = new_state(tasks=[task(i) for i in range(3)])
+    same_owner_workers = [
+        {"owner": "github-actions[bot]", "run_id": "513000000001"},
+        {"owner": "github-actions[bot]", "run_id": "513000000002"},
+        {"owner": "github-actions[bot]", "run_id": "513000000003"},
+    ]
+    claimed, leases = claim_batch(
+        initial, expected_revision=0, workers=same_owner_workers,
+        approval_verifier=lambda *_: True, task_validator=lambda *_: True,
+        require_three_worker_ids=True, now=NOW,
+    )
+    assert len(leases) == 3
+    assert claimed["revision"] == 1
+    assert {lease["owner"] for lease in leases} == {"github-actions[bot]"}
+    assert len({lease["run_id"] for lease in leases}) == 3

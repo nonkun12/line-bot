@@ -57,7 +57,7 @@ def build_signed_task_approval(
     private_key: Ed25519PrivateKey,
     *,
     key_id: str,
-    ttl_seconds: int = 900,
+    ttl_seconds: int = 1800,
     now: datetime | None = None,
     approval_id: str | None = None,
 ) -> dict[str, Any]:
@@ -68,6 +68,11 @@ def build_signed_task_approval(
     base_sha = task.get("base_sha")
     paths = task.get("allowed_paths")
     instruction_sha = task.get("instruction_sha256")
+    logical_task = task.get("logical_task_id", task_id)
+    source_task = task.get("source_task_id", "")
+    retry_authorization = task.get("retry_authorization_id", "")
+    source_evidence_sha256 = task.get("source_evidence_sha256")
+    source_worker_run_id = task.get("source_worker_run_id")
     if not isinstance(task_id, str) or not task_id.strip():
         raise TaskApprovalSigningError("task_id_invalid")
     if not isinstance(base_sha, str) or not _SHA40.fullmatch(base_sha):
@@ -80,6 +85,21 @@ def build_signed_task_approval(
         raise TaskApprovalSigningError("test_scope_only")
     if not isinstance(instruction_sha, str) or not _SHA64.fullmatch(instruction_sha):
         raise TaskApprovalSigningError("instruction_sha256_invalid")
+    if not isinstance(logical_task, str) or not logical_task.strip():
+        raise TaskApprovalSigningError("logical_task_id_invalid")
+    if not isinstance(source_task, str) or not isinstance(retry_authorization, str):
+        raise TaskApprovalSigningError("retry_identity_fields_invalid")
+    if source_evidence_sha256 is not None and (
+        not isinstance(source_evidence_sha256, str) or not _SHA64.fullmatch(source_evidence_sha256)
+    ):
+        raise TaskApprovalSigningError("source_evidence_sha256_invalid")
+    if source_task and source_evidence_sha256 is None:
+        raise TaskApprovalSigningError("retry_source_evidence_binding_required")
+    if source_worker_run_id is not None and (
+        not isinstance(source_worker_run_id, str)
+        or not re.fullmatch(r"[1-9][0-9]{0,19}", source_worker_run_id)
+    ):
+        raise TaskApprovalSigningError("source_worker_run_id_invalid")
     if not isinstance(key_id, str) or not key_id.strip():
         raise TaskApprovalSigningError("key_id_invalid")
     if type(ttl_seconds) is not int or not 1 <= ttl_seconds <= 3600:
@@ -97,6 +117,9 @@ def build_signed_task_approval(
         "schema_version": 1,
         "approval_id": identifier,
         "task_id": task_id,
+        "logical_task_id": logical_task,
+        "source_task_id": source_task,
+        "retry_authorization_id": retry_authorization,
         "base_sha": base_sha,
         "allowed_paths": list(paths),
         "instruction_sha256": instruction_sha,
@@ -105,6 +128,10 @@ def build_signed_task_approval(
         "key_id": key_id,
         "signature": "",
     }
+    if source_evidence_sha256 is not None:
+        approval["source_evidence_sha256"] = source_evidence_sha256
+    if source_worker_run_id is not None:
+        approval["source_worker_run_id"] = source_worker_run_id
     approval["signature"] = base64.b64encode(
         private_key.sign(canonical_payload(approval))
     ).decode("ascii")
@@ -133,7 +160,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--private-key", required=True, help="Local Ed25519 PEM or raw 32-byte key")
     parser.add_argument("--key-id", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--ttl-seconds", type=int, default=900)
+    parser.add_argument("--ttl-seconds", type=int, default=1800)
     args = parser.parse_args(argv)
     try:
         task = json.loads(Path(args.task_json).read_text(encoding="utf-8"))

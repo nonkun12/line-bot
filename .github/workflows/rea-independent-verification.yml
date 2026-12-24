@@ -94,9 +94,10 @@ jobs:
             python -m pip install -r requirements.txt
           fi
           python -m pip install pytest
-          python -m pip install 'fastapi<0.116'
       - name: Run repository test suite
         if: ${{ github.event_name != 'workflow_run' }}
+        env:
+          PYTHONTRACEMALLOC: "10"
         run: python -m pytest -q
 
   rea:

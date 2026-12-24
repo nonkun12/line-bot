@@ -56,7 +56,10 @@ class Worker:
 
 
 def workers():
-    return [{"owner": f"worker-{i}", "run_id": f"run-{i}"} for i in range(3)]
+    return [
+        {"owner": "github-actions:orca-independent-worker", "run_id": f"51300000000{i + 1}"}
+        for i in range(3)
+    ]
 
 
 def test_three_workers_claim_and_execute_concurrently_with_independent_results():
@@ -295,3 +298,118 @@ def test_three_worker_claims_use_real_ed25519_signatures_before_any_worker_start
         assert all(row["status"] == "REVIEW_PENDING" for row in result["workers"].values())
         assert result["patch_authorized"] is False
         assert result["merge_deploy_authorized"] is False
+
+
+
+def test_verified_worker_failure_uses_real_receipt_digest_and_is_not_completed():
+    import hashlib
+    import json
+
+    store = MemoryStore()
+    barrier = Barrier(3)
+    recovery_snapshot = {
+        "schema_version": 1, "checkpoint": None,
+        "tasks": {"task-b": {"held": True, "consecutive_failures": 1}},
+    }
+
+    class ReceiptWorker:
+        def __init__(self, task):
+            self.task = task
+
+        def run_claimed_task(self, *, task, instruction, allowed_paths):
+            barrier.wait(timeout=5)
+            if task["task_id"] == "task-b":
+                return {
+                    "task_id": task["task_id"], "base_sha": BASE,
+                    "instruction_sha256": task["instruction_sha256"],
+                    "allowed_paths": allowed_paths,
+                    "result": {"task_id": task["task_id"], "base_sha": BASE,
+                               "status": "FAIL", "exit_code": 2,
+                               "produced_sha": BASE, "run_nonce": "d" * 32},
+                    "_local_recovery_ai_state": recovery_snapshot,
+                }
+            return {"task_id": task["task_id"], "result": {"ok": True}}
+
+    result = run_parallel(
+        store=store, workers=workers(),
+        catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+        expected_base_sha=BASE, approval_verifier=lambda approval, task: True,
+        worker_factory=lambda task, *_: ReceiptWorker(task),
+        now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        receipt_validator=lambda task, receipt: (
+            {"status": "FAIL", "produced_sha": BASE}
+            if task["task_id"] == "task-b"
+            else {"status": "PASS", "produced_sha": BASE}
+        ),
+    )
+    failed = result["workers"]["task-b"]
+    canonical = json.dumps(failed["worker_receipt"], ensure_ascii=False,
+                           sort_keys=True, separators=(",", ":")).encode("utf-8")
+    expected_digest = hashlib.sha256(canonical).hexdigest()
+    queue_row = next(row for row in store.state["results"] if row["task_id"] == "task-b")
+    assert failed["status"] == "FAILED"
+    assert failed["evidence_sha256"] == expected_digest
+    assert queue_row["status"] == "failed"
+    assert queue_row["evidence_sha256"] == expected_digest
+    assert failed["local_recovery_ai_state"] == recovery_snapshot
+    assert failed["patch_authorized"] is False
+    assert store.state["tasks"][1]["status"] == "failed"
+
+
+def test_preclaimed_child_lease_executes_without_second_claim():
+    from scripts.orca_multi_lease_queue import claim_batch
+
+    store = MemoryStore()
+    worker_rows = workers()
+    ref_sha, initial = store.load()
+    claimed, leases = claim_batch(
+        initial, expected_revision=initial["revision"], workers=worker_rows,
+        approval_verifier=lambda *_: True, task_validator=lambda *_: True,
+        max_claims=3, lease_seconds=2400, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        require_three_worker_ids=True,
+    )
+    store.commit(expected_ref_sha=ref_sha, new_state=claimed)
+    target = worker_rows[1]
+    lease = next(row for row in leases if row["run_id"] == target["run_id"])
+    revision_before_execution = store.state["revision"]
+    barrier = Barrier(1)
+    result = run_parallel(
+        store=store, workers=[target],
+        catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+        expected_base_sha=BASE, approval_verifier=lambda *_: True,
+        worker_factory=lambda task, *_: Worker(task, barrier),
+        max_workers=1, preclaimed_lease=lease,
+        now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        receipt_validator=lambda task, receipt: {"status": "PASS", "produced_sha": BASE},
+    )
+    assert result["claimed"] == 1
+    assert list(result["workers"]) == [lease["task_id"]]
+    assert store.state["revision"] == revision_before_execution + 1
+    assert store.state["tasks"][TASK_IDS.index(lease["task_id"])]["status"] == "review_pending"
+
+
+def test_preclaimed_child_lease_rejects_another_child_run_before_worker_start():
+    from scripts.orca_multi_lease_queue import claim_batch
+
+    store = MemoryStore()
+    worker_rows = workers()
+    ref_sha, initial = store.load()
+    claimed, leases = claim_batch(
+        initial, expected_revision=initial["revision"], workers=worker_rows,
+        approval_verifier=lambda *_: True, task_validator=lambda *_: True,
+        max_claims=3, lease_seconds=2400, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        require_three_worker_ids=True,
+    )
+    store.commit(expected_ref_sha=ref_sha, new_state=claimed)
+    lease = leases[0]
+    started = []
+    with pytest.raises(MultiLeaseRuntimeError, match="claim_rejected"):
+        run_parallel(
+            store=store, workers=[{"owner": lease["owner"], "run_id": "99999999999"}],
+            catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+            expected_base_sha=BASE, approval_verifier=lambda *_: True,
+            worker_factory=lambda *args: started.append(args),
+            max_workers=1, preclaimed_lease=lease,
+            now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        )
+    assert started == []

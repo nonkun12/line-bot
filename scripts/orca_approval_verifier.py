@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
@@ -15,16 +16,33 @@ class ApprovalVerificationError(ValueError):
     """An approval is malformed, untrusted, expired, or outside its scope."""
 
 
-_SIGNED_FIELDS = (
+_BASE_SIGNED_FIELDS = (
     "schema_version", "approval_id", "task_id", "base_sha",
     "allowed_paths", "instruction_sha256", "issued_at", "expires_at", "key_id",
 )
+_RETRY_IDENTITY_FIELDS = (
+    "logical_task_id", "source_task_id", "retry_authorization_id",
+)
+_SIGNED_FIELDS = _BASE_SIGNED_FIELDS + _RETRY_IDENTITY_FIELDS
+_EVIDENCE_SIGNED_FIELDS = _SIGNED_FIELDS + ("source_evidence_sha256",)
+_WORKER_EVIDENCE_SIGNED_FIELDS = _EVIDENCE_SIGNED_FIELDS + ("source_worker_run_id",)
 
 
 def canonical_payload(approval: dict[str, Any]) -> bytes:
-    if not isinstance(approval, dict) or set(approval) != set(_SIGNED_FIELDS) | {"signature"}:
+    if not isinstance(approval, dict):
         raise ApprovalVerificationError("approval_fields_invalid")
-    unsigned = {key: approval[key] for key in _SIGNED_FIELDS}
+    keys = set(approval)
+    if keys == set(_BASE_SIGNED_FIELDS) | {"signature"}:
+        fields = _BASE_SIGNED_FIELDS
+    elif keys == set(_SIGNED_FIELDS) | {"signature"}:
+        fields = _SIGNED_FIELDS
+    elif keys == set(_EVIDENCE_SIGNED_FIELDS) | {"signature"}:
+        fields = _EVIDENCE_SIGNED_FIELDS
+    elif keys == set(_WORKER_EVIDENCE_SIGNED_FIELDS) | {"signature"}:
+        fields = _WORKER_EVIDENCE_SIGNED_FIELDS
+    else:
+        raise ApprovalVerificationError("approval_fields_invalid")
+    unsigned = {key: approval[key] for key in fields}
     return json.dumps(
         unsigned, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
     ).encode("utf-8")
@@ -62,9 +80,17 @@ def verify_ed25519_approval(
 
     if type(approval["schema_version"]) is not int or approval["schema_version"] != 1:
         raise ApprovalVerificationError("approval_schema_invalid")
+    extended_identity = "logical_task_id" in approval
     for key in ("approval_id", "task_id", "key_id"):
         if not isinstance(approval[key], str) or not approval[key].strip():
             raise ApprovalVerificationError(f"{key}_invalid")
+    if extended_identity:
+        for key in ("logical_task_id",):
+            if not isinstance(approval[key], str) or not approval[key].strip():
+                raise ApprovalVerificationError(f"{key}_invalid")
+        for key in ("source_task_id", "retry_authorization_id"):
+            if not isinstance(approval[key], str):
+                raise ApprovalVerificationError(f"{key}_invalid")
     base_sha = approval["base_sha"]
     if not isinstance(base_sha, str) or len(base_sha) != 40 or any(c not in "0123456789abcdef" for c in base_sha):
         raise ApprovalVerificationError("base_sha_invalid")
@@ -81,7 +107,45 @@ def verify_ed25519_approval(
             or len(instruction_sha256) != 64
             or any(char not in "0123456789abcdef" for char in instruction_sha256)):
         raise ApprovalVerificationError("instruction_sha256_invalid")
-    if (approval["task_id"] != task.get("task_id")
+    task_id = task.get("task_id")
+    retry_scope_required = (
+        task.get("logical_task_id", task_id) != task_id
+        or bool(task.get("source_task_id", ""))
+        or bool(task.get("retry_authorization_id", ""))
+    )
+    if retry_scope_required and not extended_identity:
+        raise ApprovalVerificationError("approval_fields_invalid")
+    evidence_bound = "source_evidence_sha256" in approval
+    if retry_scope_required and not evidence_bound:
+        raise ApprovalVerificationError("approval_source_evidence_binding_missing")
+    if evidence_bound:
+        digest = approval.get("source_evidence_sha256")
+        if (not isinstance(digest, str) or len(digest) != 64
+                or any(char not in "0123456789abcdef" for char in digest)):
+            raise ApprovalVerificationError("source_evidence_sha256_invalid")
+    worker_run_bound = "source_worker_run_id" in approval
+    if worker_run_bound and (
+        not isinstance(approval["source_worker_run_id"], str)
+        or not re.fullmatch(r"[1-9][0-9]{0,19}", approval["source_worker_run_id"])
+    ):
+        raise ApprovalVerificationError("source_worker_run_id_invalid")
+    identity_mismatch = False
+    if extended_identity:
+        identity_mismatch = (
+            approval["logical_task_id"] != task.get("logical_task_id", task_id)
+            or approval["source_task_id"] != task.get("source_task_id", "")
+            or approval["retry_authorization_id"] != task.get("retry_authorization_id", "")
+        )
+    if evidence_bound:
+        identity_mismatch = identity_mismatch or (
+            approval["source_evidence_sha256"] != task.get("source_evidence_sha256")
+        )
+    if worker_run_bound:
+        identity_mismatch = identity_mismatch or (
+            approval["source_worker_run_id"] != task.get("source_worker_run_id")
+        )
+    if (approval["task_id"] != task_id
+            or identity_mismatch
             or base_sha != task.get("base_sha")
             or paths != task.get("allowed_paths")
             or instruction_sha256 != task.get("instruction_sha256")):

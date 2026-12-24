@@ -78,3 +78,27 @@ def test_rejects_sensitive_metadata_key(tmp_path):
             content="not a credential",
             metadata={"api_key": "should-not-be-stored"},
         )
+
+
+
+def test_sqlite_connections_are_closed_after_write_and_search(tmp_path, monkeypatch):
+    store = RagStore(tmp_path / "rag.sqlite3")
+    original_connect = store._connect
+    opened = []
+
+    def tracked_connect():
+        connection = original_connect()
+        opened.append(connection)
+        return connection
+
+    monkeypatch.setattr(store, "_connect", tracked_connect)
+    store.add_document(
+        namespace="engineering", source="test", source_id="close-check",
+        content="connection lifecycle",
+    )
+    with pytest.raises(__import__("sqlite3").ProgrammingError, match="closed"):
+        opened[-1].execute("SELECT 1")
+
+    store.search(namespace="engineering", query="connection lifecycle")
+    with pytest.raises(__import__("sqlite3").ProgrammingError, match="closed"):
+        opened[-1].execute("SELECT 1")

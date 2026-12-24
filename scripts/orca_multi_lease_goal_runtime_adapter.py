@@ -1,9 +1,8 @@
-"""Opt-in three-worker Goal Runtime entrypoint for the protected Orca multi-lease queue.
+"""Fail-closed compatibility entrypoint for the retired local 3-worker adapter.
 
-This entrypoint is deliberately separate from the legacy single-lease adapter.
-It requires the existing workflow attestations, a protected state branch, real
-Ed25519 approvals, a populated pre-created queue, and a verified runner-local
-Ollama/LFM3 inference path. It never seeds approvals or applies/merges changes.
+Production three-worker execution is owned by the independent GitHub Actions
+parent/child workflow and its OIDC-attested evidence protocol. This adapter
+must never fabricate worker identities or invoke the legacy thread-pool runner.
 """
 from __future__ import annotations
 
@@ -37,121 +36,23 @@ def validate_environment(env: dict[str, str] | None = None) -> None:
     for key in ("AUTO_APPLY_PATCH", "AUTO_DEPLOY", "CONTROL_TOWER_KILL_SWITCH"):
         if values.get(key, "false").strip().lower() != "false":
             raise MultiLeaseAdapterError("execution_safety_flag_enabled:" + key.lower())
-    if values.get("LOCAL_MODEL_PROVIDER") != "ollama":
-        raise MultiLeaseAdapterError("local_model_provider_not_ollama")
-    if values.get("RSI_LOCAL_TASK_MODEL_NAME") != "lfm3:1.7b-qad-q4_0":
-        raise MultiLeaseAdapterError("required_local_lfm3_model_not_verified")
+    if values.get("LOCAL_MODEL_PROVIDER") != "litert-lm":
+        raise MultiLeaseAdapterError("local_model_provider_not_litert_lm")
+    if values.get("RSI_LOCAL_TASK_MODEL_NAME") != "gemma4-e2b":
+        raise MultiLeaseAdapterError("required_gemma4_e2b_model_not_verified")
+    if values.get("RSI_LOCAL_MODEL_NAME") != "gemma4-e2b":
+        raise MultiLeaseAdapterError("local_model_name_mismatch")
+    if values.get("RSI_LOCAL_MODEL_PROTOCOL") != "openai-compatible":
+        raise MultiLeaseAdapterError("local_model_protocol_not_openai_compatible")
+    if values.get("RSI_LOCAL_MODEL_BASE_URL") != "http://127.0.0.1:9379/v1":
+        raise MultiLeaseAdapterError("local_model_endpoint_not_litert_loopback")
     if values.get("MAX_TASKS") != "3":
         raise MultiLeaseAdapterError("three_worker_dispatch_requires_max_tasks_3")
 
 
 def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
-    values = os.environ if env is None else env
-    validate_environment(values)
-
-    from scripts.orca_budget_attestation import validate_attestation
-    from scripts.orca_state_branch_guard import require_protected_branch
-    from scripts.orca_approval_verifier import build_ed25519_verifier
-    from scripts.orca_github_multi_lease_store import GitHubMultiLeaseStateStore
-    from scripts.orca_multi_lease_runtime import run_parallel
-    from scripts.orca_parallel_goal_runtime import isolated_goal_runtime_worker_factory
-
-    token = values.get("GITHUB_TOKEN", "").strip()
-    repository = values.get("GITHUB_REPOSITORY", "").strip()
-    run_id = values.get("GITHUB_RUN_ID", "").strip()
-    actor = values.get("GITHUB_ACTOR", "").strip()
-    base_sha = values.get("GITHUB_SHA", "").strip()
-    raw_keys = values.get("ORCA_APPROVAL_PUBLIC_KEYS_JSON", "")
-    if not token or not repository or not run_id or not actor:
-        raise MultiLeaseAdapterError("github_runtime_identity_missing")
-    if len(base_sha) != 40 or any(c not in "0123456789abcdef" for c in base_sha):
-        raise MultiLeaseAdapterError("github_base_sha_invalid")
-    try:
-        public_keys = json.loads(raw_keys)
-    except (TypeError, ValueError):
-        raise MultiLeaseAdapterError("approval_public_keys_invalid") from None
-    if not isinstance(public_keys, dict) or not public_keys:
-        raise MultiLeaseAdapterError("approval_public_keys_missing")
-
-    attestation_path = Path(values.get(
-        "ORCA_BUDGET_ATTESTATION_PATH", "/tmp/orca-budget-attestation.json"
-    ))
-    try:
-        attestation = json.loads(attestation_path.read_text(encoding="utf-8"))
-        validate_attestation(
-            attestation,
-            repository=repository,
-            run_id=run_id,
-            run_attempt=values.get("GITHUB_RUN_ATTEMPT", ""),
-            base_sha=base_sha,
-        )
-    except Exception:
-        raise MultiLeaseAdapterError("budget_attestation_invalid") from None
-
-    branch = values.get("ORCA_STATE_BRANCH", "orca-state")
-    require_protected_branch(repository=repository, branch=branch, token=token)
-    store = GitHubMultiLeaseStateStore(
-        token=token,
-        repository=repository,
-        branch=branch,
-        path=values.get("ORCA_MULTI_LEASE_STATE_PATH", "state/multi-lease-queue.json"),
-    )
-    # load() is intentionally not replaced with a seed/init fallback. A missing
-    # state file, empty queue, or invalid schema blocks before any worker starts.
-    _, state = store.load()
-    if state.get("global_hold") is not False or state.get("emergency_stop") is not False:
-        raise MultiLeaseAdapterError("multi_lease_safety_hold_active")
-    queued = [task for task in state.get("tasks", []) if task.get("status") == "queued"]
-    if len(queued) < 3:
-        raise MultiLeaseAdapterError("three_approved_queued_tasks_required")
-
-    catalog_path = Path(values.get(
-        "AUTONOMOUS_LOOP_TASK_CATALOG", ".github/autonomous-loop-task-catalog.json"
-    ))
-    try:
-        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, ValueError):
-        raise MultiLeaseAdapterError("runtime_catalog_unavailable") from None
-    if not isinstance(catalog, dict) or not isinstance(catalog.get("tasks"), list):
-        raise MultiLeaseAdapterError("runtime_catalog_invalid")
-
-    workers = [
-        {
-            "owner": f"github-actions:{actor}:worker-{index}",
-            "run_id": f"{run_id}:{index}",
-        }
-        for index in range(1, 4)
-    ]
-    factory = isolated_goal_runtime_worker_factory(
-        repo_root=Path(values.get("GITHUB_WORKSPACE", ".")).resolve(),
-        scratch_root=Path(values.get("RUNNER_TEMP", "/tmp")) / "orca-three-worker",
-    )
-    result = run_parallel(
-        store=store,
-        workers=workers,
-        catalog=catalog,
-        expected_base_sha=base_sha,
-        approval_verifier=build_ed25519_verifier(public_keys),
-        worker_factory=factory,
-        max_workers=3,
-        lease_seconds=900,
-    )
-    # Export only the canonical queue receipts needed by the independent
-    # failure-evidence attestor. Never export approvals, task instructions, or
-    # other queue state into the run artifact.
-    _, final_state = store.load()
-    evidence_path = Path(values.get(
-        "ORCA_MULTI_LEASE_EVIDENCE_PATH", "/tmp/orca-multi-lease-queue.json"
-    ))
-    evidence_path.parent.mkdir(parents=True, exist_ok=True)
-    receipts = final_state.get("results", [])
-    if not isinstance(receipts, list):
-        raise MultiLeaseAdapterError("multi_lease_receipts_invalid")
-    evidence_path.write_text(
-        json.dumps({"results": receipts}, ensure_ascii=False, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
-    return result
+    validate_environment(os.environ if env is None else env)
+    raise MultiLeaseAdapterError("independent_worker_jobs_not_implemented")
 
 
 def main() -> int:
@@ -162,18 +63,13 @@ def main() -> int:
         ))
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_text(
-            json.dumps(result, ensure_ascii=False, sort_keys=True) + "\n",
+            json.dumps(result, ensure_ascii=False, sort_keys=True) + "\\n",
             encoding="utf-8",
         )
-        safe_workers = {}
-        for task_id, row in result.get("workers", {}).items():
-            safe_workers[task_id] = {
-                key: value for key, value in row.items() if key != "patch_base64"
-            }
         print(json.dumps({
             "status": result.get("status"),
             "claimed": result.get("claimed"),
-            "workers": safe_workers,
+            "workers": {},
             "results_path": str(output_path),
             "execution_authorized": False,
             "patch_authorized": False,

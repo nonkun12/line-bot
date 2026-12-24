@@ -23,15 +23,22 @@ class Response:
 class FakeGitHub:
     def __init__(self, ref=REF):
         self.ref, self.calls = ref, []
+        self.persisted = STATE
+        self.corrupt_readback = False
     def __call__(self, request, timeout=15):
         method, url = request.get_method(), request.full_url
         self.calls.append(method)
         if method == "GET" and url.endswith("/git/ref/heads/orca-state"):
             return Response({"object": {"sha": self.ref}})
         if method == "GET" and "/contents/state/multi-lease-queue.json?" in url:
-            raw = json.dumps(STATE).encode()
+            state = self.persisted if "ref=" + "e" * 40 in url else STATE
+            if self.corrupt_readback and "ref=" + "e" * 40 in url:
+                state = {**state, "revision": state["revision"] + 1}
+            raw = json.dumps(state).encode()
             return Response({"encoding": "base64", "content": base64.b64encode(raw).decode(), "sha": "f" * 40})
         if method == "PUT" and "/contents/state/multi-lease-queue.json" in url:
+            payload = json.loads(request.data.decode())
+            self.persisted = json.loads(base64.b64decode(payload["content"]).decode())
             return Response({"commit": {"sha": "e" * 40}})
         raise AssertionError((method, url))
 
@@ -53,7 +60,16 @@ def test_commit_uses_contents_api_compare_and_swap_and_sequential_revision():
     store = make(gh)
     changed = {**STATE, "revision": 1}
     assert store.commit(expected_ref_sha=REF, new_state=changed) == "e" * 40
-    assert gh.calls[-1] == "PUT"
+    assert "PUT" in gh.calls
+    assert gh.calls[-1] == "GET"
+
+
+def test_commit_fails_closed_when_exact_commit_readback_differs():
+    gh = FakeGitHub()
+    gh.corrupt_readback = True
+    with pytest.raises(MultiLeaseStoreError, match="readback_mismatch"):
+        make(gh).commit(expected_ref_sha=REF, new_state={**STATE, "revision": 1})
+    assert gh.calls[-1] == "GET"
 
 
 def test_stale_ref_fails_before_any_write():

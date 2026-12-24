@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import sqlite3
@@ -100,7 +101,7 @@ def test_experiment_memory_is_append_only_and_verifiable(tmp_path):
     assert memory.read_all() == (item,)
     with pytest.raises(ValueError, match="duplicate_experiment_evidence"):
         memory.append(item)
-    with sqlite3.connect(tmp_path / "looplab.sqlite") as db:
+    with contextlib.closing(sqlite3.connect(tmp_path / "looplab.sqlite")) as db, db:
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
             db.execute("UPDATE looplab_experiments SET payload='{}' WHERE seq=1")
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):

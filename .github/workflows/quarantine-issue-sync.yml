@@ -1,0 +1,100 @@
+name: Quarantine Issue Sync
+
+on:
+  schedule:
+    - cron: "37 3 * * *"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Actually create/comment on GitHub Issues (default: dry-run)"
+        required: true
+        type: boolean
+        default: false
+
+concurrency:
+  group: quarantine-issue-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Generate quarantine report
+        run: |
+          mkdir -p .loop_artifacts
+          python scripts/check_quarantine_ttl.py \
+            --tests-dir tests \
+            --max-ttl-days 30 \
+            --warn-days 5 \
+            --out .loop_artifacts/quarantine_report.json
+      - name: Build deduplicated Issue plan (read-only)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python scripts/sync_quarantine_issues.py \
+            --report .loop_artifacts/quarantine_report.json \
+            --repo "${{ github.repository }}" \
+            --plan-out .loop_artifacts/quarantine_issue_plan.json \
+            --close-resolved
+      - name: Upload dry-run plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: quarantine-issue-plan-${{ github.run_id }}
+          path: |
+            .loop_artifacts/quarantine_report.json
+            .loop_artifacts/quarantine_issue_plan.json
+          if-no-files-found: error
+          retention-days: 30
+
+  apply:
+    if: github.event_name == 'workflow_dispatch' && inputs.apply == true
+    needs: plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Generate fresh quarantine report
+        run: |
+          mkdir -p .loop_artifacts
+          python scripts/check_quarantine_ttl.py \
+            --tests-dir tests \
+            --max-ttl-days 30 \
+            --warn-days 5 \
+            --out .loop_artifacts/quarantine_report.json
+      - name: Apply deduplicated Issue actions
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python scripts/sync_quarantine_issues.py \
+            --report .loop_artifacts/quarantine_report.json \
+            --repo "${{ github.repository }}" \
+            --plan-out .loop_artifacts/quarantine_issue_plan_applied.json \
+            --close-resolved \
+            --apply
+      - name: Upload applied plan
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quarantine-issue-applied-plan-${{ github.run_id }}
+          path: .loop_artifacts/quarantine_issue_plan_applied.json
+          if-no-files-found: warn
+          retention-days: 30
