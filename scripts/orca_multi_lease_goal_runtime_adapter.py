@@ -39,6 +39,22 @@ def build_receipt_evidence(
             or not isinstance(receipts, list)
             or any(not isinstance(row, dict) for row in receipts)):
         raise MultiLeaseAdapterError("multi_lease_receipt_evidence_invalid")
+    # The queue is durable across runs. Export only receipts bound to this
+    # exact source run/attempt/SHA; historical receipts belong to other recovery
+    # investigations and must not be attributed to the current workflow artifact.
+    matching_receipts = [
+        row for row in receipts
+        if row.get("source_run_id") == run_id
+        and row.get("source_run_attempt") == run_attempt
+    ]
+    for row in matching_receipts:
+        if (
+            row.get("base_sha") != base_sha
+            or not isinstance(row.get("task_id"), str) or not row["task_id"]
+            or not isinstance(row.get("lease_id"), str) or not row["lease_id"]
+            or row.get("status") not in {"succeeded", "failed", "expired"}
+        ):
+            raise MultiLeaseAdapterError("multi_lease_receipt_provenance_mismatch")
     return {
         "schema_version": 1,
         "source": {
@@ -54,7 +70,7 @@ def build_receipt_evidence(
             "ref_sha": queue_ref_sha,
             "revision": queue_revision,
         },
-        "results": receipts,
+        "results": matching_receipts,
         "execution_authorized": False,
         "retry_authorized": False,
         "hold_clear_authorized": False,
