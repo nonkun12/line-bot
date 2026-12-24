@@ -232,15 +232,6 @@ jobs:
           name: pytest-log
           path: pytest_output.log
           retention-days: 7
- \\
-            > .loop_state/l2/ignored_relevant_files.txt || true
-          if [ -s .loop_state/l2/untracked_files.txt ] || [ -s .loop_state/l2/ignored_relevant_files.txt ]; then
-            echo "L2_ENVIRONMENT_DRIFT=BLOCKED"
-            cat .loop_state/l2/untracked_files.txt
-            cat .loop_state/l2/ignored_relevant_files.txt
-            exit 1
-          fi
-
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
