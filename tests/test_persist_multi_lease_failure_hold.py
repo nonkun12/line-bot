@@ -65,6 +65,7 @@ def test_persists_exact_worker_failure_as_human_review_hold(tmp_path):
     assert rows[0]["recovery_action"] == "HOLD"
     assert record["held"] is True
     assert record["last_decision_action"] == "HOLD"
+    assert record["hold_reason"] == "unclassified_failure_requires_human_review"
     assert record["failure_provenance"]["source_run_id"] == int(RUN)
     assert record["failure_provenance"]["source_run_attempt"] == ATTEMPT
     assert record["failure_provenance"]["base_sha"] == BASE
@@ -90,12 +91,13 @@ def test_rejects_missing_terminal_receipt_without_mutation(tmp_path):
     assert json.loads(paths[1].read_text(encoding="utf-8"))["tasks"] == {}
 
 
-def test_rejects_untrusted_failure_code_without_mutation(tmp_path):
+def test_discards_untrusted_failure_label_but_persists_unclassified_hold(tmp_path):
     paths = fixture(tmp_path)
     runtime = json.loads(paths[2].read_text(encoding="utf-8"))
     runtime["workers"]["task-worker-1"]["failure_reason_code"] = "raw exception text"
     paths[2].write_text(json.dumps(runtime), encoding="utf-8")
-    with pytest.raises(MultiLeaseFailureHoldError, match="allowlisted"):
-        call(paths)
-    assert json.loads(paths[0].read_text(encoding="utf-8"))["recovery_ai"]["tasks"] == {}
-    assert json.loads(paths[1].read_text(encoding="utf-8"))["tasks"] == {}
+    call(paths)
+    record = json.loads(paths[0].read_text(encoding="utf-8"))["recovery_ai"]["tasks"]["task-worker-1"]
+    assert record["held"] is True
+    assert record["hold_reason"] == "unclassified_failure_requires_human_review"
+    assert "last_failure_code" not in record
