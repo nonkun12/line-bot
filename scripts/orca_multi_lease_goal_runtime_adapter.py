@@ -3,7 +3,7 @@
 This entrypoint is deliberately separate from the legacy single-lease adapter.
 It requires the existing workflow attestations, a protected state branch, real
 Ed25519 approvals, a populated pre-created queue, and a verified runner-local
-Ollama/LFM3 inference path. It never seeds approvals or applies/merges changes.
+LiteRT-LM/Gemma 4 E2B inference path. It never seeds approvals or applies/merges changes.
 """
 from __future__ import annotations
 
@@ -37,10 +37,10 @@ def validate_environment(env: dict[str, str] | None = None) -> None:
     for key in ("AUTO_APPLY_PATCH", "AUTO_DEPLOY", "CONTROL_TOWER_KILL_SWITCH"):
         if values.get(key, "false").strip().lower() != "false":
             raise MultiLeaseAdapterError("execution_safety_flag_enabled:" + key.lower())
-    if values.get("LOCAL_MODEL_PROVIDER") != "ollama":
-        raise MultiLeaseAdapterError("local_model_provider_not_ollama")
-    if values.get("RSI_LOCAL_TASK_MODEL_NAME") != "lfm3:1.7b-qad-q4_0":
-        raise MultiLeaseAdapterError("required_local_lfm3_model_not_verified")
+    if values.get("LOCAL_MODEL_PROVIDER") != "litert-lm":
+        raise MultiLeaseAdapterError("local_model_provider_not_litert_lm")
+    if values.get("RSI_LOCAL_TASK_MODEL_NAME") != "gemma4-e2b":
+        raise MultiLeaseAdapterError("required_gemma4_e2b_model_not_verified")
     if values.get("MAX_TASKS") != "3":
         raise MultiLeaseAdapterError("three_worker_dispatch_requires_max_tasks_3")
 
