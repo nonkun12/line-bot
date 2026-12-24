@@ -2,6 +2,9 @@ name: Orca Isolated Loop Fleet
 run-name: isolated-loop-fleet-${{ github.run_id }}
 
 on:
+  push:
+    branches:
+      - feat/recovery-atomic-admission-loop-bridge-20261224
   workflow_dispatch:
     inputs:
       confirm_isolated_trial:
@@ -16,7 +19,7 @@ permissions:
 
 jobs:
   isolated-loop-fleet:
-    if: github.repository == 'nonkun12/line-bot' && github.ref != 'refs/heads/main' && inputs.confirm_isolated_trial == true
+    if: github.repository == 'nonkun12/line-bot' && github.ref != 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.confirm_isolated_trial == true))
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
