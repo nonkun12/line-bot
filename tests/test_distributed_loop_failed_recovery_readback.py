@@ -48,5 +48,9 @@ def test_exact_failure_only_then_persist_and_read_back():
     _, persist_step = _persist_step()
     classify = persist_step.index("persistence_kind=")
     helper = persist_step.index("python -m scripts.persist_recovery_failure_hold")
-    readback = persist_step.index("--verify-only")
+    readback = persist_step.index("--verify-only", helper)
     assert classify < helper < readback
+
+    multi_helper = persist_step.index("python -m scripts.persist_multi_lease_failure_hold")
+    multi_readback = persist_step.index("--verify-only", multi_helper)
+    assert multi_helper < multi_readback

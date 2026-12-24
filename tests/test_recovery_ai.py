@@ -37,7 +37,7 @@ def test_unknown_failure_holds_immediately_without_repair_authorization(tmp_path
 
     assert first.action == "HOLD"
     assert first.requires_human is True
-    assert first.reason == "repair_budget_exhausted"
+    assert first.reason == "unclassified_failure_requires_human_review"
     assert store.task_status("task-unknown")["held"] is True
 
 
@@ -629,6 +629,8 @@ _VALID_FAILURE_PROVENANCE = {
     lambda p: p.update(failure_reason_sha256="d" * 63),
     lambda p: p.update(base_sha="A" * 40),
     lambda p: p.update(produced_sha="e" * 39),
+    lambda p: p.update(lease_id="f" * 63),
+    lambda p: p.update(source_repository="invalid repository"),
 ])
 def test_recovery_store_rejects_invalid_failure_provenance(tmp_path, mutate):
     provenance = dict(_VALID_FAILURE_PROVENANCE)
