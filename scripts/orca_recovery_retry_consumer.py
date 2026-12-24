@@ -122,9 +122,12 @@ def verify_and_consume_for_review(
     artifact_metadata: dict,
     artifact_zip_bytes: bytes,
     current_durable_state_bytes: bytes,
-    admission: dict,
+    admission: dict | None,
     public_keys: dict[str, str],
     store: Any,
+    task_id_override: str | None = None,
+    lease_id_override: str | None = None,
+    prepare_only: bool = False,
     now=None,
 ) -> dict[str, Any]:
     """Verify source run/artifact/HOLD, then consume nonce with queue CAS."""
@@ -163,11 +166,18 @@ def verify_and_consume_for_review(
         ):
             raise RecoveryRetryConsumerError("durable_recovery_schema_invalid")
 
-        if not isinstance(admission, dict):
+        if admission is None and not prepare_only:
             raise RecoveryRetryConsumerError("signed_admission_missing_or_invalid")
-        task_id, lease_id = admission.get("task_id"), admission.get("lease_id")
+        if admission is not None and not isinstance(admission, dict):
+            raise RecoveryRetryConsumerError("signed_admission_missing_or_invalid")
+        task_id = admission.get("task_id") if isinstance(admission, dict) else task_id_override
+        lease_id = admission.get("lease_id") if isinstance(admission, dict) else lease_id_override
         if not isinstance(task_id, str) or not task_id or not isinstance(lease_id, str):
             raise RecoveryRetryConsumerError("signed_admission_task_or_lease_missing")
+        if task_id_override is not None and task_id_override != task_id:
+            raise RecoveryRetryConsumerError("prepared_task_id_mismatch")
+        if lease_id_override is not None and lease_id_override != lease_id:
+            raise RecoveryRetryConsumerError("prepared_lease_id_mismatch")
 
         source_receipts = queue_doc.get("results")
         if not isinstance(source_receipts, list):
@@ -255,6 +265,19 @@ def verify_and_consume_for_review(
             "queue_revision": state["revision"],
             "recovery_evidence_sha256": recovery_digest,
         }
+        if prepare_only:
+            return {
+                "status": "VERIFIED_FOR_SIGNING",
+                "expected_bindings": expected_bindings,
+                "source_artifact_sha256": artifact_digest,
+                "recovery_evidence_sha256": recovery_digest,
+                "nonce_consumed": False,
+                "retry_authorized": False,
+                "dispatch_authorized": False,
+                "patch_authorized": False,
+                "hold_clear_authorized": False,
+                "merge_deploy_authorized": False,
+            }
         result = consume_retry_admission_atomically(
             store, admission, expected_bindings, public_keys, now=now
         )
@@ -347,7 +370,8 @@ def _current_durable_state(repository: str, token: str) -> bytes:
 
 def consume_from_github(
     *, repository: str, token: str, source_run_id: str, source_sha: str,
-    source_run_attempt: int, admission: dict, public_keys: dict[str, str],
+    source_run_attempt: int, admission: dict | None, public_keys: dict[str, str],
+    task_id: str | None = None, lease_id: str | None = None, prepare_only: bool = False,
     state_branch: str = "orca-state",
     state_path: str = "state/multi-lease-queue.json",
 ) -> dict[str, Any]:
@@ -398,6 +422,9 @@ def consume_from_github(
         admission=admission,
         public_keys=public_keys,
         store=store,
+        task_id_override=task_id,
+        lease_id_override=lease_id,
+        prepare_only=prepare_only,
     )
     if result.get("status") != "CONSUMED_FOR_REVIEW":
         return result
@@ -425,47 +452,48 @@ def main() -> int:
     parser.add_argument("--source-run-id", required=True)
     parser.add_argument("--source-run-attempt", type=int, required=True)
     parser.add_argument("--source-sha", required=True)
+    parser.add_argument("--prepare-for-signing", action="store_true")
+    parser.add_argument("--task-id")
+    parser.add_argument("--lease-id")
     args = parser.parse_args()
     repository = os.environ.get("GITHUB_REPOSITORY", "")
     token = os.environ.get("GITHUB_TOKEN", "")
     raw_admission = os.environ.get("SIGNED_RETRY_ADMISSION_JSON", "").strip()
     raw_keys = os.environ.get("ORCA_RECOVERY_APPROVAL_PUBLIC_KEYS_JSON", "").strip()
-    if not raw_admission:
+    try:
+        admission = json.loads(raw_admission) if raw_admission else None
+        public_keys = json.loads(raw_keys) if raw_keys else {}
+        if not isinstance(public_keys, dict):
+            raise ValueError("public_keys_invalid")
+        if not args.prepare_for_signing and (not isinstance(admission, dict) or not public_keys):
+            raise ValueError("signed_admission_or_public_keys_missing")
+        if args.prepare_for_signing and (not args.task_id or not args.lease_id):
+            raise ValueError("prepare_task_or_lease_missing")
+        result = consume_from_github(
+            repository=repository, token=token,
+            source_run_id=args.source_run_id, source_sha=args.source_sha,
+            source_run_attempt=args.source_run_attempt,
+            admission=admission, public_keys=public_keys,
+            task_id=args.task_id, lease_id=args.lease_id,
+            prepare_only=args.prepare_for_signing,
+            state_branch=os.environ.get("ORCA_STATE_BRANCH", "orca-state"),
+            state_path=os.environ.get("ORCA_MULTI_LEASE_STATE_PATH", "state/multi-lease-queue.json"),
+        )
+    except (ValueError, json.JSONDecodeError):
         result = {
-            "status": "HOLD", "reason_code": "signed_retry_admission_input_missing",
+            "status": "HOLD", "reason_code": "signed_admission_or_public_keys_invalid",
             "nonce_consumed": False, "retry_authorized": False,
             "dispatch_authorized": False, "patch_authorized": False,
             "hold_clear_authorized": False, "merge_deploy_authorized": False,
         }
-    else:
-        try:
-            admission = json.loads(raw_admission)
-            public_keys = json.loads(raw_keys)
-            if not isinstance(admission, dict) or not isinstance(public_keys, dict) or not public_keys:
-                raise ValueError("signed_admission_or_public_keys_invalid")
-            result = consume_from_github(
-                repository=repository, token=token,
-                source_run_id=args.source_run_id, source_sha=args.source_sha,
-                source_run_attempt=args.source_run_attempt,
-                admission=admission, public_keys=public_keys,
-                state_branch=os.environ.get("ORCA_STATE_BRANCH", "orca-state"),
-                state_path=os.environ.get("ORCA_MULTI_LEASE_STATE_PATH", "state/multi-lease-queue.json"),
-            )
-        except (ValueError, json.JSONDecodeError):
-            result = {
-                "status": "HOLD", "reason_code": "signed_admission_or_public_keys_invalid",
-                "nonce_consumed": False, "retry_authorized": False,
-                "dispatch_authorized": False, "patch_authorized": False,
-                "hold_clear_authorized": False, "merge_deploy_authorized": False,
-            }
-        except Exception as exc:
-            result = {
-                "status": "HOLD",
-                "reason_code": "recovery_retry_consumer_failed:" + type(exc).__name__,
-                "nonce_consumed": False, "retry_authorized": False,
-                "dispatch_authorized": False, "patch_authorized": False,
-                "hold_clear_authorized": False, "merge_deploy_authorized": False,
-            }
+    except Exception as exc:
+        result = {
+            "status": "HOLD",
+            "reason_code": "recovery_retry_consumer_failed:" + type(exc).__name__,
+            "nonce_consumed": False, "retry_authorized": False,
+            "dispatch_authorized": False, "patch_authorized": False,
+            "hold_clear_authorized": False, "merge_deploy_authorized": False,
+        }
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     return 0
 
