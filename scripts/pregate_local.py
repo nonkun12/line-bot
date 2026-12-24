@@ -81,7 +81,7 @@ def main() -> int:
         drift_sha = hashlib.sha256(drift_text.encode("utf-8")).hexdigest()
         pytest = subprocess.run(
             [sys.executable, "-m", "pytest", "-q", "-o", "cache_dir=/tmp/pytest_l1_cache"],
-            capture_output=True, text=True, encoding="utf-8",", "errors": "replace",
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
             env=deterministic_env,
         )
         test_log = (pytest.stdout or "") + "\n" + (pytest.stderr or "")
