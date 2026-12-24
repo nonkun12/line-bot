@@ -24,10 +24,11 @@ def _repo(tmp_path: Path) -> tuple[Path, str]:
     (root / "pytest.ini").write_text("addopts = -p scripts.quarantine_policy\nmarkers =\n    quarantine(reason, issue, expires)\nfilterwarnings =\n    error\n", encoding="utf-8")
     workflow = root / ".github" / "workflows"
     workflow.mkdir(parents=True)
-    (workflow / "pytest.yml").write_text('pytest -v -m "not quarantine"\npytest -q -m quarantine\nQuarantine observation (non-blocking)\n', encoding="utf-8")
+    (workflow / "pytest.yml").write_text('pytest -v -m "not quarantine"\npytest -q -m quarantine\nQuarantine observation (non-blocking)\nCheck quarantine TTL and metadata (strict)\nscripts/check_quarantine_ttl.py\n', encoding="utf-8")
     scripts = root / "scripts"
     scripts.mkdir()
     (scripts / "pregate_local.py").write_text('"-m", "not quarantine"\n"-m", "quarantine"\n', encoding="utf-8")
+    (scripts / "check_quarantine_ttl.py").write_text('ISSUE_PATTERN = True\nast.parse(source)\n', encoding="utf-8")
     _git(root, "add", "-A")
     _git(root, "commit", "-qm", "baseline")
     return root, _git(root, "rev-parse", "HEAD")
@@ -133,3 +134,19 @@ def test_quarantine_text_in_string_is_not_a_marker_change(tmp_path: Path, monkey
     monkeypatch.chdir(root)
     result = inspect_diff(base, head)
     assert result["status"] == "CLEAR"
+
+def test_module_pytestmark_quarantine_change_is_blocked(tmp_path: Path, monkeypatch):
+    root, base = _repo(tmp_path)
+    (root / "tests/test_sample.py").write_text(
+        "import pytest\n"
+        "pytestmark = pytest.mark.quarantine(reason='flaky', issue='#7', expires='2027-01-01')\n"
+        "def test_ok():\n    assert 1 == 1\n",
+        encoding="utf-8",
+    )
+    _git(root, "add", "tests/test_sample.py")
+    _git(root, "commit", "-qm", "module quarantine marker")
+    head = _git(root, "rev-parse", "HEAD")
+    monkeypatch.chdir(root)
+    result = inspect_diff(base, head)
+    assert result["status"] == "BLOCKED"
+    assert any(item["kind"] == "quarantine_marker_changed" for item in result["findings"])
