@@ -108,10 +108,12 @@ def test_signed_retry_admission_and_nonce_commit_in_same_queue_revision():
     assert result["merge_deploy_authorized"] is False
 
 
-def test_replay_is_rejected_after_atomic_queue_commit():
+def test_stale_signed_admission_replay_is_rejected_after_atomic_queue_commit():
     store, bindings, admission, public = fixture()
     consume_retry_admission_atomically(store, admission, bindings, public, now=NOW)
-    with pytest.raises(AtomicRetryAdmissionError, match="replay_rejected"):
+    # The original signature is bound to revision 1; after commit the queue is
+    # revision 2, so stale replay is rejected before nonce-ledger evaluation.
+    with pytest.raises(AtomicRetryAdmissionError, match="queue_revision_mismatch"):
         consume_retry_admission_atomically(store, admission, bindings, public, now=NOW)
 
 
