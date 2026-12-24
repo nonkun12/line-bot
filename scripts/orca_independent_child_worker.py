@@ -117,23 +117,17 @@ def _wait_for_three_child_barrier(
 
     opener = opener or urllib.request.urlopen
     sleep = sleep or time.sleep
+    from scripts.orca_actions_run_pagination import (
+        ActionsRunPaginationError, fetch_workflow_runs,
+    )
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
-        request = urllib.request.Request(
-            f"https://api.github.com/repos/{repository}/actions/runs"
-            "?branch=main&event=workflow_dispatch&per_page=100",
-            headers={
-                "Authorization": "Bearer " + token,
-                "Accept": "application/vnd.github+json",
-                "X-GitHub-Api-Version": "2022-11-28",
-            },
-        )
         try:
-            with opener(request, timeout=15) as response:
-                payload = json.loads(response.read(2_000_000).decode("utf-8"))
-        except (OSError, ValueError, urllib.error.URLError):
+            rows = fetch_workflow_runs(
+                repository=repository, token=token, opener=opener,
+            )
+        except ActionsRunPaginationError:
             raise ChildWorkerAdapterError("three_child_barrier_api_unavailable") from None
-        rows = payload.get("workflow_runs") if isinstance(payload, dict) else None
         try:
             return _validate_three_child_barrier(
                 rows, env=env, repository=repository, child_sha=child_sha,
