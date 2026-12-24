@@ -239,3 +239,83 @@ jobs:
           name: pytest-log
           path: pytest_output.log
           retention-days: 7
+  quarantine-observation:
+    name: Quarantine observation (non-blocking)
+    needs: test
+    if: always()
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    env:
+      TZ: UTC
+      LC_ALL: C.UTF-8
+      LANG: C.UTF-8
+      PYTHONHASHSEED: "0"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Checkout exact tested commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install 'fastapi<0.116'
+
+      - name: Run quarantined tests for observation only
+        id: quarantine
+        continue-on-error: true
+        shell: bash
+        run: |
+          set +e
+          pytest -q -m quarantine --junitxml=quarantine-results.xml > quarantine_output.log 2>&1
+          result=$?
+          cat quarantine_output.log
+          echo "QUARANTINE_EXIT_CODE=$result"
+          if [ "$result" -eq 5 ] && grep -Eq '0 items|no tests ran' quarantine_output.log; then
+            echo "QUARANTINE_STATUS=NO_TESTS"
+            exit 0
+          fi
+          exit "$result"
+
+      - name: Record quarantine observation
+        if: always()
+        env:
+          QUARANTINE_OUTCOME: ${{ steps.quarantine.outcome }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          outcome = os.environ.get("QUARANTINE_OUTCOME", "NOT_RUN")
+          xml_present = Path("quarantine-results.xml").exists()
+          log_present = Path("quarantine_output.log").exists()
+          status = "OBSERVED" if xml_present else ("NO_TESTS" if outcome == "success" and log_present else outcome.upper())
+          Path("quarantine-observation.json").write_text(json.dumps({
+              "schema_version": 1,
+              "status": status,
+              "step_outcome": outcome.upper(),
+              "blocking": False,
+              "feeds_main_gate": False,
+              "result_file_present": xml_present,
+              "log_file_present": log_present,
+          }, sort_keys=True, indent=2) + "\\n", encoding="utf-8")
+          PY
+
+      - name: Upload quarantine observation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quarantine-observation-${{ github.run_id }}
+          path: |
+            quarantine-observation.json
+            quarantine-results.xml
+            quarantine_output.log
+          if-no-files-found: warn
+          retention-days: 30
