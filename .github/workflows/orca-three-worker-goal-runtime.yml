@@ -50,9 +50,12 @@ jobs:
       CONTROL_TOWER_KILL_SWITCH: ${{ vars.CONTROL_TOWER_KILL_SWITCH || 'false' }}
       AUTO_APPLY_PATCH: 'false'
       AUTO_DEPLOY: 'false'
-      LOCAL_MODEL_PROVIDER: ollama
-      RSI_LOCAL_TASK_MODEL_NAME: lfm3:1.7b-qad-q4_0
-      RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:11434
+      LOCAL_MODEL_PROVIDER: litert-lm
+      RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b
+      RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
+      RSI_LOCAL_MODEL_NAME: gemma4-e2b
+      RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
+      RSI_LOCAL_MODEL_TIMEOUT: '240'
       MAX_TASKS: '3'
     steps:
       - name: Checkout trusted main
@@ -74,39 +77,57 @@ jobs:
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
 
-      - name: Install Ollama and verify loopback-only LFM3 inference
+      - name: Install LiteRT-LM and verify loopback-only Gemma 4 E2B inference
         shell: bash
         run: |
           set -euo pipefail
-          if ! command -v zstd >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y zstd
+          python -m pip install "litert-lm==0.21.0"
+          imported=false
+          for attempt in 1 2 3 4 5; do
+            if litert-lm import \
+              --from-huggingface-repo=litert-community/gemma-4-E2B-it-litert-lm \
+              gemma-4-E2B-it.litertlm \
+              gemma4-e2b; then
+              imported=true
+              break
+            fi
+            if [ "$attempt" -lt 5 ]; then
+              delay=$((attempt * 30))
+              echo "Gemma model download failed; retrying in ${delay}s (attempt ${attempt}/5)"
+              sleep "$delay"
+            fi
+          done
+          if [ "$imported" != true ]; then
+            echo "GEMMA4_E2B_MODEL_IMPORT=FAIL"
+            exit 1
           fi
-          curl --fail --silent --show-error --location https://ollama.com/download/ollama-linux-amd64.tar.zst | sudo tar --zstd -xf - -C /usr
-          test -x /usr/bin/ollama
-          OLLAMA_HOST=127.0.0.1:11434 /usr/bin/ollama serve > "${RUNNER_TEMP}/ollama.log" 2>&1 &
-          echo $! > "${RUNNER_TEMP}/ollama.pid"
+          mkdir -p "$HOME/.litert-lm"
+          printf '%s\n' '{"default":{"backend":"cpu"},"models":{"gemma4-e2b":{"backend":"cpu"}}}' > "$HOME/.litert-lm/config.json"
+          litert-lm serve --host 127.0.0.1 --port 9379 > "${RUNNER_TEMP}/litert-lm.log" 2>&1 < /dev/null &
+          echo $! > "${RUNNER_TEMP}/litert-lm.pid"
           ready=false
-          for attempt in $(seq 1 60); do
-            if curl --connect-timeout 2 --max-time 4 --fail --silent http://127.0.0.1:11434/api/tags >/dev/null; then
+          for attempt in $(seq 1 120); do
+            if curl --connect-timeout 2 --max-time 5 --fail --silent http://127.0.0.1:9379/v1/models > "${RUNNER_TEMP}/litert-models.json"; then
               ready=true
               break
             fi
-            if ! kill -0 "$(cat "${RUNNER_TEMP}/ollama.pid")" 2>/dev/null; then break; fi
+            if ! kill -0 "$(cat "${RUNNER_TEMP}/litert-lm.pid")" 2>/dev/null; then break; fi
             sleep 2
           done
-          test "$ready" = true
-          timeout 20m /usr/bin/ollama pull "$RSI_LOCAL_TASK_MODEL_NAME"
-          curl --connect-timeout 5 --max-time 600 --fail --silent --show-error http://127.0.0.1:11434/api/generate \
-            -H 'Content-Type: application/json' \
-            -d '{"model":"lfm3:1.7b-qad-q4_0","prompt":"Reply with the single word READY.","stream":false}' \
-            > "${RUNNER_TEMP}/orca-inference.json"
+          if [ "$ready" != true ]; then
+            cat "${RUNNER_TEMP}/litert-lm.log"
+            exit 1
+          fi
+          PYTHONPATH=. python -m scripts.local_model_smoke_test
           python - <<'PY'
           import json, os
           from pathlib import Path
-          result = json.loads((Path(os.environ["RUNNER_TEMP"]) / "orca-inference.json").read_text())
-          if result.get("done") is not True or not isinstance(result.get("response"), str) or not result["response"].strip():
-              raise SystemExit("local_model_inference_not_verified")
+          payload = json.loads((Path(os.environ["RUNNER_TEMP"]) / "litert-models.json").read_text())
+          models = payload.get("data") if isinstance(payload, dict) else None
+          if not isinstance(models, list) or not any(
+              isinstance(item, dict) and item.get("id") == "gemma4-e2b" for item in models
+          ):
+              raise SystemExit("gemma4_e2b_model_not_served")
           with open(os.environ["GITHUB_ENV"], "a") as env:
               env.write("LOCAL_MODEL_INFERENCE_VERIFIED=true" + chr(10))
           print("LOCAL_MODEL_INFERENCE_VERIFIED=true")
@@ -160,6 +181,14 @@ jobs:
                   suffix = f" (reason: {reason})" if reason else ""
                   out.write(f"- {task_id}: **{result.get('status')}**{suffix}\\n")
           PY
+
+      - name: Stop LiteRT-LM inference server
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/litert-lm.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/litert-lm.pid")" 2>/dev/null || true
+          fi
 
       - name: Upload isolated worker evidence
         if: always()
