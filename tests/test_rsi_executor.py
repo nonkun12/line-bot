@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 from dataclasses import replace
 
 import pytest
@@ -121,7 +122,7 @@ def test_ledger_is_append_only_and_detects_tampering(tmp_path):
     ledger.append("event-1", "observation", {"evidence": H})
     assert ledger.verify()
     with pytest.raises(sqlite3.IntegrityError, match="append-only"):
-        with sqlite3.connect(ledger.path) as db:
+        with closing(sqlite3.connect(ledger.path)) as db, db:
             db.execute("UPDATE rsi_evidence SET payload='{}' WHERE event_id='event-1'")
     with pytest.raises(RSIError, match="duplicate evidence"):
         ledger.append("event-1", "observation", {"evidence": H})
@@ -277,7 +278,7 @@ def test_observation_rejects_tampered_hash_chain_before_acceptance(tmp_path):
         result_digest="e" * 64, producer_id="test-producer",
         sign_digest=lambda value: "sig:" + value,
     )
-    with sqlite3.connect(ledger.path) as db:
+    with closing(sqlite3.connect(ledger.path)) as db, db:
         db.execute("DROP TRIGGER rsi_evidence_no_update")
         db.execute("UPDATE rsi_evidence SET payload='{}' WHERE event_id=?", (event_id,))
     item = replace(raw, evidence_digest=digest, evidence_event_id=event_id)
