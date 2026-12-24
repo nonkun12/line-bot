@@ -79,3 +79,17 @@ def test_unresolvable_base_fails_closed(tmp_path: Path, monkeypatch):
     result = inspect_diff("does-not-exist", "HEAD")
     assert result["status"] == "BLOCKED"
     assert result["test_tampering"] is True
+
+def test_oversized_diff_is_blocked(tmp_path: Path, monkeypatch):
+    root, base = _repo(tmp_path)
+    (root / "tests/test_sample.py").write_text(
+        "def test_ok():\\n    assert 1 == 1\\n" + ("# extra data\\n" * 20),
+        encoding="utf-8",
+    )
+    _git(root, "add", "tests/test_sample.py")
+    _git(root, "commit", "-qm", "oversized diff")
+    head = _git(root, "rev-parse", "HEAD")
+    monkeypatch.chdir(root)
+    result = inspect_diff(base, head, max_diff_bytes=100)
+    assert result["status"] == "BLOCKED"
+    assert result["findings"][0]["kind"] == "diff_too_large"
