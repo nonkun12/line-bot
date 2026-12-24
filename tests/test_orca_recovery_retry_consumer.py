@@ -148,6 +148,7 @@ def _consume(fixture, **overrides):
         "admission": fixture["admission"],
         "public_keys": fixture["public"],
         "store": fixture["store"],
+        "now": datetime(2026, 12, 24, 12, 2, tzinfo=timezone.utc),
     }
     args.update(overrides)
     return verify_and_consume_for_review(**args)
