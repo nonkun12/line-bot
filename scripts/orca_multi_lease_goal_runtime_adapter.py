@@ -52,7 +52,7 @@ def build_receipt_evidence(
             row.get("base_sha") != base_sha
             or not isinstance(row.get("task_id"), str) or not row["task_id"]
             or not isinstance(row.get("lease_id"), str) or not row["lease_id"]
-            or row.get("status") not in {"succeeded", "failed", "expired"}
+            or row.get("status") not in {"completed", "failed", "expired"}
         ):
             raise MultiLeaseAdapterError("multi_lease_receipt_provenance_mismatch")
     return {
