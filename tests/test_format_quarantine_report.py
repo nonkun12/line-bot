@@ -22,7 +22,7 @@ def _report():
         "warn_count": 1,
         "findings": [
             {"file": "tests/test_old.py", "line": 8, "node": "test_old",
-             "kind": "EXPIRED", "severity": "FAIL", "message": "expired | fix"},
+             "kind": "EXPIRED", "severity": "FAIL", "message": "expired \\| fix"},
             {"file": "tests/test_soon.py", "line": 9, "node": "test_soon",
              "kind": "EXPIRING_SOON", "severity": "WARN", "message": "expires soon"},
         ],
