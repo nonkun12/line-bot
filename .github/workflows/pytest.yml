@@ -36,6 +36,7 @@ jobs:
       LANG: C.UTF-8
       PYTHONHASHSEED: "0"
       PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONTRACEMALLOC: "10"
     steps:
       - name: Checkout exact tested commit and full history
         uses: actions/checkout@v4
