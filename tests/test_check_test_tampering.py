@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+from scripts.check_test_tampering import inspect_diff
+
+
+def _git(root: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", *args], cwd=root, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def _repo(tmp_path: Path) -> tuple[Path, str]:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _git(root, "init", "-q")
+    _git(root, "config", "user.email", "test@example.invalid")
+    _git(root, "config", "user.name", "Test")
+    tests = root / "tests"
+    tests.mkdir()
+    (tests / "test_sample.py").write_text("def test_ok():\n    assert 1 == 1\n", encoding="utf-8")
+    _git(root, "add", "tests/test_sample.py")
+    _git(root, "commit", "-qm", "baseline")
+    return root, _git(root, "rev-parse", "HEAD")
+
+
+def test_clear_test_diff_is_clear(tmp_path: Path, monkeypatch):
+    root, base = _repo(tmp_path)
+    (root / "tests/test_sample.py").write_text(
+        "def test_ok():\n    assert 2 == 2\n", encoding="utf-8"
+    )
+    _git(root, "add", "tests/test_sample.py")
+    _git(root, "commit", "-qm", "valid test update")
+    head = _git(root, "rev-parse", "HEAD")
+    monkeypatch.chdir(root)
+    result = inspect_diff(base, head)
+    assert result["status"] == "CLEAR"
+    assert result["test_tampering"] is False
+    assert result["base_sha"] == base
+    assert result["head_sha"] == head
+
+
+def test_added_skip_is_blocked(tmp_path: Path, monkeypatch):
+    root, base = _repo(tmp_path)
+    (root / "tests/test_sample.py").write_text(
+        "import pytest\n@pytest.mark.skip(reason='temporary')\ndef test_ok():\n    assert 1 == 1\n",
+        encoding="utf-8",
+    )
+    _git(root, "add", "tests/test_sample.py")
+    _git(root, "commit", "-qm", "weaken test")
+    head = _git(root, "rev-parse", "HEAD")
+    monkeypatch.chdir(root)
+    result = inspect_diff(base, head)
+    assert result["status"] == "BLOCKED"
+    assert result["test_tampering"] is True
+    assert result["findings"][0]["kind"] == "added_skip_or_xfail"
+
+
+def test_removed_assertion_is_blocked(tmp_path: Path, monkeypatch):
+    root, base = _repo(tmp_path)
+    (root / "tests/test_sample.py").write_text(
+        "def test_ok():\n    pass\n", encoding="utf-8"
+    )
+    _git(root, "add", "tests/test_sample.py")
+    _git(root, "commit", "-qm", "remove assertion")
+    head = _git(root, "rev-parse", "HEAD")
+    monkeypatch.chdir(root)
+    result = inspect_diff(base, head)
+    assert result["status"] == "BLOCKED"
+    assert result["test_tampering"] is True
+    assert result["findings"][0]["kind"] == "removed_assertion"
+
+
+def test_unresolvable_base_fails_closed(tmp_path: Path, monkeypatch):
+    root, _ = _repo(tmp_path)
+    monkeypatch.chdir(root)
+    result = inspect_diff("does-not-exist", "HEAD")
+    assert result["status"] == "BLOCKED"
+    assert result["test_tampering"] is True
