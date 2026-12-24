@@ -58,10 +58,13 @@ def main() -> int:
         diff = git("diff", "--no-ext-diff", "--no-renames", base_sha).stdout
         touched = sorted(filter(None, git("diff", "--name-only", base_sha).stdout.splitlines()))
         tamper = inspect_diff(base_sha, head_sha)
-        # The local working tree may contain edits not represented by head_sha.
-        # L1 only attests a clean, committed snapshot so the exact diff is reproducible.
-        if base_sha != head_sha and git("status", "--porcelain").stdout.strip():
+        # L1 attests only a clean, committed snapshot. This makes the exact
+        # base..head patch reproducible by the independent L2 runner.
+        if git("status", "--porcelain").stdout.strip():
             raise ValueError("working_tree_not_clean_commit_changes_before_l1")
+        merge_base = git("merge-base", base_sha, head_sha).stdout.strip()
+        if merge_base != base_sha:
+            raise ValueError("base_ref_must_be_ancestor_of_head_ref")
         pytest = subprocess.run(
             [sys.executable, "-m", "pytest", "-q"], capture_output=True, text=True,
             encoding="utf-8", errors="replace",
