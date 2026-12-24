@@ -229,6 +229,16 @@ jobs:
           findings = report.get("findings")
           if not isinstance(findings, list) or any(not isinstance(x, dict) for x in findings):
               raise SystemExit("report.findings must be a list of objects")
+          for index, finding in enumerate(findings):
+              if finding.get("severity") not in {"FAIL", "WARN"}:
+                  raise SystemExit(f"Invalid severity in finding {index}")
+              for field in ("file", "node", "kind", "message"):
+                  value = finding.get(field)
+                  if not isinstance(value, str) or not value.strip():
+                      raise SystemExit(f"Invalid {field} in finding {index}")
+              line = finding.get("line")
+              if isinstance(line, bool) or not isinstance(line, int) or line < 0:
+                  raise SystemExit(f"Invalid line in finding {index}")
 
           def count_severity(value):
               return sum(1 for item in findings if item.get("severity") == value)
