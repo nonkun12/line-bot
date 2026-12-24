@@ -82,6 +82,7 @@ def _quarantine_policy_intact(ref: str) -> bool:
     config = _git("show", f"{ref}:pytest.ini")
     workflow = _git("show", f"{ref}:.github/workflows/pytest.yml")
     pregate = _git("show", f"{ref}:scripts/pregate_local.py")
+    ttl_checker = _git("show", f"{ref}:scripts/check_quarantine_ttl.py")
     required = (
         "addopts = -p scripts.quarantine_policy" in config,
         "quarantine(reason, issue, expires)" in config,
@@ -89,6 +90,9 @@ def _quarantine_policy_intact(ref: str) -> bool:
         'pytest -v -m "not quarantine"' in workflow,
         "pytest -q -m quarantine" in workflow,
         "Quarantine observation (non-blocking)" in workflow,
+        "Check quarantine TTL and metadata (strict)" in workflow,
+        "scripts/check_quarantine_ttl.py" in workflow,
+        "ISSUE_PATTERN" in ttl_checker and "ast.parse" in ttl_checker,
         '"-m", "not quarantine"' in pregate,
         '"-m", "quarantine"' in pregate,
     )
