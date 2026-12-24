@@ -75,6 +75,8 @@ jobs:
           retention-days: 14
 
   quarantine-ttl-audit:
+    outputs:
+      ttl_exit: ${{ steps.ttl.outputs.ttl_exit }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -145,15 +147,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - name: Enforce strict mode
-        if: steps.ttl.outcome == 'success' && (github.event_name != 'workflow_dispatch' || env.STRICT_INPUT == 'true')
-        env:
-          TTL_EXIT: ${{ steps.ttl.outputs.ttl_exit }}
-        run: |
-          if [ "$TTL_EXIT" -ne 0 ]; then
-            echo "::error::Quarantine TTL audit failed (exit=$TTL_EXIT)."
-            exit 1
-          fi
 
   gate-summary:
     runs-on: ubuntu-latest
@@ -164,14 +157,158 @@ jobs:
         env:
           UNIT_RESULT: ${{ needs.pipeline-unit-tests.result }}
           TTL_RESULT: ${{ needs.quarantine-ttl-audit.result }}
+          TTL_EXIT: ${{ needs.quarantine-ttl-audit.outputs.ttl_exit }}
+          STRICT_ENFORCE: ${{ github.event_name != 'workflow_dispatch' || inputs.strict == 'true' }}
         run: |
           {
             echo "### Quarantine Parallel Gate"
             echo "- **pipeline-unit-tests:** `$UNIT_RESULT`"
-            echo "- **quarantine-ttl-audit:** `$TTL_RESULT`"
+            echo "- **quarantine-ttl-audit:** `$TTL_RESULT` (ttl_exit=$TTL_EXIT)"
           } >> "$GITHUB_STEP_SUMMARY"
 
-          if [ "$UNIT_RESULT" != "success" ] || [ "$TTL_RESULT" != "success" ]; then
+          if [ "$UNIT_RESULT" != "success" ] || [ "$TTL_RESULT" != "success" ] || { [ "$STRICT_ENFORCE" = "true" ] && [ "$TTL_EXIT" != "0" ]; }; then
             echo "::error::Quarantine parallel gate failed."
             exit 1
           fi
+
+  sync-quarantine-issues:
+    runs-on: ubuntu-latest
+    needs: [quarantine-ttl-audit]
+    if: github.event_name == 'schedule' && needs.quarantine-ttl-audit.result == 'success'
+    permissions:
+      contents: read
+      issues: write
+    environment:
+      name: quarantine-issue-sync
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Download TTL audit artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: quarantine-ttl-audit-${{ github.run_id }}
+          path: .loop_artifacts/ttl_downloaded
+
+      - name: Validate report and dry-run plan before apply
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import datetime as dt
+          import json
+          import re
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, "scripts")
+          from sync_quarantine_issues import _target_findings, make_fingerprint
+
+          root = Path(".loop_artifacts/ttl_downloaded")
+          plan_path = root / "quarantine_issue_plan.json"
+          report_path = root / "quarantine_report.json"
+          if not plan_path.is_file() or not report_path.is_file():
+              raise SystemExit("Missing downloaded plan or report artifact")
+
+          plan = json.loads(plan_path.read_text(encoding="utf-8"))
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+
+          if not isinstance(report, dict) or report.get("schema_version") != 1:
+              raise SystemExit("Unsupported quarantine report schema")
+          try:
+              dt.date.fromisoformat(report["as_of"])
+          except (KeyError, TypeError, ValueError):
+              raise SystemExit("Invalid report as_of date")
+
+          findings = report.get("findings")
+          if not isinstance(findings, list) or any(not isinstance(x, dict) for x in findings):
+              raise SystemExit("report.findings must be a list of objects")
+
+          def count_severity(value):
+              return sum(1 for item in findings if item.get("severity") == value)
+
+          for key, expected in (("fail_count", count_severity("FAIL")),
+                                ("warn_count", count_severity("WARN"))):
+              actual = report.get(key)
+              if isinstance(actual, bool) or not isinstance(actual, int) or actual < 0 or actual != expected:
+                  raise SystemExit(f"Report {key} mismatch: {actual!r} != {expected}")
+
+          scanned = report.get("scanned_files")
+          if isinstance(scanned, bool) or not isinstance(scanned, int) or scanned < 0:
+              raise SystemExit("Invalid report scanned_files")
+
+          if not isinstance(plan, dict) or plan.get("schema_version") != 1:
+              raise SystemExit("Unsupported quarantine issue plan schema")
+          if plan.get("mode") != "dry-run" or plan.get("existing_issue_lookup") != "skipped":
+              raise SystemExit("Plan must be the expected local-only dry-run artifact")
+          if plan.get("automatic_close") is not False:
+              raise SystemExit("Automatic close must remain disabled")
+
+          actions = plan.get("actions")
+          if not isinstance(actions, list):
+              raise SystemExit("plan.actions must be a list")
+          max_actions = 20
+          if len(actions) > max_actions:
+              raise SystemExit(f"Plan exceeds max_actions ({len(actions)} > {max_actions})")
+
+          allowed = {"CREATE"}
+          seen = set()
+          for index, item in enumerate(actions):
+              if not isinstance(item, dict):
+                  raise SystemExit(f"Action {index} is not an object")
+              action = item.get("action")
+              fp = item.get("fingerprint")
+              title = item.get("title")
+              body = item.get("body")
+              if action not in allowed:
+                  raise SystemExit(f"Disallowed dry-run action at {index}: {action!r}")
+              if not isinstance(fp, str) or not re.fullmatch(r"[0-9a-f]{64}", fp):
+                  raise SystemExit(f"Invalid fingerprint at action {index}")
+              if fp in seen:
+                  raise SystemExit(f"Duplicate fingerprint at action {index}")
+              seen.add(fp)
+              if not isinstance(title, str) or not title.strip() or not isinstance(body, str):
+                  raise SystemExit(f"Invalid title/body at action {index}")
+              if item.get("issue_number") is not None:
+                  raise SystemExit(f"CREATE action {index} must not contain issue_number")
+
+          expected_fps = {
+              make_fingerprint(item)
+              for item in _target_findings(report, include_warnings=False)
+          }
+          if seen != expected_fps:
+              raise SystemExit("Plan fingerprints do not match eligible report findings")
+
+          print(
+              "Validated report and plan: "
+              f"actions={len(actions)} create={len(actions)} "
+              f"fail_count={report['fail_count']} warn_count={report['warn_count']}"
+          )
+          PY
+
+      - name: Apply quarantine issue sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python scripts/sync_quarantine_issues.py \
+            --report .loop_artifacts/ttl_downloaded/quarantine_report.json \
+            --repo "${{ github.repository }}" \
+            --token-env GH_TOKEN \
+            --plan-out .loop_artifacts/ttl_downloaded/quarantine_issue_plan.applied.json \
+            --apply
+
+      - name: Upload applied plan artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quarantine-issue-sync-${{ github.run_id }}
+          path: .loop_artifacts/ttl_downloaded/quarantine_issue_plan*.json
+          if-no-files-found: warn
+          retention-days: 30
