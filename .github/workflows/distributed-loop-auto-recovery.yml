@@ -19,6 +19,11 @@ on:
         description: "Exact source Loop run attempt"
         required: true
         type: string
+      signed_retry_admission_json:
+        description: "Compact Control Tower Ed25519 Retry Admission JSON; public-key verification only"
+        required: false
+        default: ""
+        type: string
 
 # Serialize recovery with the 30-minute scheduler so a task cannot be picked
 # again while its verified repair is being recorded for human review.
@@ -215,16 +220,45 @@ jobs:
           print("AUTO_RECOVERY_SAFETY=PASS")
           PY
 
-      - name: Fail closed until signed Retry Admission is integrated
+      - name: Verify signed Retry Admission and consume for human review only
         id: retry_admission
+        if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SIGNED_RETRY_ADMISSION_JSON: ${{ inputs.signed_retry_admission_json }}
+          ORCA_RECOVERY_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_RECOVERY_APPROVAL_PUBLIC_KEYS_JSON }}
+          ORCA_STATE_BRANCH: orca-state
+          ORCA_MULTI_LEASE_STATE_PATH: state/multi-lease-queue.json
         run: |
           set -euo pipefail
-          # The legacy recovery workflow does not yet bind source run_attempt,
-          # task/lease identity, durable Recovery AI readback freshness, and
-          # the Sigstore attestation into one Retry Admission decision.
-          # Never infer authorization from artifact download success.
-          echo "authorized=false" >> "$GITHUB_OUTPUT"
-          echo "RETRY_ADMISSION=HOLD reason=signed_failure_evidence_gate_not_integrated"
+          PYTHONPATH=. python -m scripts.orca_recovery_retry_consumer \
+            --source-run-id "$SOURCE_RUN_ID" \
+            --source-run-attempt "$SOURCE_RUN_ATTEMPT" \
+            --source-sha "$SOURCE_SHA" > /tmp/orca-retry-admission-result.json
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          result = json.loads(Path("/tmp/orca-retry-admission-result.json").read_text(encoding="utf-8"))
+          status = result.get("status")
+          consumed = status == "CONSUMED_FOR_REVIEW" and result.get("nonce_consumed") is True
+          # Consuming a signed admission is not retry authorization. This
+          # workflow deliberately leaves every execution path disabled.
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("authorized=false\\n")
+              output.write("consumed_for_review=" + ("true" if consumed else "false") + "\\n")
+          print("RETRY_ADMISSION=" + str(status or "HOLD"))
+          print(json.dumps({
+              "reason_code": result.get("reason_code"),
+              "nonce_consumed": result.get("nonce_consumed", False),
+              "retry_authorized": False,
+              "dispatch_authorized": False,
+              "patch_authorized": False,
+              "hold_clear_authorized": False,
+              "merge_deploy_authorized": False,
+          }, sort_keys=True))
+          PY
 
       - name: Start and verify provider-free local LFM3 repair runtime
         if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.authorized == 'true'
