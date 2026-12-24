@@ -94,3 +94,35 @@ def test_oversized_diff_is_blocked(tmp_path: Path, monkeypatch):
     result = inspect_diff(base, head, max_diff_bytes=100)
     assert result["status"] == "BLOCKED"
     assert result["findings"][0]["kind"] == "diff_too_large"
+
+def test_quarantine_marker_change_is_blocked_by_ast(tmp_path: Path, monkeypatch):
+    root, base = _repo(tmp_path)
+    (root / "tests/test_sample.py").write_text(
+        "import pytest\n"
+        "@pytest.mark.quarantine(reason='flaky', issue='#7', expires='2027-01-01')\n"
+        "def test_ok():\n    assert 1 == 1\n",
+        encoding="utf-8",
+    )
+    _git(root, "add", "tests/test_sample.py")
+    _git(root, "commit", "-qm", "quarantine test")
+    head = _git(root, "rev-parse", "HEAD")
+    monkeypatch.chdir(root)
+    result = inspect_diff(base, head)
+    assert result["status"] == "BLOCKED"
+    assert any(item["kind"] == "quarantine_marker_changed" for item in result["findings"])
+
+
+def test_quarantine_text_in_string_is_not_a_marker_change(tmp_path: Path, monkeypatch):
+    root, base = _repo(tmp_path)
+    (root / "tests/test_sample.py").write_text(
+        "def test_ok():\n"
+        "    policy_text = '@pytest.mark.quarantine(reason=...)'\n"
+        "    assert policy_text\n",
+        encoding="utf-8",
+    )
+    _git(root, "add", "tests/test_sample.py")
+    _git(root, "commit", "-qm", "add policy documentation string")
+    head = _git(root, "rev-parse", "HEAD")
+    monkeypatch.chdir(root)
+    result = inspect_diff(base, head)
+    assert result["status"] == "CLEAR"
