@@ -967,7 +967,7 @@ jobs:
           APPROVAL_QUEUE_PATH: ${{ env.AUTONOMOUS_LOOP_TASK_QUEUE || '/tmp/autonomous-loop-policy-runtime-queue.json' }}
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
           RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b
-          RSI_LOCAL_MODEL_NAME: lfm3:1.7b-qad-q4_0
+          RSI_LOCAL_MODEL_NAME: gemma4-e2b
           RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
           # Bound the local LiteRT-LM request; a stalled inference fails closed.
           RSI_LOCAL_MODEL_TIMEOUT: "240"
@@ -1029,7 +1029,7 @@ jobs:
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
           RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b
           # The local model client reads RSI_LOCAL_MODEL_NAME; keep it aligned with the task model.
-          RSI_LOCAL_MODEL_NAME: lfm3:1.7b-qad-q4_0
+          RSI_LOCAL_MODEL_NAME: gemma4-e2b
           RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
           RSI_LOCAL_MODEL_TIMEOUT: "240"
           AUTONOMOUS_RUN_SOURCE: distributed-loop
