@@ -98,34 +98,44 @@ def _verify_oracle_signature(raw_body: bytes, signature: str) -> bool:
 
 
 def _init_oracle_status_table():
+    conn = None
     try:
-        with get_conn() as conn:
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS oracle_status (
-                    id INTEGER PRIMARY KEY CHECK (id = 1),
-                    payload TEXT NOT NULL,
-                    received_at REAL NOT NULL
-                )
-            """)
+        conn = get_conn()
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS oracle_status (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                payload TEXT NOT NULL,
+                received_at REAL NOT NULL
+            )
+        """)
+        conn.commit()
     except Exception as e:
         print("[DASHBOARD] oracle_status init error:", e)
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 _init_oracle_status_table()
 
 
 def _init_orca_status_table():
+    conn = None
     try:
-        with get_conn() as conn:
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS orca_status (
-                    id INTEGER PRIMARY KEY CHECK (id = 1),
-                    payload TEXT NOT NULL,
-                    received_at REAL NOT NULL
-                )
-            """)
-    except Exception:
-        current_app.logger.exception("DASHBOARD ORCA STATUS TABLE INIT ERROR")
+        conn = get_conn()
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS orca_status (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                payload TEXT NOT NULL,
+                received_at REAL NOT NULL
+            )
+        """)
+        conn.commit()
+    except Exception as exc:
+        print("[DASHBOARD] orca_status init error:", exc)
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 _init_orca_status_table()
