@@ -1071,6 +1071,9 @@ jobs:
           }
 
           rm -f /tmp/rea-provisional-finalization.json
+          # Never let a reused runner's prior multi-lease result/receipt files
+          # be mistaken for evidence from this source run.
+          rm -f /tmp/orca-multi-lease-results.json /tmp/orca-multi-lease-queue.json
           : > /tmp/minimal-autonomous-loop.jsonl
           STOP_FILE=/tmp/line-bot-autonomous-loop.stop
           # Check before launching any task; unknown remote state is a hard stop.
