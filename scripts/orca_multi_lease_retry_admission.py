@@ -46,15 +46,40 @@ def consume_retry_admission_atomically(
 
         lease_id = expected_bindings.get("lease_id")
         task_id = expected_bindings.get("task_id")
-        lease = state.get("leases", {}).get(lease_id)
-        if not isinstance(lease, dict) or lease.get("task_id") != task_id:
-            raise AtomicRetryAdmissionError("retry_lease_binding_mismatch")
+        task_matches = [
+            task for task in state.get("tasks", [])
+            if isinstance(task, dict) and task.get("task_id") == task_id
+        ]
+        if len(task_matches) != 1:
+            raise AtomicRetryAdmissionError("retry_task_binding_mismatch")
+        task = task_matches[0]
+        # A failed worker's active lease is intentionally removed by fail_lease().
+        # Retry admission must bind to the immutable terminal failure receipt,
+        # not require the already-released lease to remain active.
+        receipts = [
+            row for row in state.get("results", [])
+            if isinstance(row, dict) and row.get("lease_id") == lease_id
+        ]
+        if len(receipts) != 1:
+            raise AtomicRetryAdmissionError("retry_failure_receipt_missing_or_ambiguous")
+        receipt = receipts[0]
         if (
-            lease.get("source_run_id") != expected_bindings.get("source_run_id")
-            or lease.get("source_run_attempt") != expected_bindings.get("source_run_attempt")
-            or lease.get("base_sha") != expected_bindings.get("source_sha")
+            receipt.get("status") != "failed"
+            or receipt.get("task_id") != task_id
+            or receipt.get("source_run_id") != expected_bindings.get("source_run_id")
+            or receipt.get("source_run_attempt") != expected_bindings.get("source_run_attempt")
+            or receipt.get("base_sha") != expected_bindings.get("source_sha")
+            or lease_id in state.get("leases", {})
+            or task.get("active_lease_id") is not None
+            or task.get("status") != "failed"
         ):
-            raise AtomicRetryAdmissionError("retry_source_provenance_mismatch")
+            raise AtomicRetryAdmissionError("retry_failure_provenance_mismatch")
+        if (
+            type(task.get("attempts")) is not int
+            or type(task.get("max_attempts")) is not int
+            or task["attempts"] >= task["max_attempts"]
+        ):
+            raise AtomicRetryAdmissionError("retry_attempts_exhausted")
 
         ledger = state.get("retry_admission_ledger")
         if ledger is None:
