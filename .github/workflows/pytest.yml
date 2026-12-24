@@ -112,6 +112,13 @@ jobs:
             exit 1
           fi
 
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          # Keep CI's FastAPI test client compatible with the pinned Starlette.
+          pip install 'fastapi<0.116'
+
       - name: Verify production pytest sandbox boundary
         shell: bash
         run: |
@@ -232,13 +239,6 @@ jobs:
           name: pytest-log
           path: pytest_output.log
           retention-days: 7
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          # Keep CI's FastAPI test client compatible with the pinned Starlette.
-          pip install 'fastapi<0.116'
-
       - name: Verify production pytest sandbox boundary
         shell: bash
         run: |
