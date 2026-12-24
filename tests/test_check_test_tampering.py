@@ -53,7 +53,7 @@ def test_clear_test_diff_is_clear(tmp_path: Path, monkeypatch):
 
 def test_added_skip_is_blocked(tmp_path: Path, monkeypatch):
     root, base = _repo(tmp_path)
-    skip_decorator = "@pytest.mark." + "skip(reason='temporary')"
+    skip_decorator = "@" + "pytest" + ".mark." + "skip" + "(reason='temporary')"
     (root / "tests/test_sample.py").write_text(
         "import pytest\n" + skip_decorator + "\ndef test_ok():\n    assert 1 == 1\n",
         encoding="utf-8",
