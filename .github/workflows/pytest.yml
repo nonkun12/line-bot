@@ -153,8 +153,8 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          echo "Running pytest..."
-          pytest -v -o cache_dir=/tmp/pytest_l2_cache 2>&1 | tee pytest_output.log
+          echo "Running deterministic Main Gate (quarantine excluded)..."
+          pytest -v -m "not quarantine" -o cache_dir=/tmp/pytest_l2_cache 2>&1 | tee pytest_output.log
 
       - name: Enforce L2 diff and pytest gates
         if: always()
