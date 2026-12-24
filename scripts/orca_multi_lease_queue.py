@@ -312,6 +312,20 @@ def expire_leases(state, *, expected_revision, now=None):
             "base_sha": lease["base_sha"], "status": "expired",
             "attempt": lease["attempt"],
             "evidence_sha256": digest, "recorded_at": _iso(current),
+            # Expiry is a worker failure signal too. Persist the conservative
+            # Recovery AI HOLD in the same queue CAS as its immutable receipt.
+            "recovery_ai_hold": {
+                "decision": "HOLD",
+                "reason_code": "worker_lease_expired",
+                "fingerprint": digest,
+                "requires_human": True,
+                "retry_authorized": False,
+                "resume_authorized": False,
+                "hold_clear_authorized": False,
+                "execution_authorized": False,
+                "patch_authorized": False,
+                "merge_deploy_authorized": False,
+            },
         }
         for key in ("source_run_id", "source_run_attempt", "source_workflow", "source_repository"):
             if key in lease:
