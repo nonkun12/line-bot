@@ -89,6 +89,14 @@ def main() -> int:
             env=deterministic_env,
         )
         test_log = (pytest.stdout or "") + "\n" + (pytest.stderr or "")
+        quarantine = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "-m", "quarantine", "--junitxml=/tmp/pytest_l1_quarantine.xml"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            env=deterministic_env,
+        )
+        quarantine_log = (quarantine.stdout or "") + "\n" + (quarantine.stderr or "")
+        quarantine_status = ("NO_TESTS" if quarantine.returncode == 5 and "no tests ran" in quarantine_log.lower()
+                             else ("PASS" if quarantine.returncode == 0 else "OBSERVATION_FAILED"))
         stability_runs: list[dict[str, Any]] = []
         if args.stability_check and pytest.returncode == 0:
             seeds = [int(value.strip()) for value in args.stability_seeds.split(",") if value.strip()]
@@ -129,6 +137,7 @@ def main() -> int:
             "head_sha": head_sha, "diff_sha256": hashlib.sha256(diff.encode("utf-8")).hexdigest(),
             "touched_files": touched, "test_log_sha256": test_log_sha, "environment_check_sha256": drift_sha,
             "pytest_exit_code": pytest.returncode, "stability_check_enabled": args.stability_check, "stability_runs": stability_runs, "promotion_eligible": bool(args.stability_check and stability_passed and pytest.returncode == 0), "tamper_checker_version": CHECKER_VERSION,
+            "quarantine_observation": {"status": quarantine_status, "exit_code": quarantine.returncode, "log_sha256": hashlib.sha256(quarantine_log.encode("utf-8")).hexdigest(), "blocking": False, "feeds_main_gate": False},
             "tamper_status": tamper["status"], "decision": "PASS" if passed else "HALT",
             "reason": "all_local_checks_passed" if passed else "pytest_or_tamper_check_failed",
             "created_at": datetime.now(timezone.utc).isoformat(),
