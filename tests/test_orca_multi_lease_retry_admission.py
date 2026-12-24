@@ -185,7 +185,7 @@ def _retry_authorization_id(logical_id):
         store = RecoveryStore(Path(directory) / "recovery.json")
         store.record_failure(logical_id, "test_regression", ["tests/test_retry.py::test_x"])
         data = store._read()
-        data["tasks"][logical_id]["updated_at"] = (_now() - timedelta(seconds=1)).isoformat()
+        data["tasks"][logical_id]["updated_at"] = _now().isoformat()
         data["tasks"][logical_id]["source_failure_evidence"] = _source_evidence(logical_id, data["tasks"][logical_id])
         store._write(data)
         return store.issue_retry_authorization(
