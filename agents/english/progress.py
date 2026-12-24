@@ -73,7 +73,7 @@ def _detect_mistakes(text: str) -> tuple[str, ...]:
 def load_profile(user_id: str) -> EnglishLearningProfile:
     key = _normalize_user_id(user_id)
     try:
-        with _connect() as conn:
+        with closing(_connect()) as conn, conn:
             row = conn.execute(
                 "SELECT turns, weak_points FROM english_learning_profiles WHERE user_id=?",
                 (key,),
@@ -104,7 +104,7 @@ def record_observation(user_id: str, text: str) -> EnglishLearningProfile:
     key = _normalize_user_id(user_id)
     tags = _detect_mistakes(text)
     try:
-        with _connect() as conn:
+        with closing(_connect()) as conn, conn:
             row = conn.execute(
                 "SELECT turns, weak_points FROM english_learning_profiles WHERE user_id=?",
                 (key,),
