@@ -245,6 +245,7 @@ def _finish(state, *, expected_revision, lease_id, owner, run_id, base_sha,
     receipt = {
         "lease_id": lease_id, "task_id": task["task_id"], "owner": owner,
         "run_id": run_id, "base_sha": base_sha, "status": status,
+        "attempt": lease["attempt"],
         "evidence_sha256": evidence_sha256, "recorded_at": _iso(current),
     }
     if status == "failed":
@@ -309,6 +310,7 @@ def expire_leases(state, *, expected_revision, now=None):
             "lease_id": lease_id, "task_id": task["task_id"],
             "owner": lease["owner"], "run_id": lease["run_id"],
             "base_sha": lease["base_sha"], "status": "expired",
+            "attempt": lease["attempt"],
             "evidence_sha256": digest, "recorded_at": _iso(current),
         }
         for key in ("source_run_id", "source_run_attempt", "source_workflow", "source_repository"):
