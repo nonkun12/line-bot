@@ -6,7 +6,7 @@ WORKFLOW = Path(".github/workflows/distributed-autonomous-loop.yml")
 
 def test_worker_step_uses_runner_verified_local_model_attestation():
     workflow = WORKFLOW.read_text(encoding="utf-8")
-    verify_marker = "- name: Start and verify local LFM3 inference"
+    verify_marker = "- name: Start and verify local Gemma 4 E2B inference"
     worker_marker = "- name: Run one bounded autonomous task"
 
     assert verify_marker in workflow
