@@ -181,3 +181,89 @@ def test_apply_actions_uses_api_for_create_comment_only(monkeypatch) -> None:
     assert calls[0][0] == "POST" and calls[0][1].endswith("/issues")
     assert calls[1][0] == "POST" and calls[1][1].endswith("/issues/77/comments")
     assert all("state" not in (call[2] or {}) for call in calls)
+
+
+# ---------------------------------------------------------------------------
+# --allow-actions filtering and applied-plan evidence
+# ---------------------------------------------------------------------------
+
+
+def test_parse_allowed_actions_normalizes_and_rejects_invalid() -> None:
+    assert sync.parse_allowed_actions("create, comment ") == {"CREATE", "COMMENT"}
+
+    with pytest.raises(ValueError, match="Unknown actions"):
+        sync.parse_allowed_actions("CREATE,DELETE")
+
+    with pytest.raises(ValueError, match="at least one action"):
+        sync.parse_allowed_actions(" , ")
+
+
+def test_sync_cli_allow_actions_filters_apply_and_plan_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    finding_new = _finding(
+        file="tests/test_new.py", node="test_new", kind="EXPIRED",
+        severity="FAIL", message="expired",
+    )
+    resolved_finding = _finding(
+        file="tests/test_old.py", node="test_old", kind="EXPIRED",
+        severity="FAIL", message="resolved",
+    )
+    resolved_fp = sync.make_fingerprint(resolved_finding)
+
+    report_path = tmp_path / "report.json"
+    plan_path = tmp_path / "plan.applied.json"
+    report_path.write_text(
+        json.dumps({"as_of": "2026-12-24", "findings": [finding_new]}),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(
+        sync,
+        "list_open_quarantine_issues",
+        lambda repo, token: {
+            resolved_fp: {
+                "number": 88,
+                "title": "[quarantine-ttl] EXPIRED: test_old",
+            }
+        },
+    )
+
+    applied_actions: list[str] = []
+    applied_payloads: list[dict[str, Any]] = []
+
+    def fake_apply(repo: str, token: str, actions: list[sync.IssueAction]) -> None:
+        applied_actions.extend(action.action for action in actions)
+        applied_payloads.extend(
+            {
+                "action": action.action,
+                "fingerprint": action.fingerprint,
+                "title": action.title,
+                "body": action.body,
+                "issue_number": action.issue_number,
+            }
+            for action in actions
+        )
+
+    monkeypatch.setattr(sync, "apply_actions", fake_apply)
+    monkeypatch.setenv("TEST_GH_TOKEN", "dummy-token")
+    monkeypatch.setattr(sys, "argv", [
+        "sync_quarantine_issues.py",
+        "--report", str(report_path),
+        "--repo", "org/repo",
+        "--token-env", "TEST_GH_TOKEN",
+        "--allow-actions", "CREATE,COMMENT",
+        "--close-resolved",
+        "--plan-out", str(plan_path),
+        "--apply",
+    ])
+
+    assert sync.main() == 0
+    saved_plan = json.loads(plan_path.read_text(encoding="utf-8"))
+
+    assert saved_plan["schema_version"] == 1
+    assert saved_plan["mode"] == "apply"
+    assert saved_plan["automatic_close"] is False
+    assert [item["action"] for item in saved_plan["actions"]] == ["CREATE"]
+    assert applied_actions == ["CREATE"]
+    assert saved_plan["actions"] == applied_payloads
