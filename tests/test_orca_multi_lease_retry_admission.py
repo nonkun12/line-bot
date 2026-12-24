@@ -54,16 +54,16 @@ def fixture():
             "run_id": "700001:1",
             "source_run_id": "700001",
             "source_run_attempt": 2,
+            "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+            "source_repository": "nonkun12/line-bot",
         }],
         approval_verifier=lambda *_: True,
         task_validator=lambda *_: True,
         now=NOW,
     )
     lease = leases[0]
-    # The dependent provenance PR adds immutable source identity to the lease
-    # and copies it into the terminal receipt when the worker fails.
-    state["leases"][lease["lease_id"]]["source_run_id"] = "700001"
-    state["leases"][lease["lease_id"]]["source_run_attempt"] = 2
+    # The queue claim itself must bind the complete source identity before
+    # the lease is committed; tests must not retrofit provenance afterwards.
     state = fail_lease(
         state, expected_revision=state["revision"],
         lease_id=lease["lease_id"], owner=lease["owner"], run_id=lease["run_id"],
