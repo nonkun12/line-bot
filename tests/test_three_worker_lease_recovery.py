@@ -67,9 +67,9 @@ def test_three_worker_failure_releases_lease_for_isolated_reclaim(tmp_path: Path
         new_state(tasks=[_task("goal-a"), _task("goal-b"), _task("goal-c")]),
     )
     initial = _claim(store, [
-        {"owner": "worker-a", "run_id": "parallel-run"},
-        {"owner": "worker-b", "run_id": "parallel-run"},
-        {"owner": "worker-c", "run_id": "parallel-run"},
+        {"owner": "worker-a", "run_id": "parallel-run", "source_run_id": "515000", "source_run_attempt": 1},
+        {"owner": "worker-b", "run_id": "parallel-run", "source_run_id": "515000", "source_run_attempt": 1},
+        {"owner": "worker-c", "run_id": "parallel-run", "source_run_id": "515000", "source_run_attempt": 1},
     ])
     by_task = {lease["task_id"]: lease for lease in initial}
     assert set(by_task) == {"goal-a", "goal-b", "goal-c"}
@@ -99,7 +99,7 @@ def test_three_worker_failure_releases_lease_for_isolated_reclaim(tmp_path: Path
     assert failed_lease["lease_id"] not in after_failure["leases"]
     assert {lease["task_id"] for lease in after_failure["leases"].values()} == {"goal-a", "goal-c"}
 
-    reclaimed = _claim(store, [{"owner": "worker-recovery", "run_id": "recovery-run"}])
+    reclaimed = _claim(store, [{"owner": "worker-recovery", "run_id": "recovery-run", "source_run_id": "515000", "source_run_attempt": 1}])
     assert len(reclaimed) == 1
     replacement = reclaimed[0]
     assert replacement["task_id"] == "goal-b"
