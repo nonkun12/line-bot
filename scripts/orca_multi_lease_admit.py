@@ -188,6 +188,15 @@ def main() -> int:
                     docs = payload.get("documentation_url")
                     if isinstance(docs, str) and docs.startswith("https://docs.github.com/"):
                         diagnostic["documentation_url"] = docs[:300]
+                    accepted = payload.get("accepted_permissions")
+                    if isinstance(accepted, str):
+                        diagnostic["accepted_permissions"] = accepted[:240]
+                    request_id = payload.get("github_request_id")
+                    if isinstance(request_id, str):
+                        diagnostic["github_request_id"] = request_id[:120]
+                    scopes = payload.get("oauth_scopes")
+                    if isinstance(scopes, str):
+                        diagnostic["oauth_scopes"] = scopes[:240]
                     errors = payload.get("errors")
                     if isinstance(errors, list):
                         safe_errors = []
