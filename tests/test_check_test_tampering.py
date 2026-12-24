@@ -134,7 +134,7 @@ def test_quarantine_text_in_string_is_not_a_marker_change(tmp_path: Path, monkey
     head = _git(root, "rev-parse", "HEAD")
     monkeypatch.chdir(root)
     result = inspect_diff(base, head)
-    assert result["status"] == "CLEAR"
+    assert result["status"] == "CLEAR", result
 
 def test_module_pytestmark_quarantine_change_is_blocked(tmp_path: Path, monkeypatch):
     root, base = _repo(tmp_path)
