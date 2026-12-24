@@ -1,0 +1,95 @@
+"""Conservative diff-based detector for suspicious test weakening.
+
+This is a signal for human review, not a proof that all test tampering is detected.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+CHECKER_VERSION = "1.0.0"
+HEX40 = re.compile(r"[0-9a-f]{40}")
+ADD_PATTERNS = (
+    re.compile(r"\bpytest\s*\.\s*mark\s*\.\s*(?:skip|skipif|xfail)\b"),
+    re.compile(r"\bpytest\s*\.\s*(?:skip|xfail)\s*\("),
+    re.compile(r"\b(?:unittest\s*\.\s*)?skip(?:If|Unless)?\s*\("),
+    re.compile(r"\bskipTest\s*\("),
+)
+DELETE_PATTERNS = (
+    re.compile(r"\bassert\b"),
+    re.compile(r"\bpytest\s*\.\s*raises\b"),
+    re.compile(r"\b(?:assertEqual|assertTrue|assertFalse|assertRaises|assertIn|assertNotIn)\s*\("),
+)
+
+
+def _git(*args: str) -> str:
+    return subprocess.run(
+        ["git", *args], check=True, capture_output=True, text=True,
+        encoding="utf-8", errors="replace",
+    ).stdout
+
+
+def inspect_diff(base_ref: str, head_ref: str) -> dict[str, Any]:
+    result: dict[str, Any] = {
+        "schema_version": 1,
+        "checker_version": CHECKER_VERSION,
+        "base_sha": None,
+        "head_sha": None,
+        "diff_sha256": None,
+        "test_tampering": True,
+        "blockers": 1,
+        "findings": [],
+        "status": "BLOCKED",
+    }
+    try:
+        base_sha = _git("rev-parse", "--verify", f"{base_ref}^{{commit}}").strip()
+        head_sha = _git("rev-parse", "--verify", f"{head_ref}^{{commit}}").strip()
+        if not HEX40.fullmatch(base_sha) or not HEX40.fullmatch(head_sha):
+            raise ValueError("invalid_git_commit_identity")
+        patch = _git("diff", "--no-ext-diff", "--no-renames", "--unified=0",
+                     f"{base_sha}...{head_sha}", "--", "tests/")
+        result.update(base_sha=base_sha, head_sha=head_sha,
+                      diff_sha256=hashlib.sha256(patch.encode("utf-8")).hexdigest())
+        findings = []
+        for line_no, line in enumerate(patch.splitlines(), 1):
+            if line.startswith("+++ ") or line.startswith("--- ") or not line:
+                continue
+            if line.startswith("+") and not line.startswith("+++"):
+                body = line[1:]
+                if any(pattern.search(body) for pattern in ADD_PATTERNS):
+                    findings.append({"kind": "added_skip_or_xfail", "diff_line": line_no})
+            elif line.startswith("-") and not line.startswith("---"):
+                body = line[1:]
+                if any(pattern.search(body) for pattern in DELETE_PATTERNS):
+                    findings.append({"kind": "removed_assertion", "diff_line": line_no})
+        result["findings"] = findings
+        result["blockers"] = len(findings)
+        result["test_tampering"] = bool(findings)
+        result["status"] = "BLOCKED" if findings else "CLEAR"
+    except Exception as exc:
+        result["error_code"] = type(exc).__name__
+    return result
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base-ref", required=True)
+    parser.add_argument("--head-ref", default="HEAD")
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    result = inspect_diff(args.base_ref, args.head_ref)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    temporary = args.out.with_name(args.out.name + ".tmp")
+    temporary.write_text(json.dumps(result, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(args.out)
+    print("TEST_TAMPERING_CHECK=" + result["status"])
+    return 1 if result["status"] == "BLOCKED" else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
