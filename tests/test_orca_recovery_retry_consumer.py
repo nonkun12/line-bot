@@ -267,7 +267,7 @@ def test_current_durable_state_reads_verified_git_blob_and_checks_branch_tip(mon
 
 def test_current_durable_state_rejects_branch_tip_race(monkeypatch):
     raw = b'{"recovery_ai":{"schema_version":1,"tasks":{}}}'
-    blob_sha = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\\0" + raw).hexdigest()
+    blob_sha = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
     calls = {"branch": 0}
 
     def fake_api(repository, token, path):
