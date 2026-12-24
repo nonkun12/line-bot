@@ -139,5 +139,59 @@ class MultiLeaseQueueTests(unittest.TestCase):
                         max_claims=4, now=NOW)
 
 
+    def test_source_run_provenance_is_copied_to_failure_receipt(self):
+        worker = {
+            "owner": "worker-0", "run_id": "run-0",
+            "source_run_id": "700001", "source_run_attempt": 2,
+            "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+            "source_repository": "nonkun12/line-bot",
+        }
+        state, leases = claim_batch(
+            new_state(tasks=[task(0)]), expected_revision=0, workers=[worker],
+            approval_verifier=lambda *_: True, task_validator=lambda *_: True, now=NOW,
+        )
+        self.assertEqual(leases[0]["source_run_id"], "700001")
+        failed = fail_lease(
+            state, expected_revision=state["revision"], lease_id=leases[0]["lease_id"],
+            owner="worker-0", run_id="run-0", base_sha=BASE,
+            evidence_sha256=DIGEST, now=NOW,
+        )
+        receipt = failed["results"][0]
+        self.assertEqual(receipt["source_run_id"], "700001")
+        self.assertEqual(receipt["source_run_attempt"], 2)
+        self.assertEqual(receipt["source_workflow"], worker["source_workflow"])
+        self.assertEqual(receipt["source_repository"], "nonkun12/line-bot")
+
+    def test_partial_or_invalid_source_run_provenance_is_rejected(self):
+        for worker in (
+            {"owner": "worker-0", "run_id": "run-0", "source_run_id": "700001"},
+            {"owner": "worker-0", "run_id": "run-0", "source_run_id": "700001",
+             "source_run_attempt": 0, "source_workflow": "workflow.yml",
+             "source_repository": "nonkun12/line-bot"},
+        ):
+            with self.assertRaisesRegex(MultiLeaseError, "worker_source_provenance"):
+                claim_batch(
+                    new_state(tasks=[task(0)]), expected_revision=0, workers=[worker],
+                    approval_verifier=lambda *_: True, task_validator=lambda *_: True, now=NOW,
+                )
+
+    def test_expiry_receipt_preserves_source_run_provenance(self):
+        worker = {
+            "owner": "worker-0", "run_id": "run-0",
+            "source_run_id": "700001", "source_run_attempt": 3,
+            "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+            "source_repository": "nonkun12/line-bot",
+        }
+        state, leases = claim_batch(
+            new_state(tasks=[task(0)]), expected_revision=0, workers=[worker],
+            approval_verifier=lambda *_: True, task_validator=lambda *_: True,
+            lease_seconds=30, now=NOW,
+        )
+        expired = expire_leases(state, expected_revision=state["revision"],
+                                now=NOW + timedelta(seconds=31))
+        receipt = expired["results"][0]
+        self.assertEqual(receipt["source_run_id"], "700001")
+        self.assertEqual(receipt["source_run_attempt"], 3)
+
 if __name__ == "__main__":
     unittest.main()
