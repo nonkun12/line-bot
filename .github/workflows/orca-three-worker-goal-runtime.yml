@@ -45,7 +45,8 @@ jobs:
       ORCA_WORKER_ENABLED: ${{ vars.ORCA_WORKER_ENABLED || 'false' }}
       AUTONOMOUS_LOOP_EXECUTION_ENABLED: ${{ vars.AUTONOMOUS_LOOP_EXECUTION_ENABLED || 'false' }}
       AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY: ${{ vars.AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY || 'false' }}
-      AUTONOMOUS_TEST_ADMISSION_POLICY: ${{ vars.AUTONOMOUS_TEST_ADMISSION_POLICY || 'false' }}
+# This workflow runs signed persistent-catalog tasks, not the separate test-only run-local policy admission.
+      AUTONOMOUS_TEST_ADMISSION_POLICY: 'false'
       ORCA_GLOBAL_HOLD_CLEAR: ${{ vars.ORCA_GLOBAL_HOLD_CLEAR || 'false' }}
       CONTROL_TOWER_KILL_SWITCH: ${{ vars.CONTROL_TOWER_KILL_SWITCH || 'false' }}
       AUTO_APPLY_PATCH: 'false'
@@ -144,7 +145,7 @@ jobs:
           test "$ORCA_WORKER_ENABLED" = true
           test "$AUTONOMOUS_LOOP_EXECUTION_ENABLED" = true
           test "$AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY" = true
-          test "$AUTONOMOUS_TEST_ADMISSION_POLICY" = true
+          test "$AUTONOMOUS_TEST_ADMISSION_POLICY" = false
           test "$ORCA_GLOBAL_HOLD_CLEAR" = true
           test "$FREE_ONLY_BILLING_GUARD_CONFIRMED" = true
           test "$LOCAL_MODEL_INFERENCE_VERIFIED" = true
