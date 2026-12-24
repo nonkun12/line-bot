@@ -351,3 +351,24 @@ def test_list_open_quarantine_issues_fails_if_page_limit_truncates_scan(
     monkeypatch.setattr(sync.urllib.request, "urlopen", lambda request, timeout=15: FakeResponse())
     with pytest.raises(RuntimeError, match="incomplete fingerprint index"):
         sync.list_open_quarantine_issues("org/repo", "token", max_pages=1)
+
+
+def test_comment_idempotency_lookup_follows_comment_pages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    marker = "<!-- quarantine-sync: fp=" + "d" * 64 + " as_of=2026-12-24 kind=EXPIRED -->"
+    calls: list[str] = []
+
+    def fake_request(method, url, token, payload=None, timeout_sec=15):
+        calls.append(url)
+        if len(calls) == 1:
+            return (
+                [{"body": "an older comment"}],
+                {"link": '<https://api.github.com/repos/org/repo/issues/91/comments?page=2>; rel="next"'},
+            )
+        return ([{"body": "same-day retry " + marker}], {})
+
+    monkeypatch.setattr(sync, "_api_request_with_headers", fake_request)
+
+    assert sync._has_comment_marker("org/repo", "token", 91, marker, "2026-12-24")
+    assert len(calls) == 2
