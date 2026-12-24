@@ -3023,6 +3023,37 @@ jobs:
         if: always()
         shell: bash
         run: |
-          if [ -f "$RUNNER_TEMP/litert-lm.pid" ]; then
-            kill "$(cat "$RUNNER_TEMP/litert-lm.pid")" 2>/dev/null || true
+          set -euo pipefail
+          pid_file="$RUNNER_TEMP/litert-lm.pid"
+          if [ ! -f "$pid_file" ]; then
+            echo "LITERT_LM_CLEANUP=NO_PROCESS"
+            exit 0
           fi
+          pid="$(cat "$pid_file")"
+          if ! [[ "$pid" =~ ^[0-9]+$ ]] || [ "$pid" -le 1 ]; then
+            echo "::error::LiteRT-LM PID file is invalid."
+            exit 1
+          fi
+          if kill -0 "$pid" 2>/dev/null; then
+            kill -TERM "$pid" 2>/dev/null || true
+            for attempt in $(seq 1 10); do
+              if ! kill -0 "$pid" 2>/dev/null; then
+                break
+              fi
+              sleep 1
+            done
+          fi
+          if kill -0 "$pid" 2>/dev/null; then
+            kill -KILL "$pid" 2>/dev/null || true
+            for attempt in $(seq 1 5); do
+              if ! kill -0 "$pid" 2>/dev/null; then
+                break
+              fi
+              sleep 1
+            done
+          fi
+          if kill -0 "$pid" 2>/dev/null; then
+            echo "::error::LiteRT-LM process remained after cleanup."
+            exit 1
+          fi
+          echo "LITERT_LM_CLEANUP=PASS"
