@@ -8,7 +8,6 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +25,7 @@ class RagStore:
         return conn
 
     def _initialize(self) -> None:
-        with closing(self._connect()) as conn, conn:
+        with self._connect() as conn:
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS rag_documents (
@@ -105,7 +104,7 @@ class RagStore:
         digest = hashlib.sha256(
             (title + "\n" + content + "\n" + metadata_json).encode("utf-8")
         ).hexdigest()
-        with closing(self._connect()) as conn, conn:
+        with self._connect() as conn:
             conn.execute(
                 """
                 INSERT INTO rag_documents
@@ -149,7 +148,7 @@ class RagStore:
             escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             params.extend([f"%{escaped}%", f"%{escaped}%"])
         where = " OR ".join(clauses)
-        with closing(self._connect()) as conn, conn:
+        with self._connect() as conn:
             rows = conn.execute(
                 f"""
                 SELECT id, namespace, source, source_id, title, content, metadata_json,
