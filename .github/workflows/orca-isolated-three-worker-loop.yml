@@ -1,0 +1,113 @@
+name: Orca Isolated Three-Worker Loop
+run-name: isolated-parent-${{ github.run_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_isolated_trial:
+        description: Explicitly start three isolated read-only smoke workers
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: orca-isolated-three-worker-loop
+  cancel-in-progress: false
+
+jobs:
+  isolated-three-worker-cycle:
+    if: github.repository == 'nonkun12/line-bot' && github.ref != 'refs/heads/main' && inputs.confirm_isolated_trial == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      BRANCH: ${{ github.ref_name }}
+      PARENT_RUN_ID: ${{ github.run_id }}
+    steps:
+      - name: Checkout isolated branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Dispatch three independent worker workflow runs
+        id: dispatch
+        shell: bash
+        run: |
+          set -euo pipefail
+          for worker in worker-1 worker-2 worker-3; do
+            gh api --method POST "repos/$REPOSITORY/actions/workflows/orca-isolated-worker.yml/dispatches" \
+              -f "ref=$BRANCH" \
+              -f "inputs[worker_id]=$worker" \
+              -f "inputs[correlation_id]=$PARENT_RUN_ID"
+            echo "DISPATCHED $worker"
+          done
+      - name: Correlate, await, download, and verify all worker evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/isolated-results"
+          for worker in worker-1 worker-2 worker-3; do
+            run_id=""
+            for attempt in $(seq 1 30); do
+              runs="$(gh api "repos/$REPOSITORY/actions/workflows/orca-isolated-worker.yml/runs?branch=$BRANCH&event=workflow_dispatch&per_page=100")"
+              run_id="$(jq -r --arg worker "$worker" --arg corr "$PARENT_RUN_ID" '
+                [.workflow_runs[]
+                 | select((.display_title // .name // "") | contains("isolated-worker-" + $worker))
+                 | select((.display_title // .name // "") | contains("correlation-" + $corr))]
+                | sort_by(.created_at) | last | .id // empty' <<< "$runs")"
+              if [[ "$run_id" =~ ^[0-9]+$ ]]; then break; fi
+              sleep 4
+            done
+            if ! [[ "$run_id" =~ ^[0-9]+$ ]]; then
+              echo "::error::worker_run_not_found:$worker"
+              exit 1
+            fi
+            echo "FOUND $worker run_id=$run_id"
+            conclusion=""
+            for attempt in $(seq 1 90); do
+              run="$(gh api "repos/$REPOSITORY/actions/runs/$run_id")"
+              status="$(jq -r '.status' <<< "$run")"
+              conclusion="$(jq -r '.conclusion // empty' <<< "$run")"
+              if [ "$status" = completed ]; then break; fi
+              sleep 5
+            done
+            if [ "$conclusion" != success ]; then
+              echo "::error::worker_failed:$worker:$run_id:$conclusion"
+              exit 1
+            fi
+            artifact_name="isolated-$worker-$run_id-1"
+            gh run download "$run_id" --repo "$REPOSITORY" --name "$artifact_name" --dir "$RUNNER_TEMP/isolated-results/$worker"
+            python - "$worker" "$PARENT_RUN_ID" "$run_id" "$RUNNER_TEMP/isolated-results/$worker/isolated-worker-result.json" <<'PY'
+          import json, pathlib, sys
+          worker, corr, run_id, path = sys.argv[1:]
+          data = json.loads(pathlib.Path(path).read_text())
+          assert data["status"] == "PASS"
+          assert data["worker_id"] == worker
+          assert data["correlation_id"] == corr
+          assert data["run_id"] == int(run_id)
+          assert data["execution_scope"] == "isolated-read-only-smoke"
+          assert data["production_queue_touched"] is False
+          assert data["secrets_used"] is False
+          assert data["patch_authorized"] is False
+          assert data["merge_deploy_authorized"] is False
+          print(f"VERIFIED worker={worker} run_id={run_id} task={data['task_id']}")
+          PY
+            echo "$worker=$run_id" >> "$GITHUB_ENV"
+          done
+          test "$worker-1" != "$worker-2"
+          test "$worker-2" != "$worker-3"
+          test "$worker-1" != "$worker-3"
+          {
+            echo "## Isolated three-worker cycle"
+            echo "- Parent run: $PARENT_RUN_ID"
+            echo "- Worker 1: $worker-1"
+            echo "- Worker 2: $worker-2"
+            echo "- Worker 3: $worker-3"
+            echo "- Scope: isolated read-only smoke only"
+            echo "- Production queue / secrets / patches / merge / deploy: untouched / disabled"
+          } >> "$GITHUB_STEP_SUMMARY"
