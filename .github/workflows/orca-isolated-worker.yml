@@ -1,9 +1,14 @@
 name: Orca Isolated Worker
-run-name: isolated-worker-${{ inputs.worker_id }} correlation-${{ inputs.correlation_id }}
+run-name: isolated-${{ inputs.loop_id }}-${{ inputs.worker_id }} correlation-${{ inputs.correlation_id }}
 
 on:
   workflow_dispatch:
     inputs:
+      loop_id:
+        description: Isolated loop identity
+        required: true
+        type: choice
+        options: [loop-a, loop-b, loop-c]
       worker_id:
         description: Isolated worker identity
         required: true
@@ -27,6 +32,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
+      LOOP_ID: ${{ inputs.loop_id }}
       WORKER_ID: ${{ inputs.worker_id }}
       CORRELATION_ID: ${{ inputs.correlation_id }}
       WORKER_RUN_ID: ${{ github.run_id }}
@@ -56,6 +62,7 @@ jobs:
           payload = {
               "schema_version": 1,
               "status": "PASS",
+              "loop_id": os.environ["LOOP_ID"],
               "worker_id": worker,
               "correlation_id": os.environ["CORRELATION_ID"],
               "run_id": int(os.environ["WORKER_RUN_ID"]),
@@ -76,7 +83,7 @@ jobs:
       - name: Upload worker-specific evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: isolated-worker-${{ inputs.worker_id }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: isolated-${{ inputs.loop_id }}-${{ inputs.worker_id }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/isolated-worker-result.json
           if-no-files-found: error
           retention-days: 7
