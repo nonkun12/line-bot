@@ -60,6 +60,10 @@ def fixture():
         now=NOW,
     )
     lease = leases[0]
+    # The dependent provenance PR adds these immutable source fields to leases.
+    # Keep this unit fixture self-contained for push-triggered CI on this branch.
+    state["leases"][lease["lease_id"]]["source_run_id"] = "700001"
+    state["leases"][lease["lease_id"]]["source_run_attempt"] = 2
     bindings = {
         "source_repository": "nonkun12/line-bot",
         "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
