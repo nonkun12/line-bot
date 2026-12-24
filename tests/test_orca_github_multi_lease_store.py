@@ -123,7 +123,7 @@ def test_invalid_schema_and_revision_fail_before_write():
     assert gh.calls == []
     with pytest.raises(MultiLeaseStoreError, match="revision_not_sequential"):
         make(gh).commit(expected_ref_sha=REF, new_state={**STATE, "revision": 2})
-    assert set(gh.calls) == {"GET"}
+    assert {method for method, _ in gh.calls} == {"GET"}
 
 
 def test_http_failure_reports_safe_operation_and_status_without_response_body():
