@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 WORKFLOW = Path(".github/workflows/orca-three-worker-goal-runtime.yml")
-VERIFY_MARKER = "- name: Install Ollama and verify loopback-only LFM3 inference"
+VERIFY_MARKER = "- name: Install LiteRT-LM and verify loopback-only Gemma 4 E2B inference"
 ATTESTATION_MARKER = "- name: Build and verify run-bound free-only budget attestation"
 
 
@@ -66,5 +66,11 @@ def test_attestation_script_and_gate_both_require_exact_true():
     """Keep the consumers strict; the fix belongs in the producer, not here."""
     workflow = WORKFLOW.read_text(encoding="utf-8")
     assert 'test "$LOCAL_MODEL_INFERENCE_VERIFIED" = true' in workflow
+    assert "LOCAL_MODEL_PROVIDER: litert-lm" in workflow
+    assert "RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b" in workflow
+    assert "RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1" in workflow
+    assert "litert-lm==0.21.0" in workflow
+    assert "litert-lm serve --host 127.0.0.1 --port 9379" in workflow
+    assert "ollama" not in workflow.lower()
     attestation = Path("scripts/orca_budget_attestation.py").read_text(encoding="utf-8")
     assert 'inference_verified.strip().lower() != "true"' in attestation
