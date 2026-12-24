@@ -243,6 +243,10 @@ jobs:
           result = json.loads(Path("/tmp/orca-retry-admission-result.json").read_text(encoding="utf-8"))
           status = result.get("status")
           consumed = status == "CONSUMED_FOR_REVIEW" and result.get("nonce_consumed") is True
+          reason = result.get("reason_code") or (
+              "signed_admission_consumed_for_human_review" if consumed
+              else "signed_retry_admission_not_consumed"
+          )
           # Consuming a signed admission is not retry authorization. This
           # workflow deliberately leaves every execution path disabled.
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
@@ -606,6 +610,9 @@ jobs:
           SAFETY_OUTCOME: ${{ steps.safety.outcome }}
           SAFETY_PROCEED: ${{ steps.safety.outputs.proceed }}
           EVIDENCE_OUTCOME: ${{ steps.evidence.outcome }}
+          RETRY_ADMISSION_OUTCOME: ${{ steps.retry_admission.outcome }}
+          RETRY_ADMISSION_CONSUMED: ${{ steps.retry_admission.outputs.consumed_for_review }}
+          RETRY_ADMISSION_REASON: ${{ steps.retry_admission.outputs.reason_code }}
           RECOVERY_OUTCOME: ${{ steps.recovery.outcome }}
           DECISION_STATUS: ${{ steps.decision.outputs.status }}
           DECISION_REASON: ${{ steps.decision.outputs.reason_code }}
@@ -620,8 +627,14 @@ jobs:
               status="SKIPPED"; reason="safety_gate_not_clear"
             elif [ "$EVIDENCE_OUTCOME" != "success" ]; then
               status="SKIPPED"; reason="source_evidence_unavailable"
+            elif [ "$RETRY_ADMISSION_OUTCOME" != "success" ]; then
+              status="BLOCKED"; reason="retry_admission_step_failed"
+            elif [ "$RETRY_ADMISSION_CONSUMED" = "true" ]; then
+              status="SKIPPED"; reason="signed_admission_consumed_for_human_review"
+            elif [ -n "$RETRY_ADMISSION_REASON" ]; then
+              status="SKIPPED"; reason="$RETRY_ADMISSION_REASON"
             elif [ "$RECOVERY_OUTCOME" != "success" ]; then
-              status="BLOCKED"; reason="recovery_step_failed_or_blocked"
+              status="SKIPPED"; reason="retry_not_authorized"
             else
               status="BLOCKED"; reason="recovery_decision_missing"
             fi
