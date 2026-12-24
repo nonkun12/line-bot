@@ -106,6 +106,15 @@ class MultiLeaseQueueTests(unittest.TestCase):
         self.assertEqual(len(expired["results"]), 3)
         self.assertTrue(all(x["status"] == "expired" for x in expired["results"]))
         self.assertTrue(all(t["status"] == "queued" for t in expired["tasks"]))
+        for receipt in expired["results"]:
+            hold = receipt["recovery_ai_hold"]
+            self.assertEqual(hold["decision"], "HOLD")
+            self.assertEqual(hold["reason_code"], "worker_lease_expired")
+            self.assertEqual(hold["fingerprint"], receipt["evidence_sha256"])
+            self.assertTrue(hold["requires_human"])
+            for key in ("retry_authorized", "resume_authorized", "hold_clear_authorized",
+                        "execution_authorized", "patch_authorized", "merge_deploy_authorized"):
+                self.assertFalse(hold[key])
 
     def test_hold_and_kill_switch_fail_closed(self):
         for field in ("global_hold", "emergency_stop"):
