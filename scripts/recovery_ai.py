@@ -174,6 +174,7 @@ class RecoveryStore:
             allowed = {
                 "source_run_id", "source_run_attempt", "source_workflow_ref", "result_status",
                 "exit_code", "failure_code", "failure_reason_sha256", "base_sha", "produced_sha",
+                "lease_id",
             }
             if not isinstance(failure_provenance, dict) or set(failure_provenance) - allowed:
                 raise ValueError("failure provenance fields are invalid")
@@ -207,6 +208,10 @@ class RecoveryStore:
                 if value is not None and (not isinstance(value, str)
                         or not re.fullmatch(r"[0-9a-f]{40}", value)):
                     raise ValueError("failure provenance commit SHA is invalid")
+            lease_id = failure_provenance.get("lease_id")
+            if lease_id is not None and (not isinstance(lease_id, str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", lease_id)):
+                raise ValueError("failure provenance lease ID is invalid")
         tests = _normalized_tests(failing_tests)
         fingerprint = failure_fingerprint(task_id, category, tests)
         data = self._read()
