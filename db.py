@@ -12,19 +12,9 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB = os.environ.get("CHAT_DB_PATH", os.path.join(BASE_DIR, "chat.db"))
 
 
-class _ClosingConnection(sqlite3.Connection):
-    """Close SQLite handles when used as a context manager."""
-
-    def __exit__(self, exc_type, exc_value, traceback):
-        try:
-            return super().__exit__(exc_type, exc_value, traceback)
-        finally:
-            self.close()
-
-
 def get_conn():
     print("[LOG] get_conn called")
-    return sqlite3.connect(DB, check_same_thread=False, factory=_ClosingConnection)
+    return sqlite3.connect(DB, check_same_thread=False)
 
 
 def init_db():
