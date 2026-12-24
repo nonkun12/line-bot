@@ -63,5 +63,5 @@ def test_task_api_chat_preflight_runs_before_local_model_proof():
     proof = text.index("LOCAL_MODEL_INFERENCE_VERIFIED=true", inference)
     admission = text.index("- name: Policy-admit one verified test-only task", inference)
     assert inference < api_check < proof < admission
-    assert "RSI_LOCAL_MODEL_PROTOCOL=openai-compatible" in text[inference:proof]
-    assert "RSI_LOCAL_MODEL_NAME=gemma4-e2b" in text[inference:proof]
+    assert "RSI_LOCAL_MODEL_PROTOCOL: openai-compatible" in text[inference:proof]
+    assert "RSI_LOCAL_MODEL_NAME: gemma4-e2b" in text[inference:proof]
