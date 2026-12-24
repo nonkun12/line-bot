@@ -102,7 +102,13 @@ def validate_evidence_directory(
     if (not isinstance(lease, dict) or lease.get("lease_id") != lease_id
             or lease.get("run_id") != worker_run_id):
         raise FailureEvidenceAttestationError("failure_evidence_lease_binding_mismatch")
-    if not worker_run_id.startswith(source_run_id + ":"):
+    # Current Orca queue receipts store the actual numeric GitHub Actions child
+    # run ID. Keep accepting the legacy parent:slot form only for old evidence;
+    # both forms remain bound exactly to the task row, queue receipt and ledger.
+    if not (
+        re.fullmatch(r"[1-9][0-9]{0,19}", worker_run_id)
+        and worker_run_id != source_run_id
+    ) and not worker_run_id.startswith(source_run_id + ":"):
         raise FailureEvidenceAttestationError("failure_evidence_run_id_mismatch")
 
     queue = _read_json(root / "orca-multi-lease-queue.json")
