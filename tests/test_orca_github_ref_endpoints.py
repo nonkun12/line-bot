@@ -1,4 +1,5 @@
 """Regression tests for GitHub's distinct ref read and update endpoints."""
+import base64
 import pytest
 
 from scripts import orca_github_multi_lease_store as multi_lease_module
@@ -39,23 +40,23 @@ def test_commit_uses_store_specific_write_endpoint(store_class, module, monkeypa
     store = store_class(token="test", repository="owner/repo")
     calls = []
     monkeypatch.setattr(module, "validate_state", lambda state: None)
-    monkeypatch.setattr(store, "load", lambda: (REF, {"revision": 0}))
 
     is_multi_lease = store_class is multi_lease_module.GitHubMultiLeaseStateStore
+    if not is_multi_lease:
+        monkeypatch.setattr(store, "load", lambda: (REF, {"revision": 0}))
 
     def request(method, route, payload=None):
-        calls.append((method, route))
+        calls.append((method, route, payload))
         if is_multi_lease:
-            if method == "POST" and route.endswith("/git/blobs"):
-                return {"sha": "b" * 40}
-            if method == "GET" and route.endswith("/git/commits/" + REF):
-                return {"tree": {"sha": "c" * 40}}
-            if method == "POST" and route.endswith("/git/trees"):
-                return {"sha": "d" * 40}
-            if method == "POST" and route.endswith("/git/commits"):
-                return {"sha": "e" * 40}
-            if method == "PATCH" and route == "/repos/owner/repo/git/refs/heads/orca-state":
-                return {"object": {"sha": "e" * 40}}
+            if method == "GET" and route == "/repos/owner/repo/git/ref/heads/orca-state":
+                return {"object": {"sha": REF}}
+            if method == "GET" and route == f"/repos/owner/repo/contents/state/multi-lease-queue.json?ref={REF}":
+                raw = base64.b64encode(b'{"revision": 0}').decode("ascii")
+                return {"encoding": "base64", "content": raw, "sha": "f" * 40}
+            if method == "PUT" and route == "/repos/owner/repo/contents/state/multi-lease-queue.json":
+                assert payload["sha"] == "f" * 40
+                assert payload["branch"] == "orca-state"
+                return {"commit": {"sha": "e" * 40}}
         else:
             if method == "POST" and route.endswith("/git/blobs"):
                 return {"sha": "b" * 40}
@@ -73,12 +74,12 @@ def test_commit_uses_store_specific_write_endpoint(store_class, module, monkeypa
 
     assert store.commit(expected_ref_sha=REF, new_state={"revision": 1}) == "e" * 40
     if is_multi_lease:
-        writes = [(method, route) for method, route in calls if method == "PATCH"]
+        writes = [(method, route) for method, route, _ in calls if method in ("PUT", "PATCH")]
         assert writes == [
-            ("PATCH", "/repos/owner/repo/git/refs/heads/orca-state")
+            ("PUT", "/repos/owner/repo/contents/state/multi-lease-queue.json")
         ]
     else:
-        patches = [(method, route) for method, route in calls if method == "PATCH"]
+        patches = [(method, route) for method, route, _ in calls if method == "PATCH"]
         assert patches == [
             ("PATCH", "/repos/owner/repo/git/refs/heads/orca-state")
         ]
