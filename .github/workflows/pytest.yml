@@ -20,6 +20,9 @@ on:
   # Stacked feature-branch PRs must also run the full suite.
   pull_request:
 
+  schedule:
+    - cron: '17 3 * * *'
+
 permissions:
   actions: read
   contents: read
@@ -118,6 +121,26 @@ jobs:
           pip install -r requirements.txt
           # Keep CI's FastAPI test client compatible with the pinned Starlette.
           pip install 'fastapi<0.116'
+
+      - name: Check quarantine TTL and metadata (strict)
+        id: quarantine_ttl
+        run: |
+          mkdir -p .loop_artifacts
+          python scripts/check_quarantine_ttl.py \
+            --tests-dir tests \
+            --max-ttl-days 30 \
+            --warn-days 5 \
+            --out .loop_artifacts/quarantine_report.json \
+            --strict
+
+      - name: Upload quarantine TTL report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quarantine-ttl-report-${{ github.run_id }}
+          path: .loop_artifacts/quarantine_report.json
+          if-no-files-found: warn
+          retention-days: 30
 
       - name: Verify production pytest sandbox boundary
         shell: bash
