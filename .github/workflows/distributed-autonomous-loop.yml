@@ -3034,25 +3034,30 @@ jobs:
             echo "::error::LiteRT-LM PID file is invalid."
             exit 1
           fi
-          if kill -0 "$pid" 2>/dev/null; then
+          process_alive() {
+            local state
+            state="$(ps -o stat= -p "$pid" 2>/dev/null | tr -d ' ' || true)"
+            [ -n "$state" ] && [[ "$state" != Z* ]]
+          }
+          if process_alive; then
             kill -TERM "$pid" 2>/dev/null || true
             for attempt in $(seq 1 10); do
-              if ! kill -0 "$pid" 2>/dev/null; then
+              if ! process_alive; then
                 break
               fi
               sleep 1
             done
           fi
-          if kill -0 "$pid" 2>/dev/null; then
+          if process_alive; then
             kill -KILL "$pid" 2>/dev/null || true
             for attempt in $(seq 1 5); do
-              if ! kill -0 "$pid" 2>/dev/null; then
+              if ! process_alive; then
                 break
               fi
               sleep 1
             done
           fi
-          if kill -0 "$pid" 2>/dev/null; then
+          if process_alive; then
             echo "::error::LiteRT-LM process remained after cleanup."
             exit 1
           fi
