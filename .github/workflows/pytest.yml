@@ -28,15 +28,65 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout exact tested commit
+      - name: Checkout exact tested commit and full history
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
 
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+
+      # L2 recomputes the committed PR/push diff itself. L1 is optional and
+      # can never bypass this check or the pytest suite.
+      - name: L2 independently verify diff and test-tampering signals
+        id: l2_diff_gate
+        continue-on-error: true
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          base="$PR_BASE_SHA"
+          if [[ ! "$base" =~ ^[0-9a-f]{40}$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            if git show-ref --verify --quiet refs/remotes/origin/main; then
+              base="$(git merge-base origin/main "$PR_HEAD_SHA")"
+            else
+              echo "L2_BLOCKED=base_commit_unavailable"
+              exit 1
+            fi
+          fi
+          mkdir -p .loop_state/l2
+          printf '%s\\n' "$base" > .loop_state/l2/base_sha.txt
+          printf '%s\\n' "$PR_HEAD_SHA" > .loop_state/l2/head_sha.txt
+          python scripts/check_test_tampering.py \\
+            --base-ref "$base" --head-ref "$PR_HEAD_SHA" \\
+            --out .loop_state/l2/audit_verdict.json
+
+      - name: Compare optional L1 receipt with L2-computed diff
+        id: l1_receipt_check
+        continue-on-error: true
+        if: always()
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ -s .loop_state/l1_attestation.json ]]; then
+            base="$PR_BASE_SHA"
+            if [[ ! "$base" =~ ^[0-9a-f]{40}$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+              base="$(cat .loop_state/l2/base_sha.txt)"
+            fi
+            python scripts/verify_l1_attestation.py \\
+              --receipt .loop_state/l1_attestation.json \\
+              --base-sha "$base" --head-sha "$PR_HEAD_SHA" \\
+              > .loop_state/l2/l1_receipt_verification.json
+          else
+            echo '{"status":"ABSENT","reason":"L1 is optional; L2 checks remain mandatory"}' \\
+              > .loop_state/l2/l1_receipt_verification.json
+          fi
 
       - name: Install dependencies
         run: |
@@ -81,6 +131,27 @@ jobs:
           set -o pipefail
           echo "Running pytest..."
           pytest -v 2>&1 | tee pytest_output.log
+
+      - name: Enforce L2 diff and pytest gates
+        if: always()
+        env:
+          DIFF_GATE_OUTCOME: ${{ steps.l2_diff_gate.outcome }}
+          PYTEST_OUTCOME: ${{ steps.pytest.outcome }}
+        run: |
+          if [ "$DIFF_GATE_OUTCOME" != "success" ] || [ "$PYTEST_OUTCOME" != "success" ]; then
+            echo "L2_FINAL_GATE=BLOCKED diff=$DIFF_GATE_OUTCOME pytest=$PYTEST_OUTCOME"
+            exit 1
+          fi
+          echo "L2_FINAL_GATE=PASS"
+
+      - name: Upload L2 audit evidence
+        if: always() && hashFiles('.loop_state/l2/**') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: l2-diff-audit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .loop_state/l2/
+          if-no-files-found: error
+          retention-days: 30
 
       # This receipt records provenance and outcome only. It grants no authority
       # to resume a task, clear HOLD, apply a patch, execute, merge, or deploy.
