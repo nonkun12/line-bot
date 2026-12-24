@@ -617,6 +617,30 @@
         "tests/test_english_core_image_auto_batch.py"
       ],
       "execution_approved": true
+    },
+    {
+      "id": "task-refill-cli-test-20261225",
+      "execution_approved": true,
+      "instruction": "Add exactly one new pytest test function only to tests/test_autonomous_task_refill.py. Exercise scripts.autonomous_task_refill.main on its successful CLI path using the existing _inputs(tmp_path) helper with candidates=[{**_task('task-cli-new'), 'execution_approved': True}]. Monkeypatch sys.argv with --queue, --catalog, --completed-state, and --output using the returned paths; assert main returns 0, parse its single stdout JSON line with capsys, assert added_ids == ['task-cli-new'] and added == 1, and assert the output runtime queue contains task-cli-new. Append the new test at the end of the file. Do not edit, rename, delete, reorder, reformat, or weaken any existing test, assertion, fixture, or class. Do not change production code or any other file. If equivalent CLI coverage already exists or safe append-only editing is not possible, make no change and report why. No external services, secrets, OS state, merge, or deploy.",
+      "allowed_paths": [
+        "tests/test_autonomous_task_refill.py"
+      ]
+    },
+    {
+      "id": "catalog-exhaustion-analyzer-main-fail-closed-20261225",
+      "execution_approved": true,
+      "instruction": "tests/test_catalog_exhaustion_analyzer.py のみに、新しい固有名の回帰テストを1件追加してください。scripts.catalog_exhaustion_analyzer.main() の失敗経路を検証します。既存の _fixture() を使い、Recovery AI state の schema_version を不正値にして main() を呼び、戻り値が 2、標準出力が CATALOG_EXHAUSTION_ANALYZER_BLOCKED: ValueError、出力レポートが作成されないことを確認してください。argparse の parse_args はテスト内で Namespace(repo_root, catalog, queue, state, runtime, existing_issues=None, output) を返すように monkeypatch してください。既存テストとの重複がないことを確認し、既存テストは変更しないでください。外部通信、シークレット参照、OS操作は禁止。変更は指定テストファイル1つだけ。マージ・デプロイは禁止。",
+      "allowed_paths": [
+        "tests/test_catalog_exhaustion_analyzer.py"
+      ]
+    },
+    {
+      "id": "chain-job-ai-rejects-more-than-max-results-20261225",
+      "execution_approved": true,
+      "instruction": "tests/test_chain_job_ai.py のみに、新しい固有名の回帰テストを1件追加してください。Chain Job AI の decide() に、正常なPASS・exit_code=0・Control Tower承認・durable completionを満たすタスク結果が上限4件を超えて5件渡された場合、継続を許可せず reason='unexpected_task_result_count' で STOP することを確認してください。既存テストを変更せず、外部通信・シークレット参照・OS操作は禁止。変更は指定テストファイル1つだけ。マージ・デプロイは禁止。",
+      "allowed_paths": [
+        "tests/test_chain_job_ai.py"
+      ]
     }
   ]
 }

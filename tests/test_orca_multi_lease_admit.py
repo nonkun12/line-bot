@@ -11,9 +11,9 @@ from scripts.orca_multi_lease_queue import new_state, validate_state
 
 BASE = "a" * 40
 TASK_IDS = [
-    "task-refill-cli-test-20261102",
-    "catalog-exhaustion-analyzer-main-fail-closed-20261105",
-    "chain-job-ai-rejects-more-than-max-results-20261127",
+    "task-refill-cli-test-20261225",
+    "catalog-exhaustion-analyzer-main-fail-closed-20261225",
+    "chain-job-ai-rejects-more-than-max-results-20261225",
 ]
 INSTRUCTION = "Add one scoped regression test"
 

@@ -57,9 +57,9 @@ jobs:
           from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
           from scripts.orca_task_approval_signer import build_signed_task_approval
           task_ids = (
-              "task-refill-cli-test-20261102",
-              "catalog-exhaustion-analyzer-main-fail-closed-20261105",
-              "chain-job-ai-rejects-more-than-max-results-20261127",
+              "task-refill-cli-test-20261225",
+              "catalog-exhaustion-analyzer-main-fail-closed-20261225",
+              "chain-job-ai-rejects-more-than-max-results-20261225",
           )
           with open(".github/autonomous-loop-task-catalog.json", encoding="utf-8") as f:
               catalog = json.load(f)
