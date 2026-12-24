@@ -20,7 +20,8 @@ def task(i, *, attempts=0, maximum=2):
 
 
 def workers(n=3):
-    return [{"owner": f"worker-{i}", "run_id": f"run-{i}"} for i in range(n)]
+    return [{"owner": f"worker-{i}", "run_id": f"run-{i}",
+             "source_run_id": str(515000 + i), "source_run_attempt": 1} for i in range(n)]
 
 
 def claim(state, n=3, seconds=300):
