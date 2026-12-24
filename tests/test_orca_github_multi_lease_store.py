@@ -9,9 +9,7 @@ from scripts.orca_github_multi_lease_store import (
 )
 
 REF = "a" * 40
-PARENT_TREE = "b" * 40
-BLOB = "c" * 40
-TREE = "d" * 40
+DOCUMENT_SHA = "f" * 40
 COMMIT = "e" * 40
 COMPETING_COMMIT = "9" * 40
 STATE = new_state()
@@ -47,19 +45,13 @@ class FakeGitHub:
             return Response({
                 "encoding": "base64",
                 "content": base64.b64encode(raw).decode(),
-                "sha": "f" * 40,
+                "sha": DOCUMENT_SHA,
             })
-        if method == "GET" and url.endswith(f"/git/commits/{REF}"):
-            return Response({"tree": {"sha": PARENT_TREE}})
-        if method == "POST" and url.endswith("/git/blobs"):
-            return Response({"sha": BLOB})
-        if method == "POST" and url.endswith("/git/trees"):
-            return Response({"sha": TREE})
-        if method == "POST" and url.endswith("/git/commits"):
-            return Response({"sha": COMMIT})
-        if method == "PATCH" and url.endswith("/git/refs/heads/orca-state"):
+        if method == "PUT" and url.endswith("/contents/state/multi-lease-queue.json"):
+            assert self.payloads[-1]["sha"] == DOCUMENT_SHA
+            assert self.payloads[-1]["branch"] == "orca-state"
             self.ref = COMMIT
-            return Response({"object": {"sha": COMMIT}})
+            return Response({"commit": {"sha": COMMIT}})
         raise AssertionError((method, url))
 
 
@@ -77,26 +69,19 @@ def test_load_and_snapshot_validate_multi_lease_schema():
     assert store.snapshot() == STATE
 
 
-def test_commit_uses_exact_parent_git_ref_cas_and_sequential_revision():
+def test_commit_uses_contents_blob_cas_and_sequential_revision():
     gh = FakeGitHub()
     store = make(gh)
     changed = {**STATE, "revision": 1}
     assert store.commit(expected_ref_sha=REF, new_state=changed) == COMMIT
-    assert [method for method, _ in gh.calls] == [
-        "GET", "GET", "POST", "GET", "POST", "POST", "PATCH"
-    ]
-    patch = next(
-        payload for (method, url), payload in zip(gh.calls, gh.payloads)
-        if method == "PATCH"
+    assert [method for method, _ in gh.calls] == ["GET", "GET", "PUT"]
+    put = next(
+        payload for (method, _), payload in zip(gh.calls, gh.payloads)
+        if method == "PUT"
     )
-    assert patch == {"sha": COMMIT, "force": False}
-    commit_payload = next(
-        payload for (method, url), payload in zip(gh.calls, gh.payloads)
-        if method == "POST" and url.endswith("/git/commits")
-    )
-    assert commit_payload["parents"] == [REF]
-    assert not any(method == "PUT" for method, _ in gh.calls)
-
+    assert put["sha"] == DOCUMENT_SHA
+    assert put["branch"] == "orca-state"
+    assert json.loads(base64.b64decode(put["content"])) == changed
 
 def test_concurrent_ref_advance_rejects_cas_without_overwriting_winner():
     import urllib.error
@@ -104,14 +89,13 @@ def test_concurrent_ref_advance_rejects_cas_without_overwriting_winner():
     github = FakeGitHub()
 
     def competing_writer_wins(request, timeout=15):
-        if request.get_method() == "PATCH":
-            # Another writer advances the branch after this writer built its
-            # commit from REF but immediately before its non-force ref update.
+        if request.get_method() == "PUT":
+            # Another writer changes the queue document before this update.
             github.calls.append((request.get_method(), request.full_url))
             github.payloads.append(json.loads(request.data))
             github.ref = COMPETING_COMMIT
             raise urllib.error.HTTPError(
-                request.full_url, 422, "Unprocessable Entity", {}, None
+                request.full_url, 409, "Conflict", {}, None
             )
         return github(request, timeout=timeout)
 
@@ -121,7 +105,7 @@ def test_concurrent_ref_advance_rejects_cas_without_overwriting_winner():
         ).commit(expected_ref_sha=REF, new_state={**STATE, "revision": 1})
 
     assert github.ref == COMPETING_COMMIT
-    assert [method for method, _ in github.calls][-1] == "PATCH"
+    assert [method for method, _ in github.calls][-1] == "PUT"
 
 
 def test_stale_ref_fails_before_any_write():
@@ -158,7 +142,7 @@ def test_http_403_preserves_bounded_github_permission_diagnostic():
     github = FakeGitHub()
 
     def denied(request, timeout=15):
-        if request.get_method() == "PATCH":
+        if request.get_method() == "PUT":
             body = json.dumps({
                 "message": "Resource not accessible by integration",
                 "documentation_url": "https://docs.github.com/rest",
@@ -178,7 +162,7 @@ def test_http_403_preserves_bounded_github_permission_diagnostic():
             expected_ref_sha=REF, new_state={**STATE, "revision": 1}
         )
     message = str(caught.value)
-    assert "github_api_git_ref_update_http_403" in message
+    assert "github_api_contents_update_http_403" in message
     assert "Resource not accessible by integration" in message
     assert "protected" in message
     assert "https://docs.github.com/rest" in message
