@@ -47,7 +47,7 @@ class SQLiteMultiLeaseStore:
         return connection
 
     def snapshot(self) -> dict:
-        with self._connect() as connection:
+        with closing(self._connect()) as connection, connection:
             row = connection.execute(
                 "SELECT payload FROM multi_lease_state WHERE singleton = 1"
             ).fetchone()
@@ -60,7 +60,7 @@ class SQLiteMultiLeaseStore:
     def transact(self, *, expected_revision: int, transition: Callable[[dict], dict]) -> dict:
         if type(expected_revision) is not int or not callable(transition):
             raise MultiLeaseError("store_transaction_input_invalid")
-        with self._connect() as connection:
+        with closing(self._connect()) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
                 "SELECT revision, payload FROM multi_lease_state WHERE singleton = 1"
