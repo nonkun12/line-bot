@@ -96,6 +96,8 @@ jobs:
           python -m pip install pytest
       - name: Run repository test suite
         if: ${{ github.event_name != 'workflow_run' }}
+        env:
+          PYTHONTRACEMALLOC: "10"
         run: python -m pytest -q
 
   rea:
