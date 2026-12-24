@@ -320,7 +320,11 @@ jobs:
           PYTHONPATH=. python -m scripts.local_model_smoke_test
           echo "LOCAL_MODEL_INFERENCE_VERIFIED=true" >> "$GITHUB_ENV"
           echo "LOCAL_MODEL_PROVIDER=litert-lm" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_BASE_URL=http://127.0.0.1:9379/v1" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_NAME=gemma4-e2b" >> "$GITHUB_ENV"
           echo "RSI_LOCAL_TASK_MODEL_NAME=gemma4-e2b" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_PROTOCOL=openai-compatible" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_MODEL_TIMEOUT=240" >> "$GITHUB_ENV"
           echo "Verified free local Gemma 4 E2B LiteRT-LM repair runtime."
 
       - name: Run one catalog-approved recovery attempt
