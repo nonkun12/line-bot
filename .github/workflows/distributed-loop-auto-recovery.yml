@@ -265,35 +265,63 @@ jobs:
           }, sort_keys=True))
           PY
 
-      - name: Start and verify provider-free local LFM3 repair runtime
+      - name: Start and verify local Gemma 4 E2B LiteRT-LM repair runtime
         if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.authorized == 'true'
+        env:
+          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
+          RSI_LOCAL_MODEL_NAME: gemma4-e2b
+          RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
+          RSI_LOCAL_MODEL_TIMEOUT: "240"
         run: |
           set -euo pipefail
-          curl -fsSL https://ollama.com/install.sh | sh
-          if command -v systemctl >/dev/null 2>&1; then
-            sudo systemctl stop ollama 2>/dev/null || true
-            sudo systemctl disable ollama 2>/dev/null || true
+          python -m pip install "litert-lm==0.21.0"
+          imported=false
+          for attempt in 1 2 3 4 5; do
+            if litert-lm import \
+              --from-huggingface-repo=litert-community/gemma-4-E2B-it-litert-lm \
+              gemma-4-E2B-it.litertlm gemma4-e2b; then
+              imported=true
+              break
+            fi
+            if [ "$attempt" -lt 5 ]; then sleep $((attempt * 30)); fi
+          done
+          if [ "$imported" != true ]; then
+            echo "GEMMA4_E2B_MODEL_IMPORT=FAIL"
+            exit 1
           fi
-          mkdir -p "$HOME/.ollama/models"
-          export OLLAMA_HOST=127.0.0.1:11434
-          export OLLAMA_MODELS="$HOME/.ollama/models"
-          nohup ollama serve >/tmp/recovery-ollama.log 2>&1 &
+          mkdir -p "$HOME/.litert-lm"
+          printf '%s\n' '{"default":{"backend":"cpu"},"models":{"gemma4-e2b":{"backend":"cpu"}}}' > "$HOME/.litert-lm/config.json"
+          litert-lm serve --host 127.0.0.1 --port 9379 > "$RUNNER_TEMP/recovery-litert-lm.log" 2>&1 < /dev/null &
+          echo $! > "$RUNNER_TEMP/recovery-litert-lm.pid"
           ready=false
-          for attempt in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then ready=true; break; fi
+          for attempt in $(seq 1 120); do
+            if curl --connect-timeout 2 --max-time 5 --fail --silent http://127.0.0.1:9379/v1/models > "$RUNNER_TEMP/recovery-litert-models.json"; then
+              ready=true
+              break
+            fi
+            if ! kill -0 "$(cat "$RUNNER_TEMP/recovery-litert-lm.pid")" 2>/dev/null; then break; fi
             sleep 2
           done
-          if [ "$ready" != "true" ]; then cat /tmp/recovery-ollama.log; exit 1; fi
-          ollama pull lfm3:1.7b-qad-q4_0
-          ollama show lfm3:1.7b-qad-q4_0 >/dev/null
-          RSI_LOCAL_MODEL_BASE_URL=http://127.0.0.1:11434 RSI_LOCAL_MODEL_NAME=lfm3:1.7b-qad-q4_0 RSI_LOCAL_MODEL_PROTOCOL=ollama RSI_LOCAL_MODEL_TIMEOUT=240 PYTHONPATH=. python -m scripts.local_model_smoke_test
+          if [ "$ready" != true ]; then
+            cat "$RUNNER_TEMP/recovery-litert-lm.log"
+            echo "::error::Local Gemma 4 E2B LiteRT-LM endpoint did not become ready."
+            exit 1
+          fi
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          payload = json.loads((Path(os.environ["RUNNER_TEMP"]) / "recovery-litert-models.json").read_text())
+          models = payload.get("data") if isinstance(payload, dict) else None
+          if not isinstance(models, list) or not any(
+              isinstance(item, dict) and item.get("id") == "gemma4-e2b" for item in models
+          ):
+              raise SystemExit("gemma4_e2b_model_not_served")
+          PY
+          PYTHONPATH=. python -m scripts.local_model_smoke_test
           echo "LOCAL_MODEL_INFERENCE_VERIFIED=true" >> "$GITHUB_ENV"
-          echo "RSI_LOCAL_MODEL_BASE_URL=http://127.0.0.1:11434" >> "$GITHUB_ENV"
-          echo "RSI_LOCAL_MODEL_NAME=lfm3:1.7b-qad-q4_0" >> "$GITHUB_ENV"
-          echo "RSI_LOCAL_TASK_MODEL_NAME=lfm3:1.7b-qad-q4_0" >> "$GITHUB_ENV"
-          echo "RSI_LOCAL_MODEL_PROTOCOL=ollama" >> "$GITHUB_ENV"
-          echo "RSI_LOCAL_MODEL_TIMEOUT=240" >> "$GITHUB_ENV"
-          echo "Verified provider-free Recovery AI repair runtime."
+          echo "LOCAL_MODEL_PROVIDER=litert-lm" >> "$GITHUB_ENV"
+          echo "RSI_LOCAL_TASK_MODEL_NAME=gemma4-e2b" >> "$GITHUB_ENV"
+          echo "Verified free local Gemma 4 E2B LiteRT-LM repair runtime."
 
       - name: Run one catalog-approved recovery attempt
         id: recovery
@@ -649,6 +677,31 @@ jobs:
             echo "- HOLD release, task resume, merge, and deploy remain unauthorized."
           } >> "$GITHUB_STEP_SUMMARY"
           echo "FINAL_RECOVERY_STATUS=$status reason=$reason"
+
+      - name: Stop local Gemma 4 E2B LiteRT-LM repair runtime
+        if: always()
+        run: |
+          set -euo pipefail
+          pid_file="$RUNNER_TEMP/recovery-litert-lm.pid"
+          if [ ! -f "$pid_file" ]; then
+            echo "RECOVERY_LITERT_LM_CLEANUP=NO_PROCESS"
+            exit 0
+          fi
+          pid="$(cat "$pid_file")"
+          if ! [[ "$pid" =~ ^[0-9]+$ ]]; then
+            echo "::error::Recovery LiteRT-LM PID file is invalid."
+            exit 1
+          fi
+          kill "$pid" 2>/dev/null || true
+          for _ in $(seq 1 20); do
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "RECOVERY_LITERT_LM_CLEANUP=PASS"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::Recovery LiteRT-LM process remained after cleanup."
+          exit 1
 
       - name: Upload auto-recovery evidence
         if: always()
