@@ -18,8 +18,8 @@ def valid_env():
         "ORCA_BUDGET_EVIDENCE_VERIFIED": "true",
         "FREE_ONLY_BILLING_GUARD_CONFIRMED": "true",
         "LOCAL_MODEL_INFERENCE_VERIFIED": "true",
-        "LOCAL_MODEL_PROVIDER": "ollama",
-        "RSI_LOCAL_TASK_MODEL_NAME": "lfm3:1.7b-qad-q4_0",
+        "LOCAL_MODEL_PROVIDER": "litert-lm",
+        "RSI_LOCAL_TASK_MODEL_NAME": "gemma4-e2b",
         "MAX_TASKS": "3",
         "AUTO_APPLY_PATCH": "false",
         "AUTO_DEPLOY": "false",
@@ -61,11 +61,11 @@ def test_unsafe_runtime_switch_fails_closed(key, value):
 
 
 @pytest.mark.parametrize(("key", "value", "reason"), [
-    ("LOCAL_MODEL_PROVIDER", "gemini", "local_model_provider_not_ollama"),
-    ("RSI_LOCAL_TASK_MODEL_NAME", "gemma4:12b", "required_local_lfm3_model_not_verified"),
+    ("LOCAL_MODEL_PROVIDER", "gemini", "local_model_provider_not_litert_lm"),
+    ("RSI_LOCAL_TASK_MODEL_NAME", "gemma4:12b", "required_gemma4_e2b_model_not_verified"),
     ("MAX_TASKS", "1", "three_worker_dispatch_requires_max_tasks_3"),
 ])
-def test_non_lfm3_or_non_three_worker_configuration_is_rejected(key, value, reason):
+def test_non_gemma4_or_non_three_worker_configuration_is_rejected(key, value, reason):
     env = valid_env()
     env[key] = value
     with pytest.raises(MultiLeaseAdapterError, match=reason):
@@ -84,7 +84,7 @@ def test_owner_three_worker_comment_selects_signed_multi_lease_path():
     workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
     assert "github.event.comment.author_association == 'OWNER'" in workflow
     assert "github.event.comment.body == '/distributed-loop max_tasks=3'" in workflow
-    marker = "- name: Local LFM3 decides bounded task admission"
+    marker = "- name: Local Gemma 4 E2B decides bounded task admission"
     start = workflow.index(marker)
     end = workflow.index("- name: Run one bounded autonomous task", start)
     assert "env.ENABLE_THREE_WORKER_TRIAL != 'true'" in workflow[start:end]
