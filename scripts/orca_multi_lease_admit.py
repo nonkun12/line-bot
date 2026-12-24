@@ -214,6 +214,7 @@ def main() -> int:
         else:
             reason = raw_reason if re.fullmatch(r"[a-z0-9_]{1,120}", raw_reason) else "multi_lease_admission_blocked"
         output = {"status":"BLOCKED","reason_code":reason,
+            "exception_type": type(exc).__name__,
             "workers_started":False,"queue_write_authorized":False,
             "execution_authorized":False,"patch_authorized":False,
             "merge_deploy_authorized":False}
