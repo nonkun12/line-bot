@@ -211,3 +211,30 @@ def test_task_base_sha_mismatch_blocks_before_queue_commit():
     assert result["status"] == "HOLD"
     assert result["reason_code"] == "current_queue_task_not_retry_eligible"
     assert fx["store"].state["revision"] == 2
+
+
+def test_prepare_for_signing_returns_verified_bindings_without_consuming_nonce():
+    fx = _fixture()
+    result = verify_and_consume_for_review(
+        repository=REPO,
+        source_run_id=RUN,
+        source_run_attempt=ATTEMPT,
+        source_sha=BASE,
+        source_run=fx["run"],
+        workflow=fx["workflow"],
+        artifact_metadata=fx["artifact"],
+        artifact_zip_bytes=fx["archive_raw"],
+        current_durable_state_bytes=fx["durable_raw"],
+        admission=None,
+        public_keys={},
+        store=fx["store"],
+        task_id_override="task-1",
+        lease_id_override=LEASE,
+        prepare_only=True,
+    )
+    assert result["status"] == "VERIFIED_FOR_SIGNING"
+    assert result["expected_bindings"]["task_id"] == "task-1"
+    assert result["expected_bindings"]["lease_id"] == LEASE
+    assert result["expected_bindings"]["queue_revision"] == 2
+    assert result["nonce_consumed"] is False
+    assert fx["store"].state["revision"] == 2
