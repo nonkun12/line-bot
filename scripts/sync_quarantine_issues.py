@@ -24,6 +24,9 @@ API_ROOT = "https://api.github.com"
 LABEL = "quarantine-ttl"
 FINGERPRINT_RE = re.compile(r"^[0-9a-f]{64}$")
 FINGERPRINT_LINE_RE = re.compile(r"^fingerprint: `([0-9a-f]{64})`$")
+COMMENT_MARKER_RE = re.compile(
+    r"<!-- quarantine-sync: fp=([0-9a-f]{64}) as_of=(\\d{4}-\\d{2}-\\d{2}) kind=([A-Za-z0-9_-]+) -->"
+)
 TARGET_SEVERITIES = {"FAIL"}
 VALID_ACTIONS = frozenset({"CREATE", "COMMENT", "CLOSE_CANDIDATE"})
 DEFAULT_ALLOWED_ACTIONS = frozenset({"CREATE", "COMMENT"})
@@ -46,9 +49,13 @@ def make_fingerprint(finding: dict[str, Any]) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def _api_request(method: str, url: str, token: str,
-                 payload: dict[str, Any] | None = None,
-                 timeout_sec: int = 15) -> Any:
+def _api_request_with_headers(
+    method: str,
+    url: str,
+    token: str,
+    payload: dict[str, Any] | None = None,
+    timeout_sec: int = 15,
+) -> tuple[Any, dict[str, str]]:
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
     request = urllib.request.Request(
         url=url, data=data, method=method,
@@ -63,12 +70,20 @@ def _api_request(method: str, url: str, token: str,
     try:
         with urllib.request.urlopen(request, timeout=timeout_sec) as response:
             raw = response.read().decode("utf-8")
-            return json.loads(raw) if raw else None
+            headers = {key.lower(): value for key, value in response.headers.items()}
+            return (json.loads(raw) if raw else None), headers
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"GitHub API {method} failed ({exc.code}): {detail}") from exc
     except urllib.error.URLError as exc:
         raise RuntimeError(f"GitHub API request failed: {exc}") from exc
+
+
+def _api_request(method: str, url: str, token: str,
+                 payload: dict[str, Any] | None = None,
+                 timeout_sec: int = 15) -> Any:
+    result, _ = _api_request_with_headers(method, url, token, payload, timeout_sec)
+    return result
 
 
 def _next_link(link_header: str) -> str | None:
@@ -186,6 +201,7 @@ def plan_actions(report: dict[str, Any],
         line = item.get("line", "")
         message = str(item.get("message", ""))
         title = f"[quarantine-ttl] {kind}: {node} ({file_path})"[:240]
+        marker = f"<!-- quarantine-sync: fp={fp} as_of={as_of} kind={kind} -->"
         body = (
             f"fingerprint: `{fp}`\n"
             f"- **As of:** `{as_of}`\n"
@@ -193,6 +209,7 @@ def plan_actions(report: dict[str, Any],
             f"- **Kind:** `{kind}`\n"
             f"- **Severity:** `{item.get('severity', '')}`\n"
             f"- **Detail:** {message}\n"
+            f"\n{marker}"
         )
         existing = existing_by_fp.get(fp)
         if existing is None:
@@ -209,7 +226,8 @@ def plan_actions(report: dict[str, Any],
                 actions.append(IssueAction(
                     "CLOSE_CANDIDATE", fp, str(issue.get("title", "")),
                     f"対象 fingerprint `{fp}` は {as_of} 時点で今回のレポートから検出されませんでした。"
-                    " 自動クローズは行いません。人手または独立検証後に状態を確認してください。",
+                    " 自動クローズは行いません。人手または独立検証後に状態を確認してください。"
+                    f"\\n\\n<!-- quarantine-sync: fp={fp} as_of={as_of} kind=resolved -->",
                     int(issue["number"]),
                 ))
     return actions
@@ -231,6 +249,38 @@ def filter_actions(actions: list[IssueAction], allowed: set[str]) -> list[IssueA
     return [action for action in actions if action.action in allowed]
 
 
+def _has_comment_marker(
+    repo: str, token: str, issue_number: int, marker: str, as_of: str,
+    max_pages: int = 10,
+) -> bool:
+    encoded_repo = urllib.parse.quote(repo, safe="/")
+    encoded_since = urllib.parse.quote(f"{as_of}T00:00:00Z")
+    expected_path = f"/repos/{encoded_repo}/issues/{issue_number}/comments"
+    url: str | None = (
+        f"{API_ROOT}{expected_path}?since={encoded_since}"
+        "&per_page=100&sort=created&direction=desc"
+    )
+    visited: set[str] = set()
+    pages = 0
+    while url:
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or parsed.netloc != "api.github.com" or parsed.path != expected_path:
+            raise RuntimeError("GitHub comment pagination URL escaped the expected API endpoint")
+        if url in visited:
+            raise RuntimeError("GitHub comment pagination loop detected")
+        if pages >= max_pages:
+            raise RuntimeError("GitHub comment scan exceeded max_pages; refusing a possibly duplicate write")
+        visited.add(url)
+        comments, headers = _api_request_with_headers("GET", url, token)
+        if not isinstance(comments, list):
+            raise RuntimeError("GitHub comment listing returned a non-list response")
+        if any(isinstance(item, dict) and marker in str(item.get("body") or "") for item in comments):
+            return True
+        pages += 1
+        url = _next_link(headers.get("link", ""))
+    return False
+
+
 def apply_actions(repo: str, token: str, actions: list[IssueAction]) -> None:
     encoded_repo = urllib.parse.quote(repo, safe="/")
     for action in actions:
@@ -238,6 +288,13 @@ def apply_actions(repo: str, token: str, actions: list[IssueAction]) -> None:
             _api_request("POST", f"{API_ROOT}/repos/{encoded_repo}/issues", token,
                          {"title": action.title, "body": action.body, "labels": [LABEL]})
         elif action.action in {"COMMENT", "CLOSE_CANDIDATE"} and action.issue_number is not None:
+            match = COMMENT_MARKER_RE.search(action.body)
+            if match is None:
+                raise RuntimeError("Comment action is missing its idempotency marker; refusing write")
+            marker = match.group(0)
+            as_of = match.group(2)
+            if _has_comment_marker(repo, token, action.issue_number, marker, as_of):
+                continue
             _api_request(
                 "POST",
                 f"{API_ROOT}/repos/{encoded_repo}/issues/{action.issue_number}/comments",
