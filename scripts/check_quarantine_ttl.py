@@ -24,6 +24,18 @@ class Finding:
     message: str
 
 
+
+
+def _dotted_name(node: ast.AST) -> str:
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if isinstance(node, ast.Name):
+        parts.append(node.id)
+    return ".".join(reversed(parts))
+
+
 def _is_quarantine_call(expr: ast.expr) -> ast.Call | None:
     if not isinstance(expr, ast.Call):
         return None
@@ -80,6 +92,10 @@ def scan_file(path: Path, as_of: date, max_ttl_days: int, warn_days: int) -> lis
                 call = _is_quarantine_call(decorator)
                 if call is not None:
                     candidates.append((decorator.lineno, node.name, call))
+                elif _dotted_name(decorator) == "pytest.mark.quarantine":
+                    findings.append(Finding(str(path), decorator.lineno, node.name,
+                                             "MISSING_META", "FAIL",
+                                             "quarantine marker must use literal reason, issue, and expires keyword arguments"))
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             if any(isinstance(target, ast.Name) and target.id == "pytestmark" for target in targets):
