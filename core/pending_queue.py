@@ -9,6 +9,7 @@ worker must explicitly record a terminal result after its own verification.
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -56,7 +57,7 @@ class PendingQueue:
         return conn
 
     def _init_db(self) -> None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS queue_tasks (
@@ -98,7 +99,7 @@ class PendingQueue:
             raise ValueError("approved cannot bypass required approval at enqueue time")
         task_id = uuid.uuid4().hex
         now = _now()
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute(
                 """
                 INSERT INTO queue_tasks
@@ -120,7 +121,7 @@ class PendingQueue:
         return task_id
 
     def approve(self, task_id: str) -> bool:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             cur = conn.execute(
                 """
                 UPDATE queue_tasks
@@ -133,7 +134,7 @@ class PendingQueue:
 
     def claim_next(self) -> QueueTask | None:
         """Atomically claim one approved task; never claims an unapproved task."""
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 """
@@ -176,7 +177,7 @@ class PendingQueue:
     ) -> bool:
         if status not in TERMINAL_STATES:
             raise ValueError(f"invalid terminal status: {status}")
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             cur = conn.execute(
                 """
                 UPDATE queue_tasks
@@ -189,7 +190,7 @@ class PendingQueue:
 
     def recover_running(self, task_id: str) -> bool:
         """Return an interrupted RUNNING task to PENDING without marking success."""
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             cur = conn.execute(
                 """
                 UPDATE queue_tasks
@@ -202,7 +203,7 @@ class PendingQueue:
         return cur.rowcount == 1
 
     def get(self, task_id: str) -> QueueTask | None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             row = conn.execute(
                 "SELECT * FROM queue_tasks WHERE task_id = ?", (task_id,)
             ).fetchone()
