@@ -60,7 +60,14 @@ def _api(
         raise ChildDispatchError("child_workflow_api_unavailable") from None
 
 
-def _workflow_runs(*, token: str, repository: str, opener: Callable) -> list[dict[str, Any]]:\n    try:\n        return fetch_workflow_runs(repository=repository, token=token, opener=opener)\n    except ActionsRunPaginationError:\n        raise ChildDispatchError("child_workflow_run_listing_incomplete") from None\n\n\ndef _candidate_runs(rows: Any, nonce: str) -> dict[str, list[dict[str, Any]]]:
+def _workflow_runs(*, token: str, repository: str, opener: Callable) -> list[dict[str, Any]]:
+    try:
+        return fetch_workflow_runs(repository=repository, token=token, opener=opener)
+    except ActionsRunPaginationError:
+        raise ChildDispatchError("child_workflow_run_listing_incomplete") from None
+
+
+def _candidate_runs(rows: Any, nonce: str) -> dict[str, list[dict[str, Any]]]:
     found = {"1": [], "2": [], "3": []}
     if not isinstance(rows, list):
         return found
