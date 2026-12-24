@@ -130,32 +130,8 @@ pr-snapshot: ## PR転記用のQuarantine件数サマリ行を標準出力
 
 
 pr-body-check: ## PR本文転記用に差分統計とQuarantine件数サマリをまとめて出力（ALLOW_DIRTY_LOOP=1 で証跡ガードを一時バイパス）
-	@$(PYTHON) -c 'import subprocess,sys; p=subprocess.run(["git","status","--porcelain","--untracked-files=all","--",*sys.argv[1:3]],capture_output=True,text=True,check=True); paths=[line[3:] for line in p.stdout.splitlines() if line[:2]=="??"]; bypass=sys.argv[3]=="1"; level="warning" if bypass else "error"; print(f"::{level}::Untracked loop artifacts detected (ALLOW_DIRTY_LOOP={sys.argv[3]}):",file=sys.stderr) if paths else None; print("  "+"\\n  ".join(paths),file=sys.stderr) if paths else None; print("Run 'make clean-artifacts' and verify .gitignore before generating PR body (or set ALLOW_DIRTY_LOOP=1).",file=sys.stderr) if paths and not bypass else None; sys.exit(1 if paths and not bypass else 0)' "$(STATE_DIR)" "$(ART_DIR)" "$(ALLOW_DIRTY_LOOP)"
-	@set -eu; \\
-	RESOLVED_BASE="$(PR_BASE_REF)"; \\
-	if [ -z "$$RESOLVED_BASE" ]; then \\
-		if git rev-parse --verify main >/dev/null 2>&1; then \\
-			RESOLVED_BASE="$$(git merge-base HEAD main 2>/dev/null || true)"; \\
-		fi; \\
-		if [ -z "$$RESOLVED_BASE" ]; then \\
-			if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then \\
-				RESOLVED_BASE="HEAD~1"; \\
-			else \\
-				echo "Unable to resolve comparison base (main merge-base and HEAD~1 unavailable)." >&2; \\
-				exit 1; \\
-			fi; \\
-		fi; \\
-	fi; \\
-	echo "### Diff Stats (base: $$RESOLVED_BASE)"; \\
-	echo '~~~text'; \\
-	git status --short || true; \\
-	git diff --stat "$$RESOLVED_BASE" || true; \\
-	echo '~~~'; \\
-	echo ""; \\
-	echo "### Quarantine Report Snapshot"; \\
-	$(MAKE) --no-print-directory pr-snapshot \\
-		REPORT_JSON="$(REPORT_JSON)" \\
-		PLAN_JSON="$(PLAN_JSON)"
+	@$(PYTHON) -c 'import subprocess,sys; p=subprocess.run(["git","status","--porcelain","--untracked-files=all","--",*sys.argv[1:3]],capture_output=True,text=True,check=True); paths=[line[3:] for line in p.stdout.splitlines() if line[:2]=="??"]; bypass=sys.argv[3]=="1"; level="warning" if bypass else "error"; print(f"::{level}::Untracked loop artifacts detected (ALLOW_DIRTY_LOOP={sys.argv[3]}):",file=sys.stderr) if paths else None; print("  "+chr(10).join(paths),file=sys.stderr) if paths else None; print("Run 'make clean-artifacts' and verify .gitignore before generating PR body (or set ALLOW_DIRTY_LOOP=1).",file=sys.stderr) if paths and not bypass else None; sys.exit(1 if paths and not bypass else 0)' "$(STATE_DIR)" "$(ART_DIR)" "$(ALLOW_DIRTY_LOOP)"
+	@set -eu; RESOLVED_BASE="$(PR_BASE_REF)"; if [ -z "$$RESOLVED_BASE" ]; then if git rev-parse --verify main >/dev/null 2>&1; then RESOLVED_BASE="$$(git merge-base HEAD main 2>/dev/null || true)"; fi; if [ -z "$$RESOLVED_BASE" ]; then if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then RESOLVED_BASE="HEAD~1"; else echo "Unable to resolve comparison base (main merge-base and HEAD~1 unavailable)." >&2; exit 1; fi; fi; fi; echo "### Diff Stats (base: $$RESOLVED_BASE)"; echo '~~~text'; git status --short || true; git diff --stat "$$RESOLVED_BASE" || true; echo '~~~'; echo ""; echo "### Quarantine Report Snapshot"; $(MAKE) --no-print-directory pr-snapshot REPORT_JSON="$(REPORT_JSON)" PLAN_JSON="$(PLAN_JSON)"
 gate-l1-bundle: l1-pregate test-quarantine-pipeline ttl-dryrun ## L1事前検証＋回帰テスト＋TTLドライランを一括実行
 
 clean-artifacts: ## ローカルの一時成果物を削除（.loop_state は保持）
