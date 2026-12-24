@@ -239,12 +239,21 @@ jobs:
         id: retry_admission
         run: |
           set -euo pipefail
-          # The legacy recovery workflow does not yet bind source run_attempt,
-          # task/lease identity, durable Recovery AI readback freshness, and
-          # the Sigstore attestation into one Retry Admission decision.
-          # Never infer authorization from artifact download success.
+          # The multi-lease evidence bridge supplies exact-run, task/lease-bound
+          # failure receipts as read-only HOLD input. It is not a signed retry
+          # approval and must never be promoted into execution authority.
+          bridge_status="${{ steps.multi_lease_recovery_bridge.outputs.status }}"
+          if [ "$bridge_status" = "REVIEW_REQUIRED" ]; then
+            echo "reason=multi_lease_failure_receipt_requires_signed_retry_admission" >> "$GITHUB_OUTPUT"
+            echo "RETRY_ADMISSION=HOLD reason=multi_lease_failure_receipt_requires_signed_retry_admission"
+          elif [ "$bridge_status" = "NO_FAILURE_RECEIPTS" ]; then
+            echo "reason=no_multi_lease_failure_receipts" >> "$GITHUB_OUTPUT"
+            echo "RETRY_ADMISSION=HOLD reason=no_multi_lease_failure_receipts"
+          else
+            echo "reason=signed_failure_evidence_gate_not_integrated" >> "$GITHUB_OUTPUT"
+            echo "RETRY_ADMISSION=HOLD reason=signed_failure_evidence_gate_not_integrated"
+          fi
           echo "authorized=false" >> "$GITHUB_OUTPUT"
-          echo "RETRY_ADMISSION=HOLD reason=signed_failure_evidence_gate_not_integrated"
 
       - name: Start and verify provider-free local LFM3 repair runtime
         if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.authorized == 'true'
