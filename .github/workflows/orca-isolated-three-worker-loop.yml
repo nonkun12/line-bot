@@ -5,6 +5,8 @@ on:
   push:
     branches:
       - feat/recovery-atomic-admission-loop-bridge-20261224
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       confirm_isolated_trial:
@@ -19,19 +21,19 @@ permissions:
 
 jobs:
   isolated-loop-fleet:
-    if: github.repository == 'nonkun12/line-bot' && github.ref != 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.confirm_isolated_trial == true))
+    if: github.repository == 'nonkun12/line-bot' && ((github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/recovery-atomic-admission-loop-bridge-20261224') || (github.event_name == 'push' && github.ref == 'refs/heads/feat/recovery-atomic-admission-loop-bridge-20261224') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && inputs.confirm_isolated_trial == true))
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
       GH_TOKEN: ${{ github.token }}
       REPOSITORY: ${{ github.repository }}
-      BRANCH: ${{ github.ref_name }}
+      BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
       PARENT_RUN_ID: ${{ github.run_id }}
     steps:
       - name: Checkout isolated branch
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Dispatch three independent loops with three workers each
         shell: bash
