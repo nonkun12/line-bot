@@ -165,9 +165,13 @@ def persist_multi_lease_failure_holds(
                 "result_status": "FAIL",
                 "failure_reason_sha256": receipt["evidence_sha256"],
                 "base_sha": base_sha,
+                **({"failure_code": failure_code} if failure_code is not None else {}),
             }
+            # Keep the Recovery category explicitly unknown so this path always
+            # requires a human. A safe code is retained only as provenance; it
+            # must not make this bridge auto-retry or auto-repair.
             decision = store.record_failure(
-                task_id, "unknown", failure_code=failure_code,
+                task_id, "unknown", failure_code=None,
                 failure_provenance=provenance,
             )
             updated = _read(temp_path, "temporary_recovery_state_invalid")
