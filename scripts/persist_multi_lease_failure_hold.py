@@ -106,8 +106,8 @@ def _failure_rows(runtime: dict, receipts_doc: dict, *, run_id: str, attempt: in
 def persist_multi_lease_failure_holds(
     *, durable_state_path: Path, local_recovery_state_path: Path,
     runtime_path: Path, receipts_path: Path, source_run_id: str,
-    source_run_attempt: int, source_workflow_ref: str, base_sha: str,
-    verify_only: bool = False,
+    source_run_attempt: int, source_workflow_ref: str, source_repository: str,
+    base_sha: str, verify_only: bool = False,
 ) -> list[dict[str, Any]]:
     if not isinstance(source_run_id, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", source_run_id):
         raise MultiLeaseFailureHoldError("source_run_id_invalid")
@@ -117,6 +117,8 @@ def persist_multi_lease_failure_holds(
             or "/.github/workflows/distributed-autonomous-loop.yml@" not in source_workflow_ref
             or len(source_workflow_ref) > 300):
         raise MultiLeaseFailureHoldError("source_workflow_ref_invalid")
+    if not isinstance(source_repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", source_repository):
+        raise MultiLeaseFailureHoldError("source_repository_invalid")
     if not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha):
         raise MultiLeaseFailureHoldError("source_base_sha_invalid")
 
@@ -162,6 +164,7 @@ def persist_multi_lease_failure_holds(
                 "source_run_id": int(source_run_id),
                 "source_run_attempt": source_run_attempt,
                 "source_workflow_ref": source_workflow_ref,
+                "source_repository": source_repository,
                 "result_status": "FAIL",
                 "failure_reason_sha256": receipt["evidence_sha256"],
                 "base_sha": base_sha,
@@ -216,6 +219,7 @@ def main() -> int:
     parser.add_argument("--source-run-id", required=True)
     parser.add_argument("--source-run-attempt", type=int, required=True)
     parser.add_argument("--source-workflow-ref", required=True)
+    parser.add_argument("--source-repository", required=True)
     parser.add_argument("--base-sha", required=True)
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
@@ -224,8 +228,8 @@ def main() -> int:
         local_recovery_state_path=args.local_recovery_state,
         runtime_path=args.runtime, receipts_path=args.receipts,
         source_run_id=args.source_run_id, source_run_attempt=args.source_run_attempt,
-        source_workflow_ref=args.source_workflow_ref, base_sha=args.base_sha,
-        verify_only=args.verify_only,
+        source_workflow_ref=args.source_workflow_ref, source_repository=args.source_repository,
+        base_sha=args.base_sha, verify_only=args.verify_only,
     )
     print(json.dumps({"status": "VERIFIED" if args.verify_only else "PERSISTED", "records": records}, sort_keys=True))
     return 0
