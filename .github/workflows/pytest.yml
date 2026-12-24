@@ -107,7 +107,272 @@ jobs:
           git status --porcelain > .loop_state/l2/git_status.txt
           # Exclude only known L2 receipts created by preceding trusted steps.
           untracked="$(git ls-files --others --exclude-standard \
-            | grep -Ev '^\.loop_state/l2/(audit_verdict\.json|base_sha\.txt|head_sha\.txt|l1_receipt_verification\.json|git_status\.txt)$' || true)"
+            | grep -Ev '^\.loop_state/l2/(audit_verdict\.json|base_sha\.txt|head_sha\.txt|l1_receipt_verification\.json|git_status\.txt|python_version\.txt) || true)"
+          printf '%s\n' "$untracked" > .loop_state/l2/untracked_files.txt
+          ignored="$(git ls-files --others --ignored --exclude-standard \
+            | grep -E '^(tests/|test/|fixtures/|config/)|(^|/)(\.env|\.env\.test|pytest\.ini\.local)$' || true)"
+          printf '%s\n' "$ignored" > .loop_state/l2/ignored_relevant_files.txt
+          if [ -n "$untracked" ] || [ -n "$ignored" ]; then
+            echo "L2_ENVIRONMENT_DRIFT=BLOCKED"
+            cat .loop_state/l2/untracked_files.txt
+            cat .loop_state/l2/ignored_relevant_files.txt
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Check quarantine TTL and metadata (strict)
+        id: quarantine_ttl
+        run: |
+          mkdir -p .loop_artifacts
+          python scripts/check_quarantine_ttl.py \
+            --tests-dir tests \
+            --max-ttl-days 30 \
+            --warn-days 5 \
+            --out .loop_artifacts/quarantine_report.json \
+            --strict
+
+      - name: Format quarantine report and notify
+        if: always() && hashFiles('.loop_artifacts/quarantine_report.json') != ''
+        env:
+          QUARANTINE_WEBHOOK_URL: ${{ secrets.QUARANTINE_WEBHOOK_URL }}
+          REPORT_REPO: ${{ github.repository }}
+          REPORT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python scripts/format_quarantine_report.py \
+            --report .loop_artifacts/quarantine_report.json \
+            --md-out .loop_artifacts/quarantine_summary.md \
+            --payload-out .loop_artifacts/quarantine_webhook.json \
+            --repo "$REPORT_REPO" \
+            --run-url "$REPORT_RUN_URL"
+          cat .loop_artifacts/quarantine_summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload quarantine formatted report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quarantine-formatted-report-${{ github.run_id }}
+          path: |
+            .loop_artifacts/quarantine_summary.md
+            .loop_artifacts/quarantine_webhook.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload quarantine TTL report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quarantine-ttl-report-${{ github.run_id }}
+          path: .loop_artifacts/quarantine_report.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Verify production pytest sandbox boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The hosted image may include a Microsoft package feed that returns
+          # 403 for the runner's Ubuntu codename. These tests need only Ubuntu
+          # archive packages; disable the optional vendor feed, not the tests.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f \
+            \( -iname '*microsoft*' -o -iname '*packages-microsoft*' \) \
+            -exec mv {} {}.disabled \;
+          sudo apt-get update -qq
+          sudo apt-get install -y bubblewrap util-linux
+          command -v bwrap
+          command -v prlimit
+          python -m pytest -q tests/test_autonomous_test_sandbox.py
+
+      - name: Generate offline RAG retrieval benchmark
+        run: |
+          python -m scripts.evaluate_rag_retrieval > rag_retrieval_benchmark.json
+          python -m json.tool rag_retrieval_benchmark.json >/dev/null
+
+      - name: Upload RAG retrieval benchmark
+        if: always() && hashFiles('rag_retrieval_benchmark.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: rag-retrieval-benchmark
+          path: rag_retrieval_benchmark.json
+          retention-days: 14
+
+      - name: Run pytest
+        id: pytest
+        shell: bash
+        env:
+          PYTHONTRACEMALLOC: "5"
+        run: |
+          set -o pipefail
+          echo "Running deterministic Main Gate (quarantine excluded)..."
+          pytest -v -m "not quarantine" -o cache_dir=/tmp/pytest_l2_cache 2>&1 | tee pytest_output.log
+
+      - name: Enforce L2 diff and pytest gates
+        if: always()
+        env:
+          DIFF_GATE_OUTCOME: ${{ steps.l2_diff_gate.outcome }}
+          L1_RECEIPT_OUTCOME: ${{ steps.l1_receipt_check.outcome }}
+          PYTEST_OUTCOME: ${{ steps.pytest.outcome }}
+        run: |
+          if [ "$DIFF_GATE_OUTCOME" != "success" ] || [ "$L1_RECEIPT_OUTCOME" != "success" ] || [ "$PYTEST_OUTCOME" != "success" ]; then
+            echo "L2_FINAL_GATE=BLOCKED diff=$DIFF_GATE_OUTCOME l1_receipt=$L1_RECEIPT_OUTCOME pytest=$PYTEST_OUTCOME"
+            exit 1
+          fi
+          echo "L2_FINAL_GATE=PASS"
+
+      - name: Upload L2 audit evidence
+        if: always() && hashFiles('.loop_state/l2/**') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: l2-diff-audit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .loop_state/l2/
+          if-no-files-found: error
+          retention-days: 30
+
+      # This receipt records provenance and outcome only. It grants no authority
+      # to resume a task, clear HOLD, apply a patch, execute, merge, or deploy.
+      - name: Create pytest verification receipt
+        if: always()
+        env:
+          RECEIPT_RUN_ID: ${{ github.run_id }}
+          RECEIPT_RUN_ATTEMPT: ${{ github.run_attempt }}
+          RECEIPT_REPOSITORY: ${{ github.repository }}
+          RECEIPT_WORKFLOW: ${{ github.workflow }}
+          RECEIPT_WORKFLOW_REF: ${{ github.workflow_ref }}
+          RECEIPT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RECEIPT_TEST_OUTCOME: ${{ steps.pytest.outcome }}
+          RECEIPT_JOB_OUTCOME: ${{ job.status }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          test_outcome = os.environ["RECEIPT_TEST_OUTCOME"]
+          receipt = {
+              "schema_version": 1,
+              "receipt_type": "pytest_verification",
+              "run_id": int(os.environ["RECEIPT_RUN_ID"]),
+              "run_attempt": int(os.environ["RECEIPT_RUN_ATTEMPT"]),
+              "repository": os.environ["RECEIPT_REPOSITORY"],
+              "workflow": os.environ["RECEIPT_WORKFLOW"],
+              "workflow_ref": os.environ["RECEIPT_WORKFLOW_REF"],
+              "verified_sha": os.environ["RECEIPT_SHA"],
+              "test_outcome": test_outcome.upper() if test_outcome else "UNKNOWN",
+              "job_outcome": os.environ["RECEIPT_JOB_OUTCOME"].upper(),
+              "test_success": test_outcome == "success",
+              "execution_authorized": False,
+              "patch_authorized": False,
+              "hold_clear_authorized": False,
+              "recovery_ai_resume_authorized": False,
+              "merge_deploy_authorized": False,
+          }
+          Path("pytest-verification.json").write_text(
+              json.dumps(receipt, sort_keys=True, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
+          python -m json.tool pytest-verification.json >/dev/null
+
+      - name: Upload pytest verification receipt
+        if: always() && hashFiles('pytest-verification.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-verification-${{ github.run_id }}
+          path: pytest-verification.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload pytest log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-log
+          path: pytest_output.log
+          retention-days: 7
+  quarantine-observation:
+    name: Quarantine observation (non-blocking)
+    needs: test
+    if: always()
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    env:
+      TZ: UTC
+      LC_ALL: C.UTF-8
+      LANG: C.UTF-8
+      PYTHONHASHSEED: "0"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Checkout exact tested commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install 'fastapi<0.116'
+
+      - name: Run quarantined tests for observation only
+        id: quarantine
+        continue-on-error: true
+        shell: bash
+        run: |
+          set +e
+          pytest -q -m quarantine --junitxml=quarantine-results.xml > quarantine_output.log 2>&1
+          result=$?
+          cat quarantine_output.log
+          echo "QUARANTINE_EXIT_CODE=$result"
+          if [ "$result" -eq 5 ] && grep -Eq '0 items|no tests ran' quarantine_output.log; then
+            echo "QUARANTINE_STATUS=NO_TESTS"
+            exit 0
+          fi
+          exit "$result"
+
+      - name: Record quarantine observation
+        if: always()
+        env:
+          QUARANTINE_OUTCOME: ${{ steps.quarantine.outcome }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          outcome = os.environ.get("QUARANTINE_OUTCOME", "NOT_RUN")
+          xml_present = Path("quarantine-results.xml").exists()
+          log_present = Path("quarantine_output.log").exists()
+          status = "OBSERVED" if xml_present else ("NO_TESTS" if outcome == "success" and log_present else outcome.upper())
+          Path("quarantine-observation.json").write_text(json.dumps({
+              "schema_version": 1,
+              "status": status,
+              "step_outcome": outcome.upper(),
+              "blocking": False,
+              "feeds_main_gate": False,
+              "result_file_present": xml_present,
+              "log_file_present": log_present,
+          }, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+          PY
+
+      - name: Upload quarantine observation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quarantine-observation-${{ github.run_id }}
+          path: |
+            quarantine-observation.json
+            quarantine-results.xml
+            quarantine_output.log
+          if-no-files-found: warn
+          retention-days: 30
+ || true)"
           printf '%s\n' "$untracked" > .loop_state/l2/untracked_files.txt
           ignored="$(git ls-files --others --ignored --exclude-standard \
             | grep -E '^(tests/|test/|fixtures/|config/)|(^|/)(\.env|\.env\.test|pytest\.ini\.local)$' || true)"
