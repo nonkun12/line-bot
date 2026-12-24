@@ -267,3 +267,67 @@ def test_sync_cli_allow_actions_filters_apply_and_plan_out(
     assert [item["action"] for item in saved_plan["actions"]] == ["CREATE"]
     assert applied_actions == ["CREATE"]
     assert saved_plan["actions"] == applied_payloads
+
+
+def test_list_open_quarantine_issues_follows_link_next(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page1_fp = sync.make_fingerprint(
+        {"file": "tests/test_1.py", "node": "test_one", "kind": "EXPIRED"}
+    )
+    page2_fp = sync.make_fingerprint(
+        {"file": "tests/test_2.py", "node": "test_two", "kind": "EXPIRED"}
+    )
+    calls: list[str] = []
+
+    class FakeResponse:
+        def __init__(self, payload: list[dict[str, Any]], link: str = "") -> None:
+            self._payload = payload
+            self.headers = {"Link": link}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def read(self) -> bytes:
+            return json.dumps(self._payload).encode("utf-8")
+
+    def fake_urlopen(request, timeout=15):
+        calls.append(request.full_url)
+        if len(calls) == 1:
+            return FakeResponse(
+                [{"number": 1, "body": f"fingerprint: `{page1_fp}`"}],
+                '<https://api.github.com/repos/org/repo/issues?page=2>; rel="next"',
+            )
+        return FakeResponse([{"number": 2, "body": f"fingerprint: `{page2_fp}`"}])
+
+    monkeypatch.setattr(sync.urllib.request, "urlopen", fake_urlopen)
+    found = sync.list_open_quarantine_issues("org/repo", "token")
+
+    assert set(found) == {page1_fp, page2_fp}
+    assert found[page2_fp]["number"] == 2
+    assert len(calls) == 2
+
+
+def test_list_open_quarantine_issues_fails_if_page_limit_truncates_scan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeResponse:
+        headers = {
+            "Link": '<https://api.github.com/repos/org/repo/issues?page=2>; rel="next"'
+        }
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def read(self) -> bytes:
+            return b"[]"
+
+    monkeypatch.setattr(sync.urllib.request, "urlopen", lambda request, timeout=15: FakeResponse())
+    with pytest.raises(RuntimeError, match="incomplete fingerprint index"):
+        sync.list_open_quarantine_issues("org/repo", "token", max_pages=1)
