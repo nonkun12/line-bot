@@ -1,21 +1,7 @@
 {
   "emergency_stop": false,
   "global_hold": false,
-  "leases": {
-    "b6a965c717206534c0e624f3c922c0e8a38871ec73c820ec57a6c96a297962f0": {
-      "attempt": 1,
-      "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
-      "expires_at": "2026-12-24T23:23:54.585690Z",
-      "lease_id": "b6a965c717206534c0e624f3c922c0e8a38871ec73c820ec57a6c96a297962f0",
-      "owner": "github-actions:nonkun12:worker-1",
-      "run_id": "51683663805:1",
-      "source_repository": "nonkun12/line-bot",
-      "source_run_attempt": 1,
-      "source_run_id": "51683663805",
-      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
-      "task_id": "task-refill-cli-test-20261225"
-    }
-  },
+  "leases": {},
   "results": [
     {
       "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
@@ -130,9 +116,36 @@
       "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
       "status": "failed",
       "task_id": "chain-job-ai-rejects-more-than-max-results-20261225"
+    },
+    {
+      "attempt": 1,
+      "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
+      "evidence_sha256": "a6bbf70296788a001b635df7488b05b5b47d84c2a889d7cc21e0cae12ede04d5",
+      "lease_id": "b6a965c717206534c0e624f3c922c0e8a38871ec73c820ec57a6c96a297962f0",
+      "owner": "github-actions:nonkun12:worker-1",
+      "recorded_at": "2026-12-24T23:09:07.641006Z",
+      "recovery_ai_hold": {
+        "decision": "HOLD",
+        "execution_authorized": false,
+        "fingerprint": "a6bbf70296788a001b635df7488b05b5b47d84c2a889d7cc21e0cae12ede04d5",
+        "hold_clear_authorized": false,
+        "merge_deploy_authorized": false,
+        "patch_authorized": false,
+        "reason_code": "worker_failure_receipt",
+        "requires_human": true,
+        "resume_authorized": false,
+        "retry_authorized": false
+      },
+      "run_id": "51683663805:1",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "51683663805",
+      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+      "status": "failed",
+      "task_id": "task-refill-cli-test-20261225"
     }
   ],
-  "revision": 18,
+  "revision": 19,
   "schema_version": 1,
   "tasks": [
     {
@@ -298,7 +311,7 @@
       "updated_at": "2026-12-21T22:25:24.617341Z"
     },
     {
-      "active_lease_id": "b6a965c717206534c0e624f3c922c0e8a38871ec73c820ec57a6c96a297962f0",
+      "active_lease_id": null,
       "allowed_paths": [
         "tests/test_autonomous_task_refill.py"
       ],
@@ -320,8 +333,9 @@
       "base_sha": "82d4a411219c0ee56b0d9ac6d32af9bdfdf3bc4a",
       "instruction_sha256": "df2b6556066ffd6c2860a5323973152c2e963d0543a19575c37b4ddeccc1e52b",
       "max_attempts": 1,
-      "status": "leased",
-      "task_id": "task-refill-cli-test-20261225"
+      "status": "failed",
+      "task_id": "task-refill-cli-test-20261225",
+      "updated_at": "2026-12-24T23:09:07.641006Z"
     },
     {
       "active_lease_id": null,
