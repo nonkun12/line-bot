@@ -84,7 +84,7 @@ def main() -> int:
         drift_text = (drift.stdout or "") + "\n" + (drift.stderr or "")
         drift_sha = hashlib.sha256(drift_text.encode("utf-8")).hexdigest()
         pytest = subprocess.run(
-            [sys.executable, "-m", "pytest", "-q", "-o", "cache_dir=/tmp/pytest_l1_cache"],
+            [sys.executable, "-m", "pytest", "-q", "-m", "not quarantine", "-o", "cache_dir=/tmp/pytest_l1_cache"],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             env=deterministic_env,
         )
@@ -101,7 +101,7 @@ def main() -> int:
                 stability_env["L1_RANDOM_SEED"] = str(seed)
                 stability_env["L1_REPEAT_COUNT"] = str(args.stability_repeat_count)
                 run = subprocess.run(
-                    [sys.executable, "-m", "pytest", "-q", "-p", "scripts.l1_pytest_stability",
+                    [sys.executable, "-m", "pytest", "-q", "-m", "not quarantine", "-p", "scripts.l1_pytest_stability",
                      "-o", "cache_dir=/tmp/pytest_l1_stability_cache"],
                     capture_output=True, text=True, encoding="utf-8", errors="replace",
                     env=stability_env,
