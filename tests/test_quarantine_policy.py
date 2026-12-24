@@ -9,7 +9,7 @@ from scripts.quarantine_policy import pytest_collection_modifyitems
 
 
 def _item(**kwargs):
-    mark = SimpleNamespace(kwargs=kwargs, args=())
+    mark = SimpleNamespace(name="quarantine", kwargs=kwargs, args=())
     return SimpleNamespace(
         nodeid="tests/test_flaky.py::test_network",
         name="test_network",
