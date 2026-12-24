@@ -22,7 +22,9 @@ def load_report(path: Path) -> dict[str, Any]:
 
 
 def _escape_md_cell(value: str) -> str:
-    return value.replace("|", "\\|").replace("\r", " ").replace("\n", " ")
+    # Preserve already escaped pipes so formatting is idempotent.
+    value = re.sub(r"(?<!\\\\)\\|", r"\\\\|", value)
+    return value.replace("\r", " ").replace("\n", " ")
 
 
 def _findings(report: dict[str, Any], severity: str) -> list[dict[str, Any]]:
