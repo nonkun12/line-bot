@@ -108,7 +108,7 @@ def validate_evidence_directory(
     if not (
         re.fullmatch(r"[1-9][0-9]{0,19}", worker_run_id)
         and worker_run_id != source_run_id
-    ) and not worker_run_id.startswith(source_run_id + ":"):
+    ) and not re.fullmatch(re.escape(source_run_id) + r":[1-3]", worker_run_id):
         raise FailureEvidenceAttestationError("failure_evidence_run_id_mismatch")
 
     queue = _read_json(root / "orca-multi-lease-queue.json")
