@@ -21,9 +21,9 @@ def test_main_preserves_bounded_github_write_failure_diagnostics(monkeypatch, tm
     catalog = tmp_path / "catalog.json"
     catalog.write_text(json.dumps({"tasks": []}), encoding="utf-8")
     monkeypatch.setenv("ORCA_MULTI_LEASE_ADMISSION_TASKS_JSON", json.dumps([
-        {"task_id": "task-refill-cli-test-20261102"},
-        {"task_id": "catalog-exhaustion-analyzer-main-fail-closed-20261105"},
-        {"task_id": "chain-job-ai-rejects-more-than-max-results-20261127"},
+        {"task_id": "task-refill-cli-test-20261225"},
+        {"task_id": "catalog-exhaustion-analyzer-main-fail-closed-20261225"},
+        {"task_id": "chain-job-ai-rejects-more-than-max-results-20261225"},
     ]))
     monkeypatch.setenv("ORCA_MULTI_LEASE_ADMISSION_APPROVALS_JSON", json.dumps([
         {"approval_id": "approval-1"},
