@@ -59,10 +59,10 @@ jobs:
             fi
           fi
           mkdir -p .loop_state/l2
-          printf '%s\\n' "$base" > .loop_state/l2/base_sha.txt
-          printf '%s\\n' "$PR_HEAD_SHA" > .loop_state/l2/head_sha.txt
-          python scripts/check_test_tampering.py \\
-            --base-ref "$base" --head-ref "$PR_HEAD_SHA" \\
+          printf '%s\n' "$base" > .loop_state/l2/base_sha.txt
+          printf '%s\n' "$PR_HEAD_SHA" > .loop_state/l2/head_sha.txt
+          python scripts/check_test_tampering.py \
+            --base-ref "$base" --head-ref "$PR_HEAD_SHA" \
             --out .loop_state/l2/audit_verdict.json
 
       - name: Compare optional L1 receipt with L2-computed diff
@@ -79,12 +79,12 @@ jobs:
             if [[ ! "$base" =~ ^[0-9a-f]{40}$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
               base="$(cat .loop_state/l2/base_sha.txt)"
             fi
-            python scripts/verify_l1_attestation.py \\
-              --receipt .loop_state/l1_attestation.json \\
-              --base-sha "$base" --head-sha "$PR_HEAD_SHA" \\
+            python scripts/verify_l1_attestation.py \
+              --receipt .loop_state/l1_attestation.json \
+              --base-sha "$base" --head-sha "$PR_HEAD_SHA" \
               > .loop_state/l2/l1_receipt_verification.json
           else
-            echo '{"status":"ABSENT","reason":"L1 is optional; L2 checks remain mandatory"}' \\
+            echo '{"status":"ABSENT","reason":"L1 is optional; L2 checks remain mandatory"}' \
               > .loop_state/l2/l1_receipt_verification.json
           fi
 
