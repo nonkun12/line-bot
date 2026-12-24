@@ -25,6 +25,7 @@ def _repo(tmp_path: Path) -> tuple[Path, str]:
     workflow = root / ".github" / "workflows"
     workflow.mkdir(parents=True)
     (workflow / "pytest.yml").write_text('pytest -v -m "not quarantine"\npytest -q -m quarantine\nQuarantine observation (non-blocking)\nCheck quarantine TTL and metadata (strict)\nscripts/check_quarantine_ttl.py\n', encoding="utf-8")
+    (root / "pytest.ini").write_text('addopts = -p scripts.quarantine_policy\nmarkers =\n    quarantine(reason, issue, expires)\nfilterwarnings =\n    error\n', encoding="utf-8")
     scripts = root / "scripts"
     scripts.mkdir()
     (scripts / "pregate_local.py").write_text('"-m", "not quarantine"\n"-m", "quarantine"\n', encoding="utf-8")
