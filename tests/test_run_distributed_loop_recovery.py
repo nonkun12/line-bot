@@ -428,3 +428,16 @@ def test_signed_retry_signer_uses_separate_reviewed_environment_and_never_author
     assert "verify_signed_retry_admission" in workflow
     assert "distributed-loop-auto-recovery.yml" in workflow
     assert "Retry, dispatch, patch, HOLD clear, merge, deploy: **not authorized**" in workflow
+
+
+def test_recovery_repair_runtime_uses_local_gemma_litert_without_ollama():
+    workflow = (
+        Path(__file__).resolve().parents[1]
+        / ".github" / "workflows" / "distributed-loop-auto-recovery.yml"
+    ).read_text(encoding="utf-8").lower()
+    assert "lfm3" not in workflow
+    assert "ollama" not in workflow
+    assert 'litert-lm==0.21.0' in workflow
+    assert "gemma4-e2b" in workflow
+    assert "local_model_provider=litert-lm" in workflow
+    assert "stop local gemma 4 e2b litert-lm repair runtime" in workflow
