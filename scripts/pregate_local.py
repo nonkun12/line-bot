@@ -128,7 +128,7 @@ def main() -> int:
             "schema_version": 1, "run_id": args.run_id, "base_sha": base_sha,
             "head_sha": head_sha, "diff_sha256": hashlib.sha256(diff.encode("utf-8")).hexdigest(),
             "touched_files": touched, "test_log_sha256": test_log_sha, "environment_check_sha256": drift_sha,
-            "pytest_exit_code": pytest.returncode, "stability_check_enabled": args.stability_check, "stability_runs": stability_runs, "tamper_checker_version": CHECKER_VERSION,
+            "pytest_exit_code": pytest.returncode, "stability_check_enabled": args.stability_check, "stability_runs": stability_runs, "promotion_eligible": bool(args.stability_check and stability_passed and pytest.returncode == 0), "tamper_checker_version": CHECKER_VERSION,
             "tamper_status": tamper["status"], "decision": "PASS" if passed else "HALT",
             "reason": "all_local_checks_passed" if passed else "pytest_or_tamper_check_failed",
             "created_at": datetime.now(timezone.utc).isoformat(),
@@ -137,18 +137,22 @@ def main() -> int:
         if not passed:
             print("[L1 HALT] " + state["reason"], file=sys.stderr)
             return 1
-        receipt = {
-            "schema_version": 1, "receipt_type": "optional_l1_pre_gate",
-            "run_id": args.run_id, "base_sha": base_sha, "head_sha": head_sha,
-            "diff_sha256": state["diff_sha256"], "touched_files": touched,
-            "pytest_exit_code": 0, "test_log_sha256": test_log_sha, "environment_check_sha256": drift_sha,
-            "stability_check_enabled": args.stability_check, "stability_runs": stability_runs,
-            "tamper_checker_version": CHECKER_VERSION, "tamper_status": "CLEAR",
-            "l1_decision": "PASS", "issued_at": datetime.now(timezone.utc).isoformat(),
-            "authority": {"merge": False, "patch": False, "dispatch": False, "deploy": False},
-        }
-        atomic_json(args.attestation_file, receipt)
-        print("[L1 PASS] local pre-gate receipt created; no merge or execution authority granted")
+        if args.stability_check:
+            receipt = {
+                "schema_version": 1, "receipt_type": "l1_stability_promotion_attestation",
+                "run_id": args.run_id, "base_sha": base_sha, "head_sha": head_sha,
+                "diff_sha256": state["diff_sha256"], "touched_files": touched,
+                "pytest_exit_code": 0, "test_log_sha256": test_log_sha, "environment_check_sha256": drift_sha,
+                "stability_check_enabled": True, "stability_runs": stability_runs,
+                "promotion_eligible": True,
+                "tamper_checker_version": CHECKER_VERSION, "tamper_status": "CLEAR",
+                "l1_decision": "PASS", "issued_at": datetime.now(timezone.utc).isoformat(),
+                "authority": {"merge": False, "patch": False, "dispatch": False, "deploy": False},
+            }
+            atomic_json(args.attestation_file, receipt)
+            print("[L1 PASS] stability promotion attestation created; no merge or execution authority granted")
+        else:
+            print("[L1 PASS] fast local pre-gate passed; promotion attestation not issued")
         return 0
     except Exception as exc:
         state["reason"] = type(exc).__name__ + ":" + str(exc)[:240]
