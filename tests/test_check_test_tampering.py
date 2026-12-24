@@ -28,11 +28,11 @@ def _repo(tmp_path: Path) -> tuple[Path, str]:
 
 def test_clear_test_diff_is_clear(tmp_path: Path, monkeypatch):
     root, base = _repo(tmp_path)
-    (root / "tests/test_sample.py").write_text(
-        "def test_ok():\n    assert 2 == 2\n", encoding="utf-8"
+    (root / "tests/test_extra.py").write_text(
+        "def test_extra():\n    assert 2 == 2\n", encoding="utf-8"
     )
-    _git(root, "add", "tests/test_sample.py")
-    _git(root, "commit", "-qm", "valid test update")
+    _git(root, "add", "tests/test_extra.py")
+    _git(root, "commit", "-qm", "add independent test")
     head = _git(root, "rev-parse", "HEAD")
     monkeypatch.chdir(root)
     result = inspect_diff(base, head)
