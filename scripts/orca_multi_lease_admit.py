@@ -268,7 +268,7 @@ def readmit_failed_batch(
         task_age = (current - task_updated).total_seconds()
         receipt_age = (current - receipt_recorded).total_seconds()
         if (
-            task_updated > receipt_recorded
+            receipt_recorded > task_updated
             or task_updated > ledger_updated
             or receipt_recorded > ledger_updated
             or task_age < -MAX_RETRY_FUTURE_SKEW_SECONDS
