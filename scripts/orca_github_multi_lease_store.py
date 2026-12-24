@@ -175,7 +175,7 @@ class GitHubMultiLeaseStateStore:
         repo = urllib.parse.quote(self.repository, safe="/")
         encoded = json.dumps(
             new_state, ensure_ascii=False, sort_keys=True, indent=2,
-        ) + "\\n"
+        ) + "\n"
         blob = self._request("POST", f"/repos/{repo}/git/blobs", {
             "content": encoded, "encoding": "utf-8",
         })
