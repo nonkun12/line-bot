@@ -215,11 +215,17 @@ def _finish(state, *, expected_revision, lease_id, owner, run_id, base_sha,
     elif status == "failed":
         task["status"] = "queued" if retryable is True and task["attempts"] < task["max_attempts"] else "failed"
     task["updated_at"] = _iso(current)
-    result["results"].append({
+    receipt = {
         "lease_id": lease_id, "task_id": task["task_id"], "owner": owner,
         "run_id": run_id, "base_sha": base_sha, "status": status,
         "evidence_sha256": evidence_sha256, "recorded_at": _iso(current),
-    })
+    }
+    # Preserve the exact source workflow attempt identity from the lease in
+    # the immutable terminal receipt; retry admission must not infer it later.
+    for key in ("source_run_id", "source_run_attempt", "source_workflow", "source_repository"):
+        if key in lease:
+            receipt[key] = lease[key]
+    result["results"].append(receipt)
     result["revision"] += 1
     validate_state(result)
     return result
