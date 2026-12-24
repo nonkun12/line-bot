@@ -8,6 +8,7 @@ import zipfile
 from datetime import datetime, timezone
 
 import pytest
+import scripts.orca_recovery_retry_consumer as consumer
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -238,3 +239,52 @@ def test_prepare_for_signing_returns_verified_bindings_without_consuming_nonce()
     assert result["expected_bindings"]["queue_revision"] == 2
     assert result["nonce_consumed"] is False
     assert fx["store"].state["revision"] == 2
+
+
+def test_current_durable_state_reads_verified_git_blob_and_checks_branch_tip(monkeypatch):
+    raw = b'{"recovery_ai":{"schema_version":1,"tasks":{}}}'
+    blob_sha = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\\0" + raw).hexdigest()
+    calls = {"branch": 0}
+
+    def fake_api(repository, token, path):
+        if path == "/branches/autonomous-loop-state":
+            calls["branch"] += 1
+            return {"commit": {"sha": "1" * 40}}
+        if path == "/git/commits/" + "1" * 40:
+            return {"tree": {"sha": "2" * 40}}
+        if path == "/git/trees/" + "2" * 40:
+            return {"truncated": False, "tree": [{
+                "path": ".autonomous-loop-state.json", "type": "blob", "sha": blob_sha,
+            }]}
+        if path == "/git/blobs/" + blob_sha:
+            return {"encoding": "base64", "content": base64.b64encode(raw).decode("ascii")}
+        raise AssertionError("unexpected API path: " + path)
+
+    monkeypatch.setattr(consumer, "_api_json", fake_api)
+    assert consumer._current_durable_state(REPO, "token") == raw
+    assert calls["branch"] == 2
+
+
+def test_current_durable_state_rejects_branch_tip_race(monkeypatch):
+    raw = b'{"recovery_ai":{"schema_version":1,"tasks":{}}}'
+    blob_sha = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\\0" + raw).hexdigest()
+    calls = {"branch": 0}
+
+    def fake_api(repository, token, path):
+        if path == "/branches/autonomous-loop-state":
+            calls["branch"] += 1
+            sha = "1" * 40 if calls["branch"] == 1 else "3" * 40
+            return {"commit": {"sha": sha}}
+        if path == "/git/commits/" + "1" * 40:
+            return {"tree": {"sha": "2" * 40}}
+        if path == "/git/trees/" + "2" * 40:
+            return {"truncated": False, "tree": [{
+                "path": ".autonomous-loop-state.json", "type": "blob", "sha": blob_sha,
+            }]}
+        if path == "/git/blobs/" + blob_sha:
+            return {"encoding": "base64", "content": base64.b64encode(raw).decode("ascii")}
+        raise AssertionError("unexpected API path: " + path)
+
+    monkeypatch.setattr(consumer, "_api_json", fake_api)
+    with pytest.raises(consumer.RecoveryRetryConsumerError, match="changed_during_read"):
+        consumer._current_durable_state(REPO, "token")
