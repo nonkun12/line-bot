@@ -379,13 +379,13 @@ def _current_durable_state(repository: str, token: str) -> bytes:
     if blob.get("encoding") != "base64" or not isinstance(blob.get("content"), str):
         raise RecoveryRetryConsumerError("current_durable_state_blob_unavailable")
     try:
-        encoded = re.sub(r"\\s+", "", blob["content"])
+        encoded = re.sub(r"\s+", "", blob["content"])
         raw = base64.b64decode(encoded, validate=True)
     except (ValueError, TypeError):
         raise RecoveryRetryConsumerError("current_durable_state_blob_invalid") from None
     if not raw or len(raw) > 5_000_000:
         raise RecoveryRetryConsumerError("current_durable_state_size_invalid")
-    git_blob_sha = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\\0" + raw).hexdigest()
+    git_blob_sha = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
     if git_blob_sha != matches[0]["sha"]:
         raise RecoveryRetryConsumerError("current_durable_state_git_blob_digest_mismatch")
     branch_after = _api_json(repository, token, branch_path)
