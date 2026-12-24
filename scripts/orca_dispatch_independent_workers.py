@@ -57,7 +57,7 @@ def _api(
         raise ChildDispatchError("child_workflow_api_unavailable") from None
 
 
-def _candidate_runs(rows: Any, nonce: str) -> dict[str, list[dict[str, Any]]]:
+def _workflow_runs(*, token: str, repository: str, opener: Callable) -> list[dict[str, Any]]:\n    try:\n        return fetch_workflow_runs(repository=repository, token=token, opener=opener)\n    except ActionsRunPaginationError:\n        raise ChildDispatchError("child_workflow_run_listing_incomplete") from None\n\n\ndef _candidate_runs(rows: Any, nonce: str) -> dict[str, list[dict[str, Any]]]:
     found = {"1": [], "2": [], "3": []}
     if not isinstance(rows, list):
         return found
@@ -212,12 +212,7 @@ def dispatch_and_wait(
         deadline = monotonic() + timeout_seconds
         claimed_leases_by_slot = None
         while monotonic() < deadline:
-            response = _api(
-                token=token, repository=repository, method="GET",
-                route="/actions/runs?branch=main&event=workflow_dispatch&per_page=100",
-                opener=opener,
-            )
-            rows = response.get("workflow_runs") if isinstance(response, dict) else None
+            rows = _workflow_runs(token=token, repository=repository, opener=opener)
             candidates = _candidate_runs(rows, nonce)
             if any(len(candidates[slot]) > 1 for slot in candidates):
                 raise ChildDispatchError("child_run_correlation_ambiguous")
@@ -357,12 +352,7 @@ def dispatch_and_wait(
         # A partial dispatch is never treated as a successful batch. Discover
         # and cancel only runs carrying this exact unpredictable correlation ID.
         try:
-            response = _api(
-                token=token, repository=repository, method="GET",
-                route="/actions/runs?branch=main&event=workflow_dispatch&per_page=100",
-                opener=opener,
-            )
-            rows = response.get("workflow_runs") if isinstance(response, dict) else None
+            rows = _workflow_runs(token=token, repository=repository, opener=opener)
             for slot_rows in _candidate_runs(rows, nonce).values():
                 for row in slot_rows:
                     run_id = row.get("id")
