@@ -28,7 +28,7 @@ def _repo(tmp_path: Path) -> tuple[Path, str]:
     scripts = root / "scripts"
     scripts.mkdir()
     (scripts / "pregate_local.py").write_text('"-m", "not quarantine"\n"-m", "quarantine"\n', encoding="utf-8")
-    _git(root, "add", "-")
+    _git(root, "add", "-A")
     _git(root, "commit", "-qm", "baseline")
     return root, _git(root, "rev-parse", "HEAD")
 
