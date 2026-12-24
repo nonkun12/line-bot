@@ -157,6 +157,10 @@ def run_parallel(
         raise MultiLeaseRuntimeError("exact_worker_count_required")
     if len({(w.get("owner"), w.get("run_id")) for w in workers}) != len(workers):
         raise MultiLeaseRuntimeError("worker_identity_reused")
+    if any(type(w.get("source_run_attempt")) is not int or w["source_run_attempt"] <= 0
+           or not isinstance(w.get("source_run_id"), str) or not w["source_run_id"].isdigit()
+           or int(w["source_run_id"]) <= 0 for w in workers):
+        raise MultiLeaseRuntimeError("worker_source_run_identity_invalid")
 
     ref_sha, state = store.load()
     resolved: dict[str, tuple[str, list[str]]] = {}
