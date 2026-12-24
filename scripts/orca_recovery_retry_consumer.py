@@ -73,9 +73,11 @@ def _archive_members(raw: bytes) -> dict[str, bytes]:
 def _validate_run(run: dict, workflow: dict, *, repository: str, run_id: str,
                   attempt: int, source_sha: str) -> None:
     head_repository = run.get("head_repository")
+    run_path = run.get("path")
     if (
         run.get("workflow_id") != workflow.get("id")
-        or run.get("path") != WORKFLOW_PATH
+        or not isinstance(run_path, str)
+        or not (run_path == WORKFLOW_PATH or run_path.startswith(WORKFLOW_PATH + "@"))
         or run.get("head_branch") != "main"
         or not isinstance(head_repository, dict)
         or head_repository.get("full_name") != repository
@@ -183,6 +185,8 @@ def verify_and_consume_for_review(
             or source_receipt.get("source_run_id") != source_run_id
             or source_receipt.get("source_run_attempt") != source_run_attempt
             or source_receipt.get("base_sha") != source_sha
+            or not isinstance(source_receipt.get("run_id"), str)
+            or not re.fullmatch(re.escape(source_run_id) + r":[123]", source_receipt["run_id"])
             or not isinstance(evidence_digest, str)
             or not re.fullmatch(r"[0-9a-f]{64}", evidence_digest)
         ):
@@ -228,6 +232,7 @@ def verify_and_consume_for_review(
         task = tasks[0]
         if (
             task.get("status") != "failed"
+            or task.get("base_sha") != source_sha
             or task.get("active_lease_id") is not None
             or lease_id in state.get("leases", {})
             or type(task.get("attempts")) is not int
