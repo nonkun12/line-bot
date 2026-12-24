@@ -1,3 +1,4 @@
+import contextlib
 import db
 import job_store
 
@@ -146,7 +147,7 @@ def test_init_db_migrates_existing_jobs_table(tmp_path, monkeypatch):
 
     db_path = tmp_path / "legacy.sqlite"
     monkeypatch.setattr(db, "DB", str(db_path))
-    with sqlite3.connect(db_path) as conn:
+    with contextlib.closing(sqlite3.connect(db_path)) as conn, conn:
         conn.execute("""
             CREATE TABLE jobs(
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -171,10 +172,11 @@ def test_init_db_migrates_existing_jobs_table(tmp_path, monkeypatch):
         )
 
     db.init_db()
-    columns = {
-        row[1]
-        for row in sqlite3.connect(db_path).execute("PRAGMA table_info(jobs)").fetchall()
-    }
+    with contextlib.closing(sqlite3.connect(db_path)) as conn:
+        columns = {
+            row[1]
+            for row in conn.execute("PRAGMA table_info(jobs)").fetchall()
+        }
     assert {"idempotency_key", "request_fingerprint"} <= columns
 
     migrated = job_store.create_job(
