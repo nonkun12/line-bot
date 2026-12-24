@@ -130,14 +130,8 @@ pr-snapshot: ## PR転記用のQuarantine件数サマリ行を標準出力
 
 
 pr-body-check: ## PR本文転記用に差分統計とQuarantine件数サマリをまとめて出力（未追跡証跡があれば停止）
+	@$(PYTHON) -c 'import subprocess,sys; p=subprocess.run(["git","status","--porcelain","--untracked-files=all","--",*sys.argv[1:3]],capture_output=True,text=True); paths=[line[3:] for line in p.stdout.splitlines() if line[:2]=="??"]; print("::error::Untracked loop artifacts detected (must not be left in PR):",file=sys.stderr) if paths and sys.argv[3]!="1" else None; print("  "+"\n  ".join(paths),file=sys.stderr) if paths and sys.argv[3]!="1" else None; print("Run make clean-artifacts and verify .gitignore before generating PR body.",file=sys.stderr) if paths and sys.argv[3]!="1" else None; sys.exit(1 if paths and sys.argv[3]!="1" else 0)' "$(STATE_DIR)" "$(ART_DIR)" "$(ALLOW_DIRTY_LOOP)"
 	@set -eu; \
-	dirty_loop="$(git status --porcelain --untracked-files=all -- "$(STATE_DIR)" "$(ART_DIR)" 2>/dev/null | awk 'substr($0,1,2) == "??" { print substr($0,4) }' || true)"; \
-	if [ -n "$dirty_loop" ] && [ "$(ALLOW_DIRTY_LOOP)" != "1" ]; then \
-		echo "::error::Untracked loop artifacts detected (must not be left in PR):" >&2; \
-		printf '%s\\n' "$dirty_loop" | sed 's/^/  /' >&2; \
-		echo "Run 'make clean-artifacts' and verify .gitignore before generating PR body." >&2; \
-		exit 1; \
-	fi; \
 	RESOLVED_BASE="$(PR_BASE_REF)"; \
 	if [ -z "$RESOLVED_BASE" ]; then \
 		if git rev-parse --verify main >/dev/null 2>&1; then \
