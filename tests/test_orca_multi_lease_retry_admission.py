@@ -468,7 +468,7 @@ def test_retry_task_stays_catalog_bound_for_worker_validation(tmp_path):
 
 def test_expired_approval_rejects_entire_batch(tmp_path):
     store = MemoryStore(_state_with_failed_three())
-    approvals, keys = _signed_approvals(ATTEMPT_IDS, now=None - timedelta(hours=2), ttl_seconds=60)
+    approvals, keys = _signed_approvals(ATTEMPT_IDS, now=_now() - timedelta(hours=2), ttl_seconds=60)
     with pytest.raises(AdmissionError, match="retry_approval_rejected"):
         _admit(store, _recovery_store(tmp_path), approvals, keys)
     assert store.commits == 0
@@ -587,13 +587,14 @@ def test_concurrent_re_admission_commits_once(tmp_path):
 
 def test_one_invalid_member_prevents_partial_three_task_registration(tmp_path):
     store = MemoryStore(_state_with_failed_three())
+    original_results = copy.deepcopy(store.state["results"])
     approvals, keys = _signed_approvals(ATTEMPT_IDS)
     approvals[1]["signature"] = base64.b64encode(b"x" * 64).decode("ascii")
     with pytest.raises(AdmissionError, match="retry_approval_rejected"):
         _admit(store, _recovery_store(tmp_path), approvals, keys)
     assert store.commits == 0
     assert len(store.state["tasks"]) == 3
-    assert store.state["results"] == _state_with_failed_three()["results"]
+    assert store.state["results"] == original_results
 
 
 def test_retry_rebases_to_fixed_main_sha_without_mutating_failed_source(tmp_path):
