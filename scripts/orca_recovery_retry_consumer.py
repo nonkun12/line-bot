@@ -125,6 +125,7 @@ def verify_and_consume_for_review(
     admission: dict,
     public_keys: dict[str, str],
     store: Any,
+    now=None,
 ) -> dict[str, Any]:
     """Verify source run/artifact/HOLD, then consume nonce with queue CAS."""
     try:
@@ -255,7 +256,7 @@ def verify_and_consume_for_review(
             "recovery_evidence_sha256": recovery_digest,
         }
         result = consume_retry_admission_atomically(
-            store, admission, expected_bindings, public_keys
+            store, admission, expected_bindings, public_keys, now=now
         )
         return {
             **result,
