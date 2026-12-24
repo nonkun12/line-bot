@@ -53,6 +53,9 @@ jobs:
       LOCAL_MODEL_PROVIDER: litert-lm
       RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b
       RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
+      RSI_LOCAL_MODEL_NAME: gemma4-e2b
+      RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
+      RSI_LOCAL_MODEL_TIMEOUT: '240'
       MAX_TASKS: '3'
     steps:
       - name: Checkout trusted main
