@@ -6,6 +6,7 @@ Intended to run once at macOS login through a LaunchAgent.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -70,7 +71,7 @@ def check_kanban_database(db_path: Path) -> tuple[str, str]:
         return "WARN", "Kanban database is not present at the configured local path"
     uri = "file:" + quote(str(db_path), safe="/") + "?mode=ro"
     try:
-        with sqlite3.connect(uri, uri=True, timeout=2.0) as conn:
+        with contextlib.closing(sqlite3.connect(uri, uri=True, timeout=2.0)) as conn, conn:
             result = conn.execute("PRAGMA quick_check").fetchone()
             if not result or result[0] != "ok":
                 return "FAIL", "Kanban SQLite quick_check did not return ok"
