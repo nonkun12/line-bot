@@ -210,6 +210,23 @@ jobs:
           if bindings != prepared_bindings:
               raise SystemExit("source_bindings_changed_after_environment_approval")
 
+          # A named Environment alone is not an approval gate. Verify that
+          # GitHub actually configured at least one required reviewer.
+          environment_response = subprocess.run(
+              ["gh", "api", "/repos/" + repository + "/environments/orca-recovery-admission"],
+              check=True, capture_output=True, text=True, timeout=20,
+              env=os.environ.copy(),
+          )
+          environment_config = json.loads(environment_response.stdout)
+          protection_rules = environment_config.get("protection_rules", [])
+          if not isinstance(protection_rules, list) or not any(
+              isinstance(rule, dict)
+              and rule.get("type") == "required_reviewers"
+              and bool(rule.get("reviewers"))
+              for rule in protection_rules
+          ):
+              raise SystemExit("recovery_signing_environment_required_reviewers_missing")
+
           raw_private = os.environ.get("ORCA_RECOVERY_APPROVAL_PRIVATE_KEY_PEM", "")
           raw_public = os.environ.get("ORCA_RECOVERY_APPROVAL_PUBLIC_KEYS_JSON", "")
           key_id = os.environ.get("ORCA_RECOVERY_APPROVAL_KEY_ID", "")
