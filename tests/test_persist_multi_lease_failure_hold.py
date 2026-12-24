@@ -69,6 +69,8 @@ def test_persists_exact_worker_failure_as_human_review_hold(tmp_path):
     assert record["failure_provenance"]["source_run_id"] == int(RUN)
     assert record["failure_provenance"]["source_run_attempt"] == ATTEMPT
     assert record["failure_provenance"]["base_sha"] == BASE
+    assert record["failure_provenance"]["failure_code"] == "provider_local_model_error"
+    assert "last_failure_code" not in record
     assert saved["completed"] == ["previous-task"]
     assert call(paths, verify_only=True)[0]["status"] == "VERIFIED_HOLD"
     assert json.loads(local.read_text(encoding="utf-8"))["tasks"]["task-worker-1"]["held"] is True
