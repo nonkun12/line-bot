@@ -25,7 +25,7 @@ LABEL = "quarantine-ttl"
 FINGERPRINT_RE = re.compile(r"^[0-9a-f]{64}$")
 FINGERPRINT_LINE_RE = re.compile(r"^fingerprint: `([0-9a-f]{64})`$")
 COMMENT_MARKER_RE = re.compile(
-    r"<!-- quarantine-sync: fp=([0-9a-f]{64}) as_of=(\\d{4}-\\d{2}-\\d{2}) kind=([A-Za-z0-9_-]+) -->"
+    r"<!-- quarantine-sync: fp=([0-9a-f]{64}) as_of=(\d{4}-\d{2}-\d{2}) kind=([A-Za-z0-9_-]+) -->"
 )
 TARGET_SEVERITIES = {"FAIL"}
 VALID_ACTIONS = frozenset({"CREATE", "COMMENT", "CLOSE_CANDIDATE"})
@@ -227,7 +227,7 @@ def plan_actions(report: dict[str, Any],
                     "CLOSE_CANDIDATE", fp, str(issue.get("title", "")),
                     f"対象 fingerprint `{fp}` は {as_of} 時点で今回のレポートから検出されませんでした。"
                     " 自動クローズは行いません。人手または独立検証後に状態を確認してください。"
-                    f"\\n\\n<!-- quarantine-sync: fp={fp} as_of={as_of} kind=resolved -->",
+                    f"\n\n<!-- quarantine-sync: fp={fp} as_of={as_of} kind=resolved -->",
                     int(issue["number"]),
                 ))
     return actions
