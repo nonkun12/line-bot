@@ -154,9 +154,11 @@ def test_receipt_evidence_binds_source_run_and_authoritative_queue_snapshot():
         base_sha="a" * 40, queue_branch="orca-state",
         queue_path="state/multi-lease-queue.json", queue_ref_sha="c" * 40,
         queue_revision=19, receipts=[receipt],
+        source_workflow=".github/workflows/orca-three-worker-goal-runtime.yml",
     )
     assert evidence["source"]["run_id"] == "700001"
     assert evidence["source"]["run_attempt"] == 2
+    assert evidence["source"]["workflow"] == ".github/workflows/orca-three-worker-goal-runtime.yml"
     assert evidence["queue"] == {
         "branch": "orca-state", "path": "state/multi-lease-queue.json",
         "ref_sha": "c" * 40, "revision": 19,
