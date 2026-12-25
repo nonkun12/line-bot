@@ -202,7 +202,7 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
     patch_path = tmp_path / "worker.patch"
     result = run_sandboxed_worker(
         repo,
-        ["-c", "from pathlib import Path; Path('allowed.py').write_text('value = 2\\\\n')"],
+        ["-c", "from pathlib import Path; Path('allowed.py').write_text('value = 2')"],
         environment={"DEV_INSTRUCTION": "change one allowed test fixture"},
         patch_output=patch_path,
     )
