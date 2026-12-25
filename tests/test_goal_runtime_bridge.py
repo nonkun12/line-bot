@@ -652,3 +652,35 @@ def test_task_result_collection_rejects_single_unrelated_row():
         [{"task_id": "", "status": "BLOCKED"}],
         "approved-test-task",
     ) is None
+
+
+def test_malformed_result_line_never_completes_goal_task(tmp_path, monkeypatch):
+    queue, catalog, state, results, stop = _inputs(tmp_path)
+    monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_QUEUE", str(queue))
+    monkeypatch.setattr(bridge, "ROOT", tmp_path)
+    monkeypatch.setattr(
+        bridge, "_valid_success",
+        lambda row, task_id: row.get("task_id") == task_id and row.get("status") == "PASS",
+    )
+
+    def fake_run(command, *, cwd, env, check, **kwargs):
+        valid = {
+            "task_id": "approved-test-task", "status": "PASS", "exit_code": 0,
+            "base_sha": "a" * 40, "produced_sha": "b" * 40, "run_nonce": "c" * 32,
+        }
+        with results.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(valid) + "\\n")
+            stream.write("{truncated-json\\n")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(bridge.subprocess, "run", fake_run)
+    goal_output = tmp_path / "goal-pending.json"
+    args = SimpleNamespace(
+        catalog=catalog, state=state, results=results, stop_file=stop,
+        goal_state_output=goal_output, max_tasks=1,
+    )
+
+    assert bridge.run(args) == 80
+    goal = json.loads(goal_output.read_text(encoding="utf-8"))
+    assert goal["tasks"][0]["status"] == "HELD"
+    assert "completion_evidence" not in goal["tasks"][0]
