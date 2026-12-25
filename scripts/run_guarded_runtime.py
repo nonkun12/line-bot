@@ -752,6 +752,13 @@ def _consume_execution_approval(approval_evidence: dict[str, object], start_sha:
 
 def _sandbox_worker_main() -> int:
     """Credential-free entry point used only inside the isolated worker namespace."""
+    forbidden_environment = {
+        "GITHUB_TOKEN", "GH_TOKEN", "ORCA_APPROVAL_PRIVATE_KEY_PEM",
+        "ORCA_SIGNED_TASK_APPROVAL_JSON", "ORCA_APPROVAL_PUBLIC_KEYS_JSON",
+    }
+    if forbidden_environment.intersection(os.environ):
+        print("GOAL_WORKER_SANDBOX=BLOCKED reason=credential_environment_present", flush=True)
+        return 82
     instruction = os.environ.get("DEV_INSTRUCTION", "").strip()[: worker.MAX_INSTRUCTION_LENGTH]
     task_id = os.environ.get("AUTONOMOUS_TASK_ID", "").strip()
     if not instruction or not task_id:
