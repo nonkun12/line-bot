@@ -566,6 +566,7 @@ def run(args: argparse.Namespace) -> int:
                 # task code and its pytest subprocess must never inherit them.
                 env.pop("GITHUB_TOKEN", None)
                 env.pop("GH_TOKEN", None)
+                env.pop("ORCA_APPROVAL_PRIVATE_KEY_PEM", None)
                 # Resume identity is orchestration-only. Do not leak it into the
                 # child runtime or its pytest suite, where it can alter unrelated
                 # Goal bridge tests and task selection.
