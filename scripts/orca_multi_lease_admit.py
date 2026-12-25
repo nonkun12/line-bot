@@ -45,7 +45,7 @@ def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
     if is_recovery_child:
         parent_id = entry.get("recovery_parent_task_id")
         if (parent_id not in PARENT_TASK_IDS
-                or not re.fullmatch(re.escape(parent_id) + r"-r[1-9][0-9]{0,19}", task_id)
+                or not re.fullmatch(re.escape(parent_id) + r"-r[1-9][0-9]{0,19}a[1-9][0-9]{0,3}", task_id)
                 or entry.get("recovery_requires_human_approval") is not True):
             raise AdmissionError("recovery_child_lineage_invalid")
         try:
@@ -121,7 +121,7 @@ def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, st
         if (set(parent_by_child) != set(task_ids)
                 or set(parent_by_child.values()) != set(PARENT_TASK_IDS)
                 or len(suffixes) != 1
-                or any(not re.fullmatch(r"[1-9][0-9]{0,19}", suffix) for suffix in suffixes)
+                or any(not re.fullmatch(r"[1-9][0-9]{0,19}a[1-9][0-9]{0,3}", suffix) for suffix in suffixes)
                 or any(task_id != parent_by_child[task_id] + "-r" + task_id.rsplit("-r", 1)[-1]
                        for task_id in task_ids)):
             raise AdmissionError("admission_recovery_batch_lineage_mismatch")
