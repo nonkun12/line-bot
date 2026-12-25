@@ -27,11 +27,11 @@ class WorkerSandboxError(RuntimeError):
 
 
 _MINIMAL_WORKER_GIT_CONFIG = (
-    "[core]\\n"
-    "\\trepositoryformatversion = 0\\n"
-    "\\tfilemode = true\\n"
-    "\\tbare = false\\n"
-    "\\tlogallrefupdates = true\\n"
+    "[core]\n"
+    "\trepositoryformatversion = 0\n"
+    "\tfilemode = true\n"
+    "\tbare = false\n"
+    "\tlogallrefupdates = true\n"
 )
 
 
@@ -292,7 +292,7 @@ def run_sandboxed_worker(
                                 process.wait()
                             return subprocess.CompletedProcess(
                                 sandbox_command, 82, read_output(stdout_file),
-                                read_output(stderr_file) + "\\nworker_terminated_by_trusted_stop_supervisor",
+                                read_output(stderr_file) + "\nworker_terminated_by_trusted_stop_supervisor",
                             )
                     if time.monotonic() >= deadline:
                         signal_worker(signal.SIGTERM)
@@ -309,7 +309,7 @@ def run_sandboxed_worker(
                         if stop_checker():
                             return subprocess.CompletedProcess(
                                 sandbox_command, 82, stdout,
-                                stderr + "\\nworker_terminated_by_trusted_stop_supervisor",
+                                stderr + "\nworker_terminated_by_trusted_stop_supervisor",
                             )
                     except Exception:
                         raise WorkerSandboxError("worker_stop_status_unverifiable") from None
