@@ -3,12 +3,6 @@ run-name: Orca three-worker execution (run_id=${{ github.run_id }})
 
 on:
   workflow_dispatch:
-    inputs:
-      confirm_three_worker_execution:
-        description: "Explicitly authorize claiming and executing exactly three queued signed tasks"
-        required: true
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -19,7 +13,7 @@ concurrency:
 
 jobs:
   execute-three-workers:
-    if: github.repository == 'nonkun12/line-bot' && github.ref == 'refs/heads/main' && inputs.confirm_three_worker_execution == true
+    if: github.repository == 'nonkun12/line-bot' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     environment: orca-admission
