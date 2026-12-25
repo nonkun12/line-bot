@@ -212,6 +212,29 @@ def _is_review_coverage_gap_task_id(task_id: str) -> bool:
     )
 
 
+def _autonomous_execution_task_id(task_id: str) -> str:
+    """Resolve a signed Recovery child to its exact parent policy identity.
+
+    The child task ID remains authoritative for receipts and approvals. Only
+    deterministic execution-policy lookup uses the parent ID, and only when
+    the Goal bridge has marked this as an admitted Recovery child.
+    """
+    parent_id = os.environ.get("AUTONOMOUS_RECOVERY_PARENT_TASK_ID", "").strip()
+    if not parent_id:
+        return task_id
+    run_id = os.environ.get("GITHUB_RUN_ID", "")
+    run_attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")
+    if (
+        os.environ.get("ORCA_RECOVERY_CHILD_ADMISSION", "").casefold() != "true"
+        or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", parent_id)
+        or not re.fullmatch(r"[1-9][0-9]{0,19}", run_id)
+        or not re.fullmatch(r"[1-9][0-9]{0,5}", run_attempt)
+        or task_id != f"{parent_id}-r{run_id}a{run_attempt}"
+    ):
+        raise ValueError("recovery_child_execution_identity_invalid")
+    return parent_id
+
+
 def _is_provider_free_autonomous_task(task_id: str) -> bool:
     """Only tasks with fully deterministic plans may run without a model client."""
     # Review-gap tasks are model-free only when their exact ID has a deterministic plan.
@@ -3370,7 +3393,8 @@ def execute(instruction: str, *, shared_stop_checker=None) -> int:
         _write_development_audit_to_google_sheets(instruction=instruction, status="STOP", target_path=None, branch=None, exit_detail=str(exc), base_sha=None, produced_sha=None)
         return 1
     autonomous_task_id = os.environ.get("AUTONOMOUS_TASK_ID", "").strip()
-    provider_block_reason = _provider_block_reason(autonomous_task_id)
+    execution_task_id = _autonomous_execution_task_id(autonomous_task_id)
+    provider_block_reason = _provider_block_reason(execution_task_id)
     if provider_block_reason is not None:
         print("MODEL_PROVIDER=BLOCKED reason=free_openrouter_provider_not_configured", flush=True)
         _write_development_audit_to_google_sheets(
@@ -3378,8 +3402,8 @@ def execute(instruction: str, *, shared_stop_checker=None) -> int:
             exit_detail=provider_block_reason, base_sha=None, produced_sha=None,
         )
         return 83
-    deterministic_task = autonomous_task_id in _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS
-    review_coverage_gap_task = _is_review_coverage_gap_task_id(autonomous_task_id)
+    deterministic_task = execution_task_id in _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS
+    review_coverage_gap_task = _is_review_coverage_gap_task_id(execution_task_id)
     if deterministic_task or review_coverage_gap_task:
         # Queued test tasks must preserve their task identity and exact instruction.
         instruction, idea_task_id, idea_block_reason = instruction, None, None
@@ -3401,12 +3425,12 @@ def execute(instruction: str, *, shared_stop_checker=None) -> int:
     # Deterministic queue tasks must run with no provider client and no API key.
     # If a deterministic plan unexpectedly needs a model, the guarded executor
     # fails closed instead of falling back to an external service.
-    provider_free_task = _is_provider_free_autonomous_task(autonomous_task_id)
+    provider_free_task = _is_provider_free_autonomous_task(execution_task_id)
     client = None if provider_free_task else worker.create_model_client_from_env()
     state = DevelopmentState(
         client=client,
         instruction=instruction,
-        autonomous_task_id=os.environ.get("AUTONOMOUS_TASK_ID", "").strip(),
+        autonomous_task_id=execution_task_id,
     )
     state.iphone_auxiliary_context = (
         _load_verified_iphone_advisory_context(state.autonomous_task_id)
