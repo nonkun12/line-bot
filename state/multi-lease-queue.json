@@ -1,7 +1,47 @@
 {
   "emergency_stop": false,
   "global_hold": false,
-  "leases": {},
+  "leases": {
+    "28bcf01bc07a637dd1804f75fa3fe6466534a5daa0d48a76a4ae07e488504220": {
+      "attempt": 1,
+      "base_sha": "d7c487a57aa31a37dd280b7ac5e78d40434f7b2f",
+      "expires_at": "2026-12-25T01:00:44.823576Z",
+      "lease_id": "28bcf01bc07a637dd1804f75fa3fe6466534a5daa0d48a76a4ae07e488504220",
+      "owner": "github-actions:nonkun12:worker-2",
+      "run_id": "51696195918:2",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "51696195918",
+      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+      "task_id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125"
+    },
+    "6508e7c2c386e5f940febccefde33b015ffa029dba443eee095485dcd8b3eba8": {
+      "attempt": 1,
+      "base_sha": "d7c487a57aa31a37dd280b7ac5e78d40434f7b2f",
+      "expires_at": "2026-12-25T01:00:44.823576Z",
+      "lease_id": "6508e7c2c386e5f940febccefde33b015ffa029dba443eee095485dcd8b3eba8",
+      "owner": "github-actions:nonkun12:worker-3",
+      "run_id": "51696195918:3",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "51696195918",
+      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+      "task_id": "queue-progress-rejects-whitespace-only-task-id-20261204"
+    },
+    "8b97ac4831caf991bb72be7b56231f795efbbd026976144b25dec64590fdf721": {
+      "attempt": 1,
+      "base_sha": "d7c487a57aa31a37dd280b7ac5e78d40434f7b2f",
+      "expires_at": "2026-12-25T01:00:44.823576Z",
+      "lease_id": "8b97ac4831caf991bb72be7b56231f795efbbd026976144b25dec64590fdf721",
+      "owner": "github-actions:nonkun12:worker-1",
+      "run_id": "51696195918:1",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "51696195918",
+      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+      "task_id": "task-refill-read-json-test-20261102"
+    }
+  },
   "results": [
     {
       "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
@@ -145,7 +185,7 @@
       "task_id": "task-refill-cli-test-20261225"
     }
   ],
-  "revision": 20,
+  "revision": 21,
   "schema_version": 1,
   "tasks": [
     {
@@ -392,7 +432,7 @@
       "updated_at": "2026-12-24T23:09:05.284869Z"
     },
     {
-      "active_lease_id": null,
+      "active_lease_id": "8b97ac4831caf991bb72be7b56231f795efbbd026976144b25dec64590fdf721",
       "allowed_paths": [
         "tests/test_autonomous_task_refill.py"
       ],
@@ -410,15 +450,15 @@
         "signature": "R0de/Jh1q1x9WkXOxfJnDvbeFj8urrzRqtPua3ROzGBno1WXRz4ADt2DyiWcBt8n3xCcM8N68KoHpWera9+dDg==",
         "task_id": "task-refill-read-json-test-20261102"
       },
-      "attempts": 0,
+      "attempts": 1,
       "base_sha": "d7c487a57aa31a37dd280b7ac5e78d40434f7b2f",
       "instruction_sha256": "747cb44ec52cae75b2bba32b0c195b622298fb05fe4ee81c27de82328bc13f47",
       "max_attempts": 1,
-      "status": "queued",
+      "status": "leased",
       "task_id": "task-refill-read-json-test-20261102"
     },
     {
-      "active_lease_id": null,
+      "active_lease_id": "28bcf01bc07a637dd1804f75fa3fe6466534a5daa0d48a76a4ae07e488504220",
       "allowed_paths": [
         "tests/test_autonomous_task_proposals.py"
       ],
@@ -436,15 +476,15 @@
         "signature": "vzH8obUxkJOaJtb1qkwSzxpYLvDpdy7fZkXqZNJ5PUBPNimnkj6cA/SiiuXdotFDpkKUQ6v6OBAj66B7Dl7CCw==",
         "task_id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125"
       },
-      "attempts": 0,
+      "attempts": 1,
       "base_sha": "d7c487a57aa31a37dd280b7ac5e78d40434f7b2f",
       "instruction_sha256": "a639d55fb6e258fa31bbf0c3a06018f158c9c19cec27635bc183deec552e6795",
       "max_attempts": 1,
-      "status": "queued",
+      "status": "leased",
       "task_id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125"
     },
     {
-      "active_lease_id": null,
+      "active_lease_id": "6508e7c2c386e5f940febccefde33b015ffa029dba443eee095485dcd8b3eba8",
       "allowed_paths": [
         "tests/test_distributed_loop_queue_progress.py"
       ],
@@ -462,11 +502,11 @@
         "signature": "TAaELi7Lsmfvg3Q/5tRdOJmf4FwXJ+mcPyy00hU70HCyB14jdERNj8/04SIPBzurVk7SC2/4vVoYZDyTjktGDg==",
         "task_id": "queue-progress-rejects-whitespace-only-task-id-20261204"
       },
-      "attempts": 0,
+      "attempts": 1,
       "base_sha": "d7c487a57aa31a37dd280b7ac5e78d40434f7b2f",
       "instruction_sha256": "1ab425daf0253e8e1c3666b4553e6c849b90fa3dfd287d029e71b8fd56def558",
       "max_attempts": 1,
-      "status": "queued",
+      "status": "leased",
       "task_id": "queue-progress-rejects-whitespace-only-task-id-20261204"
     }
   ]
