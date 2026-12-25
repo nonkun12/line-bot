@@ -39,7 +39,7 @@ def _archive(*, status="FAILED", lease_id=LEASE):
     return buffer.getvalue()
 
 
-def _verify(*, workflow=WORKFLOW, attempt=1, sha=SHA, status="FAILED", lease_id=LEASE):
+def _verify(*, workflow=WORKFLOW, attempt=1, expected_attempt=1, sha=SHA, status="FAILED", lease_id=LEASE):
     calls = []
 
     def get_json(url, token):
@@ -77,6 +77,7 @@ def _verify(*, workflow=WORKFLOW, attempt=1, sha=SHA, status="FAILED", lease_id=
         queue_evidence_sha256="c" * 64,
         gh_token="test-token",
         source_workflow_path=WORKFLOW,
+        expected_run_attempt=expected_attempt,
         request_json=get_json,
         request_bytes=get_bytes,
     )
@@ -101,7 +102,7 @@ def test_rejects_workflow_path_mismatch():
 
 def test_rejects_run_attempt_mismatch():
     with pytest.raises(SourceFailureAttestationError, match="attestation_source_identity_mismatch"):
-        _verify(attempt=2)
+        _verify(attempt=2, expected_attempt=1)
 
 
 def test_rejects_worker_lease_mismatch():
