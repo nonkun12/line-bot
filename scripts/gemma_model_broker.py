@@ -49,7 +49,8 @@ def _validate_payload(raw: bytes) -> bytes:
             raise ValueError("message_not_allowlisted")
     if payload.get("stream") is not False:
         raise ValueError("streaming_not_allowed")
-    if payload.get("temperature") != 0:
+    temperature = payload.get("temperature")
+    if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or temperature != 0:
         raise ValueError("temperature_not_allowed")
     limit = payload.get("max_tokens")
     if type(limit) is not int or not 1 <= limit <= 8192:
