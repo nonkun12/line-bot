@@ -55,6 +55,11 @@ else:
     raise AssertionError("network reachable")
 finally:
     sock.close()
+stat = Path("worker_marker").stat()
+print("worker_identity uid=" + str(os.getuid()) + " gid=" + str(os.getgid())
+      + " owner=" + str(stat.st_uid) + ":" + str(stat.st_gid)
+      + " mode=" + oct(stat.st_mode & 0o777)
+      + " writable=" + str(os.access("worker_marker", os.W_OK)))
 Path("worker_marker").write_text("worker-write")
 Path("private-worker-file").write_text("isolated")
 """
