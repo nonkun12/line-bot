@@ -279,7 +279,12 @@ def _valid_no_execution_block(row: dict[str, Any] | None, task_id: str, child_re
         and evidence.get("exit_code") == child_returncode
         and isinstance(evidence.get("reason_code"), str) and bool(evidence.get("reason_code").strip())
         and row.get("failure_reason") == expected_failure_reason
-        and (child_returncode != 83 or evidence.get("reason_code") == "local_adapter_unavailable")
+        and (
+            child_returncode != 83
+            or evidence.get("reason_code") in {
+                "local_adapter_unavailable", "isolated_model_broker_unavailable",
+            }
+        )
         and all(evidence.get(key) is False for key in (
             "execution_authorized", "patch_authorized", "hold_clear_authorized", "merge_deploy_authorized"
         ))
