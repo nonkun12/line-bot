@@ -60,35 +60,29 @@ def _validate_patch_scope(patch: str, allowed_path: str) -> None:
 
 def execute_repair_child(
     *,
+    store: Any,
     authorization: dict[str, Any],
-    consumption: dict[str, Any],
+    expected: dict[str, Any],
+    public_keys: dict[str, str],
     repo_root: str | Path,
     patch_text: str,
     test_path: str,
     timeout_seconds: int = 180,
 ) -> dict[str, Any]:
-    """Run exactly one test in a throwaway copy after validating its patch digest.
+    """Consume a signed permit and run one test in a throwaway repository copy.
 
-    consumption must be the successful durable result of
-    consume_repair_child_authorization(). This function cannot consume or
-    reissue permits and does not mutate the supplied repository.
+    The durable authorization is consumed only after patch digest, patch scope,
+    patch applicability, and the final changed-path set have been verified.
     """
     if not isinstance(authorization, dict) or authorization.get("scope") != "repair_only":
         raise RepairChildExecutionError("repair_child_authorization_invalid")
-    if not isinstance(consumption, dict) or consumption.get("status") != "CONSUMED":
-        raise RepairChildExecutionError("repair_child_authorization_not_consumed")
-    if (consumption.get("execution_authorized") is not True
-            or any(consumption.get(key) is not False for key in _FORBIDDEN_FLAGS)):
-        raise RepairChildExecutionError("repair_child_authority_escalation")
     allowed = authorization.get("allowed_paths")
     if not isinstance(allowed, list) or len(allowed) != 1 or test_path != allowed[0]:
         raise RepairChildExecutionError("repair_child_test_path_mismatch")
-    if consumption.get("child_task_id") != authorization.get("child_task_id"):
-        raise RepairChildExecutionError("repair_child_identity_mismatch")
-    if consumption.get("repair_patch_sha256") != authorization.get("repair_patch_sha256"):
-        raise RepairChildExecutionError("repair_child_patch_binding_mismatch")
     if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 180:
         raise RepairChildExecutionError("repair_child_timeout_invalid")
+    if not isinstance(patch_text, str) or not patch_text or "\\x00" in patch_text:
+        raise RepairChildExecutionError("repair_child_patch_invalid")
 
     patch_bytes = patch_text.encode("utf-8")
     digest = hashlib.sha256(patch_bytes).hexdigest()
@@ -141,6 +135,25 @@ def execute_repair_child(
                 raise RepairChildExecutionError("repair_child_changed_path_outside_allowlist")
             if (staged / test_path).is_symlink() or not (staged / test_path).is_file():
                 raise RepairChildExecutionError("repair_child_test_file_invalid")
+
+            from scripts.orca_repair_child_authorization import (
+                RepairChildAuthorizationError, consume_repair_child_authorization,
+            )
+            try:
+                consumption = consume_repair_child_authorization(
+                    store=store, authorization=authorization, expected=expected,
+                    public_keys=public_keys,
+                )
+            except RepairChildAuthorizationError:
+                raise RepairChildExecutionError(
+                    "repair_child_authorization_consumption_failed"
+                ) from None
+            if (consumption.get("status") != "CONSUMED"
+                    or consumption.get("execution_authorized") is not True
+                    or consumption.get("child_task_id") != authorization.get("child_task_id")
+                    or consumption.get("repair_patch_sha256") != digest
+                    or any(consumption.get(key) is not False for key in _FORBIDDEN_FLAGS)):
+                raise RepairChildExecutionError("repair_child_consumption_result_invalid")
 
             completed = run_sandboxed_pytest(
                 staged, test_path, timeout=timeout_seconds,
