@@ -357,7 +357,7 @@ def _append_hold_diagnostic(path: Path, decision: dict[str, Any], goal: dict[str
         evidence = task.get("failure_evidence")
         if isinstance(evidence, dict):
             safe_evidence: dict[str, Any] = {}
-            for key in ("stage", "reason_code", "result_status"):
+            for key in ("stage", "reason_code", "result_status", "failure_code"):
                 value = evidence.get(key)
                 if isinstance(value, str) and len(value) <= 80 and value.replace("_", "").replace("-", "").isalnum():
                     safe_evidence[key] = value
