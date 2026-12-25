@@ -338,11 +338,20 @@ def load_tasks() -> list[dict[str, object]]:
         allowed_paths = task.get("allowed_paths")
         if not isinstance(allowed_paths, list) or not allowed_paths or not all(isinstance(path, str) and path.strip() for path in allowed_paths):
             raise ValueError("each task needs non-empty allowed_paths")
-        result.append({
+        normalized = {
             "id": str(task["id"]),
             "instruction": str(task["instruction"]),
             "allowed_paths": [path.strip() for path in allowed_paths],
-        })
+        }
+        recovery_parent_task_id = task.get("recovery_parent_task_id")
+        if recovery_parent_task_id is not None:
+            if (
+                not isinstance(recovery_parent_task_id, str)
+                or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", recovery_parent_task_id)
+            ):
+                raise ValueError("invalid recovery parent task ID")
+            normalized["recovery_parent_task_id"] = recovery_parent_task_id
+        result.append(normalized)
     return result
 
 
@@ -612,6 +621,7 @@ def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
             "allowed_paths": list(paths),
             "execution_approved": True,
             "repair_approved": False,
+            "recovery_parent_task_id": parent_id,
         }
     if os.environ.get("AUTONOMOUS_TEST_ADMISSION_POLICY", "").casefold() == "true":
         catalog_path = Path(os.environ.get("AUTONOMOUS_LOOP_TASK_CATALOG", "")).resolve()
@@ -729,6 +739,8 @@ def registry_preflight(
             rejected.append({"id": task_id, "reason": "execution_not_approved"})
         elif any(task.get(key) != registered.get(key) for key in ("id", "instruction", "allowed_paths")):
             rejected.append({"id": task_id, "reason": "definition_mismatch"})
+        elif task.get("recovery_parent_task_id") != registered.get("recovery_parent_task_id"):
+            rejected.append({"id": task_id, "reason": "recovery_parent_identity_mismatch"})
 
     return {
         "status": "BLOCKED" if rejected else "PASS",
@@ -1022,6 +1034,10 @@ def run_task(
         "distributed-loop" if parent_source == "distributed-loop" else "minimal-mvp-loop"
     )
     env["AUTONOMOUS_TASK_ID"] = task["id"]
+    recovery_parent_task_id = task.get("recovery_parent_task_id")
+    if recovery_parent_task_id is not None:
+        env["AUTONOMOUS_RECOVERY_PARENT_TASK_ID"] = str(recovery_parent_task_id)
+        env["ORCA_RECOVERY_CHILD_ADMISSION"] = "true"
     env["AUTONOMOUS_RUN_NONCE"] = run_nonce
     env["AUTONOMOUS_ALLOWED_PATHS"] = json.dumps(task["allowed_paths"], ensure_ascii=False)
     env["AUTONOMOUS_RECOVERY_STATE_PATH"] = str(recovery_state_path or (summary_dir / "recovery-ai-state.json"))
