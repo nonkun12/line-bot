@@ -69,6 +69,7 @@ def _admission_fixture(tmp_path, monkeypatch):
         "allowed_paths": child["allowed_paths"],
         "execution_approved": True,
         "approval": approval,
+        "recovery_parent_task_id": parent["id"],
     }]}), encoding="utf-8")
     snapshot_path = tmp_path / "catalog.json"
     snapshot_path.write_text(json.dumps({"tasks": [parent, child]}), encoding="utf-8")
