@@ -242,6 +242,17 @@ def consume_repair_child_authorization(
     consumed = state.get("repair_child_authorizations", [])
     if not isinstance(consumed, list) or any(not isinstance(row, dict) for row in consumed):
         raise RepairChildAuthorizationError("repair_authorization_consumption_state_invalid")
+    marker_fields = {
+        "approval_id", "nonce", "parent_task_id", "child_task_id",
+        "repair_patch_sha256", "source_evidence_sha256",
+        "recovery_evidence_sha256", "consumed_at",
+    }
+    if any(
+        not marker_fields.issubset(row)
+        or any(not isinstance(row.get(key), str) or not row[key] for key in marker_fields)
+        for row in consumed
+    ):
+        raise RepairChildAuthorizationError("repair_authorization_consumption_marker_invalid")
     approval_id = authorization["approval_id"]
     nonce = authorization["nonce"]
     if any(row.get("approval_id") == approval_id or row.get("nonce") == nonce for row in consumed):
