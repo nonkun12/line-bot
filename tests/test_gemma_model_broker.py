@@ -87,7 +87,7 @@ def test_broker_unix_socket_round_trip_uses_fixed_proxy_and_private_permissions(
         assert raw.startswith(b"HTTP/1.1 200 OK")
         response_body = raw.split(b"\r\n\r\n", 1)[1]
         parsed = json.loads(response_body)
-        assert parsed["choices"][0]["message"]["content"] == "{\\"ok\\": true}"
+        assert json.loads(parsed["choices"][0]["message"]["content"]) == {"ok": True}
         assert len(seen) == 1 and seen[0]["model"] == "gemma4-e2b"
     finally:
         broker.close()
