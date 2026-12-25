@@ -381,6 +381,20 @@ def recovery_record_blocks_task(record: dict) -> bool:
         raise ValueError("recovery resume-review state is ambiguous")
     return record["held"] is True or review is True
 
+def recovery_identity_for_catalog_task(task: dict) -> str:
+    """Resolve a Recovery child to its parent identity for HOLD enforcement."""
+    if not isinstance(task, dict):
+        raise ValueError("catalog task must be an object")
+    task_id = task.get("id")
+    if not isinstance(task_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", task_id):
+        raise ValueError("catalog task identity invalid")
+    parent_id = task.get("recovery_parent_task_id")
+    if parent_id is None:
+        return task_id
+    if not isinstance(parent_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", parent_id):
+        raise ValueError("recovery parent identity invalid")
+    return parent_id
+
 
 def stopped(stop_file: Path) -> bool:
     raw = os.environ.get("AUTONOMOUS_LOOP_STOP", "").strip()
@@ -1405,7 +1419,11 @@ def main() -> int:
         held_task_ids = set()
         for catalog_task in catalog_source_tasks:
             catalog_task_id = str(catalog_task["id"])
-            recovery_record = recovery_store.task_status(catalog_task_id)
+            # Recovery children inherit the parent's Recovery AI HOLD. Checking
+            # only the fresh child ID would miss the parent's durable HOLD and
+            # defer the block until the sandboxed worker has already started.
+            recovery_task_id = recovery_identity_for_catalog_task(catalog_task)
+            recovery_record = recovery_store.task_status(recovery_task_id)
             # A resumed task remains ineligible until a separate explicit
             # review acknowledgement clears resume_requires_review.
             if recovery_record_blocks_task(recovery_record):
