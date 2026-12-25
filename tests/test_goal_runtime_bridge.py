@@ -620,3 +620,27 @@ def test_verified_no_change_is_terminal_and_does_not_complete_goal_task(tmp_path
     assert saved["completed"] == []
     assert goal["tasks"][0]["status"] == "PENDING"
     assert goal["acceptance_criteria"][0]["verified"] is False
+
+
+
+def test_task_result_collection_ignores_unrelated_diagnostic_rows():
+    task_row = {"task_id": "approved-test-task", "status": "PASS"}
+    rows = [
+        {"task_id": "rea-diagnostic", "status": "INFO"},
+        task_row,
+        {"stage": "runtime-summary", "status": "INFO"},
+    ]
+    assert bridge._select_task_result(rows, "approved-test-task") == task_row
+
+
+def test_task_result_collection_rejects_duplicate_rows_for_same_task():
+    first = {"task_id": "approved-test-task", "status": "PASS"}
+    second = {"task_id": "approved-test-task", "status": "FAIL"}
+    assert bridge._select_task_result([first, second], "approved-test-task") is None
+
+
+def test_task_result_collection_rejects_missing_task_row():
+    assert bridge._select_task_result(
+        [{"task_id": "another-task", "status": "PASS"}],
+        "approved-test-task",
+    ) is None
