@@ -204,12 +204,15 @@ def test_bridge_runs_one_guarded_task_and_persists_verified_goal(tmp_path,monkey
     queue,catalog,state,results,stop = _inputs(tmp_path)
     monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_QUEUE",str(queue))
     monkeypatch.setenv("GOAL_RESUME_TASK_ID", "approved-test-task")
+    monkeypatch.setenv("GITHUB_TOKEN", "test-github-token")
+    monkeypatch.setenv("ORCA_APPROVAL_PRIVATE_KEY_PEM", "test-private-key")
     monkeypatch.setattr(bridge,"ROOT",tmp_path)
     monkeypatch.setattr(bridge,"_valid_success",lambda row,task_id: row.get("task_id")==task_id)
     produced="b"*40
     def fake_run(command, *, cwd, env, check, **kwargs):
         assert env["AUTONOMOUS_LOOP_TASK_QUEUE"] != str(queue)
-        assert "GITHUB_TOKEN" not in env and "GH_TOKEN" not in env
+        assert env["GITHUB_TOKEN"] == "test-github-token"
+        assert "GH_TOKEN" not in env
         assert "ORCA_APPROVAL_PRIVATE_KEY_PEM" not in env
         assert "GOAL_RESUME_TASK_ID" not in env
         assert command[command.index("--max-tasks")+1] == "1"
