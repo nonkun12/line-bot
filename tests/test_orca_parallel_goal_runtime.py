@@ -116,3 +116,54 @@ def test_isolated_worker_rejects_out_of_scope_changes_and_cleans_worktree(tmp_pa
         worker.run_claimed_task(task=task, instruction="instruction", allowed_paths=["tests/"])
     assert len(seen) == 1 and not seen[0].exists()
     assert git(repo, "rev-parse", "HEAD") == base
+
+
+
+def test_isolated_worker_receives_run_scoped_catalog_snapshot(tmp_path, monkeypatch):
+    import json
+
+    import scripts.orca_goal_runtime_adapter as adapter
+
+    repo = tmp_path / "repo"
+    base = make_repo(repo)
+    scratch = tmp_path / "scratch"
+    task_id = "recovery-child-run-scoped"
+    instruction = "append one bounded regression test"
+    allowed_paths = ["tests/test_example.py"]
+    catalog = {"tasks": [{
+        "id": task_id,
+        "instruction": instruction,
+        "allowed_paths": allowed_paths,
+        "execution_approved": True,
+    }]}
+    seen = {}
+
+    class FakeGoalRuntimeWorker:
+        def __init__(self, **kwargs):
+            seen["root"] = Path(kwargs["root"])
+            seen["catalog_path"] = Path(kwargs["catalog_path"])
+
+        def run_claimed_task(self, *, task, instruction, allowed_paths):
+            catalog_path = seen["catalog_path"]
+            assert catalog_path.is_file()
+            assert catalog_path.is_relative_to(scratch)
+            assert not catalog_path.is_relative_to(seen["root"])
+            assert catalog_path.stat().st_mode & 0o777 == 0o400
+            snapshot = json.loads(catalog_path.read_text(encoding="utf-8"))
+            assert snapshot["tasks"] == catalog["tasks"]
+            return {"task_id": task["task_id"]}
+
+    monkeypatch.setattr(adapter, "GoalRuntimeWorker", FakeGoalRuntimeWorker)
+    factory = isolated_goal_runtime_worker_factory(
+        repo_root=repo, scratch_root=scratch, catalog=catalog,
+    )
+    task = {"task_id": task_id, "base_sha": base}
+    worker = factory(task, {"lease_id": "1" * 64}, instruction, allowed_paths)
+    result = worker.run_claimed_task(
+        task=task, instruction=instruction, allowed_paths=allowed_paths,
+    )
+
+    assert result["task_id"] == task_id
+    assert not seen["catalog_path"].exists()
+    assert not seen["root"].exists()
+    assert git(repo, "rev-parse", "HEAD") == base
