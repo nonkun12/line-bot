@@ -50,11 +50,14 @@ def _verifier(**kwargs):
     assert kwargs["repository"] == IDENTITY["repository"]
     assert kwargs["worker_run_id"] == IDENTITY["worker_run_id"]
     return {
-        "source_repository": IDENTITY["repository"],
-        "source_run_id": int(IDENTITY["source_run_id"]),
-        "source_run_attempt": IDENTITY["source_run_attempt"],
-        "source_run_sha": IDENTITY["source_run_sha"],
-        "task_ids": [IDENTITY["task_id"]],
+        "source_repository": kwargs["repository"],
+        "source_run_id": int(kwargs["worker_run_id"].split(":", 1)[0]),
+        "source_run_attempt": kwargs["expected_run_attempt"],
+        "source_run_sha": kwargs["base_sha"],
+        "source_workflow_path": kwargs["source_workflow_path"],
+        "lease_id": kwargs["lease_id"],
+        "queue_evidence_sha256": kwargs["queue_evidence_sha256"],
+        "task_ids": [kwargs["task_id"]],
     }
 
 
