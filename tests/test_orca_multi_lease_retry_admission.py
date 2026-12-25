@@ -165,3 +165,17 @@ def test_commit_conflict_never_returns_consumed_status():
         consume_retry_admission_atomically(store, admission, bindings, public, now=NOW)
     assert "retry_admission_ledger" not in store.state
     store.commit = original_commit
+
+
+def test_source_repository_and_workflow_mismatch_fail_closed():
+    store, bindings, admission, public, _private = fixture()
+    with pytest.raises(AtomicRetryAdmissionError, match="retry_failure_provenance_mismatch"):
+        consume_retry_admission_atomically(
+            store, admission, {**bindings, "source_workflow": ".github/workflows/orca-three-worker-goal-runtime.yml"}, public, now=NOW
+        )
+    with pytest.raises(AtomicRetryAdmissionError, match="retry_failure_provenance_mismatch"):
+        consume_retry_admission_atomically(
+            store, admission, {**bindings, "source_repository": "attacker/fork"}, public, now=NOW
+        )
+    assert store.state["revision"] == 2
+    assert "retry_admission_ledger" not in store.state
