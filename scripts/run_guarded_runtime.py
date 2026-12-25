@@ -637,7 +637,7 @@ def _write_summary(
             "merge_deploy_authorized": False,
         }
     if status == "BLOCKED" and exit_code == 83:
-        reason_code = "local_adapter_unavailable"
+        reason_code = os.environ.get("AUTONOMOUS_MODEL_PROVIDER_BLOCK_REASON", "local_adapter_unavailable")
         payload["failure_reason"] = "model_provider_gate:" + reason_code
         payload["gate_evidence"] = {
             "gate": "BLOCKED", "gate_name": "model_provider",
@@ -778,7 +778,9 @@ def _run_sandboxed_goal_worker(
     # Model/provider credentials are deliberately not forwarded. Until a
     # separately reviewed model broker exists, only provider-free tasks run.
     if not runtime._is_provider_free_autonomous_task(task_id):
-        raise WorkerSandboxError("worker_provider_credentials_not_forwarded")
+        os.environ["AUTONOMOUS_MODEL_PROVIDER_BLOCK_REASON"] = "isolated_model_broker_unavailable"
+        print("GOAL_WORKER_SANDBOX=BLOCKED reason=isolated_model_broker_unavailable", flush=True)
+        return 83
     try:
         allowed_paths = json.loads(os.environ.get("AUTONOMOUS_ALLOWED_PATHS", ""))
     except (TypeError, ValueError):
