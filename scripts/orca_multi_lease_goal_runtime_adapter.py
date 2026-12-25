@@ -286,11 +286,19 @@ def worker_results_exit_code(result: dict) -> int:
     outcomes, not final approval. They never authorize patch application or merge.
     """
     workers = result.get("workers") if isinstance(result, dict) else None
-    if not isinstance(workers, dict) or len(workers) != 3:
+    if (not isinstance(workers, dict) or len(workers) != 3
+            or result.get("claimed") != 3
+            or any(not isinstance(task_id, str) or not task_id.strip()
+                   for task_id in workers)):
         return 81
     allowed = {"REVIEW_PENDING", "PATCH_PENDING_REA", "PROVISIONAL_PENDING_REA"}
-    if any(not isinstance(row, dict) or row.get("status") not in allowed
-           for row in workers.values()):
+    if any(
+        not isinstance(row, dict)
+        or row.get("status") not in allowed
+        or not isinstance(row.get("lease_id"), str)
+        or not row["lease_id"].strip()
+        for row in workers.values()
+    ):
         return 81
     return 0
 
