@@ -41,6 +41,7 @@ def _fixture(tmp_path):
     }
     consumption = {
         "status": "CONSUMED",
+        "approval_id": "approval-test-123",
         "execution_authorized": True,
         "child_task_id": "parent-task-r123",
         "repair_patch_sha256": authorization["repair_patch_sha256"],
@@ -69,13 +70,42 @@ def test_executor_runs_only_exact_allowlisted_test_in_throwaway_copy(tmp_path, m
         "scripts.orca_repair_child_authorization.consume_repair_child_authorization",
         lambda **kwargs: consumption,
     )
+    from scripts.orca_repair_child_receipts import append_authorized_receipt
+
+    class ReceiptStore:
+        def __init__(self):
+            self.state = append_authorized_receipt(
+                {"revision": 1, "repair_child_receipts": []}, authorization
+            )
+            self.ref = "1" * 40
+
+        def load(self):
+            import copy
+            return self.ref, copy.deepcopy(self.state)
+
+        def commit(self, *, expected_ref_sha, new_state):
+            import copy
+            assert expected_ref_sha == self.ref
+            self.state = copy.deepcopy(new_state)
+            self.ref = "2" * 40
+            return self.ref
+
+    store = ReceiptStore()
+    monkeypatch.setattr(
+        "scripts.orca_multi_lease_recovery._failed_parent_evidence",
+        lambda state, task_id: {
+            "evidence_sha256": authorization["source_evidence_sha256"],
+            "base_sha": authorization["base_sha"],
+        },
+    )
     result = execute_repair_child(
-        store=object(), authorization=authorization, expected={},
+        store=store, authorization=authorization, expected={},
         public_keys={}, repo_root=root, patch_text=patch,
         test_path="tests/test_example.py",
     )
 
     assert result["status"] == "SUCCEEDED"
+    assert result["durable_receipt"]["event"] == "RESULT"
     assert result["changed_paths"] == ["tests/test_example.py"]
     assert result["parent_hold_mutated"] is False
     assert result["retry_authorized"] is False
@@ -148,13 +178,13 @@ def test_executor_rejects_path_and_resource_escape(tmp_path):
 def test_executor_rejects_mismatched_git_diff_metadata_paths(tmp_path):
     root, _, _, _, authorization, _ = _fixture(tmp_path)
     patch = (
-        "diff --git a/scripts/unsafe.py b/scripts/unsafe.py\\n"
-        "--- a/tests/test_example.py\\n"
-        "+++ b/tests/test_example.py\\n"
-        "@@ -1,2 +1,2 @@\\n"
-        " def test_example():\\n"
-        "-    assert True\\n"
-        "+    assert 1 + 1 == 2\\n"
+        "diff --git a/scripts/unsafe.py b/scripts/unsafe.py\n"
+        "--- a/tests/test_example.py\n"
+        "+++ b/tests/test_example.py\n"
+        "@@ -1,2 +1,2 @@\n"
+        " def test_example():\n"
+        "-    assert True\n"
+        "+    assert 1 + 1 == 2\n"
     )
     authorization["repair_patch_sha256"] = hashlib.sha256(patch.encode()).hexdigest()
     with pytest.raises(RepairChildExecutionError, match="patch_metadata_scope_mismatch"):
