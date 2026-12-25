@@ -584,13 +584,13 @@ def run(args: argparse.Namespace) -> int:
                 if diagnostic_path:
                     diagnostic = {
                         "exit_code": child.returncode,
-                        "stdout_tail": (child.stdout or "")[-4000:],
-                        "stderr_tail": (child.stderr or "")[-4000:],
+                        "stdout_tail": (getattr(child, "stdout", "") or "")[-4000:],
+                        "stderr_tail": (getattr(child, "stderr", "") or "")[-4000:],
                     }
                     target = Path(diagnostic_path)
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_text(
-                        json.dumps(diagnostic, ensure_ascii=False, sort_keys=True) + "\\n",
+                        json.dumps(diagnostic, ensure_ascii=False, sort_keys=True) + "\n",
                         encoding="utf-8",
                     )
             lines = results_path.read_text(encoding="utf-8").splitlines() if results_path.exists() else []
