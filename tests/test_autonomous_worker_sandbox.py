@@ -15,7 +15,8 @@ from scripts.autonomous_worker_sandbox import (
 
 
 @pytest.mark.skipif(
-    not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit"),
+    not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
+    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
     reason="sudo/bubblewrap/prlimit unavailable outside the required worker sandbox CI job",
 )
 def test_real_goal_worker_sandbox_denies_host_pid_credentials_sockets_and_network(tmp_path, monkeypatch):
@@ -189,7 +190,8 @@ def test_worker_supervisor_fails_closed_when_stop_status_is_unverifiable(tmp_pat
 
 
 @pytest.mark.skipif(
-    not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit"),
+    not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
+    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
     reason="required Goal worker sandbox runtime unavailable",
 )
 def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
