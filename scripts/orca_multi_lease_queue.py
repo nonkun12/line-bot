@@ -177,6 +177,16 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
             "base_sha": task["base_sha"], "expires_at": expiry,
             "attempt": task["attempts"],
         }
+        # Carry Recovery AI child lineage into the lease so terminal receipts
+        # remain independently traceable after the task leaves the queue.
+        for key in (
+            "recovery_parent_task_id", "recovery_source_lease_id",
+            "recovery_source_evidence_sha256", "recovery_decision_fingerprint",
+            "recovery_evidence_sha256", "recovery_queue_revision", "recovery_queue_ref_sha",
+            "recovery_human_approved_readmission",
+        ):
+            if key in task:
+                lease[key] = task[key]
         has_source_id = "source_run_id" in worker
         has_source_attempt = "source_run_attempt" in worker
         has_source_workflow = "source_workflow" in worker
@@ -266,7 +276,11 @@ def _finish(state, *, expected_revision, lease_id, owner, run_id, base_sha,
         }
     # Preserve the exact source workflow attempt identity from the lease in
     # the immutable terminal receipt; retry admission must not infer it later.
-    for key in ("source_run_id", "source_run_attempt", "source_workflow", "source_repository"):
+    for key in ("source_run_id", "source_run_attempt", "source_workflow", "source_repository",
+                "recovery_parent_task_id", "recovery_source_lease_id",
+                "recovery_source_evidence_sha256", "recovery_decision_fingerprint",
+                "recovery_evidence_sha256", "recovery_queue_revision", "recovery_queue_ref_sha",
+                "recovery_human_approved_readmission"):
         if key in lease:
             receipt[key] = lease[key]
     result["results"].append(receipt)
@@ -327,7 +341,13 @@ def expire_leases(state, *, expected_revision, now=None):
                 "merge_deploy_authorized": False,
             },
         }
-        for key in ("source_run_id", "source_run_attempt", "source_workflow", "source_repository"):
+        for key in (
+            "source_run_id", "source_run_attempt", "source_workflow", "source_repository",
+            "recovery_parent_task_id", "recovery_source_lease_id",
+            "recovery_source_evidence_sha256", "recovery_decision_fingerprint",
+            "recovery_evidence_sha256", "recovery_queue_revision", "recovery_queue_ref_sha",
+            "recovery_human_approved_readmission",
+        ):
             if key in lease:
                 receipt[key] = lease[key]
         result["results"].append(receipt)
