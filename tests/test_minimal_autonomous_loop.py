@@ -2037,3 +2037,58 @@ def test_artifact_stop_state_does_not_emit_untrusted_exception_text(monkeypatch,
     captured = capsys.readouterr()
     assert "reason=RuntimeError" in captured.err
     assert "do-not-print" not in captured.err
+
+
+
+def test_run_task_forwards_only_existing_signed_orca_approval(monkeypatch, tmp_path):
+    task = {
+        "id": "signed-orca-task",
+        "instruction": "run one bounded test",
+        "allowed_paths": ["tests/test_one.py"],
+        "approval": {
+            "schema_version": 1,
+            "approval_id": "approval-123",
+            "task_id": "signed-orca-task",
+            "base_sha": "a" * 40,
+            "allowed_paths": ["tests/test_one.py"],
+            "instruction_sha256": "b" * 64,
+            "issued_at": "2026-12-25T00:00:00Z",
+            "expires_at": "2026-12-25T00:10:00Z",
+            "key_id": "test-key",
+            "signature": "signature",
+        },
+    }
+    captured = {}
+    monkeypatch.setattr(loop, "_git_head", lambda: "a" * 40)
+    monkeypatch.setenv("ORCA_APPROVAL_PUBLIC_KEYS_JSON", '{"test-key":"public"}')
+    monkeypatch.delenv("ORCA_SIGNED_TASK_APPROVAL_JSON", raising=False)
+
+    def fake_popen(cmd, cwd, env, text, start_new_session):
+        captured.update(env)
+        return _FakeProcess(env, lambda _: None, returncode=1)
+
+    monkeypatch.setattr(loop.subprocess, "Popen", fake_popen)
+    loop.run_task(task, 1, tmp_path / "stop", summary_dir=tmp_path)
+
+    assert json.loads(captured["ORCA_SIGNED_TASK_APPROVAL_JSON"]) == task["approval"]
+    assert captured["ORCA_APPROVAL_PUBLIC_KEYS_JSON"] == '{"test-key":"public"}'
+
+
+def test_run_task_does_not_inherit_unrelated_orca_approval(monkeypatch, tmp_path):
+    task = {
+        "id": "unsigned-task",
+        "instruction": "run one bounded test",
+        "allowed_paths": ["tests/test_one.py"],
+    }
+    captured = {}
+    monkeypatch.setattr(loop, "_git_head", lambda: "a" * 40)
+    monkeypatch.setenv("ORCA_SIGNED_TASK_APPROVAL_JSON", '{"task_id":"stale-task"}')
+
+    def fake_popen(cmd, cwd, env, text, start_new_session):
+        captured.update(env)
+        return _FakeProcess(env, lambda _: None, returncode=1)
+
+    monkeypatch.setattr(loop.subprocess, "Popen", fake_popen)
+    loop.run_task(task, 1, tmp_path / "stop", summary_dir=tmp_path)
+
+    assert "ORCA_SIGNED_TASK_APPROVAL_JSON" not in captured
