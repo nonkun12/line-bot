@@ -129,9 +129,10 @@ def test_worker_supervisor_kills_process_group_when_trusted_stop_is_active(tmp_p
     monkeypatch.setattr(sandbox, "build_worker_sandbox_command", lambda *args, **kwargs: ["sandbox"])
     monkeypatch.setattr(sandbox.os, "killpg", lambda pid, sig: calls.append((pid, sig)))
 
+    stop_states = iter([False, True])
     result = sandbox.run_sandboxed_worker(
         repo, ["-c", "pass"], environment={"DEV_INSTRUCTION": "probe"},
-        stop_checker=lambda: True,
+        stop_checker=lambda: next(stop_states),
     )
     assert result.returncode == 82
     assert "worker_terminated_by_trusted_stop_supervisor" in result.stderr
@@ -173,10 +174,16 @@ def test_worker_supervisor_fails_closed_when_stop_status_is_unverifiable(tmp_pat
     monkeypatch.setattr(sandbox, "build_worker_sandbox_command", lambda *args, **kwargs: ["sandbox"])
     monkeypatch.setattr(sandbox.os, "killpg", lambda pid, sig: calls.append((pid, sig)))
 
+    stop_calls = iter([False, None])
+    def unavailable_after_launch():
+        value = next(stop_calls)
+        if value is None:
+            raise RuntimeError("unavailable")
+        return value
     with pytest.raises(WorkerSandboxError, match="worker_stop_status_unverifiable"):
         sandbox.run_sandboxed_worker(
             repo, ["-c", "pass"], environment={"DEV_INSTRUCTION": "probe"},
-            stop_checker=lambda: (_ for _ in ()).throw(RuntimeError("unavailable")),
+            stop_checker=unavailable_after_launch,
         )
     assert calls == [(43211, sandbox.signal.SIGKILL)]
 
