@@ -110,7 +110,9 @@ def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
 
 def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, store,
                 expected_queue_ref_sha: str | None = None,
-                expected_queue_revision: int | None = None) -> str:
+                expected_queue_revision: int | None = None,
+                github_token: str | None = None,
+                repository: str | None = None) -> str:
     """Validate exactly three task-bound approvals, then CAS-commit once."""
     if not isinstance(tasks, list) or len(tasks) != 3:
         raise AdmissionError("admission_batch_must_contain_exactly_three_tasks")
@@ -159,6 +161,20 @@ def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, st
     ):
         raise AdmissionError("recovery_source_queue_snapshot_stale")
     if is_recovery_batch:
+        if not isinstance(github_token, str) or not github_token.strip() or not isinstance(repository, str) or not repository.strip():
+            raise AdmissionError("recovery_source_github_identity_missing")
+        try:
+            from scripts.orca_github_run_provenance import authenticate_parent_source_run
+            from scripts.orca_multi_lease_recovery import build_recovery_readback, verify_recovery_hold_readback
+            attestation = authenticate_parent_source_run(
+                state, token=github_token, repository=repository)
+            evidence, hold = build_recovery_readback(
+                state=state, queue_ref_sha=ref_sha, repository=repository,
+                source_run_attestation=attestation)
+            if not verify_recovery_hold_readback(evidence=evidence, hold=hold, state=state):
+                raise ValueError("recovery_hold_readback_invalid")
+        except Exception:
+            raise AdmissionError("recovery_source_run_or_hold_revalidation_failed") from None
         child_rows = [
             row for row in catalog.get("tasks", [])
             if isinstance(row, dict) and row.get("id") in task_ids
@@ -166,6 +182,7 @@ def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, st
         if (len(child_rows) != 3
                 or any(row.get("recovery_queue_ref_sha") != expected_queue_ref_sha
                        or row.get("recovery_queue_revision") != expected_queue_revision
+                       or row.get("recovery_evidence_sha256") != hold.get("evidence_sha256")
                        for row in child_rows)):
             raise AdmissionError("recovery_child_queue_snapshot_binding_mismatch")
     replace_ids = set()
@@ -257,7 +274,8 @@ def main() -> int:
         commit_sha = admit_batch(tasks=tasks, approvals=approvals, catalog=catalog,
             expected_base_sha=base_sha, public_keys=public_keys, store=store,
             expected_queue_ref_sha=expected_queue_ref_sha,
-            expected_queue_revision=expected_queue_revision)
+            expected_queue_revision=expected_queue_revision,
+            github_token=token, repository=repository)
         print(json.dumps({"status":"ADMITTED","task_ids":[t["task_id"] for t in tasks],
             "queue_commit_sha":commit_sha,"atomic_batch_size":3,
             "workers_started":False,"execution_authorized":False,

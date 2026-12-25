@@ -47,9 +47,25 @@ def _state():
     return state
 
 
+def _attestation(state):
+    receipt = next(row for row in state["results"] if row.get("task_id") == PARENT_TASK_IDS[0])
+    return {"repository": receipt["source_repository"], "run_id": receipt["source_run_id"],
+            "run_attempt": str(receipt["source_run_attempt"]),
+            "workflow": receipt["source_workflow"], "head_sha": state["results"][0]["base_sha"],
+            "status": "completed"}
+
+
+def _evidence(state):
+    evidence, _ = build_recovery_readback(
+        state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot",
+        source_run_attestation=_attestation(state))
+    return evidence
+
+
 def _hold(state):
     evidence, hold = build_recovery_readback(
-        state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot")
+        state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot",
+        source_run_attestation=_attestation(state))
     assert verify_recovery_hold_readback(evidence=evidence, hold=hold, state=state)
     return hold
 
@@ -68,7 +84,7 @@ def test_builds_three_fresh_child_ids_with_exact_immutable_hold_lineage():
     catalog = _catalog()
     updated, children = build_recovery_child_catalog(
         state=state, catalog=catalog, run_id="51699999999", run_attempt=1,
-        recovery_hold=_hold(state),
+        recovery_hold=_hold(state), evidence=_evidence(state), source_run_attestation=_attestation(state),
     )
     assert len(children) == 3
     assert {row["parent_task_id"] for row in children} == set(PARENT_TASK_IDS)
@@ -100,13 +116,25 @@ def test_rejects_recovery_receipt_without_valid_human_hold(mutation):
     mutation(state["results"][0]["recovery_ai_hold"])
     with pytest.raises(RecoveryReadmissionError):
         build_recovery_child_catalog(state=state, catalog=_catalog(), run_id="51700000000",
-                                     run_attempt=1, recovery_hold=valid_hold)
+                                     run_attempt=1, recovery_hold=valid_hold, evidence=_evidence(_state()), source_run_attestation=_attestation(_state()))
+
+
+
+def test_readback_rejects_github_head_sha_different_from_receipt_base_sha():
+    state = _state()
+    attestation = _attestation(state)
+    attestation["head_sha"] = "c" * 40
+    with pytest.raises(RecoveryReadmissionError, match="recovery_source_head_sha_mismatch"):
+        build_recovery_readback(
+            state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot",
+            source_run_attestation=attestation)
 
 
 def test_readback_rejects_tampered_recovery_hold_digest():
     state = _state()
     evidence, hold = build_recovery_readback(
-        state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot")
+        state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot",
+        source_run_attestation=_attestation(state))
     tampered = copy.deepcopy(hold)
     tampered["evidence_sha256"] = "0" * 64
     with pytest.raises(RecoveryReadmissionError, match="readback_digest_or_content_mismatch"):
@@ -117,9 +145,9 @@ def test_rejects_nonfailed_parent_and_duplicate_child_id():
     state = _state()
     state["tasks"][1]["status"] = "queued"
     valid_hold = _hold(_state())
-    with pytest.raises(RecoveryReadmissionError, match="parent_not_terminal_failed"):
+    with pytest.raises(RecoveryReadmissionError, match="recovery_parent_not_terminal_failed"):
         build_recovery_child_catalog(state=state, catalog=_catalog(), run_id="51700000001",
-                                     run_attempt=1, recovery_hold=valid_hold)
+                                     run_attempt=1, recovery_hold=valid_hold, evidence=_evidence(_state()), source_run_attestation=_attestation(_state()))
     state = _state()
     state["tasks"].append({
         "task_id": PARENT_TASK_IDS[0] + "-r51700000002a1",
@@ -130,7 +158,7 @@ def test_rejects_nonfailed_parent_and_duplicate_child_id():
     valid_hold = _hold(_state())
     with pytest.raises(RecoveryReadmissionError, match="child_task_id_already_exists"):
         build_recovery_child_catalog(state=state, catalog=_catalog(), run_id="51700000002",
-                                     run_attempt=1, recovery_hold=valid_hold)
+                                     run_attempt=1, recovery_hold=valid_hold, evidence=_evidence(_state()), source_run_attestation=_attestation(_state()))
 
 
 class _MemoryStore:
@@ -151,15 +179,20 @@ class _MemoryStore:
         return self.ref
 
 
-def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
+def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts(monkeypatch):
+    monkeypatch.setattr(
+        "scripts.orca_github_run_provenance.authenticate_parent_source_run",
+        lambda state, token, repository: _attestation(state),
+    )
     state = _state()
     original_parents = copy.deepcopy(state["tasks"])
     recovery_evidence, recovery_hold = build_recovery_readback(
-        state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot")
+        state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot",
+        source_run_attestation=_attestation(state))
     assert verify_recovery_hold_readback(evidence=recovery_evidence, hold=recovery_hold, state=state)
     catalog, children = build_recovery_child_catalog(
         state=state, catalog=_catalog(), run_id="51700000003", run_attempt=1,
-        recovery_hold=recovery_hold,
+        recovery_hold=recovery_hold, evidence=recovery_evidence, source_run_attestation=_attestation(state),
     )
     tasks, approvals, public_keys = [], [], {}
     now = datetime.now(timezone.utc)
@@ -206,6 +239,7 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
         tasks=tasks, approvals=approvals, catalog=catalog,
         expected_base_sha="c" * 40, public_keys=public_keys, store=store,
         expected_queue_ref_sha="1" * 40, expected_queue_revision=0,
+        github_token="test-token", repository="nonkun12/line-bot",
     )
     assert store.commits == 1
     assert store.state["tasks"][:3] == original_parents
@@ -247,13 +281,19 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
     assert all(row["recovery_source_evidence_sha256"] for row in child_receipts)
 
 
-def test_repair_authorization_parent_revalidation_accepts_real_three_parent_hold():
+def test_repair_authorization_parent_revalidation_accepts_real_three_parent_hold(monkeypatch):
     from scripts.orca_repair_child_authorization import _validate_parent_recovery_evidence
+    from scripts.orca_github_run_provenance import authenticate_parent_source_run
 
     state = _state()
+    monkeypatch.setattr(
+        "scripts.orca_github_run_provenance.authenticate_parent_source_run",
+        lambda state, token, repository: _attestation(state),
+    )
     queue_ref_sha = "1" * 40
     _, hold = build_recovery_readback(
-        state=state, queue_ref_sha=queue_ref_sha, repository="nonkun12/line-bot")
+        state=state, queue_ref_sha=queue_ref_sha, repository="nonkun12/line-bot",
+        source_run_attestation=_attestation(state))
     expected = {
         "parent_task_id": PARENT_TASK_IDS[0],
         "source_evidence_sha256": state["results"][0]["evidence_sha256"],

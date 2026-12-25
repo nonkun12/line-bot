@@ -31,6 +31,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read
     outputs:
       manifest_sha256: ${{ steps.prepare.outputs.manifest_sha256 }}
       task_ids_json: ${{ steps.prepare.outputs.task_ids_json }}
@@ -76,6 +77,7 @@ jobs:
           import hashlib, json, os
           from pathlib import Path
           from scripts.orca_github_multi_lease_store import GitHubMultiLeaseStateStore
+          from scripts.orca_github_run_provenance import authenticate_parent_source_run
           from scripts.orca_multi_lease_recovery import (
               build_recovery_readback, verify_recovery_hold_readback,
               build_recovery_child_catalog,
@@ -90,18 +92,25 @@ jobs:
               token=token, repository=repository, branch=branch,
               path=os.environ["ORCA_MULTI_LEASE_STATE_PATH"])
           queue_ref_sha, queue_state = store.load()
+          source_run_attestation = authenticate_parent_source_run(
+              queue_state, token=token, repository=repository)
           evidence, hold = build_recovery_readback(
-              state=queue_state, queue_ref_sha=queue_ref_sha, repository=repository)
+              state=queue_state, queue_ref_sha=queue_ref_sha, repository=repository,
+              source_run_attestation=source_run_attestation)
           if not verify_recovery_hold_readback(
               evidence=evidence, hold=hold, state=queue_state):
               raise SystemExit("recovery_evidence_readback_failed")
           with open(os.environ["AUTONOMOUS_LOOP_TASK_CATALOG"], encoding="utf-8") as handle:
               base_catalog = json.load(handle)
+          source_run_attestation = authenticate_parent_source_run(
+              queue_state, token=os.environ["GITHUB_TOKEN"],
+              repository=os.environ["GITHUB_REPOSITORY"])
           catalog, children = build_recovery_child_catalog(
               state=queue_state, catalog=base_catalog,
               run_id=os.environ["GITHUB_RUN_ID"],
               run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]),
-              recovery_hold=hold)
+              recovery_hold=hold, evidence=evidence,
+              source_run_attestation=source_run_attestation)
           task_ids = [row["task_id"] for row in children]
           if len(task_ids) != 3 or len(set(task_ids)) != 3:
               raise SystemExit("recovery_candidate_exact_three_required")
@@ -161,6 +170,7 @@ jobs:
     environment: orca-admission
     permissions:
       contents: write
+      actions: read
     env:
       PYTHONPATH: ${{ github.workspace }}
       GITHUB_TOKEN: ${{ github.token }}
@@ -330,6 +340,7 @@ jobs:
           import json, os
           from pathlib import Path
           from scripts.orca_github_multi_lease_store import GitHubMultiLeaseStateStore
+          from scripts.orca_github_run_provenance import authenticate_parent_source_run
           from scripts.orca_multi_lease_recovery import build_recovery_readback, verify_recovery_hold_readback
           from scripts.orca_state_branch_guard import require_protected_branch
           repository = os.environ["GITHUB_REPOSITORY"]
@@ -339,8 +350,11 @@ jobs:
           store = GitHubMultiLeaseStateStore(token=token, repository=repository, branch=branch,
               path=os.environ.get("ORCA_MULTI_LEASE_STATE_PATH", "state/multi-lease-queue.json"))
           queue_ref_sha, queue_state = store.load()
+          source_run_attestation = authenticate_parent_source_run(
+              queue_state, token=token, repository=repository)
           evidence, hold = build_recovery_readback(
-              state=queue_state, queue_ref_sha=queue_ref_sha, repository=repository)
+              state=queue_state, queue_ref_sha=queue_ref_sha, repository=repository,
+              source_run_attestation=source_run_attestation)
           root = Path(os.environ["RUNNER_TEMP"])
           (root / "orca-recovery-source-evidence.json").write_text(
               json.dumps(evidence, sort_keys=True, indent=2) + "\n", encoding="utf-8")
@@ -377,6 +391,7 @@ jobs:
           python - <<'PY'
           import hashlib, json, os
           from pathlib import Path
+          from scripts.orca_github_run_provenance import authenticate_parent_source_run
           from scripts.orca_multi_lease_recovery import build_recovery_child_catalog
           root = Path(os.environ["RUNNER_TEMP"])
           evidence = json.loads((root / "orca-recovery-source-evidence.json").read_text())
@@ -384,11 +399,15 @@ jobs:
           queue_state = json.loads((root / "orca-recovery-queue-snapshot.json").read_text())
           with open(".github/autonomous-loop-task-catalog.json", encoding="utf-8") as handle:
               base_catalog = json.load(handle)
+          source_run_attestation = authenticate_parent_source_run(
+              queue_state, token=os.environ["GITHUB_TOKEN"],
+              repository=os.environ["GITHUB_REPOSITORY"])
           catalog, children = build_recovery_child_catalog(
               state=queue_state, catalog=base_catalog,
               run_id=os.environ["GITHUB_RUN_ID"],
               run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]),
-              recovery_hold=hold)
+              recovery_hold=hold, evidence=evidence,
+              source_run_attestation=source_run_attestation)
           queue_ref_sha = os.environ["ORCA_RECOVERY_SOURCE_QUEUE_REF_SHA"]
           task_ids = [row["task_id"] for row in children]
           manifest = {
@@ -429,6 +448,7 @@ jobs:
           from cryptography.hazmat.primitives import serialization
           from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
           from scripts.orca_task_approval_signer import build_signed_task_approval
+          from scripts.orca_github_run_provenance import authenticate_parent_source_run
           from scripts.orca_multi_lease_recovery import build_recovery_child_catalog, verify_recovery_hold_readback
           with open(".github/autonomous-loop-task-catalog.json", encoding="utf-8") as handle:
               base_catalog = json.load(handle)
@@ -438,9 +458,13 @@ jobs:
           queue_state = json.loads((root / "orca-recovery-queue-snapshot.json").read_text())
           if not verify_recovery_hold_readback(evidence=evidence, hold=hold, state=queue_state):
               raise SystemExit("recovery_evidence_readback_failed")
+          source_run_attestation = authenticate_parent_source_run(
+              queue_state, token=os.environ["GITHUB_TOKEN"],
+              repository=os.environ["GITHUB_REPOSITORY"])
           catalog, recovery_children = build_recovery_child_catalog(
               state=queue_state, catalog=base_catalog, run_id=os.environ["GITHUB_RUN_ID"],
-              run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]), recovery_hold=hold)
+              run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]), recovery_hold=hold, evidence=evidence,
+              source_run_attestation=source_run_attestation)
           with open(".github/autonomous-loop-task-catalog.json", "w", encoding="utf-8") as handle:
               json.dump(catalog, handle, ensure_ascii=False, sort_keys=True, indent=2)
               handle.write("\n")
