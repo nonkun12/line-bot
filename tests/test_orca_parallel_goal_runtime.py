@@ -171,6 +171,7 @@ def test_isolated_worker_receives_run_scoped_catalog_snapshot(tmp_path, monkeypa
 
 
 def test_isolated_recovery_worker_receives_only_its_own_signed_child_catalog(tmp_path, monkeypatch):
+    import hashlib
     import json
 
     import scripts.orca_goal_runtime_adapter as adapter
