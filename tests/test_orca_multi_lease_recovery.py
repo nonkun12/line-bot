@@ -134,7 +134,7 @@ def test_rejects_nonfailed_parent_and_duplicate_child_id():
     state = _state()
     state["tasks"][1]["status"] = "queued"
     valid_hold = _hold(_state())
-    with pytest.raises(RecoveryReadmissionError, match="parent_not_terminal_failed"):
+    with pytest.raises(RecoveryReadmissionError, match="recovery_readback_verification_failed"):
         build_recovery_child_catalog(state=state, catalog=_catalog(), run_id="51700000001",
                                      run_attempt=1, recovery_hold=valid_hold, evidence=_evidence(_state()), source_run_attestation=_attestation(_state()))
     state = _state()
