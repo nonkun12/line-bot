@@ -202,6 +202,10 @@ def test_only_exact_approved_catalog_tasks_enter_goal(tmp_path):
 
 def test_bridge_runs_one_guarded_task_and_persists_verified_goal(tmp_path,monkeypatch):
     queue,catalog,state,results,stop = _inputs(tmp_path)
+    approval = {"approval_id": "signed-approval-test", "task_id": "approved-test-task"}
+    queue_payload = json.loads(queue.read_text(encoding="utf-8"))
+    queue_payload["tasks"][0]["approval"] = approval
+    queue.write_text(json.dumps(queue_payload), encoding="utf-8")
     monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_QUEUE",str(queue))
     monkeypatch.setenv("GOAL_RESUME_TASK_ID", "approved-test-task")
     monkeypatch.setenv("GITHUB_TOKEN", "test-github-token")
@@ -214,6 +218,7 @@ def test_bridge_runs_one_guarded_task_and_persists_verified_goal(tmp_path,monkey
         assert env["GITHUB_TOKEN"] == "test-github-token"
         assert "GH_TOKEN" not in env
         assert "ORCA_APPROVAL_PRIVATE_KEY_PEM" not in env
+        assert json.loads(env["ORCA_SIGNED_TASK_APPROVAL_JSON"]) == approval
         assert "GOAL_RESUME_TASK_ID" not in env
         assert command[command.index("--max-tasks")+1] == "1"
         with results.open("a") as stream:
