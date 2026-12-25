@@ -1468,3 +1468,37 @@ def test_goal_runtime_parent_launches_isolated_worker_and_rechecks_patch(monkeyp
     assert receipt["execution_authorized"] is False
     assert receipt["patch_authorized"] is False
     assert receipt["merge_deploy_authorized"] is False
+
+
+def test_worker_patch_ready_summary_is_hold_and_not_publish_authorized(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        guarded_runtime, "_git",
+        lambda *args: "a" * 40 if args[0] == "rev-parse" else "main",
+    )
+    monkeypatch.setenv("AUTONOMOUS_WORKER_REA_STATUS", "PASS")
+    monkeypatch.setenv("AUTONOMOUS_WORKER_ISOLATION_STATUS", "PASS")
+    monkeypatch.setenv("AUTONOMOUS_WORKER_STOP_SUPERVISOR", "PASS")
+    monkeypatch.setenv("AUTONOMOUS_WORKER_TASK_ID_SHA256", "1" * 64)
+    monkeypatch.setenv("AUTONOMOUS_WORKER_INSTRUCTION_SHA256", "2" * 64)
+    monkeypatch.setenv("AUTONOMOUS_WORKER_ALLOWED_PATHS_SHA256", "3" * 64)
+    monkeypatch.setenv("AUTONOMOUS_WORKER_BASE_SHA", "a" * 40)
+    monkeypatch.setenv("AUTONOMOUS_WORKER_TARGET_SHA", "b" * 40)
+    monkeypatch.setenv("AUTONOMOUS_WORKER_PATCH_SHA256", "4" * 64)
+    monkeypatch.setenv("AUTONOMOUS_WORKER_CHANGED_PATHS_JSON", json.dumps(["tests/test_example.py"]))
+    monkeypatch.setenv("AUTONOMOUS_WORKER_RECEIPT_PATH", str(tmp_path / "receipt.json"))
+    monkeypatch.setenv("AUTONOMOUS_POSTGEN_REA_STATUS", "PASS")
+    monkeypatch.setenv("AUTONOMOUS_POSTGEN_REA_BASE_SHA", "a" * 40)
+    monkeypatch.setenv("AUTONOMOUS_POSTGEN_REA_TARGET_SHA", "b" * 40)
+    monkeypatch.setenv("AUTONOMOUS_POSTGEN_REA_DIFF_SHA256", "5" * 64)
+    summary = tmp_path / "summary.json"
+
+    guarded_runtime._write_summary("HOLD", 84, "a" * 40, summary)
+
+    payload = json.loads(summary.read_text(encoding="utf-8"))
+    assert payload["status"] == "HOLD"
+    assert payload["goal_worker"]["isolation"] == "PASS"
+    assert payload["goal_worker"]["rea_gate"] == "PASS"
+    assert payload["goal_worker"]["execution_authorized"] is False
+    assert payload["goal_worker"]["patch_authorized"] is False
+    assert payload["goal_worker"]["merge_deploy_authorized"] is False
+    assert payload["post_generation_rea"]["publish_gate_passed"] is False
