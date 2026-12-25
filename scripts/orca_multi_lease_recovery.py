@@ -91,6 +91,8 @@ def build_recovery_readback(*, state: dict[str, Any], queue_ref_sha: str,
             run_attempt=source_run_attempt, workflow_path=source_workflow)
     except (KeyError, TypeError, ValueError, SourceRunProvenanceError):
         raise RecoveryReadmissionError("recovery_source_run_attestation_invalid") from None
+    if verified_source["head_sha"] != source_sha:
+        raise RecoveryReadmissionError("recovery_source_head_sha_mismatch")
     if source_repository != repository:
         raise RecoveryReadmissionError("recovery_source_repository_mismatch")
     if (not isinstance(source_run_id, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", source_run_id)
