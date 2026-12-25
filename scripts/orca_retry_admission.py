@@ -144,6 +144,7 @@ def preflight_retry_admission(
             queue_evidence_sha256=bound["queue_evidence_sha256"],
             gh_token=gh_token,
             source_workflow_path=bound["source_workflow_path"],
+            expected_run_attempt=bound["source_run_attempt"],
         )
         if not isinstance(manifest, dict):
             raise RetryAdmissionError("attestation_manifest_invalid")
