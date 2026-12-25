@@ -1,5 +1,13 @@
 import copy
+import base64
+import hashlib
 import pytest
+from datetime import datetime, timedelta, timezone
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from scripts.orca_approval_verifier import canonical_payload
+from scripts.orca_multi_lease_admit import admit_batch
+from scripts.orca_multi_lease_queue import validate_state
 
 from scripts.orca_multi_lease_recovery import (
     PARENT_TASK_IDS, RecoveryReadmissionError, build_recovery_child_catalog,
@@ -88,3 +96,74 @@ def test_rejects_nonfailed_parent_and_duplicate_child_id():
     })
     with pytest.raises(RecoveryReadmissionError, match="child_task_id_already_exists"):
         build_recovery_child_catalog(state=state, catalog=_catalog(), run_id="51700000002")
+
+
+class _MemoryStore:
+    def __init__(self, state):
+        self.ref = "1" * 40
+        self.state = copy.deepcopy(state)
+        self.commits = 0
+
+    def load(self):
+        return self.ref, copy.deepcopy(self.state)
+
+    def commit(self, *, expected_ref_sha, new_state):
+        assert expected_ref_sha == self.ref
+        validate_state(new_state)
+        self.state = copy.deepcopy(new_state)
+        self.ref = format(int(self.ref, 16) + 1, "040x")
+        self.commits += 1
+        return self.ref
+
+
+def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
+    state = _state()
+    original_parents = copy.deepcopy(state["tasks"])
+    catalog, children = build_recovery_child_catalog(
+        state=state, catalog=_catalog(), run_id="51700000003",
+    )
+    tasks, approvals, public_keys = [], [], {}
+    now = datetime.now(timezone.utc)
+    for index, child in enumerate(children):
+        entry = next(row for row in catalog["tasks"] if row["id"] == child["task_id"])
+        task = {
+            "task_id": child["task_id"], "base_sha": "c" * 40,
+            "allowed_paths": entry["allowed_paths"],
+            "instruction_sha256": hashlib.sha256(entry["instruction"].encode()).hexdigest(),
+        }
+        private = Ed25519PrivateKey.generate()
+        public_keys[f"recovery-key-{index}"] = base64.b64encode(
+            private.public_key().public_bytes(
+                encoding=serialization.Encoding.Raw,
+                format=serialization.PublicFormat.Raw,
+            )
+        ).decode("ascii")
+        approval = {
+            "schema_version": 1, "approval_id": f"fresh-recovery-approval-{index}",
+            "task_id": task["task_id"], "base_sha": task["base_sha"],
+            "allowed_paths": task["allowed_paths"],
+            "instruction_sha256": task["instruction_sha256"],
+            "issued_at": now.isoformat().replace("+00:00", "Z"),
+            "expires_at": (now + timedelta(minutes=10)).isoformat().replace("+00:00", "Z"),
+            "key_id": f"recovery-key-{index}", "signature": "",
+        }
+        approval["signature"] = base64.b64encode(
+            private.sign(canonical_payload(approval))
+        ).decode("ascii")
+        tasks.append(task)
+        approvals.append(approval)
+
+    store = _MemoryStore(state)
+    admit_batch(
+        tasks=tasks, approvals=approvals, catalog=catalog,
+        expected_base_sha="c" * 40, public_keys=public_keys, store=store,
+    )
+    assert store.commits == 1
+    assert store.state["tasks"][:3] == original_parents
+    queued = [row for row in store.state["tasks"] if row["status"] == "queued"]
+    assert {row["task_id"] for row in queued} == {row["task_id"] for row in children}
+    assert all(row["recovery_human_approved_readmission"] is True for row in queued)
+    assert all(row["recovery_source_evidence_sha256"] == next(
+        child["source_evidence_sha256"] for child in children
+        if child["task_id"] == row["task_id"]
+    ) for row in queued)
