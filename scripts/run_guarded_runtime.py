@@ -784,7 +784,8 @@ def _run_sandboxed_goal_worker(
         raise WorkerSandboxError("worker_task_identity_missing")
     # Provider-free tasks retain their existing no-model execution path.
     # Model-dependent tasks must use the fixed, locally attested Gemma broker.
-    model_required = not runtime._is_provider_free_autonomous_task(task_id)
+    execution_task_id = runtime._autonomous_execution_task_id(task_id)
+    model_required = not runtime._is_provider_free_autonomous_task(execution_task_id)
     if model_required and (
         os.environ.get("LOCAL_MODEL_PROVIDER") != "litert-lm"
         or os.environ.get("RSI_MODEL_PROVIDER") != "litert-lm"
@@ -814,6 +815,11 @@ def _run_sandboxed_goal_worker(
         "dispatch_allowed": "false",
         "GITHUB_SHA": expected_base_sha,
     }
+    if os.environ.get("ORCA_RECOVERY_CHILD_ADMISSION", "").casefold() == "true":
+        worker_env["ORCA_RECOVERY_CHILD_ADMISSION"] = "true"
+        worker_env["AUTONOMOUS_RECOVERY_PARENT_TASK_ID"] = os.environ.get(
+            "AUTONOMOUS_RECOVERY_PARENT_TASK_ID", ""
+        )
     for key in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_REPOSITORY",
                 "GITHUB_WORKFLOW", "GITHUB_WORKFLOW_REF", "GITHUB_EVENT_NAME",
                 "GITHUB_ACTOR", "SELF_IMPROVEMENT_POLICY_ENFORCED"):
