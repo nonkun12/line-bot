@@ -578,16 +578,22 @@ def run(args: argparse.Namespace) -> int:
                 command = [sys.executable, "scripts/run_minimal_autonomous_loop.py",
                            "--max-tasks", "1", "--stop-file", str(stop_file),
                            "--state", str(state_path), "--results", str(results_path)]
-                child = subprocess.run(
-                    command, cwd=root, env=env, check=False,
-                    capture_output=True, text=True,
-                )
+                stdout_path, stderr_path = Path(queue_tmp) / "child.stdout", Path(queue_tmp) / "child.stderr"
+                with stdout_path.open("wb") as stdout_file, stderr_path.open("wb") as stderr_file:
+                    child = subprocess.run(
+                        command, cwd=root, env=env, check=False,
+                        stdout=stdout_file, stderr=stderr_file,
+                    )
                 diagnostic_path = getattr(args, "runtime_diagnostic_output", None)
                 if diagnostic_path:
+                    def _tail(path: Path) -> str:
+                        with path.open("rb") as handle:
+                            handle.seek(max(0, path.stat().st_size - 4000))
+                            return handle.read().decode("utf-8", errors="replace")
                     diagnostic = {
                         "exit_code": child.returncode,
-                        "stdout_tail": (getattr(child, "stdout", "") or "")[-4000:],
-                        "stderr_tail": (getattr(child, "stderr", "") or "")[-4000:],
+                        "stdout_tail": _tail(stdout_path),
+                        "stderr_tail": _tail(stderr_path),
                     }
                     target = Path(diagnostic_path)
                     target.parent.mkdir(parents=True, exist_ok=True)
