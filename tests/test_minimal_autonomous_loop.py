@@ -1993,3 +1993,47 @@ def test_distributed_loop_exit80_sets_pre_execution_blocked_marker():
     assert "touch /tmp/autonomous-loop-pre-execution-blocked" in exit80_block
     assert 'pre_execution_blocked = Path("/tmp/autonomous-loop-pre-execution-blocked").is_file()' in workflow
     assert "pre_execution_blocked=pre_execution_blocked" in workflow
+
+
+def test_artifact_stop_state_reports_safe_reason_while_failing_closed(monkeypatch, tmp_path, capsys):
+    from core import emergency_stop
+    from core.immediate_stop import ImmediateStopController
+
+    monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
+    monkeypatch.setenv("GITHUB_TOKEN", "test-token")
+    monkeypatch.setattr(loop, "stopped", lambda _path: False)
+    monkeypatch.setattr(emergency_stop, "local_stop_active", lambda _root: False)
+    monkeypatch.setattr(
+        ImmediateStopController, "is_stopped", lambda self: False
+    )
+    monkeypatch.setattr(
+        emergency_stop,
+        "get_status",
+        lambda *_args: (_ for _ in ()).throw(RuntimeError("github_http_403")),
+    )
+
+    assert loop.artifact_stop_state(tmp_path / "stop") == "UNKNOWN"
+    captured = capsys.readouterr()
+    assert "EMERGENCY_STOP=UNVERIFIABLE reason=github_http_403" in captured.err
+    assert "test-token" not in captured.err
+
+
+def test_artifact_stop_state_does_not_emit_untrusted_exception_text(monkeypatch, tmp_path, capsys):
+    from core import emergency_stop
+    from core.immediate_stop import ImmediateStopController
+
+    monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
+    monkeypatch.setenv("GITHUB_TOKEN", "test-token")
+    monkeypatch.setattr(loop, "stopped", lambda _path: False)
+    monkeypatch.setattr(emergency_stop, "local_stop_active", lambda _root: False)
+    monkeypatch.setattr(ImmediateStopController, "is_stopped", lambda self: False)
+    monkeypatch.setattr(
+        emergency_stop,
+        "get_status",
+        lambda *_args: (_ for _ in ()).throw(RuntimeError("token=do-not-print")),
+    )
+
+    assert loop.artifact_stop_state(tmp_path / "stop") == "UNKNOWN"
+    captured = capsys.readouterr()
+    assert "reason=RuntimeError" in captured.err
+    assert "do-not-print" not in captured.err
