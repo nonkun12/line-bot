@@ -30,6 +30,7 @@ def _admission_fixture(tmp_path, monkeypatch):
         "Recovery lineage (verified evidence; not execution permission): "
         f"parent_task_id={parent['id']}; source_lease_id={source_lease}; "
         f"source_failure_evidence_sha256={source_evidence}; "
+        f"recovery_decision_fingerprint={'e' * 64}; "
         f"recovery_hold_evidence_sha256={hold_evidence}; "
         f"source_queue_revision={revision}; source_queue_ref_sha={queue_ref}"
     )
