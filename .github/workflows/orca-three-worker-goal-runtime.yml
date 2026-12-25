@@ -504,8 +504,13 @@ jobs:
           accepted = {"REVIEW_PENDING", "PATCH_PENDING_REA", "PROVISIONAL_PENDING_REA"}
           worker_outcomes_ok = (
               isinstance(workers, dict) and len(workers) == 3
-              and all(isinstance(row, dict) and row.get("status") in accepted
-                      for row in workers.values())
+              and data.get("claimed") == 3
+              and all(
+                  isinstance(task_id, str) and task_id.strip()
+                  and isinstance(row, dict) and row.get("status") in accepted
+                  and isinstance(row.get("lease_id"), str) and row["lease_id"].strip()
+                  for task_id, row in workers.items()
+              )
           )
           with summary.open("a", encoding="utf-8") as out:
               out.write("# Orca three-worker execution\n\n")
