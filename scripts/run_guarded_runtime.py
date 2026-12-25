@@ -926,7 +926,7 @@ def _run_sandboxed_goal_worker(
         "patch_authorized": False,
         "merge_deploy_authorized": False,
     }
-    receipt_path.write_text(json.dumps(receipt, sort_keys=True) + "\\n", encoding="utf-8")
+    receipt_path.write_text(json.dumps(receipt, sort_keys=True) + "\n", encoding="utf-8")
     os.environ["AUTONOMOUS_WORKER_ISOLATION_STATUS"] = "PASS"
     os.environ["AUTONOMOUS_WORKER_STOP_SUPERVISOR"] = "PASS"
     os.environ["AUTONOMOUS_WORKER_REA_STATUS"] = "PASS"
