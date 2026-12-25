@@ -216,12 +216,28 @@ def consume_repair_child_authorization(
     updated["repair_child_authorizations"] = [*consumed, marker]
     updated["revision"] = state["revision"] + 1
     try:
-        store.commit(expected_ref_sha=ref_sha, new_state=updated)
-        _, readback = store.load()
+        committed_ref_sha = store.commit(expected_ref_sha=ref_sha, new_state=updated)
+        readback_ref_sha, readback = store.load()
     except Exception:
         raise RepairChildAuthorizationError("repair_authorization_consumption_cas_failed") from None
     records = readback.get("repair_child_authorizations") if isinstance(readback, dict) else None
-    if not isinstance(records, list) or marker not in records:
+    if (
+        not isinstance(committed_ref_sha, str)
+        or not _SHA40.fullmatch(committed_ref_sha)
+        or readback_ref_sha != committed_ref_sha
+        or not isinstance(readback, dict)
+        or readback.get("revision") != expected["queue_revision"] + 1
+        or readback.get("emergency_stop") is not False
+        or readback.get("global_hold") is not False
+        or not isinstance(records, list)
+        or records.count(marker) != 1
+        or sum(
+            1 for row in records
+            if isinstance(row, dict) and (
+                row.get("approval_id") == approval_id or row.get("nonce") == nonce
+            )
+        ) != 1
+    ):
         raise RepairChildAuthorizationError("repair_authorization_consumption_readback_failed")
     return {
         "status": "CONSUMED",
