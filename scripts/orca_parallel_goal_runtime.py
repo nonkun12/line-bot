@@ -34,10 +34,13 @@ def _within_scope(path: str, allowed_paths: list[str]) -> bool:
 
 class _IsolatedGoalRuntimeWorker:
     def __init__(self, *, repo_root: Path, scratch_root: Path,
-                 task: dict[str, Any], runner=None, current_sha=None):
+                 task: dict[str, Any], catalog_snapshot: str,
+                 runner=None, current_sha=None):
         self.repo_root = repo_root
         self.scratch_root = scratch_root
         self.task = task
+        self.catalog_snapshot = catalog_snapshot
+        self.catalog_sha256 = hashlib.sha256(catalog_snapshot.encode("utf-8")).hexdigest()
         self.runner = runner
         self.current_sha = current_sha
 
@@ -55,6 +58,9 @@ class _IsolatedGoalRuntimeWorker:
             try:
                 if worktree.is_symlink() or _git(worktree, "rev-parse", "--show-toplevel") != str(worktree):
                     raise IsolatedGoalRuntimeError("worker_worktree_root_invalid")
+                catalog_path = Path(temp) / "task-catalog.json"
+                catalog_path.write_text(self.catalog_snapshot, encoding="utf-8")
+                catalog_path.chmod(0o400)
                 state_path = Path(temp) / "runtime-state.json"
                 # The Goal Runtime bridge reads this state before it claims any
                 # task. Without an initialized file, read_json() converts the
@@ -64,7 +70,7 @@ class _IsolatedGoalRuntimeWorker:
                     json.dumps({"completed": []}, sort_keys=True) + "\n", encoding="utf-8"
                 )
                 worker = GoalRuntimeWorker(
-                    catalog_path=worktree / ".github/autonomous-loop-task-catalog.json",
+                    catalog_path=catalog_path,
                     state_path=state_path,
                     stop_file=Path(temp) / "stop",
                     goal_state_output=Path(temp) / "goal-state.json",
@@ -74,6 +80,12 @@ class _IsolatedGoalRuntimeWorker:
                 receipt = worker.run_claimed_task(
                     task=task, instruction=instruction, allowed_paths=allowed_paths,
                 )
+                try:
+                    catalog_after = catalog_path.read_text(encoding="utf-8")
+                except (OSError, UnicodeError):
+                    raise IsolatedGoalRuntimeError("worker_catalog_snapshot_unavailable") from None
+                if hashlib.sha256(catalog_after.encode("utf-8")).hexdigest() != self.catalog_sha256:
+                    raise IsolatedGoalRuntimeError("worker_catalog_snapshot_modified")
                 if _git(worktree, "rev-parse", "HEAD") != base_sha:
                     raise IsolatedGoalRuntimeError("worker_head_moved")
                 untracked = set(filter(None, _git(
@@ -125,6 +137,7 @@ class _IsolatedGoalRuntimeWorker:
 
 def isolated_goal_runtime_worker_factory(
     *, repo_root: str | Path, scratch_root: str | Path,
+    catalog: dict[str, Any] | None = None,
     runner: Callable | None = None, current_sha: Callable[[], str] | None = None,
 ):
     """Return the worker_factory expected by orca_multi_lease_runtime.run_parallel."""
@@ -135,12 +148,28 @@ def isolated_goal_runtime_worker_factory(
     scratch.mkdir(parents=True, exist_ok=True)
     if not os.access(scratch, os.W_OK):
         raise IsolatedGoalRuntimeError("worker_scratch_not_writable")
+    if catalog is None:
+        try:
+            catalog = json.loads(
+                (root / ".github/autonomous-loop-task-catalog.json").read_text(encoding="utf-8")
+            )
+        except (OSError, UnicodeError, ValueError):
+            raise IsolatedGoalRuntimeError("worker_catalog_snapshot_unavailable") from None
+    if not isinstance(catalog, dict) or not isinstance(catalog.get("tasks"), list):
+        raise IsolatedGoalRuntimeError("worker_catalog_snapshot_invalid")
+    # Freeze the exact run-scoped catalog before any worker starts. The dynamic
+    # Recovery AI child entries are not committed to base_sha, so a detached
+    # worktree must receive this immutable snapshot explicitly.
+    catalog_snapshot = json.dumps(
+        catalog, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ) + "\n"
 
     def factory(task, lease, instruction, allowed_paths):
         if task.get("base_sha") != _git(root, "rev-parse", "HEAD"):
             raise IsolatedGoalRuntimeError("worker_factory_base_sha_mismatch")
         return _IsolatedGoalRuntimeWorker(
             repo_root=root, scratch_root=scratch, task=task,
+            catalog_snapshot=catalog_snapshot,
             runner=runner, current_sha=current_sha,
         )
     return factory
