@@ -178,7 +178,7 @@ jobs:
               state=queue_state, catalog=base_catalog, run_id=os.environ["GITHUB_RUN_ID"])
           with open(".github/autonomous-loop-task-catalog.json", "w", encoding="utf-8") as handle:
               json.dump(catalog, handle, ensure_ascii=False, sort_keys=True, indent=2)
-              handle.write("\\n")
+              handle.write("\n")
           task_ids = [row["task_id"] for row in recovery_children]
           entries = {row.get("id"): row for row in catalog.get("tasks", []) if isinstance(row, dict)}
           private = serialization.load_pem_private_key(
