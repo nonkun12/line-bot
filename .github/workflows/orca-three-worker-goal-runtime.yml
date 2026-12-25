@@ -166,6 +166,8 @@ jobs:
       CONTROL_TOWER_KILL_SWITCH: ${{ vars.CONTROL_TOWER_KILL_SWITCH || 'false' }}
       AUTO_APPLY_PATCH: 'false'
       AUTO_DEPLOY: 'false'
+      AUTONOMOUS_NO_PUBLISH_TRIAL: 'true'
+      dispatch_allowed: 'false'
       LOCAL_MODEL_PROVIDER: litert-lm
       RSI_MODEL_PROVIDER: litert-lm
       RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b
