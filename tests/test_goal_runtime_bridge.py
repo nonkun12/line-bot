@@ -669,8 +669,8 @@ def test_malformed_result_line_never_completes_goal_task(tmp_path, monkeypatch):
             "base_sha": "a" * 40, "produced_sha": "b" * 40, "run_nonce": "c" * 32,
         }
         with results.open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps(valid) + "\\n")
-            stream.write("{truncated-json\\n")
+            stream.write(json.dumps(valid) + "\n")
+            stream.write("{truncated-json\n")
         return SimpleNamespace(returncode=0)
 
     monkeypatch.setattr(bridge.subprocess, "run", fake_run)
