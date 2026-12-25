@@ -87,6 +87,41 @@ def validate_execution_environment(env: dict[str, str] | None = None) -> None:
     _validate_budget_attestation(values)
 
 
+
+def _goal_state_task_diagnostic(path: Path, task_id: str) -> dict[str, Any] | None:
+    """Extract only allowlisted failure fields from the run-local Goal State."""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        return None
+    tasks = payload.get("tasks") if isinstance(payload, dict) else None
+    if not isinstance(tasks, list):
+        return None
+    matches = [row for row in tasks if isinstance(row, dict) and row.get("task_id") == task_id]
+    if len(matches) != 1:
+        return None
+    row = matches[0]
+    result: dict[str, Any] = {"task_id": task_id}
+    for key in ("status", "hold_reason"):
+        value = row.get(key)
+        if isinstance(value, str) and len(value) <= 120 and re.fullmatch(r"[A-Za-z0-9_.:-]+", value):
+            result[key] = value
+    evidence = row.get("failure_evidence")
+    if isinstance(evidence, dict):
+        safe: dict[str, Any] = {}
+        for key in ("stage", "reason_code", "result_status", "failure_code"):
+            value = evidence.get(key)
+            if isinstance(value, str) and len(value) <= 100 and re.fullmatch(r"[A-Za-z0-9_.:-]+", value):
+                safe[key] = value
+        for key in ("child_exit_code", "result_exit_code"):
+            value = evidence.get(key)
+            if type(value) is int and -255 <= value <= 255:
+                safe[key] = value
+        if safe:
+            result["failure_evidence"] = safe
+    return result if len(result) > 1 else None
+
+
 def _read_result_rows(path: Path) -> list[dict[str, Any]]:
     if not path.is_file():
         raise GoalRuntimeAdapterError("goal_runtime_result_missing")
@@ -223,6 +258,7 @@ class GoalRuntimeWorker:
                     "stderr_tail": _bounded_runtime_output(stderr_buffer.getvalue()),
                     "results_file_exists": self.results_path.is_file(),
                     "goal_state_file_exists": self.goal_state_output.is_file(),
+                    "goal_state_task_diagnostic": _goal_state_task_diagnostic(self.goal_state_output, task_id),
                 }
                 raise GoalRuntimeAdapterError(
                     "goal_runtime_runner_exception", diagnostic=diagnostic
@@ -238,6 +274,7 @@ class GoalRuntimeWorker:
                 "results_file_size": self.results_path.stat().st_size if self.results_path.is_file() else 0,
                 "goal_state_file_exists": self.goal_state_output.is_file(),
                 "goal_state_file_size": self.goal_state_output.stat().st_size if self.goal_state_output.is_file() else 0,
+                "goal_state_task_diagnostic": _goal_state_task_diagnostic(self.goal_state_output, task_id),
             }
             raise GoalRuntimeAdapterError(
                 "goal_runtime_exit_not_success", diagnostic=diagnostic
