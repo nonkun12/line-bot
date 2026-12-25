@@ -84,7 +84,7 @@ def test_builds_three_fresh_child_ids_with_exact_immutable_hold_lineage():
     catalog = _catalog()
     updated, children = build_recovery_child_catalog(
         state=state, catalog=catalog, run_id="51699999999", run_attempt=1,
-        recovery_hold=_hold(state), evidence=_evidence(state),
+        recovery_hold=_hold(state), evidence=_evidence(state), source_run_attestation=_attestation(state),
     )
     assert len(children) == 3
     assert {row["parent_task_id"] for row in children} == set(PARENT_TASK_IDS)
@@ -116,7 +116,7 @@ def test_rejects_recovery_receipt_without_valid_human_hold(mutation):
     mutation(state["results"][0]["recovery_ai_hold"])
     with pytest.raises(RecoveryReadmissionError):
         build_recovery_child_catalog(state=state, catalog=_catalog(), run_id="51700000000",
-                                     run_attempt=1, recovery_hold=valid_hold, evidence=_evidence(_state()))
+                                     run_attempt=1, recovery_hold=valid_hold, evidence=_evidence(_state()), source_run_attestation=_attestation(_state()))
 
 
 def test_readback_rejects_tampered_recovery_hold_digest():
@@ -136,7 +136,7 @@ def test_rejects_nonfailed_parent_and_duplicate_child_id():
     valid_hold = _hold(_state())
     with pytest.raises(RecoveryReadmissionError, match="parent_not_terminal_failed"):
         build_recovery_child_catalog(state=state, catalog=_catalog(), run_id="51700000001",
-                                     run_attempt=1, recovery_hold=valid_hold, evidence=_evidence(_state()))
+                                     run_attempt=1, recovery_hold=valid_hold, evidence=_evidence(_state()), source_run_attestation=_attestation(_state()))
     state = _state()
     state["tasks"].append({
         "task_id": PARENT_TASK_IDS[0] + "-r51700000002a1",
@@ -147,7 +147,7 @@ def test_rejects_nonfailed_parent_and_duplicate_child_id():
     valid_hold = _hold(_state())
     with pytest.raises(RecoveryReadmissionError, match="child_task_id_already_exists"):
         build_recovery_child_catalog(state=state, catalog=_catalog(), run_id="51700000002",
-                                     run_attempt=1, recovery_hold=valid_hold, evidence=_evidence(_state()))
+                                     run_attempt=1, recovery_hold=valid_hold, evidence=_evidence(_state()), source_run_attestation=_attestation(_state()))
 
 
 class _MemoryStore:
@@ -174,10 +174,10 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
     recovery_evidence, recovery_hold = build_recovery_readback(
         state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot",
         source_run_attestation=_attestation(state))
-    assert verify_recovery_hold_readback(evidence=recovery_evidence, hold=recovery_hold, state=state)
+    assert verify_recovery_hold_readback(evidence=recovery_evidence, source_run_attestation=_attestation(state), hold=recovery_hold, state=state)
     catalog, children = build_recovery_child_catalog(
         state=state, catalog=_catalog(), run_id="51700000003", run_attempt=1,
-        recovery_hold=recovery_hold, evidence=recovery_evidence,
+        recovery_hold=recovery_hold, evidence=recovery_evidence, source_run_attestation=_attestation(state),
     )
     tasks, approvals, public_keys = [], [], {}
     now = datetime.now(timezone.utc)
