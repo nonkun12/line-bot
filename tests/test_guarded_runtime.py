@@ -181,7 +181,6 @@ def test_guarded_runtime_keeps_token_for_stop_checks_but_removes_it_before_task_
         assert shared_stop_checker() is False
         return 0
 
-    original_ask = line_development_runtime.worker.ask if hasattr(line_development_runtime, "worker") else None
     original_worker_ask = guarded_runtime.worker.ask
     original_worker_ask_text = guarded_runtime.worker.ask_text
     monkeypatch.setattr(line_development_runtime, "execute", fake_execute)
