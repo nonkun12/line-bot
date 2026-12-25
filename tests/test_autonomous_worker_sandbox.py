@@ -44,7 +44,7 @@ assert not Path("/proc/{coordinator_pid}").exists(), "host pid visible"
 assert not os.environ.get("WORKER_HOST_SECRET"), "secret env leaked"
 assert not Path("/run/docker.sock").exists(), "docker socket visible"
 assert not Path("/var/run/docker.sock").exists(), "runtime socket visible"
-assert {name for _, name in socket.if_nameindex()} <= {"lo"}, "host interface visible"
+assert all(name == "lo" for _, name in socket.if_nameindex()), "host interface visible"
 sock = socket.socket()
 sock.settimeout(1)
 try:
