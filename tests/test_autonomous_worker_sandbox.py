@@ -227,7 +227,8 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
 
 
 @pytest.mark.skipif(
-    not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit"),
+    not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
+    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
     reason="required Goal worker sandbox runtime unavailable",
 )
 def test_real_goal_runtime_entrypoint_is_invoked_inside_sandbox_and_fails_closed(tmp_path):
