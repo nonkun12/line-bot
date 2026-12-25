@@ -53,7 +53,7 @@ def _validate_patch_scope(patch: str, allowed_path: str) -> None:
     if len(paths) != 2 or paths[0] != allowed_path or paths[1] != allowed_path:
         raise RepairChildExecutionError("repair_child_patch_scope_mismatch")
     diff_headers = re.findall(
-        r"^diff --git a/([^\\n]+) b/([^\\n]+)$", patch, re.MULTILINE
+        r"^diff --git a/([^ ]+) b/([^ ]+)$", patch, re.MULTILINE
     )
     if diff_headers and (
         len(diff_headers) != 1 or diff_headers[0] != (allowed_path, allowed_path)
