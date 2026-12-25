@@ -576,7 +576,23 @@ def run(args: argparse.Namespace) -> int:
                 command = [sys.executable, "scripts/run_minimal_autonomous_loop.py",
                            "--max-tasks", "1", "--stop-file", str(stop_file),
                            "--state", str(state_path), "--results", str(results_path)]
-                child = subprocess.run(command, cwd=root, env=env, check=False)
+                child = subprocess.run(
+                    command, cwd=root, env=env, check=False,
+                    capture_output=True, text=True,
+                )
+                diagnostic_path = getattr(args, "runtime_diagnostic_output", None)
+                if diagnostic_path:
+                    diagnostic = {
+                        "exit_code": child.returncode,
+                        "stdout_tail": (child.stdout or "")[-4000:],
+                        "stderr_tail": (child.stderr or "")[-4000:],
+                    }
+                    target = Path(diagnostic_path)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(
+                        json.dumps(diagnostic, ensure_ascii=False, sort_keys=True) + "\\n",
+                        encoding="utf-8",
+                    )
             lines = results_path.read_text(encoding="utf-8").splitlines() if results_path.exists() else []
             rows = []
             result_lines_valid = True
