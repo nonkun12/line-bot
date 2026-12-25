@@ -34,12 +34,13 @@ def test_real_goal_worker_sandbox_denies_host_pid_credentials_sockets_and_networ
     host_marker = repo / "host_marker"
     host_marker.write_text("host-only", encoding="utf-8")
     coordinator_pid = os.getpid()
-    code = """\
+    monkeypatch.setenv("WORKER_HOST_SECRET", "host-secret-must-not-cross")
+    code = f"""\
 import os
 import socket
 from pathlib import Path
 
-assert not Path("/proc/${coordinator_pid}").exists(), "host pid visible"
+assert not Path("/proc/{coordinator_pid}").exists(), "host pid visible"
 assert not os.environ.get("WORKER_HOST_SECRET"), "secret env leaked"
 assert not Path("/run/docker.sock").exists(), "docker socket visible"
 assert not Path("/var/run/docker.sock").exists(), "runtime socket visible"
