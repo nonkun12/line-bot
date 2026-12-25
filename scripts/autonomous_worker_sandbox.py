@@ -151,6 +151,22 @@ def build_worker_sandbox_command(
     return args
 
 
+def _make_worker_checkout_writable(root: Path) -> None:
+    """Ensure the private clone is writable by the mapped unprivileged worker UID."""
+    for current, directories, files in os.walk(root, topdown=True, followlinks=False):
+        current_path = Path(current)
+        current_path.chmod(0o755)
+        for name in directories:
+            path = current_path / name
+            if not path.is_symlink():
+                path.chmod(0o755)
+        for name in files:
+            path = current_path / name
+            if not path.is_symlink():
+                executable = bool(path.stat().st_mode & 0o111)
+                path.chmod(0o755 if executable else 0o644)
+
+
 def run_sandboxed_worker(
     repository: str | Path,
     command: Sequence[str],
@@ -185,6 +201,7 @@ def run_sandboxed_worker(
             )
             if remote.returncode:
                 raise WorkerSandboxError("worker_remote_removal_failed")
+            _make_worker_checkout_writable(checkout)
             sandbox_command = build_worker_sandbox_command(
                 checkout, command, environment=environment, python=python,
             )
