@@ -174,7 +174,7 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
     recovery_evidence, recovery_hold = build_recovery_readback(
         state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot",
         source_run_attestation=_attestation(state))
-    assert verify_recovery_hold_readback(evidence=recovery_evidence, source_run_attestation=_attestation(state), hold=recovery_hold, state=state)
+    assert verify_recovery_hold_readback(evidence=recovery_evidence, hold=recovery_hold, state=state)
     catalog, children = build_recovery_child_catalog(
         state=state, catalog=_catalog(), run_id="51700000003", run_attempt=1,
         recovery_hold=recovery_hold, evidence=recovery_evidence, source_run_attestation=_attestation(state),
