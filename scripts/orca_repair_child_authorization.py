@@ -59,7 +59,7 @@ def _validate_bindings(bindings: dict[str, Any]) -> None:
     paths = bindings["allowed_paths"]
     if (not isinstance(paths, list) or len(paths) != 1
             or not isinstance(paths[0], str) or not paths[0].startswith("tests/")
-            or ".." in paths[0].split("/") or "*" in paths[0] or "\\\\" in paths[0]):
+            or ".." in paths[0].split("/") or "*" in paths[0] or "\\" in paths[0]):
         raise RepairChildAuthorizationError("repair_authorization_scope_not_test_only")
     for key in ("instruction_sha256", "repair_patch_sha256",
                 "source_evidence_sha256", "recovery_evidence_sha256"):
