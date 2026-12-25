@@ -225,42 +225,54 @@ def run_sandboxed_worker(
             # The trusted coordinator remains outside the namespace and owns
             # shared STOP credentials. It polls here and kills the entire worker
             # process group; no STOP token or broker socket enters the sandbox.
-            process = subprocess.Popen(
-                sandbox_command, cwd=checkout, text=True,
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                env={"PATH": os.defpath, "LANG": "C"},
-                start_new_session=True,
-            )
-            deadline = time.monotonic() + timeout
-            while process.poll() is None:
-                if stop_checker is not None:
+            with tempfile.TemporaryFile(mode="w+b") as stdout_file, tempfile.TemporaryFile(mode="w+b") as stderr_file:
+                process = subprocess.Popen(
+                    sandbox_command, cwd=checkout,
+                    stdout=stdout_file, stderr=stderr_file,
+                    env={"PATH": os.defpath, "LANG": "C"},
+                    start_new_session=True,
+                )
+
+                def signal_worker(signum: int) -> None:
                     try:
-                        stopped = bool(stop_checker())
-                    except Exception:
-                        os.killpg(process.pid, signal.SIGKILL)
-                        process.communicate()
-                        raise WorkerSandboxError("worker_stop_status_unverifiable") from None
-                    if stopped:
-                        os.killpg(process.pid, signal.SIGTERM)
+                        os.killpg(process.pid, signum)
+                    except ProcessLookupError:
+                        pass
+
+                def read_output(handle) -> str:
+                    handle.seek(0)
+                    return handle.read().decode("utf-8", errors="replace")
+
+                deadline = time.monotonic() + timeout
+                while process.poll() is None:
+                    if stop_checker is not None:
                         try:
-                            stdout, stderr = process.communicate(timeout=5)
+                            stopped = bool(stop_checker())
+                        except Exception:
+                            signal_worker(signal.SIGKILL)
+                            process.wait()
+                            raise WorkerSandboxError("worker_stop_status_unverifiable") from None
+                        if stopped:
+                            signal_worker(signal.SIGTERM)
+                            try:
+                                process.wait(timeout=5)
+                            except subprocess.TimeoutExpired:
+                                signal_worker(signal.SIGKILL)
+                                process.wait()
+                            return subprocess.CompletedProcess(
+                                sandbox_command, 82, read_output(stdout_file),
+                                read_output(stderr_file) + "\\nworker_terminated_by_trusted_stop_supervisor",
+                            )
+                    if time.monotonic() >= deadline:
+                        signal_worker(signal.SIGTERM)
+                        try:
+                            process.wait(timeout=5)
                         except subprocess.TimeoutExpired:
-                            os.killpg(process.pid, signal.SIGKILL)
-                            stdout, stderr = process.communicate()
-                        return subprocess.CompletedProcess(
-                            sandbox_command, 82, stdout,
-                            stderr + "\\nworker_terminated_by_trusted_stop_supervisor",
-                        )
-                if time.monotonic() >= deadline:
-                    os.killpg(process.pid, signal.SIGTERM)
-                    try:
-                        process.communicate(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        os.killpg(process.pid, signal.SIGKILL)
-                        process.communicate()
-                    raise WorkerSandboxError("worker_execution_timeout")
-                time.sleep(0.25)
-            stdout, stderr = process.communicate()
+                            signal_worker(signal.SIGKILL)
+                            process.wait()
+                        raise WorkerSandboxError("worker_execution_timeout")
+                    time.sleep(0.25)
+                stdout, stderr = read_output(stdout_file), read_output(stderr_file)
             if patch_output is not None:
                 output = Path(patch_output).resolve()
                 diff = subprocess.run(
