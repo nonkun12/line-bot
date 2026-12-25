@@ -239,8 +239,8 @@ def test_receipt_evidence_rejects_current_run_receipt_with_wrong_base_sha():
 def test_worker_results_exit_nonzero_for_failed_or_unknown_worker_outcomes(statuses):
     from scripts.orca_multi_lease_goal_runtime_adapter import worker_results_exit_code
 
-    result = {"workers": {
-        f"task-{index}": {"status": status}
+    result = {"claimed": 3, "workers": {
+        f"task-{index}": {"status": status, "lease_id": f"lease-{index}"}
         for index, status in enumerate(statuses, start=1)
     }}
     assert worker_results_exit_code(result) == 81
@@ -252,8 +252,8 @@ def test_worker_results_exit_nonzero_for_failed_or_unknown_worker_outcomes(statu
 def test_worker_results_exit_zero_only_for_explicit_rea_handoff_states(status):
     from scripts.orca_multi_lease_goal_runtime_adapter import worker_results_exit_code
 
-    result = {"workers": {
-        f"task-{index}": {"status": status}
+    result = {"claimed": 3, "workers": {
+        f"task-{index}": {"status": status, "lease_id": f"lease-{index}"}
         for index in range(1, 4)
     }}
     assert worker_results_exit_code(result) == 0
@@ -263,10 +263,18 @@ def test_worker_results_exit_zero_only_for_explicit_rea_handoff_states(status):
     {},
     {"workers": {}},
     {"workers": {"task-1": {"status": "REVIEW_PENDING"}}},
-    {"workers": {
-        "task-1": {"status": "REVIEW_PENDING"},
-        "task-2": {"status": "REVIEW_PENDING"},
+    {"claimed": 3, "workers": {
+        "task-1": {"status": "REVIEW_PENDING", "lease_id": "lease-1"},
+        "task-2": {"status": "REVIEW_PENDING", "lease_id": "lease-2"},
         "task-3": None,
+    }},
+    {"claimed": 2, "workers": {
+        f"task-{index}": {"status": "REVIEW_PENDING", "lease_id": f"lease-{index}"}
+        for index in range(1, 4)
+    }},
+    {"claimed": 3, "workers": {
+        f"task-{index}": {"status": "REVIEW_PENDING"}
+        for index in range(1, 4)
     }},
 ])
 def test_worker_results_exit_nonzero_for_missing_or_malformed_worker_rows(result):
