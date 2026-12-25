@@ -318,3 +318,48 @@ def test_three_worker_claims_use_real_ed25519_signatures_before_any_worker_start
         assert all(row["status"] == "REVIEW_PENDING" for row in result["workers"].values())
         assert result["patch_authorized"] is False
         assert result["merge_deploy_authorized"] is False
+
+
+def test_no_change_with_uncommitted_patch_stays_pending_for_rea():
+    import base64
+    import hashlib
+
+    store = MemoryStore()
+    barrier = Barrier(3)
+    patch = b"diff --git a/tests/generated.py b/tests/generated.py\\n+assert True\\n"
+    encoded = base64.b64encode(patch).decode("ascii")
+
+    class NoPublishWorker:
+        def run_claimed_task(self, *, task, instruction, allowed_paths):
+            barrier.wait(timeout=5)
+            return {
+                "task_id": task["task_id"],
+                "base_sha": task["base_sha"],
+                "instruction_sha256": task["instruction_sha256"],
+                "allowed_paths": allowed_paths,
+                "result": {"task_id": task["task_id"], "status": "NO_CHANGE",
+                           "produced_sha": BASE, "run_nonce": "c" * 32},
+                "patch_base64": encoded,
+                "patch_sha256": hashlib.sha256(patch).hexdigest(),
+                "changed_paths": ["tests/generated.py"],
+            }
+
+    result = run_parallel(
+        store=store, workers=workers(),
+        catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+        expected_base_sha=BASE, approval_verifier=lambda *_: True,
+        worker_factory=lambda *args: NoPublishWorker(),
+        now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        receipt_validator=lambda *_: {"status": "NO_CHANGE", "produced_sha": BASE},
+    )
+
+    assert {row["status"] for row in result["workers"].values()} == {"PATCH_PENDING_REA"}
+    assert all(row["result_status"] == "NO_CHANGE" for row in result["workers"].values())
+    assert all(row["rea_verification_required"] is True for row in result["workers"].values())
+    assert all(row["task_completion_authorized"] is False for row in result["workers"].values())
+    assert all(row["patch_sha256"] == hashlib.sha256(patch).hexdigest()
+               for row in result["workers"].values())
+    assert all(base64.b64decode(row["patch_base64"]) == patch
+               for row in result["workers"].values())
+    assert all(task["status"] == "leased" for task in store.state["tasks"])
+    assert store.state["results"] == []
