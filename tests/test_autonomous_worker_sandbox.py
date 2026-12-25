@@ -223,6 +223,8 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
     assert metadata["schema"] == "goal-worker-patch-v1"
     assert metadata["changed_paths"] == ["allowed.py"]
     assert metadata["patch_sha256"]
+    assert patch_path.stat().st_mode & 0o777 == 0o600
+    assert patch_path.with_suffix(".patch.json").stat().st_mode & 0o777 == 0o600
     assert (repo / "allowed.py").read_text(encoding="utf-8") == "value = 1\\n"
 
 
