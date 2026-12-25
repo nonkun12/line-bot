@@ -136,3 +136,22 @@ def test_executor_rejects_path_and_resource_escape(tmp_path):
             public_keys={}, repo_root=root, patch_text=patch,
             test_path="tests/test_example.py", timeout_seconds=181,
         )
+
+def test_executor_rejects_mismatched_git_diff_metadata_paths(tmp_path):
+    root, _, _, _, authorization, _ = _fixture(tmp_path)
+    patch = (
+        "diff --git a/scripts/unsafe.py b/scripts/unsafe.py\\n"
+        "--- a/tests/test_example.py\\n"
+        "+++ b/tests/test_example.py\\n"
+        "@@ -1,2 +1,2 @@\\n"
+        " def test_example():\\n"
+        "-    assert True\\n"
+        "+    assert 1 + 1 == 2\\n"
+    )
+    authorization["repair_patch_sha256"] = hashlib.sha256(patch.encode()).hexdigest()
+    with pytest.raises(RepairChildExecutionError, match="patch_metadata_scope_mismatch"):
+        execute_repair_child(
+            store=object(), authorization=authorization, expected={},
+            public_keys={}, repo_root=root, patch_text=patch,
+            test_path="tests/test_example.py",
+        )
