@@ -613,7 +613,7 @@ def test_common_runtime_records_rea_evidence_on_success(monkeypatch, tmp_path):
     monkeypatch.setattr(guarded_runtime, "_shared_stop_active", lambda: False)
     executed_instructions = []
     monkeypatch.setattr(
-        guarded_runtime.runtime, "execute",
+        guarded_runtime, "_run_sandboxed_goal_worker",
         lambda instruction, **kwargs: executed_instructions.append(instruction) or 0,
     )
     monkeypatch.setenv("AUTONOMOUS_SUMMARY_PATH", str(tmp_path / "summary.json"))
@@ -1374,3 +1374,83 @@ def test_catalog_preapproval_rejects_non_true_global_execution_opt_in(monkeypatc
 
     assert result["gate"] == "BLOCKED"
     assert result["execution_authorized"] is False
+
+
+def test_sandbox_worker_entrypoint_runs_without_credentials(monkeypatch):
+    monkeypatch.setenv("AUTONOMOUS_WORKER_SANDBOX", "1")
+    monkeypatch.setenv("AUTONOMOUS_TASK_ID", "uhip-confidence-out-of-range-rejection")
+    monkeypatch.setenv("DEV_INSTRUCTION", "Run the deterministic regression test")
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    calls = []
+    def fake_execute(instruction, *, shared_stop_checker):
+        calls.append((instruction, shared_stop_checker()))
+        return 84
+    monkeypatch.setattr(guarded_runtime.runtime, "execute", fake_execute)
+    assert guarded_runtime.main() == 84
+    assert calls == [("Run the deterministic regression test", False)]
+
+
+def test_goal_runtime_parent_launches_isolated_worker_and_rechecks_patch(monkeypatch, tmp_path):
+    import hashlib
+    import scripts.autonomous_worker_sandbox as sandbox
+    import scripts.rea_post_generation_gate as rea_gate
+
+    base_sha = "a" * 40
+    task_id = "uhip-confidence-out-of-range-rejection"
+    allowed = ["uhip/tests/test_schema_contracts.py"]
+    monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps(allowed))
+    monkeypatch.setenv("GITHUB_TOKEN", "coordinator-secret")
+    monkeypatch.setenv("GH_TOKEN", "duplicate-secret")
+    monkeypatch.setenv("GITHUB_RUN_ID", "12345")
+    monkeypatch.setattr("core.emergency_stop.local_stop_active", lambda root: False)
+
+    observed = {}
+    patch_bytes = b"verified-patch-bytes"
+
+    def fake_worker(repository, command, **kwargs):
+        observed["repository"] = repository
+        observed["command"] = command
+        observed["environment"] = dict(kwargs["environment"])
+        observed["stop_result"] = kwargs["stop_checker"]()
+        patch_path = Path(kwargs["patch_output"])
+        patch_path.write_bytes(patch_bytes)
+        patch_path.with_suffix(patch_path.suffix + ".json").write_text(json.dumps({
+            "schema": "goal-worker-patch-v1",
+            "base_sha": base_sha,
+            "worker_head_sha": "b" * 40,
+            "patch_sha256": hashlib.sha256(patch_bytes).hexdigest(),
+            "changed_paths": allowed,
+            "patch_size": len(patch_bytes),
+            "worker_returncode": 84,
+        }), encoding="utf-8")
+        return guarded_runtime.subprocess.CompletedProcess(command, 84, "PATCH_READY", "")
+
+    monkeypatch.setattr(sandbox, "run_sandboxed_worker", fake_worker)
+    monkeypatch.setattr(rea_gate, "verify_generated_commit", lambda *args, **kwargs: {
+        "status": "PASS", "diff_sha256": "c" * 64,
+    })
+
+    def fake_git(command, **kwargs):
+        if command[2] == "clone":
+            Path(command[-1]).mkdir()
+            return guarded_runtime.subprocess.CompletedProcess(command, 0, "", "")
+        if "rev-parse" in command:
+            return guarded_runtime.subprocess.CompletedProcess(command, 0, "d" * 40 + "\\n", "")
+        return guarded_runtime.subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(guarded_runtime.subprocess, "run", fake_git)
+    result = guarded_runtime._run_sandboxed_goal_worker(
+        "Run the deterministic regression test",
+        expected_base_sha=base_sha,
+        trusted_shared_stop_checker=lambda: False,
+    )
+    assert result == 84
+    assert observed["command"] == ["-m", "scripts.run_guarded_runtime"]
+    assert observed["environment"]["AUTONOMOUS_WORKER_SANDBOX"] == "1"
+    assert "GITHUB_TOKEN" not in observed["environment"]
+    assert "GH_TOKEN" not in observed["environment"]
+    assert observed["stop_result"] is False
+    receipt_files = list(Path("/tmp").glob("goal-worker-*.patch.receipt.json"))
+    assert receipt_files
