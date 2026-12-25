@@ -59,11 +59,12 @@ def _failed_parent_evidence(state: dict[str, Any], parent_id: str) -> dict[str, 
 
 
 def build_recovery_child_catalog(
-    *, state: dict[str, Any], catalog: dict[str, Any], run_id: str,
+    *, state: dict[str, Any], catalog: dict[str, Any], run_id: str, run_attempt: int,
 ) -> tuple[dict[str, Any], list[dict[str, str]]]:
     """Create three fresh catalog entries bound to immutable Recovery AI HOLD receipts."""
-    if not isinstance(run_id, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", run_id):
-        raise RecoveryReadmissionError("recovery_run_id_invalid")
+    if (not isinstance(run_id, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", run_id)
+            or type(run_attempt) is not int or not 1 <= run_attempt <= 9999):
+        raise RecoveryReadmissionError("recovery_run_identity_invalid")
     if (not isinstance(state, dict) or state.get("global_hold") is not False
             or state.get("emergency_stop") is not False):
         raise RecoveryReadmissionError("recovery_queue_safety_hold_active")
@@ -84,7 +85,7 @@ def build_recovery_child_catalog(
         if not isinstance(parent_entry, dict) or parent_entry.get("execution_approved") is not True:
             raise RecoveryReadmissionError("recovery_parent_catalog_not_approved")
         receipt = _failed_parent_evidence(state, parent_id)
-        child_id = f"{parent_id}-r{run_id}"
+        child_id = f"{parent_id}-r{run_id}a{run_attempt}"
         if child_id in entries:
             raise RecoveryReadmissionError("recovery_child_catalog_id_already_exists")
         if any(isinstance(row, dict) and row.get("task_id") == child_id
