@@ -112,3 +112,13 @@ def test_recovery_child_catalog_rejects_extra_catalog_entries(tmp_path, monkeypa
 
     with pytest.raises(ValueError, match="recovery_child_catalog_base_mismatch"):
         runtime._load_registered_catalog(base_sha)
+
+
+def test_recovery_child_catalog_rejects_forged_ed25519_approval(tmp_path, monkeypatch):
+    base_sha, child, snapshot = _admission_fixture(tmp_path, monkeypatch)
+    queue = json.loads(runtime.QUEUE.read_text(encoding="utf-8"))
+    queue["tasks"][0]["approval"]["signature"] = base64.b64encode(b"x" * 64).decode("ascii")
+    runtime.QUEUE.write_text(json.dumps(queue), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="recovery_child_signature_invalid"):
+        runtime._load_registered_catalog(base_sha)
