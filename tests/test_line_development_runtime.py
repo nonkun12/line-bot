@@ -2105,3 +2105,23 @@ def test_provider_block_reason_requires_verified_opencode_local_lane(monkeypatch
 
     monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "mac-local")
     assert runtime._provider_block_reason("review-coverage-gap-4f1b715515") == "opencode_provider_disallowed_for_mac_local"
+
+
+def test_provider_block_reason_allows_only_verified_loopback_gemma_litert(monkeypatch):
+    monkeypatch.delenv("RSI_MODEL_PROVIDER", raising=False)
+    monkeypatch.setenv("LOCAL_MODEL_PROVIDER", "litert-lm")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "gemma4-e2b")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4-e2b")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:9379/v1")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "openai-compatible")
+    monkeypatch.setenv("LOCAL_MODEL_INFERENCE_VERIFIED", "true")
+    monkeypatch.setenv("FREE_ONLY_BILLING_GUARD_CONFIRMED", "true")
+
+    assert runtime._provider_block_reason("fresh-recovery-child") is None
+
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "https://remote.example/v1")
+    assert runtime._provider_block_reason("fresh-recovery-child") == "litert_local_model_configuration_not_allowed"
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:9379/v1")
+    monkeypatch.setenv("LOCAL_MODEL_INFERENCE_VERIFIED", "false")
+    assert runtime._provider_block_reason("fresh-recovery-child") == "litert_local_model_configuration_not_allowed"
