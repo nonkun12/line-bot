@@ -36,9 +36,9 @@ def _bounded_runtime_output(value: str, limit: int = 4000) -> str:
     """Keep useful tail diagnostics while redacting common credential formats."""
     text = value[-limit:]
     patterns = (
-        (r"(?i)(authorization\\s*[:=]\\s*bearer\\s+)\\S+", r"\\1[REDACTED]"),
+        (r"(?i)(authorization\s*[:=]\s*bearer\s+)\S+", r"\1[REDACTED]"),
         (r"(?i)(gh[pousr]_[A-Za-z0-9_]{12,})", "[REDACTED_GITHUB_TOKEN]"),
-        (r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----", "[REDACTED_PRIVATE_KEY]"),
+        (r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----", "[REDACTED_PRIVATE_KEY]"),
     )
     for pattern, replacement in patterns:
         text = re.sub(pattern, replacement, text)
