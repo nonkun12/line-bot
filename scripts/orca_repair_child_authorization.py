@@ -204,35 +204,6 @@ def _validate_parent_recovery_evidence(
 
 
 
-def _validate_consumption_marker(marker: dict[str, Any], *, now: datetime | None = None) -> None:
-    required = {
-        "approval_id", "nonce", "parent_task_id", "child_task_id",
-        "repair_patch_sha256", "source_evidence_sha256",
-        "recovery_evidence_sha256", "consumed_at",
-    }
-    if not isinstance(marker, dict) or set(marker) != required:
-        raise RepairChildAuthorizationError("repair_authorization_consumption_marker_invalid")
-    for key in ("approval_id", "nonce", "parent_task_id", "child_task_id"):
-        if not isinstance(marker[key], str) or not _ID.fullmatch(marker[key]):
-            raise RepairChildAuthorizationError("repair_authorization_consumption_marker_invalid")
-    if not marker["child_task_id"].startswith(marker["parent_task_id"] + "-r"):
-        raise RepairChildAuthorizationError("repair_authorization_consumption_marker_invalid")
-    for key in ("repair_patch_sha256", "source_evidence_sha256", "recovery_evidence_sha256"):
-        if not isinstance(marker[key], str) or not _SHA64.fullmatch(marker[key]):
-            raise RepairChildAuthorizationError("repair_authorization_consumption_marker_invalid")
-    try:
-        consumed_at = datetime.fromisoformat(marker["consumed_at"].replace("Z", "+00:00"))
-    except (AttributeError, TypeError, ValueError):
-        raise RepairChildAuthorizationError("repair_authorization_consumption_marker_invalid") from None
-    if consumed_at.tzinfo is None:
-        raise RepairChildAuthorizationError("repair_authorization_consumption_marker_invalid")
-    current = now or datetime.now(timezone.utc)
-    if not isinstance(current, datetime) or current.tzinfo is None:
-        raise RepairChildAuthorizationError("repair_authorization_consumption_marker_invalid")
-    if consumed_at.astimezone(timezone.utc) > current.astimezone(timezone.utc) + timedelta(minutes=1):
-        raise RepairChildAuthorizationError("repair_authorization_consumption_marker_invalid")
-
-
 def consume_repair_child_authorization(
     *,
     store: Any,
@@ -269,10 +240,8 @@ def consume_repair_child_authorization(
         state=state, queue_ref_sha=ref_sha, expected=expected,
     )
     consumed = state.get("repair_child_authorizations", [])
-    if not isinstance(consumed, list):
+    if not isinstance(consumed, list) or any(not isinstance(row, dict) for row in consumed):
         raise RepairChildAuthorizationError("repair_authorization_consumption_state_invalid")
-    for row in consumed:
-        _validate_consumption_marker(row, now=now)
     approval_id = authorization["approval_id"]
     nonce = authorization["nonce"]
     if any(row.get("approval_id") == approval_id or row.get("nonce") == nonce for row in consumed):
@@ -287,7 +256,15 @@ def consume_repair_child_authorization(
         "recovery_evidence_sha256": authorization["recovery_evidence_sha256"],
         "consumed_at": (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
     }
-    updated = dict(state)
+    from scripts.orca_repair_child_receipts import (
+        RepairChildReceiptError, append_authorized_receipt,
+    )
+    try:
+        updated = append_authorized_receipt(state, authorization, now=now)
+    except RepairChildReceiptError:
+        raise RepairChildAuthorizationError(
+            "repair_authorization_durable_receipt_failed"
+        ) from None
     updated["repair_child_authorizations"] = [*consumed, marker]
     updated["revision"] = state["revision"] + 1
     try:
@@ -296,14 +273,6 @@ def consume_repair_child_authorization(
     except Exception:
         raise RepairChildAuthorizationError("repair_authorization_consumption_cas_failed") from None
     records = readback.get("repair_child_authorizations") if isinstance(readback, dict) else None
-    try:
-        if isinstance(records, list):
-            for row in records:
-                _validate_consumption_marker(row, now=now)
-    except RepairChildAuthorizationError:
-        raise RepairChildAuthorizationError(
-            "repair_authorization_consumption_readback_failed"
-        ) from None
     if (
         not isinstance(committed_ref_sha, str)
         or not _SHA40.fullmatch(committed_ref_sha)
@@ -314,6 +283,11 @@ def consume_repair_child_authorization(
         or readback.get("global_hold") is not False
         or not isinstance(records, list)
         or records.count(marker) != 1
+        or not isinstance(readback.get("repair_child_receipts"), list)
+        or sum(1 for row in readback["repair_child_receipts"]
+               if isinstance(row, dict) and row.get("event") == "AUTHORIZED"
+               and row.get("approval_id") == approval_id
+               and row.get("nonce") == nonce) != 1
         or sum(
             1 for row in records
             if isinstance(row, dict) and (

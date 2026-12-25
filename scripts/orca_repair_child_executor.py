@@ -168,29 +168,51 @@ def execute_repair_child(
                     or any(consumption.get(key) is not False for key in _FORBIDDEN_FLAGS)):
                 raise RepairChildExecutionError("repair_child_consumption_result_invalid")
 
-            completed = run_sandboxed_pytest(
-                staged, test_path, timeout=timeout_seconds,
-            )
+            try:
+                completed = run_sandboxed_pytest(
+                    staged, test_path, timeout=timeout_seconds,
+                )
+                returncode = completed.returncode
+                stdout, stderr = completed.stdout, completed.stderr
+            except Exception as exc:
+                returncode = 125
+                stdout, stderr = "", "sandbox_execution_error:" + type(exc).__name__
             elapsed = time.monotonic() - started
-            return {
-                "status": "SUCCEEDED" if completed.returncode == 0 else "FAILED",
+            result = {
+                "status": "SUCCEEDED" if returncode == 0 else "FAILED",
                 "child_task_id": authorization["child_task_id"],
                 "test_path": test_path,
                 "patch_sha256": digest,
                 "changed_paths": changed,
-                "returncode": completed.returncode,
-                "stdout": completed.stdout[-12000:],
-                "stderr": completed.stderr[-12000:],
+                "returncode": returncode,
+                "stdout": stdout[-12000:],
+                "stderr": stderr[-12000:],
                 "elapsed_seconds": round(elapsed, 3),
                 "timeout_seconds": timeout_seconds,
                 "cpu_limit_seconds": 180,
                 "memory_limit_bytes": 4294967296,
                 "parent_hold_mutated": False,
+                "patch_authorized": False,
                 "retry_authorized": False,
                 "resume_authorized": False,
                 "hold_clear_authorized": False,
                 "merge_deploy_authorized": False,
             }
+            from scripts.orca_repair_child_receipts import (
+                RepairChildReceiptError, persist_repair_child_result,
+            )
+            try:
+                persisted = persist_repair_child_result(
+                    store=store, authorization=authorization,
+                    consumption=consumption, execution=result,
+                )
+            except RepairChildReceiptError:
+                raise RepairChildExecutionError(
+                    "repair_child_durable_result_receipt_failed"
+                ) from None
+            result["durable_receipt"] = persisted["receipt"]
+            result["receipt_commit_sha"] = persisted["commit_sha"]
+            return result
     except RepairChildExecutionError:
         raise
     except (OSError, shutil.Error, subprocess.SubprocessError, SandboxError) as exc:
