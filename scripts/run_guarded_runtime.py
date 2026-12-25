@@ -354,6 +354,47 @@ def _verify_execution_approval(start_sha: str, instruction: str) -> dict[str, ob
         "expected_base_sha": start_sha,
     }
     event_name = os.environ.get("GITHUB_EVENT_NAME", "")
+    raw_orca_approval = os.environ.get("ORCA_SIGNED_TASK_APPROVAL_JSON", "").strip()
+    if raw_orca_approval:
+        # Orca's protected workflow signs the exact task descriptor only after
+        # human approval and atomic Admission. Re-verify that same signature
+        # here instead of requiring a second, unrelated workflow_dispatch input.
+        if (
+            event_name != "workflow_dispatch"
+            or os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip() != "distributed-loop"
+            or os.environ.get("GITHUB_REF", "") != "refs/heads/main"
+            or os.environ.get("GITHUB_REPOSITORY", "") != "nonkun12/line-bot"
+            or os.environ.get("GITHUB_ACTOR", "").strip() == ""
+            or not allowed_paths_digest
+        ):
+            return blocked
+        try:
+            approval = json.loads(raw_orca_approval)
+            public_keys = json.loads(os.environ.get("ORCA_APPROVAL_PUBLIC_KEYS_JSON", ""))
+            from scripts.orca_approval_verifier import build_ed25519_verifier
+            descriptor = {
+                "task_id": task_id,
+                "base_sha": start_sha,
+                "allowed_paths": allowed_paths,
+                "instruction_sha256": instruction_digest,
+            }
+            verified = build_ed25519_verifier(public_keys)(approval, descriptor)
+        except Exception:
+            return blocked
+        if verified is not True or not isinstance(approval, dict):
+            return blocked
+        return {
+            "gate": "PASS",
+            "reason_code": "orca_ed25519_task_approval_verified",
+            "execution_authorized": True,
+            "scope": "execution",
+            "actor": os.environ.get("GITHUB_ACTOR", "").strip(),
+            "task_id": task_id,
+            "instruction_sha256": instruction_digest,
+            "allowed_paths_sha256": allowed_paths_digest,
+            "base_sha": start_sha,
+            "approval_id": approval.get("approval_id", ""),
+        }
     if event_name == "schedule":
         return _verify_catalog_execution_approval(start_sha, instruction)
     if (
@@ -791,9 +832,11 @@ def main() -> int:
         return get_status(shared_stop_repository, shared_stop_token)
 
     # The guard has completed shared STOP and single-use approval checks.
-    # Do not let the GitHub credential flow into task execution or pytest.
+    # Do not let credentials or approval material flow into task execution.
     os.environ.pop("GITHUB_TOKEN", None)
     os.environ.pop("GH_TOKEN", None)
+    os.environ.pop("ORCA_SIGNED_TASK_APPROVAL_JSON", None)
+    os.environ.pop("ORCA_APPROVAL_PUBLIC_KEYS_JSON", None)
     # Advisory retrieval must never alter the exact task string used by the
     # approval digest. Append it only after the task-bound approval is verified.
     instruction = _augment_with_advisory_context(
