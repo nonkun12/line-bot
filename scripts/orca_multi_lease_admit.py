@@ -32,7 +32,7 @@ def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
         raise AdmissionError("admission_base_sha_mismatch")
     task_id = task.get("task_id")
     is_recovery_child = isinstance(task_id, str) and re.fullmatch(
-        r"(task-refill-read-json-test-20261102|proposal-generator-unknown-goal-status-exclusion-regression-20261125|queue-progress-rejects-whitespace-only-task-id-20261204)-r[1-9][0-9]{0,19}",
+        r"(task-refill-read-json-test-20261102|proposal-generator-unknown-goal-status-exclusion-regression-20261125|queue-progress-rejects-whitespace-only-task-id-20261204)-r[1-9][0-9]{0,19}a[1-9][0-9]{0,3}",
         task_id,
     ) is not None
     if task_id not in _ALLOWED_TRIAL_TASK_IDS and not is_recovery_child:
