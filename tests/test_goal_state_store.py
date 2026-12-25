@@ -87,3 +87,33 @@ def test_new_failure_result_clears_stale_failure_evidence(tmp_path):
     task = store.read("g1")[1]["tasks"][0]
     assert task["status"] == "HELD"
     assert "failure_evidence" not in task
+
+
+def test_failure_evidence_accepts_only_canonical_safe_failure_codes(tmp_path):
+    store = GoalStateStore(tmp_path / "goal.db")
+    store.create(goal())
+    store.claim_next("g1")
+    valid = {
+        "stage": "child_runner",
+        "reason_code": "runner_nonzero_exit",
+        "failure_code": "invalid_change",
+    }
+    store.record_result("g1", "t1", status="HELD", failure_evidence=valid)
+    saved = store.read("g1")[1]["tasks"][0]["failure_evidence"]
+    assert saved["failure_code"] == "invalid_change"
+
+
+def test_failure_evidence_rejects_unknown_failure_code(tmp_path):
+    store = GoalStateStore(tmp_path / "goal.db")
+    store.create(goal())
+    store.claim_next("g1")
+    with pytest.raises(ValueError, match="failure evidence failure code invalid"):
+        store.record_result(
+            "g1", "t1", status="HELD",
+            failure_evidence={
+                "stage": "child_runner",
+                "reason_code": "runner_nonzero_exit",
+                "failure_code": "not_a_safe_failure_code",
+            },
+        )
+    assert store.read("g1")[1]["tasks"][0]["status"] == "IN_PROGRESS"

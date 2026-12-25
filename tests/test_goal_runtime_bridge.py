@@ -202,13 +202,29 @@ def test_only_exact_approved_catalog_tasks_enter_goal(tmp_path):
 
 def test_bridge_runs_one_guarded_task_and_persists_verified_goal(tmp_path,monkeypatch):
     queue,catalog,state,results,stop = _inputs(tmp_path)
+    approval = {"approval_id": "signed-approval-test", "task_id": "approved-test-task"}
+    catalog_payload = json.loads(catalog.read_text(encoding="utf-8"))
+    catalog_payload["tasks"][0]["recovery_parent_task_id"] = "parent-test-task"
+    catalog.write_text(json.dumps(catalog_payload), encoding="utf-8")
+    queue_payload = json.loads(queue.read_text(encoding="utf-8"))
+    queue_payload["tasks"][0]["approval"] = approval
+    queue_payload["tasks"][0]["recovery_parent_task_id"] = "parent-test-task"
+    queue.write_text(json.dumps(queue_payload), encoding="utf-8")
     monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_QUEUE",str(queue))
     monkeypatch.setenv("GOAL_RESUME_TASK_ID", "approved-test-task")
+    monkeypatch.setenv("GITHUB_TOKEN", "test-github-token")
+    monkeypatch.setenv("ORCA_APPROVAL_PRIVATE_KEY_PEM", "test-private-key")
     monkeypatch.setattr(bridge,"ROOT",tmp_path)
     monkeypatch.setattr(bridge,"_valid_success",lambda row,task_id: row.get("task_id")==task_id)
     produced="b"*40
-    def fake_run(command,*,cwd,env,check):
+    def fake_run(command, *, cwd, env, check, **kwargs):
         assert env["AUTONOMOUS_LOOP_TASK_QUEUE"] != str(queue)
+        assert env["GITHUB_TOKEN"] == "test-github-token"
+        assert "GH_TOKEN" not in env
+        assert "ORCA_APPROVAL_PRIVATE_KEY_PEM" not in env
+        assert json.loads(env["ORCA_SIGNED_TASK_APPROVAL_JSON"]) == approval
+        assert env["ORCA_RECOVERY_CHILD_ADMISSION"] == "true"
+        assert env["AUTONOMOUS_RUN_SOURCE"] == "distributed-loop"
         assert "GOAL_RESUME_TASK_ID" not in env
         assert command[command.index("--max-tasks")+1] == "1"
         with results.open("a") as stream:
@@ -233,7 +249,7 @@ def test_failed_guarded_task_is_held_and_not_retried(tmp_path,monkeypatch):
     monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_QUEUE",str(queue))
     monkeypatch.setattr(bridge,"ROOT",tmp_path)
     monkeypatch.setattr(bridge,"_valid_success",lambda row,task_id: False)
-    def fake_run(command,*,cwd,env,check):
+    def fake_run(command, *, cwd, env, check, **kwargs):
         results.write_text(json.dumps({"task_id":"approved-test-task","status":"FAIL","exit_code":1})+"\n")
         return SimpleNamespace(returncode=1)
     monkeypatch.setattr(bridge.subprocess,"run",fake_run)
@@ -306,7 +322,7 @@ def test_partial_workflow_failure_does_not_durably_complete_unpublished_prior_ta
     monkeypatch.setattr(bridge, "_valid_success", lambda row, task_id: row.get("status") == "PASS")
     calls = {"count": 0}
 
-    def fake_run(command, *, cwd, env, check):
+    def fake_run(command, *, cwd, env, check, **kwargs):
         calls["count"] += 1
         selected = json.loads(Path(env["AUTONOMOUS_LOOP_TASK_QUEUE"]).read_text())["tasks"][0]
         if calls["count"] == 1:
@@ -339,7 +355,7 @@ def test_guarded_runner_sentinel_preserves_upstream_gate_without_creating_goal_h
     monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_QUEUE", str(queue))
     monkeypatch.setattr(bridge, "ROOT", tmp_path)
 
-    def fake_run(command, *, cwd, env, check):
+    def fake_run(command, *, cwd, env, check, **kwargs):
         return SimpleNamespace(returncode=sentinel)
 
     monkeypatch.setattr(bridge.subprocess, "run", fake_run)
@@ -383,7 +399,7 @@ def test_sentinel_after_prior_success_rolls_back_unpublished_goal(
     monkeypatch.setattr(bridge, "_valid_success", lambda row, task_id: row.get("status") == "PASS")
     calls = {"count": 0}
 
-    def fake_run(command, *, cwd, env, check):
+    def fake_run(command, *, cwd, env, check, **kwargs):
         calls["count"] += 1
         selected = json.loads(Path(env["AUTONOMOUS_LOOP_TASK_QUEUE"]).read_text())["tasks"][0]
         if calls["count"] == 1:
@@ -521,6 +537,16 @@ def test_validated_model_provider_block_is_not_turned_into_goal_hold():
     forged = dict(row, gate_evidence=dict(row["gate_evidence"], patch_authorized=True))
     assert bridge._valid_no_execution_block(forged, "task-provider", 83) is False
 
+    broker_block = dict(
+        row,
+        failure_reason="model_provider_gate:isolated_model_broker_unavailable",
+        gate_evidence=dict(
+            row["gate_evidence"],
+            reason_code="isolated_model_broker_unavailable",
+        ),
+    )
+    assert bridge._valid_no_execution_block(broker_block, "task-provider", 83) is True
+
 
 
 def test_inflight_goal_blocks_empty_authorized_queue_for_reconciliation(tmp_path, monkeypatch):
@@ -599,7 +625,7 @@ def test_verified_no_change_is_terminal_and_does_not_complete_goal_task(tmp_path
         lambda row, task_id: row.get("task_id") == task_id and row.get("status") == "NO_CHANGE",
     )
 
-    def fake_run(command, *, cwd, env, check):
+    def fake_run(command, *, cwd, env, check, **kwargs):
         row = {
             "task_id": "approved-test-task", "status": "NO_CHANGE", "exit_code": 0,
             "base_sha": "a" * 40, "produced_sha": "a" * 40, "run_nonce": "d" * 32,
@@ -620,3 +646,97 @@ def test_verified_no_change_is_terminal_and_does_not_complete_goal_task(tmp_path
     assert saved["completed"] == []
     assert goal["tasks"][0]["status"] == "PENDING"
     assert goal["acceptance_criteria"][0]["verified"] is False
+
+
+
+def test_task_result_collection_rejects_unrelated_diagnostic_rows():
+    task_row = {"task_id": "approved-test-task", "status": "PASS"}
+    rows = [
+        {"task_id": "rea-diagnostic", "status": "INFO"},
+        task_row,
+        {"stage": "runtime-summary", "status": "INFO"},
+    ]
+    assert bridge._select_task_result(rows, "approved-test-task") is None
+    assert bridge._select_task_result([task_row], "approved-test-task") == task_row
+
+
+def test_task_result_collection_rejects_duplicate_rows_for_same_task():
+    first = {"task_id": "approved-test-task", "status": "PASS"}
+    second = {"task_id": "approved-test-task", "status": "FAIL"}
+    assert bridge._select_task_result([first, second], "approved-test-task") is None
+
+
+def test_task_result_collection_rejects_missing_task_row():
+    assert bridge._select_task_result(
+        [{"task_id": "another-task", "status": "PASS"}],
+        "approved-test-task",
+    ) is None
+
+
+def test_task_result_collection_rejects_single_unrelated_row():
+    assert bridge._select_task_result(
+        [{"task_id": "", "status": "BLOCKED"}],
+        "approved-test-task",
+    ) is None
+
+
+def test_malformed_result_line_never_completes_goal_task(tmp_path, monkeypatch):
+    queue, catalog, state, results, stop = _inputs(tmp_path)
+    monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_QUEUE", str(queue))
+    monkeypatch.setattr(bridge, "ROOT", tmp_path)
+    monkeypatch.setattr(
+        bridge, "_valid_success",
+        lambda row, task_id: row.get("task_id") == task_id and row.get("status") == "PASS",
+    )
+
+    def fake_run(command, *, cwd, env, check, **kwargs):
+        valid = {
+            "task_id": "approved-test-task", "status": "PASS", "exit_code": 0,
+            "base_sha": "a" * 40, "produced_sha": "b" * 40, "run_nonce": "c" * 32,
+        }
+        with results.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(valid) + "\n")
+            stream.write("{truncated-json\n")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(bridge.subprocess, "run", fake_run)
+    goal_output = tmp_path / "goal-pending.json"
+    args = SimpleNamespace(
+        catalog=catalog, state=state, results=results, stop_file=stop,
+        goal_state_output=goal_output, max_tasks=1,
+    )
+
+    assert bridge.run(args) == 80
+    goal = json.loads(goal_output.read_text(encoding="utf-8"))
+    assert goal["tasks"][0]["status"] == "HELD"
+    assert "completion_evidence" not in goal["tasks"][0]
+
+
+def test_failure_evidence_extracts_canonical_safe_failure_code():
+    evidence = bridge._failure_evidence(1, {
+        "task_id": "approved-test-task",
+        "status": "FAIL",
+        "exit_code": 1,
+        "failure_reason": "invalid_change",
+    })
+    assert evidence["failure_code"] == "invalid_change"
+
+
+def test_child_halt_marker_is_fixed_and_secret_free():
+    from scripts.goal_runtime_bridge import _child_halt_marker
+
+    assert _child_halt_marker(0) is None
+    assert _child_halt_marker(78) == (
+        "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=78"
+    )
+    assert _child_halt_marker(1) == (
+        "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=1"
+    )
+
+
+def test_child_halt_marker_rejects_non_integer_exit_codes():
+    import pytest
+    from scripts.goal_runtime_bridge import _child_halt_marker
+
+    with pytest.raises(TypeError, match="child_returncode_must_be_int"):
+        _child_halt_marker("1")

@@ -222,8 +222,19 @@ def _provider_block_reason(task_id: str) -> str | None:
     """Allow deterministic tasks, hosted free routing, or explicitly confirmed Groq."""
     if _is_provider_free_autonomous_task(task_id):
         return None
-    provider = os.environ.get("RSI_MODEL_PROVIDER", "").strip().lower()
+    provider = (os.environ.get("RSI_MODEL_PROVIDER") or os.environ.get("LOCAL_MODEL_PROVIDER", "")).strip().lower()
     source = os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower()
+    if provider == "litert-lm" and source == "distributed-loop":
+        if (
+            os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "").strip() == "gemma4-e2b"
+            and os.environ.get("RSI_LOCAL_MODEL_NAME", "").strip() == "gemma4-e2b"
+            and os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "").strip() == "http://127.0.0.1:9379/v1"
+            and os.environ.get("RSI_LOCAL_MODEL_PROTOCOL", "").strip().lower() == "openai-compatible"
+            and os.environ.get("LOCAL_MODEL_INFERENCE_VERIFIED", "").strip().lower() == "true"
+            and os.environ.get("FREE_ONLY_BILLING_GUARD_CONFIRMED", "").strip().lower() == "true"
+        ):
+            return None
+        return "litert_local_model_configuration_not_allowed"
     if provider in {"ollama", "opencode-ollama"} and source in {"mac-local", "distributed-loop"}:
         local_model = os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "").strip()
         base_url = os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "").strip()
@@ -3344,9 +3355,14 @@ def _shared_stop_is_active() -> bool:
     return get_status(repository, token)
 
 
-def execute(instruction: str) -> int:
-    """Run one real guarded development request through the quality pipeline."""
-    stop_controller = ImmediateStopController(shared_status_checker=_shared_stop_is_active)
+def execute(instruction: str, *, shared_stop_checker=None) -> int:
+    """Run one real guarded development request through the quality pipeline.
+
+    A trusted caller may supply an in-process STOP checker so its API token
+    never needs to remain in the environment inherited by task subprocesses.
+    """
+    checker = shared_stop_checker if callable(shared_stop_checker) else _shared_stop_is_active
+    stop_controller = ImmediateStopController(shared_status_checker=checker)
     try:
         stop_controller.assert_can_execute()
     except ImmediateStop as exc:
@@ -3519,6 +3535,13 @@ def execute(instruction: str) -> int:
         return 1
     trial_result = _run_no_publish_trial(baseline_sha, touched)
     if trial_result >= 0:
+        if os.environ.get("AUTONOMOUS_WORKER_SANDBOX") == "1" and trial_result == 0:
+            print(
+                f"GOAL_WORKER_SANDBOX=PATCH_READY base={baseline_sha} "
+                f"changed={len(touched)}",
+                flush=True,
+            )
+            return 84
         _write_development_audit_to_google_sheets(
             instruction=instruction,
             status="TRIAL_PASS" if trial_result == 0 else "TRIAL_BLOCKED",
@@ -3580,6 +3603,17 @@ def execute(instruction: str) -> int:
         f"target={produced_sha[:12]} diff_sha256={postgen_report['diff_sha256']}",
         flush=True,
     )
+
+    # In the isolated Goal worker, the trusted coordinator must independently
+    # import and re-scan the patch before any publication. Never push from this
+    # namespace: it has no network, credentials, or configured remote.
+    if os.environ.get("AUTONOMOUS_WORKER_SANDBOX") == "1":
+        print(
+            f"GOAL_WORKER_SANDBOX=PATCH_READY base={baseline_sha} "
+            f"target={produced_sha} diff_sha256={postgen_report['diff_sha256']}",
+            flush=True,
+        )
+        return 84
 
     # Mac-local runs require a distinct Ollama reviewer before any branch publication.
     try:

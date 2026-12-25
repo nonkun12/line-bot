@@ -62,8 +62,19 @@ class _GroqModelAdapter:
 
 def create_model_client_from_env():
     """Select one explicit provider; Groq is allowlisted for Mac and hosted Loop v3."""
-    provider = os.environ.get("RSI_MODEL_PROVIDER", "").strip().lower()
+    provider = (os.environ.get("RSI_MODEL_PROVIDER") or os.environ.get("LOCAL_MODEL_PROVIDER", "")).strip().lower()
     source = os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower()
+    if provider == "litert-lm" and source == "distributed-loop":
+        if (
+            os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "").strip() != "gemma4-e2b"
+            or os.environ.get("RSI_LOCAL_MODEL_NAME", "").strip() != "gemma4-e2b"
+            or os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "").strip() != "http://127.0.0.1:9379/v1"
+            or os.environ.get("RSI_LOCAL_MODEL_PROTOCOL", "").strip().lower() != "openai-compatible"
+            or os.environ.get("LOCAL_MODEL_INFERENCE_VERIFIED", "").strip().lower() != "true"
+            or os.environ.get("FREE_ONLY_BILLING_GUARD_CONFIRMED", "").strip().lower() != "true"
+        ):
+            raise LocalModelError("litert_local_model_configuration_not_allowed")
+        return create_local_model_client_from_env()
     if provider in {"ollama", "opencode-ollama"} and source in {"mac-local", "distributed-loop"}:
         base_url = os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434").strip()
         model = os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "lfm3:1.7b-qad-q4_0").strip()

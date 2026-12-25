@@ -80,6 +80,10 @@ def test_builds_three_fresh_child_ids_with_exact_immutable_hold_lineage():
     assert state == before
     assert all(row["recovery_requires_human_approval"] is True
                for row in updated["tasks"][3:])
+    assert all(
+        f"recovery_decision_fingerprint={task['recovery_decision_fingerprint']}" in task["instruction"]
+        for task in updated["tasks"][3:]
+    )
 
 
 @pytest.mark.parametrize("mutation", [

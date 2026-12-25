@@ -200,6 +200,7 @@ def build_recovery_child_catalog(
             + "\n\nRecovery lineage (verified evidence; not execution permission): "
             + f"parent_task_id={parent_id}; source_lease_id={receipt['lease_id']}; "
             + f"source_failure_evidence_sha256={receipt['evidence_sha256']}; "
+            + f"recovery_decision_fingerprint={receipt['recovery_ai_hold']['fingerprint']}; "
             + f"recovery_hold_evidence_sha256={evidence_digest}; "
             + f"source_queue_revision={queue_pointer['revision']}; "
             + f"source_queue_ref_sha={queue_pointer['ref_sha']}"

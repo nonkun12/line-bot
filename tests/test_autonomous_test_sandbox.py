@@ -104,10 +104,13 @@ def test_real_sandbox_denies_host_writes_credentials_sockets_and_network(monkeyp
     host_marker = root / "host-marker"
     secret_name = "SANDBOX_HOST_SECRET"
     monkeypatch.setenv(secret_name, "must-not-cross-boundary")
+    coordinator_pid = os.getpid()
 
     target.write_text(
         "import os, socket\n"
         "from pathlib import Path\n"
+        "def test_host_coordinator_pid_is_not_visible():\n"
+        "    assert not Path('/proc/" + str(coordinator_pid) + "').exists()\n"
         "def test_repository_and_test_file_are_read_only():\n"
         "    for p in (Path.cwd() / 'host-marker', Path(__file__)):\n"
         "        try: p.write_text('escape')\n"

@@ -1,0 +1,384 @@
+"""Fail-closed process boundary for untrusted Goal Runtime workers.
+
+The coordinator keeps credentials and authoritative state outside this boundary.
+A worker receives a private local clone, a deliberately small environment, and
+no host PID, mount, IPC, or network namespace.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import sysconfig
+import tempfile
+from pathlib import Path
+from typing import Callable, Mapping, Sequence
+
+from scripts.autonomous_test_sandbox import _parents, _runtime_directories
+
+
+class WorkerSandboxError(RuntimeError):
+    """A worker cannot be launched with the required isolation."""
+
+
+_MINIMAL_WORKER_GIT_CONFIG = (
+    "[core]\n"
+    "\trepositoryformatversion = 0\n"
+    "\tfilemode = true\n"
+    "\tbare = false\n"
+    "\tlogallrefupdates = true\n"
+)
+
+
+WORKER_ENV_ALLOWLIST = frozenset({
+    "DEV_INSTRUCTION",
+    "AUTONOMOUS_TASK_ID",
+    "AUTONOMOUS_ALLOWED_PATHS",
+    "AUTONOMOUS_LOOP_TASK_QUEUE",
+    "AUTONOMOUS_LOOP_TASK_CATALOG",
+    "AUTONOMOUS_SUMMARY_PATH",
+    "AUTONOMOUS_RUN_SOURCE",
+    "GITHUB_SHA",
+    "GITHUB_RUN_ID",
+    "GITHUB_RUN_ATTEMPT",
+    "GITHUB_REPOSITORY",
+    "GITHUB_WORKFLOW",
+    "GITHUB_WORKFLOW_REF",
+    "GITHUB_EVENT_NAME",
+    "GITHUB_ACTOR",
+    "AUTONOMOUS_WORKER_SANDBOX",
+    "SELF_IMPROVEMENT_POLICY_ENFORCED",
+    "AUTONOMOUS_NO_PUBLISH_TRIAL",
+    "AUTO_DEPLOY",
+    "AUTO_APPLY_PATCH",
+    "dispatch_allowed",
+})
+
+
+def _worker_environment(values: Mapping[str, str] | None) -> dict[str, str]:
+    result = {
+        "HOME": "/tmp",
+        "TMPDIR": "/tmp",
+        "TMP": "/tmp",
+        "PATH": os.defpath,
+        "LANG": "C.UTF-8",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONPATH": "/workspace/repo",
+    }
+    for key, value in (values or {}).items():
+        if key not in WORKER_ENV_ALLOWLIST:
+            raise WorkerSandboxError("worker_environment_key_not_allowlisted")
+        if not isinstance(value, str) or "\x00" in value:
+            raise WorkerSandboxError("worker_environment_value_invalid")
+        result[key] = value
+    return result
+
+
+def build_worker_sandbox_command(
+    staged_repository: str | Path,
+    command: Sequence[str],
+    *,
+    environment: Mapping[str, str] | None = None,
+    python: str = sys.executable,
+) -> list[str]:
+    safe_environment = _worker_environment(environment)
+    root = Path(staged_repository).resolve(strict=True)
+    if not root.is_dir() or not (root / ".git").is_dir():
+        raise WorkerSandboxError("worker_checkout_invalid")
+    if not command or any(not isinstance(part, str) or not part or "\x00" in part for part in command):
+        raise WorkerSandboxError("worker_command_invalid")
+
+    sudo, bwrap, prlimit = (shutil.which(name) for name in ("sudo", "bwrap", "prlimit"))
+    if not sudo or not bwrap or not prlimit:
+        raise WorkerSandboxError("worker_sandbox_runtime_unavailable")
+
+    runtime_dirs = _runtime_directories(python)
+    interpreter = Path(python).resolve(strict=True)
+    prefix = Path(sys.prefix).resolve()
+    use_prefix = prefix in runtime_dirs and interpreter.is_relative_to(prefix)
+    mounts: dict[str, Path] = {}
+    for directory in runtime_dirs:
+        if use_prefix and directory == prefix:
+            mounts["/python-runtime"] = prefix
+        else:
+            resolved = directory.resolve()
+            mounts[str(resolved)] = resolved
+    if Path("/usr/bin").is_dir():
+        mounts["/usr/bin"] = Path("/usr/bin").resolve()
+    git_core = Path("/usr/lib/git-core")
+    if git_core.is_dir():
+        mounts[str(git_core)] = git_core.resolve()
+    git_templates = Path("/usr/share/git-core")
+    if git_templates.is_dir():
+        mounts[str(git_templates)] = git_templates.resolve()
+
+    interpreter_command = (
+        str(Path("/python-runtime") / interpreter.relative_to(prefix))
+        if use_prefix else str(interpreter)
+    )
+    args = [
+        sudo, "-n", prlimit, "--nproc=64", "--cpu=180", "--fsize=1048576",
+        "--as=4294967296", "--", bwrap, "--die-with-parent", "--new-session",
+        "--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc",
+        "--unshare-uts", "--unshare-cgroup",
+        # Keep the worker mapped to the invoking unprivileged host UID/GID.
+        "--uid", str(os.getuid()), "--gid", str(os.getgid()),
+        "--tmpfs", "/", "--dir", "/proc", "--proc", "/proc",
+        "--dev", "/dev", "--dir", "/tmp", "--tmpfs", "/tmp",
+        "--chmod", "1777", "/tmp", "--dir", "/run", "--tmpfs", "/run",
+        "--dir", "/var", "--dir", "/var/run", "--tmpfs", "/var/run",
+        "--dir", "/home", "--tmpfs", "/home", "--dir", "/workspace",
+        "--bind", str(root), "/workspace/repo",
+    ]
+    destinations = sorted(mounts, key=lambda value: (len(Path(value).parts), value))
+    created = {"/", "/proc", "/dev", "/tmp", "/run", "/var", "/var/run", "/home", "/workspace", "/workspace/repo"}
+    for destination in destinations:
+        for parent in _parents(destination):
+            if parent not in created:
+                args.extend(["--dir", parent])
+                created.add(parent)
+        if destination not in created:
+            args.extend(["--dir", destination])
+            created.add(destination)
+    for destination in destinations:
+        args.extend(["--ro-bind", str(mounts[destination]), destination])
+    if Path("/usr/lib").is_dir():
+        args.extend(["--symlink", "usr/lib", "/lib"])
+    if Path("/usr/lib64").is_dir():
+        args.extend(["--symlink", "usr/lib64", "/lib64"])
+    if Path("/usr/bin").is_dir():
+        args.extend(["--symlink", "usr/bin", "/bin"])
+
+    args.extend([
+        "--chdir", "/workspace/repo", "--clearenv",
+    ])
+    for key, value in safe_environment.items():
+        args.extend(["--setenv", key, value])
+    library_dir_raw = sysconfig.get_config_var("LIBDIR")
+    library_dir = Path(library_dir_raw).resolve() if library_dir_raw else None
+    if library_dir and library_dir.is_dir():
+        if use_prefix and library_dir.is_relative_to(prefix):
+            library_value = str(Path("/python-runtime") / library_dir.relative_to(prefix))
+        else:
+            library_value = str(library_dir)
+        args.extend(["--setenv", "LD_LIBRARY_PATH", library_value])
+    args.extend(["--", interpreter_command, *command])
+    return args
+
+
+def _make_worker_checkout_writable(root: Path) -> None:
+    """Ensure the private clone is writable by the mapped unprivileged worker UID."""
+    for current, directories, files in os.walk(root, topdown=True, followlinks=False):
+        current_path = Path(current)
+        current_path.chmod(0o777)
+        for name in directories:
+            path = current_path / name
+            if not path.is_symlink():
+                path.chmod(0o777)
+        for name in files:
+            path = current_path / name
+            if not path.is_symlink():
+                executable = bool(path.stat().st_mode & 0o111)
+                path.chmod(0o777 if executable else 0o666)
+
+
+def run_sandboxed_worker(
+    repository: str | Path,
+    command: Sequence[str],
+    *,
+    environment: Mapping[str, str] | None = None,
+    timeout: int = 900,
+    python: str = sys.executable,
+    stop_checker: Callable[[], bool] | None = None,
+    patch_output: str | Path | None = None,
+) -> subprocess.CompletedProcess[str]:
+    source = Path(repository).resolve(strict=True)
+    git_marker = source / ".git"
+    if (
+        not source.is_dir()
+        or git_marker.is_symlink()
+        or not (git_marker.is_dir() or git_marker.is_file())
+    ):
+        raise WorkerSandboxError("worker_source_checkout_invalid")
+    if type(timeout) is not int or timeout < 1 or timeout > 3600:
+        raise WorkerSandboxError("worker_timeout_invalid")
+    safe_environment = _worker_environment(environment)
+    try:
+        with tempfile.TemporaryDirectory(prefix="goal-worker-sandbox-", dir="/tmp") as temporary:
+            staging = Path(temporary)
+            staging.chmod(0o755)
+            checkout = staging / "repo"
+            source_head = subprocess.run(
+                ["git", "-C", str(source), "rev-parse", "HEAD"],
+                text=True, capture_output=True, timeout=15,
+                env={"PATH": os.defpath, "LANG": "C"},
+            )
+            if source_head.returncode or not source_head.stdout.strip():
+                raise WorkerSandboxError("worker_source_head_unavailable")
+            base_sha = source_head.stdout.strip()
+            clone = subprocess.run(
+                ["git", "clone", "--quiet", "--no-hardlinks", str(source), str(checkout)],
+                text=True, capture_output=True, timeout=120,
+                env={"PATH": os.defpath, "LANG": "C"},
+            )
+            if clone.returncode:
+                raise WorkerSandboxError("worker_private_checkout_failed")
+            # Remove the local origin so the worker has no configured remote.
+            remote = subprocess.run(
+                ["git", "-C", str(checkout), "remote", "remove", "origin"],
+                text=True, capture_output=True, timeout=15,
+                env={"PATH": os.defpath, "LANG": "C"},
+            )
+            if remote.returncode:
+                raise WorkerSandboxError("worker_remote_removal_failed")
+            private_git_config = checkout / ".git" / "config"
+            if private_git_config.is_symlink() or not private_git_config.is_file():
+                raise WorkerSandboxError("worker_git_config_invalid")
+            private_git_config.write_text(_MINIMAL_WORKER_GIT_CONFIG, encoding="utf-8")
+            private_git_config.chmod(0o600)
+            _make_worker_checkout_writable(checkout)
+            sandbox_command = build_worker_sandbox_command(
+                checkout, command, environment=environment, python=python,
+            )
+            # The trusted coordinator remains outside the namespace and owns
+            # shared STOP credentials. It polls at a bounded rate and kills the
+            # entire worker process group; no token or broker socket enters sandbox.
+            if stop_checker is not None:
+                try:
+                    if stop_checker():
+                        return subprocess.CompletedProcess(
+                            [], 82, "", "worker_blocked_by_trusted_stop_supervisor",
+                        )
+                except Exception:
+                    raise WorkerSandboxError("worker_stop_status_unverifiable") from None
+            with tempfile.TemporaryFile(mode="w+b") as stdout_file, tempfile.TemporaryFile(mode="w+b") as stderr_file:
+                process = subprocess.Popen(
+                    sandbox_command, cwd=checkout,
+                    stdout=stdout_file, stderr=stderr_file,
+                    env={"PATH": os.defpath, "LANG": "C"},
+                    start_new_session=True,
+                )
+
+                def signal_worker(signum: int) -> None:
+                    try:
+                        os.killpg(process.pid, signum)
+                    except ProcessLookupError:
+                        pass
+
+                def read_output(handle) -> str:
+                    handle.seek(0)
+                    return handle.read().decode("utf-8", errors="replace")
+
+                deadline = time.monotonic() + timeout
+                while process.poll() is None:
+                    if stop_checker is not None:
+                        try:
+                            stopped = bool(stop_checker())
+                        except Exception:
+                            signal_worker(signal.SIGKILL)
+                            process.wait()
+                            raise WorkerSandboxError("worker_stop_status_unverifiable") from None
+                        if stopped:
+                            signal_worker(signal.SIGTERM)
+                            try:
+                                process.wait(timeout=5)
+                            except subprocess.TimeoutExpired:
+                                signal_worker(signal.SIGKILL)
+                                process.wait()
+                            return subprocess.CompletedProcess(
+                                sandbox_command, 82, read_output(stdout_file),
+                                read_output(stderr_file) + "\nworker_terminated_by_trusted_stop_supervisor",
+                            )
+                    if time.monotonic() >= deadline:
+                        signal_worker(signal.SIGTERM)
+                        try:
+                            process.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            signal_worker(signal.SIGKILL)
+                            process.wait()
+                        raise WorkerSandboxError("worker_execution_timeout")
+                    time.sleep(5.0)
+                stdout, stderr = read_output(stdout_file), read_output(stderr_file)
+                if stop_checker is not None:
+                    try:
+                        if stop_checker():
+                            return subprocess.CompletedProcess(
+                                sandbox_command, 82, stdout,
+                                stderr + "\nworker_terminated_by_trusted_stop_supervisor",
+                            )
+                    except Exception:
+                        raise WorkerSandboxError("worker_stop_status_unverifiable") from None
+            git_dir = checkout / ".git"
+            private_git_config = git_dir / "config"
+            if (
+                git_dir.is_symlink() or not git_dir.is_dir()
+                or private_git_config.is_symlink() or not private_git_config.is_file()
+            ):
+                raise WorkerSandboxError("worker_git_metadata_tampered")
+            # A worker can rewrite its private .git/config. Replace it before
+            # host-side git reads so injected credential headers/includes or
+            # external diff hooks cannot run in the trusted coordinator.
+            private_git_config.write_text(_MINIMAL_WORKER_GIT_CONFIG, encoding="utf-8")
+            private_git_config.chmod(0o600)
+            trusted_git_env = {
+                "PATH": os.defpath, "LANG": "C", "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_OPTIONAL_LOCKS": "0",
+                "GIT_PAGER": "cat", "GIT_TERMINAL_PROMPT": "0",
+            }
+            if patch_output is not None:
+                output = Path(patch_output).resolve()
+                diff = subprocess.run(
+                    ["git", "-C", str(checkout), "-c", "core.fsmonitor=false",
+                     "-c", "core.pager=cat", "diff", "--no-ext-diff", "--no-textconv",
+                     "--binary", base_sha],
+                    text=False, capture_output=True, timeout=30,
+                    env=trusted_git_env,
+                )
+                if diff.returncode:
+                    raise WorkerSandboxError("worker_patch_collection_failed")
+                changed = subprocess.run(
+                    ["git", "-C", str(checkout), "-c", "core.fsmonitor=false",
+                     "diff", "--no-ext-diff", "--no-textconv", "--name-only", base_sha],
+                    text=True, capture_output=True, timeout=15,
+                    env=trusted_git_env,
+                )
+                untracked = subprocess.run(
+                    ["git", "-C", str(checkout), "-c", "core.fsmonitor=false",
+                     "ls-files", "--others", "--exclude-standard"],
+                    text=True, capture_output=True, timeout=15,
+                    env=trusted_git_env,
+                )
+                if changed.returncode or untracked.returncode or untracked.stdout.strip():
+                    raise WorkerSandboxError("worker_patch_paths_unverifiable")
+                patch_bytes = diff.stdout
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_bytes(patch_bytes)
+                metadata = {
+                    "schema": "goal-worker-patch-v1",
+                    "base_sha": base_sha,
+                    "worker_head_sha": subprocess.run(
+                        ["git", "-C", str(checkout), "rev-parse", "HEAD"],
+                        text=True, capture_output=True, timeout=15,
+                        env=trusted_git_env,
+                    ).stdout.strip(),
+                    "patch_sha256": hashlib.sha256(patch_bytes).hexdigest(),
+                    "changed_paths": [line for line in changed.stdout.splitlines() if line],
+                    "patch_size": len(patch_bytes),
+                    "worker_returncode": process.returncode,
+                }
+                output.with_suffix(output.suffix + ".json").write_text(
+                    json.dumps(metadata, sort_keys=True) + "\n", encoding="utf-8",
+                )
+            if patch_output is not None:
+                output.chmod(0o600)
+                output.with_suffix(output.suffix + ".json").chmod(0o600)
+            return subprocess.CompletedProcess(sandbox_command, process.returncode, stdout, stderr)
+    except WorkerSandboxError:
+        raise
+    except (OSError, shutil.Error, subprocess.SubprocessError) as exc:
+        raise WorkerSandboxError("worker_sandbox_launch_failed:" + type(exc).__name__) from None

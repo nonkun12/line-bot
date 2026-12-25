@@ -1,0 +1,313 @@
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+from scripts.autonomous_worker_sandbox import (
+    WorkerSandboxError,
+    build_worker_sandbox_command,
+    run_sandboxed_worker,
+)
+
+
+@pytest.mark.skipif(
+    not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
+    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
+    reason="sudo/bubblewrap/prlimit unavailable outside the required worker sandbox CI job",
+)
+def test_real_goal_worker_sandbox_denies_host_pid_credentials_sockets_and_network(tmp_path, monkeypatch):
+    import subprocess
+
+    repo = tmp_path / "source"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "worker_marker").write_text("source", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "worker_marker"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+         "commit", "-qm", "fixture"],
+        check=True,
+    )
+    host_marker = repo / "host_marker"
+    host_marker.write_text("host-only", encoding="utf-8")
+    coordinator_pid = os.getpid()
+    monkeypatch.setenv("WORKER_HOST_SECRET", "host-secret-must-not-cross")
+    code = f"""\
+import os
+import socket
+from pathlib import Path
+
+assert not Path("/proc/{coordinator_pid}").exists(), "host pid visible"
+assert not os.environ.get("WORKER_HOST_SECRET"), "secret env leaked"
+assert not Path("/run/docker.sock").exists(), "docker socket visible"
+assert not Path("/var/run/docker.sock").exists(), "runtime socket visible"
+assert all(name == "lo" for _, name in socket.if_nameindex()), "host interface visible"
+sock = socket.socket()
+sock.settimeout(1)
+try:
+    sock.connect(("1.1.1.1", 53))
+except OSError:
+    pass
+else:
+    raise AssertionError("network reachable")
+finally:
+    sock.close()
+stat = Path("worker_marker").stat()
+print("worker_identity uid=" + str(os.getuid()) + " gid=" + str(os.getgid())
+      + " owner=" + str(stat.st_uid) + ":" + str(stat.st_gid)
+      + " mode=" + oct(stat.st_mode & 0o777)
+      + " writable=" + str(os.access("worker_marker", os.W_OK)))
+Path("worker_marker").write_text("worker-write")
+Path("private-worker-file").write_text("isolated")
+"""
+    result = run_sandboxed_worker(
+        repo,
+        ["-c", code],
+        environment={"DEV_INSTRUCTION": "isolation probe"},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert host_marker.read_text(encoding="utf-8") == "host-only"
+    assert (repo / "worker_marker").read_text(encoding="utf-8") == "source"
+
+
+def test_worker_sandbox_rejects_credentials_and_unapproved_environment_keys(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".git").mkdir()
+    with pytest.raises(WorkerSandboxError, match="worker_environment_key_not_allowlisted"):
+        build_worker_sandbox_command(repo, ["-c", "pass"], environment={"GITHUB_TOKEN": "secret"})
+
+
+def test_worker_sandbox_fails_closed_when_required_runtime_is_missing(tmp_path, monkeypatch):
+    from scripts import autonomous_worker_sandbox as sandbox
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".git").mkdir()
+    monkeypatch.setattr(sandbox.shutil, "which", lambda name: None)
+    with pytest.raises(WorkerSandboxError, match="worker_sandbox_runtime_unavailable"):
+        build_worker_sandbox_command(repo, ["-c", "pass"])
+
+
+def test_worker_supervisor_kills_process_group_when_trusted_stop_is_active(tmp_path, monkeypatch):
+    import subprocess
+    from scripts import autonomous_worker_sandbox as sandbox
+
+    repo = tmp_path / "source"
+    repo.mkdir()
+    (repo / ".git").mkdir()
+    calls = []
+
+    def fake_run(command, **kwargs):
+        if "rev-parse" in command:
+            return subprocess.CompletedProcess(command, 0, "a" * 40 + "\\n", "")
+        if "clone" in command:
+            checkout = Path(command[-1])
+            checkout.mkdir()
+            (checkout / ".git").mkdir()
+            (checkout / ".git" / "config").write_text(
+                "[core]\\nrepositoryformatversion = 0\\nfilemode = true\\nbare = false\\n",
+                encoding="utf-8",
+            )
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    class FakeProcess:
+        pid = 43210
+        returncode = None
+        def poll(self):
+            return self.returncode
+        def wait(self, timeout=None):
+            self.returncode = -15
+            return self.returncode
+
+    def fake_popen(command, **kwargs):
+        kwargs["stdout"].write(b"worker-started")
+        kwargs["stderr"].write(b"")
+        return FakeProcess()
+
+    monkeypatch.setattr(sandbox.subprocess, "run", fake_run)
+    monkeypatch.setattr(sandbox.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(sandbox, "build_worker_sandbox_command", lambda *args, **kwargs: ["sandbox"])
+    monkeypatch.setattr(sandbox.os, "killpg", lambda pid, sig: calls.append((pid, sig)))
+
+    stop_states = iter([False, True])
+    result = sandbox.run_sandboxed_worker(
+        repo, ["-c", "pass"], environment={"DEV_INSTRUCTION": "probe"},
+        stop_checker=lambda: next(stop_states),
+    )
+    assert result.returncode == 82
+    assert "worker_terminated_by_trusted_stop_supervisor" in result.stderr
+    assert calls == [(43210, sandbox.signal.SIGTERM)]
+
+
+def test_worker_supervisor_fails_closed_when_stop_status_is_unverifiable(tmp_path, monkeypatch):
+    import subprocess
+    from scripts import autonomous_worker_sandbox as sandbox
+
+    repo = tmp_path / "source"
+    repo.mkdir()
+    (repo / ".git").mkdir()
+    calls = []
+
+    def fake_run(command, **kwargs):
+        if "rev-parse" in command:
+            return subprocess.CompletedProcess(command, 0, "a" * 40 + "\\n", "")
+        if "clone" in command:
+            checkout = Path(command[-1])
+            checkout.mkdir()
+            (checkout / ".git").mkdir()
+            (checkout / ".git" / "config").write_text(
+                "[core]\\nrepositoryformatversion = 0\\nfilemode = true\\nbare = false\\n",
+                encoding="utf-8",
+            )
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    class FakeProcess:
+        pid = 43211
+        returncode = None
+        def poll(self):
+            return self.returncode
+        def wait(self, timeout=None):
+            self.returncode = -9
+            return self.returncode
+
+    def fake_popen(command, **kwargs):
+        return FakeProcess()
+
+    monkeypatch.setattr(sandbox.subprocess, "run", fake_run)
+    monkeypatch.setattr(sandbox.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(sandbox, "build_worker_sandbox_command", lambda *args, **kwargs: ["sandbox"])
+    monkeypatch.setattr(sandbox.os, "killpg", lambda pid, sig: calls.append((pid, sig)))
+
+    stop_calls = iter([False, None])
+    def unavailable_after_launch():
+        value = next(stop_calls)
+        if value is None:
+            raise RuntimeError("unavailable")
+        return value
+    with pytest.raises(WorkerSandboxError, match="worker_stop_status_unverifiable"):
+        sandbox.run_sandboxed_worker(
+            repo, ["-c", "pass"], environment={"DEV_INSTRUCTION": "probe"},
+            stop_checker=unavailable_after_launch,
+        )
+    assert calls == [(43211, sandbox.signal.SIGKILL)]
+
+
+@pytest.mark.skipif(
+    not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
+    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
+    reason="required Goal worker sandbox runtime unavailable",
+)
+def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
+    import json
+    import subprocess
+
+    repo = tmp_path / "source"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "allowed.py").write_text("value = 1\\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "allowed.py"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+         "commit", "-qm", "fixture"],
+        check=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "--local",
+         "http.https://github.com/.extraheader", "AUTHORIZATION: basic host-secret-canary"],
+        check=True,
+    )
+    worktree = tmp_path / "source-worktree"
+    subprocess.run(
+        ["git", "-C", str(repo), "worktree", "add", "--detach", str(worktree), "HEAD"],
+        check=True,
+    )
+    try:
+        assert (worktree / ".git").is_file()
+        patch_path = tmp_path / "worker.patch"
+        result = run_sandboxed_worker(
+            worktree,
+            ["-c", "from pathlib import Path; config=Path('.git/config').read_text(); "
+             "assert 'host-secret-canary' not in config; "
+             "Path('.git/config').write_text('[http]\\\\nextraheader = worker-secret-canary\\\\n'); "
+             "Path('allowed.py').write_text('value = 2')"],
+            environment={"DEV_INSTRUCTION": "change one allowed test fixture"},
+            patch_output=patch_path,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        patch = patch_path.read_bytes()
+        metadata = json.loads(patch_path.with_suffix(".patch.json").read_text(encoding="utf-8"))
+        assert patch
+        assert b"allowed.py" in patch
+        assert b"host-secret-canary" not in patch
+        assert b"worker-secret-canary" not in patch
+        assert "host-secret-canary" in (repo / ".git" / "config").read_text(encoding="utf-8")
+        assert metadata["schema"] == "goal-worker-patch-v1"
+        assert metadata["changed_paths"] == ["allowed.py"]
+        assert metadata["patch_sha256"]
+        assert patch_path.stat().st_mode & 0o777 == 0o600
+        assert patch_path.with_suffix(".patch.json").stat().st_mode & 0o777 == 0o600
+        assert (worktree / "allowed.py").read_text(encoding="utf-8") == "value = 1\\n"
+    finally:
+        subprocess.run(
+            ["git", "-C", str(repo), "worktree", "remove", "--force", str(worktree)],
+            check=False, capture_output=True,
+        )
+
+
+@pytest.mark.skipif(
+    not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
+    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
+    reason="required Goal worker sandbox runtime unavailable",
+)
+def test_real_goal_runtime_entrypoint_is_invoked_inside_sandbox_and_fails_closed(tmp_path, monkeypatch):
+    import json
+    import subprocess
+    import scripts.run_guarded_runtime as guarded_runtime
+    from scripts.autonomous_worker_sandbox import WorkerSandboxError
+
+    repo = Path(__file__).resolve().parents[1]
+    base = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"],
+        text=True, capture_output=True, check=True,
+    ).stdout.strip()
+    worktree = tmp_path / "coordinator-worktree"
+    subprocess.run(
+        ["git", "-C", str(repo), "worktree", "add", "--detach", str(worktree), base],
+        check=True,
+    )
+    try:
+        assert (worktree / ".git").is_file()
+        monkeypatch.setattr(guarded_runtime, "ROOT", worktree)
+        monkeypatch.setenv("AUTONOMOUS_TASK_ID", "uhip-confidence-out-of-range-rejection")
+        monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps(["uhip/tests/test_schema_contracts.py"]))
+        monkeypatch.setenv("AUTONOMOUS_WORKER_PATCH_DIR", str(tmp_path))
+        monkeypatch.setenv("GITHUB_TOKEN", "coordinator-token-canary")
+        monkeypatch.setenv("GH_TOKEN", "duplicate-token-canary")
+        monkeypatch.setenv("ORCA_APPROVAL_PRIVATE_KEY_PEM", "private-key-canary")
+        monkeypatch.setenv("ORCA_SIGNED_TASK_APPROVAL_JSON", "signed-approval-canary")
+        monkeypatch.setenv("ORCA_APPROVAL_PUBLIC_KEYS_JSON", "public-keys-canary")
+        monkeypatch.setattr("core.emergency_stop.local_stop_active", lambda root: False)
+
+        with pytest.raises(WorkerSandboxError, match="worker_execution_not_patch_ready"):
+            guarded_runtime._run_sandboxed_goal_worker(
+                "", expected_base_sha=base, trusted_shared_stop_checker=lambda: False,
+            )
+
+        patch_files = list(tmp_path.glob("goal-worker-*.patch"))
+        assert len(patch_files) == 1
+        metadata = json.loads(
+            patch_files[0].with_suffix(".patch.json").read_text(encoding="utf-8")
+        )
+        assert metadata["worker_returncode"] == 81
+        assert metadata["patch_size"] == 0
+        assert metadata["base_sha"] == base
+    finally:
+        subprocess.run(
+            ["git", "-C", str(repo), "worktree", "remove", "--force", str(worktree)],
+            check=False, capture_output=True,
+        )

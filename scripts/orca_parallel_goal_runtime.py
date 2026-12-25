@@ -157,16 +157,49 @@ def isolated_goal_runtime_worker_factory(
             raise IsolatedGoalRuntimeError("worker_catalog_snapshot_unavailable") from None
     if not isinstance(catalog, dict) or not isinstance(catalog.get("tasks"), list):
         raise IsolatedGoalRuntimeError("worker_catalog_snapshot_invalid")
-    # Freeze the exact run-scoped catalog before any worker starts. The dynamic
-    # Recovery AI child entries are not committed to base_sha, so a detached
-    # worktree must receive this immutable snapshot explicitly.
-    catalog_snapshot = json.dumps(
-        catalog, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-    ) + "\n"
+    # Keep immutable base entries, but give each detached worker only its
+    # own signed Recovery child. The run-level catalog contains all three
+    # children; exposing all of them to every runner would violate the
+    # child runner's one-child admission boundary.
+    base_tasks = [
+        row for row in catalog["tasks"]
+        if not isinstance(row, dict) or not isinstance(row.get("recovery_parent_task_id"), str)
+    ]
+    recovery_children = [
+        row for row in catalog["tasks"]
+        if isinstance(row, dict) and isinstance(row.get("recovery_parent_task_id"), str)
+    ]
+    child_ids = [row.get("id") for row in recovery_children]
+    if len(child_ids) != len(set(child_ids)):
+        raise IsolatedGoalRuntimeError("worker_recovery_child_ids_ambiguous")
+    if any(row.get("recovery_requires_human_approval") is not True for row in recovery_children):
+        raise IsolatedGoalRuntimeError("worker_recovery_child_approval_marker_invalid")
 
     def factory(task, lease, instruction, allowed_paths):
         if task.get("base_sha") != _git(root, "rev-parse", "HEAD"):
             raise IsolatedGoalRuntimeError("worker_factory_base_sha_mismatch")
+        selected_catalog = catalog
+        if recovery_children:
+            task_id = task.get("task_id")
+            matches = [row for row in recovery_children if row.get("id") == task_id]
+            if (
+                len(matches) != 1
+                or not isinstance(task.get("approval"), dict)
+                or (
+                    "recovery_parent_task_id" in task
+                    and task.get("recovery_parent_task_id") != matches[0].get("recovery_parent_task_id")
+                )
+                or task.get("instruction_sha256") != hashlib.sha256(instruction.encode("utf-8")).hexdigest()
+                or task.get("allowed_paths") != allowed_paths
+                or matches[0].get("instruction") != instruction
+                or matches[0].get("allowed_paths") != allowed_paths
+            ):
+                raise IsolatedGoalRuntimeError("worker_recovery_child_binding_invalid")
+            selected_catalog = dict(catalog)
+            selected_catalog["tasks"] = base_tasks + [matches[0]]
+        catalog_snapshot = json.dumps(
+            selected_catalog, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ) + "\n"
         return _IsolatedGoalRuntimeWorker(
             repo_root=root, scratch_root=scratch, task=task,
             catalog_snapshot=catalog_snapshot,

@@ -2207,3 +2207,29 @@ def test_does_not_unwrap_fenced_prose_or_multiple_or_incomplete_fences():
     ]
     for response in invalid:
         assert worker._unwrap_single_test_code_fence(response) == response
+
+
+def test_distributed_loop_litert_uses_only_verified_local_gemma(monkeypatch):
+    import pytest
+    from core.local_model_client import LocalModelClient, LocalModelError
+
+    monkeypatch.delenv("RSI_MODEL_PROVIDER", raising=False)
+    monkeypatch.setenv("LOCAL_MODEL_PROVIDER", "litert-lm")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "gemma4-e2b")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4-e2b")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:9379/v1")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "openai-compatible")
+    monkeypatch.setenv("LOCAL_MODEL_INFERENCE_VERIFIED", "true")
+    monkeypatch.setenv("FREE_ONLY_BILLING_GUARD_CONFIRMED", "true")
+
+    client = worker.create_model_client_from_env()
+
+    assert isinstance(client, LocalModelClient)
+    assert client.model == "gemma4-e2b"
+    assert client.protocol == "openai-compatible"
+    assert client.base_url == "http://127.0.0.1:9379/v1"
+
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://example.com:9379/v1")
+    with pytest.raises(LocalModelError, match="litert_local_model_configuration_not_allowed"):
+        worker.create_model_client_from_env()

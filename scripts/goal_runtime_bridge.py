@@ -7,6 +7,7 @@ from typing import Any
 from scripts.autonomous_task_refill import read_json, _validate_task
 from scripts.goal_autopilot import evaluate_goal
 from scripts.goal_state_store import GoalStateStore
+from core.loop_failure_codes import extract_safe_failure_code, is_safe_failure_code
 
 ROOT = Path(__file__).resolve().parents[1]
 GOAL_ID = "distributed-loop-main-goal-v1"
@@ -27,6 +28,8 @@ def _authorized_queue(queue_path: Path, catalog_path: Path, completed: set[str])
         task = _validate_task(raw)
         if task["id"] in by_id:
             raise ValueError("duplicate_registered_task_id")
+        if isinstance(raw.get("recovery_parent_task_id"), str):
+            task["recovery_parent_task_id"] = raw["recovery_parent_task_id"]
         by_id[task["id"]] = task
     result, seen = [], set()
     for raw in queued:
@@ -44,11 +47,16 @@ def _authorized_queue(queue_path: Path, catalog_path: Path, completed: set[str])
         if task_id in completed:
             continue
         kind = "TEST" if all(p.startswith(("tests/", "uhip/tests/")) for p in trusted["allowed_paths"]) else "CODE_CHANGE"
-        result.append({
+        selected = {
             "task_id": task_id, "instruction": trusted["instruction"], "status": "PENDING",
             "kind": kind, "execution_authorized": True, "allowed_paths": list(trusted["allowed_paths"]),
             "priority": 0,
-        })
+        }
+        if isinstance(trusted.get("recovery_parent_task_id"), str):
+            selected["recovery_parent_task_id"] = trusted["recovery_parent_task_id"]
+        if isinstance(raw.get("approval"), dict):
+            selected["approval"] = raw["approval"]
+        result.append(selected)
     return result
 
 def _load_goal(store: GoalStateStore, state: dict[str, Any], tasks: list[dict[str, Any]], completed: set[str], resume_task_id: str = ""):
@@ -271,11 +279,34 @@ def _valid_no_execution_block(row: dict[str, Any] | None, task_id: str, child_re
         and evidence.get("exit_code") == child_returncode
         and isinstance(evidence.get("reason_code"), str) and bool(evidence.get("reason_code").strip())
         and row.get("failure_reason") == expected_failure_reason
-        and (child_returncode != 83 or evidence.get("reason_code") == "local_adapter_unavailable")
+        and (
+            child_returncode != 83
+            or evidence.get("reason_code") in {
+                "local_adapter_unavailable", "isolated_model_broker_unavailable",
+            }
+        )
         and all(evidence.get(key) is False for key in (
             "execution_authorized", "patch_authorized", "hold_clear_authorized", "merge_deploy_authorized"
         ))
     )
+
+
+
+def _child_halt_marker(returncode: int) -> str | None:
+    """Return a fixed, secret-free Actions log marker for abnormal child exits."""
+    if type(returncode) is not int:
+        raise TypeError("child_returncode_must_be_int")
+    if returncode == 0:
+        return None
+    return "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=" + str(returncode)
+
+
+def _select_task_result(rows: list[dict[str, Any]], task_id: str) -> dict[str, Any] | None:
+    """Accept exactly one well-formed row, bound to the claimed task identity."""
+    if len(rows) != 1:
+        return None
+    row = rows[0]
+    return row if isinstance(row, dict) and row.get("task_id") == task_id else None
 
 
 def _failure_evidence(child_returncode: int, row: dict[str, Any] | None) -> dict[str, Any]:
@@ -341,7 +372,7 @@ def _append_hold_diagnostic(path: Path, decision: dict[str, Any], goal: dict[str
         evidence = task.get("failure_evidence")
         if isinstance(evidence, dict):
             safe_evidence: dict[str, Any] = {}
-            for key in ("stage", "reason_code", "result_status"):
+            for key in ("stage", "reason_code", "result_status", "failure_code"):
                 value = evidence.get(key)
                 if isinstance(value, str) and len(value) <= 80 and value.replace("_", "").replace("-", "").isalnum():
                     safe_evidence[key] = value
@@ -534,39 +565,91 @@ def run(args: argparse.Namespace) -> int:
                 raise RuntimeError("goal_state_disappeared_after_claim")
             _, claimed_goal = loaded
             selected = next(t for t in authorized if t["task_id"] == claim["task_id"])
-            one_queue = {"version": 1, "max_tasks_per_run": 1, "tasks": [{
+            one_task = {
                 "id": selected["task_id"], "instruction": selected["instruction"],
-                "allowed_paths": selected["allowed_paths"],
-            }]}
+                "allowed_paths": selected["allowed_paths"], "execution_approved": True,
+            }
+            if "recovery_parent_task_id" in selected:
+                one_task["recovery_parent_task_id"] = selected["recovery_parent_task_id"]
+            if "approval" in selected:
+                one_task["approval"] = selected["approval"]
+            one_queue = {"version": 1, "max_tasks_per_run": 1, "tasks": [one_task]}
             with tempfile.TemporaryDirectory(prefix="goal-runtime-queue-") as queue_tmp:
                 child_queue = Path(queue_tmp) / "queue.json"
                 child_queue.write_text(json.dumps(one_queue, ensure_ascii=False) + "\n", encoding="utf-8")
                 env = os.environ.copy()
-                # GitHub credentials belong to the trusted orchestration layer;
-                # task code and its pytest subprocess must never inherit them.
-                env.pop("GITHUB_TOKEN", None)
+                # The trusted guard needs one short-lived GitHub token for
+                # shared STOP and one-time approval checks. Normalize it to one
+                # variable; run_guarded_runtime removes it before task execution.
+                # Never pass the signing private key beyond this process.
+                github_token = (env.get("GITHUB_TOKEN") or env.get("GH_TOKEN") or "").strip()
                 env.pop("GH_TOKEN", None)
+                if github_token:
+                    env["GITHUB_TOKEN"] = github_token
+                else:
+                    env.pop("GITHUB_TOKEN", None)
+                env.pop("ORCA_APPROVAL_PRIVATE_KEY_PEM", None)
                 # Resume identity is orchestration-only. Do not leak it into the
                 # child runtime or its pytest suite, where it can alter unrelated
                 # Goal bridge tests and task selection.
                 env.pop("GOAL_RESUME_TASK_ID", None)
                 env["AUTONOMOUS_LOOP_TASK_QUEUE"] = str(child_queue)
+                env["AUTONOMOUS_LOOP_TASK_CATALOG"] = str(Path(args.catalog).resolve())
+                if "recovery_parent_task_id" in selected:
+                    env["ORCA_RECOVERY_CHILD_ADMISSION"] = "true"
+                if isinstance(selected.get("approval"), dict):
+                    env["AUTONOMOUS_RUN_SOURCE"] = "distributed-loop"
+                    env["ORCA_SIGNED_TASK_APPROVAL_JSON"] = json.dumps(
+                        selected["approval"], ensure_ascii=False, sort_keys=True,
+                        separators=(",", ":"),
+                    )
                 before = len(results_path.read_text(encoding="utf-8").splitlines()) if results_path.exists() else 0
                 command = [sys.executable, "scripts/run_minimal_autonomous_loop.py",
                            "--max-tasks", "1", "--stop-file", str(stop_file),
                            "--state", str(state_path), "--results", str(results_path)]
-                child = subprocess.run(command, cwd=root, env=env, check=False)
+                stdout_path, stderr_path = Path(queue_tmp) / "child.stdout", Path(queue_tmp) / "child.stderr"
+                with stdout_path.open("wb") as stdout_file, stderr_path.open("wb") as stderr_file:
+                    child = subprocess.run(
+                        command, cwd=root, env=env, check=False,
+                        stdout=stdout_file, stderr=stderr_file,
+                    )
+                # Actions log consumers need an explicit, bounded HALT signal.
+                # Never echo arbitrary child output here: it may contain secrets
+                # or task-controlled text. Emit only a fixed reason code.
+                halt_marker = _child_halt_marker(child.returncode)
+                if halt_marker is not None:
+                    print(halt_marker, flush=True)
+                diagnostic_path = getattr(args, "runtime_diagnostic_output", None)
+                if diagnostic_path:
+                    def _tail(path: Path) -> str:
+                        with path.open("rb") as handle:
+                            handle.seek(max(0, path.stat().st_size - 4000))
+                            return handle.read().decode("utf-8", errors="replace")
+                    diagnostic = {
+                        "exit_code": child.returncode,
+                        "stdout_tail": _tail(stdout_path),
+                        "stderr_tail": _tail(stderr_path),
+                    }
+                    target = Path(diagnostic_path)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(
+                        json.dumps(diagnostic, ensure_ascii=False, sort_keys=True) + "\n",
+                        encoding="utf-8",
+                    )
             lines = results_path.read_text(encoding="utf-8").splitlines() if results_path.exists() else []
             rows = []
+            result_lines_valid = True
             for line in lines[before:]:
                 try:
                     value = json.loads(line)
-                    if isinstance(value, dict):
-                        rows.append(value)
-                except ValueError:
-                    continue
-            matching = [r for r in rows if r.get("task_id") == selected["task_id"]]
-            row = matching[-1] if len(rows) == 1 and len(matching) == 1 else None
+                except (TypeError, ValueError):
+                    result_lines_valid = False
+                    break
+                if not isinstance(value, dict):
+                    result_lines_valid = False
+                    break
+                rows.append(value)
+            row = _select_task_result(rows, selected["task_id"]) if result_lines_valid else None
             if (
                 row is not None
                 and child.returncode == 0
