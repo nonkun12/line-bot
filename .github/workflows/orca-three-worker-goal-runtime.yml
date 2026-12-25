@@ -270,6 +270,49 @@ jobs:
           test "$MAX_TASKS" = 3
           test -n "$ORCA_APPROVAL_PUBLIC_KEYS_JSON"
 
+      - name: Generate and read back Recovery AI evidence from immutable failed parent receipts
+        id: recovery-evidence
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from scripts.orca_github_multi_lease_store import GitHubMultiLeaseStateStore
+          from scripts.orca_multi_lease_recovery import build_recovery_readback, verify_recovery_hold_readback
+          from scripts.orca_state_branch_guard import require_protected_branch
+          repository = os.environ["GITHUB_REPOSITORY"]
+          token = os.environ["GITHUB_TOKEN"]
+          branch = os.environ.get("ORCA_STATE_BRANCH", "orca-state")
+          require_protected_branch(repository=repository, branch=branch, token=token)
+          store = GitHubMultiLeaseStateStore(token=token, repository=repository, branch=branch,
+              path=os.environ.get("ORCA_MULTI_LEASE_STATE_PATH", "state/multi-lease-queue.json"))
+          queue_ref_sha, queue_state = store.load()
+          evidence, hold = build_recovery_readback(
+              state=queue_state, queue_ref_sha=queue_ref_sha, repository=repository)
+          root = Path(os.environ["RUNNER_TEMP"])
+          (root / "orca-recovery-source-evidence.json").write_text(
+              json.dumps(evidence, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+          (root / "orca-recovery-hold-evidence.json").write_text(
+              json.dumps(hold, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+          (root / "orca-recovery-queue-snapshot.json").write_text(
+              json.dumps(queue_state, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+          evidence_readback = json.loads((root / "orca-recovery-source-evidence.json").read_text())
+          hold_readback = json.loads((root / "orca-recovery-hold-evidence.json").read_text())
+          if not verify_recovery_hold_readback(evidence=evidence_readback, hold=hold_readback, state=queue_state):
+              raise SystemExit("recovery_evidence_readback_failed")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write("ORCA_RECOVERY_SOURCE_QUEUE_REF_SHA=" + queue_ref_sha + "\n")
+              env.write("ORCA_RECOVERY_SOURCE_QUEUE_REVISION=" + str(queue_state["revision"]) + "\n")
+          print(json.dumps({"status": hold_readback["status"],
+              "source_run_id": evidence_readback["source"]["run_id"],
+              "source_run_attempt": evidence_readback["source"]["run_attempt"],
+              "failed_parent_count": len(hold_readback["failed_receipts"]),
+              "recovery_evidence_sha256": hold_readback["evidence_sha256"],
+              "queue_ref_sha": queue_ref_sha, "queue_revision": queue_state["revision"],
+              "readback_verified": True, "retry_authorized": False,
+              "execution_authorized": False}, sort_keys=True))
+          PY
+
       - name: Verify candidate manifest is unchanged since human review
         shell: bash
         env:
@@ -319,49 +362,6 @@ jobs:
               "queue_revision": queue_state["revision"],
               "human_approval_job": "orca-admission",
           }, sort_keys=True))
-          PY
-
-      - name: Generate and read back Recovery AI evidence from immutable failed parent receipts
-        id: recovery-evidence
-        shell: bash
-        run: |
-          python - <<'PY'
-          import json, os
-          from pathlib import Path
-          from scripts.orca_github_multi_lease_store import GitHubMultiLeaseStateStore
-          from scripts.orca_multi_lease_recovery import build_recovery_readback, verify_recovery_hold_readback
-          from scripts.orca_state_branch_guard import require_protected_branch
-          repository = os.environ["GITHUB_REPOSITORY"]
-          token = os.environ["GITHUB_TOKEN"]
-          branch = os.environ.get("ORCA_STATE_BRANCH", "orca-state")
-          require_protected_branch(repository=repository, branch=branch, token=token)
-          store = GitHubMultiLeaseStateStore(token=token, repository=repository, branch=branch,
-              path=os.environ.get("ORCA_MULTI_LEASE_STATE_PATH", "state/multi-lease-queue.json"))
-          queue_ref_sha, queue_state = store.load()
-          evidence, hold = build_recovery_readback(
-              state=queue_state, queue_ref_sha=queue_ref_sha, repository=repository)
-          root = Path(os.environ["RUNNER_TEMP"])
-          (root / "orca-recovery-source-evidence.json").write_text(
-              json.dumps(evidence, sort_keys=True, indent=2) + "\n", encoding="utf-8")
-          (root / "orca-recovery-hold-evidence.json").write_text(
-              json.dumps(hold, sort_keys=True, indent=2) + "\n", encoding="utf-8")
-          (root / "orca-recovery-queue-snapshot.json").write_text(
-              json.dumps(queue_state, sort_keys=True, indent=2) + "\n", encoding="utf-8")
-          evidence_readback = json.loads((root / "orca-recovery-source-evidence.json").read_text())
-          hold_readback = json.loads((root / "orca-recovery-hold-evidence.json").read_text())
-          if not verify_recovery_hold_readback(evidence=evidence_readback, hold=hold_readback, state=queue_state):
-              raise SystemExit("recovery_evidence_readback_failed")
-          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-              env.write("ORCA_RECOVERY_SOURCE_QUEUE_REF_SHA=" + queue_ref_sha + "\n")
-              env.write("ORCA_RECOVERY_SOURCE_QUEUE_REVISION=" + str(queue_state["revision"]) + "\n")
-          print(json.dumps({"status": hold_readback["status"],
-              "source_run_id": evidence_readback["source"]["run_id"],
-              "source_run_attempt": evidence_readback["source"]["run_attempt"],
-              "failed_parent_count": len(hold_readback["failed_receipts"]),
-              "recovery_evidence_sha256": hold_readback["evidence_sha256"],
-              "queue_ref_sha": queue_ref_sha, "queue_revision": queue_state["revision"],
-              "readback_verified": True, "retry_authorized": False,
-              "execution_authorized": False}, sort_keys=True))
           PY
 
       - name: Sign three lineage-bound Recovery AI child tasks after environment approval
