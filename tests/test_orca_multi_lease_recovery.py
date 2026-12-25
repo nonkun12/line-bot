@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.orca_approval_verifier import canonical_payload
 from scripts.orca_multi_lease_admit import admit_batch
-from scripts.orca_multi_lease_queue import validate_state
+from scripts.orca_multi_lease_queue import claim_batch, fail_lease, validate_state
 
 from scripts.orca_multi_lease_recovery import (
     PARENT_TASK_IDS, RecoveryReadmissionError, build_recovery_child_catalog,
