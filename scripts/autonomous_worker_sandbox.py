@@ -294,24 +294,36 @@ def run_sandboxed_worker(
                             )
                     except Exception:
                         raise WorkerSandboxError("worker_stop_status_unverifiable") from None
+            git_dir = checkout / ".git"
+            if git_dir.is_symlink() or not git_dir.is_dir():
+                raise WorkerSandboxError("worker_git_metadata_tampered")
+            trusted_git_env = {
+                "PATH": os.defpath, "LANG": "C", "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_OPTIONAL_LOCKS": "0",
+                "GIT_PAGER": "cat", "GIT_TERMINAL_PROMPT": "0",
+            }
             if patch_output is not None:
                 output = Path(patch_output).resolve()
                 diff = subprocess.run(
-                    ["git", "-C", str(checkout), "diff", "--binary", base_sha],
+                    ["git", "-C", str(checkout), "-c", "core.fsmonitor=false",
+                     "-c", "core.pager=cat", "diff", "--no-ext-diff", "--no-textconv",
+                     "--binary", base_sha],
                     text=False, capture_output=True, timeout=30,
-                    env={"PATH": os.defpath, "LANG": "C"},
+                    env=trusted_git_env,
                 )
                 if diff.returncode:
                     raise WorkerSandboxError("worker_patch_collection_failed")
                 changed = subprocess.run(
-                    ["git", "-C", str(checkout), "diff", "--name-only", base_sha],
+                    ["git", "-C", str(checkout), "-c", "core.fsmonitor=false",
+                     "diff", "--no-ext-diff", "--no-textconv", "--name-only", base_sha],
                     text=True, capture_output=True, timeout=15,
-                    env={"PATH": os.defpath, "LANG": "C"},
+                    env=trusted_git_env,
                 )
                 untracked = subprocess.run(
-                    ["git", "-C", str(checkout), "ls-files", "--others", "--exclude-standard"],
+                    ["git", "-C", str(checkout), "-c", "core.fsmonitor=false",
+                     "ls-files", "--others", "--exclude-standard"],
                     text=True, capture_output=True, timeout=15,
-                    env={"PATH": os.defpath, "LANG": "C"},
+                    env=trusted_git_env,
                 )
                 if changed.returncode or untracked.returncode or untracked.stdout.strip():
                     raise WorkerSandboxError("worker_patch_paths_unverifiable")
@@ -324,7 +336,7 @@ def run_sandboxed_worker(
                     "worker_head_sha": subprocess.run(
                         ["git", "-C", str(checkout), "rev-parse", "HEAD"],
                         text=True, capture_output=True, timeout=15,
-                        env={"PATH": os.defpath, "LANG": "C"},
+                        env=trusted_git_env,
                     ).stdout.strip(),
                     "patch_sha256": hashlib.sha256(patch_bytes).hexdigest(),
                     "changed_paths": [line for line in changed.stdout.splitlines() if line],
