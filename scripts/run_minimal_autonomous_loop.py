@@ -351,6 +351,13 @@ def load_tasks() -> list[dict[str, object]]:
             ):
                 raise ValueError("invalid recovery parent task ID")
             normalized["recovery_parent_task_id"] = recovery_parent_task_id
+        # Transport the opaque signed approval to run_task. This queue field is
+        # untrusted input: run_guarded_runtime independently verifies its
+        # Ed25519 signature against the exact task/base/path/instruction tuple.
+        # Dropping it here silently erased the approval before that verifier.
+        approval = task.get("approval")
+        if isinstance(approval, dict):
+            normalized["approval"] = approval
         result.append(normalized)
     return result
 
