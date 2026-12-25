@@ -175,7 +175,7 @@ jobs:
           with open(".github/autonomous-loop-task-catalog.json", encoding="utf-8") as handle:
               base_catalog = json.load(handle)
           catalog, recovery_children = build_recovery_child_catalog(
-              state=queue_state, catalog=base_catalog, run_id=os.environ["GITHUB_RUN_ID"])
+              state=queue_state, catalog=base_catalog, run_id=os.environ["GITHUB_RUN_ID"],\n              run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
           with open(".github/autonomous-loop-task-catalog.json", "w", encoding="utf-8") as handle:
               json.dump(catalog, handle, ensure_ascii=False, sort_keys=True, indent=2)
               handle.write("\n")
