@@ -132,13 +132,21 @@ def _json_env(name):
         raise AdmissionError(name.lower() + "_must_be_object")
     return value
 
+def _json_env_array(name):
+    """Decode one admission array and report its exact input stage safely."""
+    try:
+        value = json.loads(os.environ.get(name, ""))
+    except (TypeError, ValueError):
+        raise AdmissionError(name.lower() + "_invalid_json") from None
+    if not isinstance(value, list):
+        raise AdmissionError(name.lower() + "_must_be_array")
+    return value
+
 def main() -> int:
     try:
-        tasks = json.loads(os.environ.get("ORCA_MULTI_LEASE_ADMISSION_TASKS_JSON", ""))
-        approvals = json.loads(os.environ.get("ORCA_MULTI_LEASE_ADMISSION_APPROVALS_JSON", ""))
+        tasks = _json_env_array("ORCA_MULTI_LEASE_ADMISSION_TASKS_JSON")
+        approvals = _json_env_array("ORCA_MULTI_LEASE_ADMISSION_APPROVALS_JSON")
         public_keys = _json_env("ORCA_APPROVAL_PUBLIC_KEYS_JSON")
-        if not isinstance(tasks, list) or not isinstance(approvals, list):
-            raise AdmissionError("admission_batch_inputs_must_be_arrays")
         catalog_path = os.environ.get("AUTONOMOUS_LOOP_TASK_CATALOG",
                                       ".github/autonomous-loop-task-catalog.json")
         with open(catalog_path, encoding="utf-8") as handle:
