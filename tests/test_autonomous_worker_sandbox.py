@@ -208,9 +208,15 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
          "commit", "-qm", "fixture"],
         check=True,
     )
+    worktree = tmp_path / "source-worktree"
+    subprocess.run(
+        ["git", "-C", str(repo), "worktree", "add", "--detach", str(worktree), "HEAD"],
+        check=True,
+    )
+    assert (worktree / ".git").is_file()
     patch_path = tmp_path / "worker.patch"
     result = run_sandboxed_worker(
-        repo,
+        worktree,
         ["-c", "from pathlib import Path; Path('allowed.py').write_text('value = 2')"],
         environment={"DEV_INSTRUCTION": "change one allowed test fixture"},
         patch_output=patch_path,
@@ -225,7 +231,8 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
     assert metadata["patch_sha256"]
     assert patch_path.stat().st_mode & 0o777 == 0o600
     assert patch_path.with_suffix(".patch.json").stat().st_mode & 0o777 == 0o600
-    assert (repo / "allowed.py").read_text(encoding="utf-8") == "value = 1\\n"
+    assert (worktree / "allowed.py").read_text(encoding="utf-8") == "value = 1\\n"
+    subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(worktree)], check=True)
 
 
 @pytest.mark.skipif(
