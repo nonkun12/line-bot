@@ -200,7 +200,7 @@ jobs:
             fi
           done
           if [ "${#missing[@]}" -ne 0 ]; then
-            printf 'SANDBOX_RUNTIME_MISSING=%s\\n' "${missing[*]}"
+            echo "SANDBOX_RUNTIME_MISSING=${missing[*]}"
             exit 1
           fi
           sudo -n true
