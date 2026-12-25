@@ -502,6 +502,9 @@ jobs:
           path: |
             /tmp/orca-multi-lease-results.json
             /tmp/orca-multi-lease-queue.json
+            /tmp/goal-worker-*.patch
+            /tmp/goal-worker-*.patch.json
+            /tmp/goal-worker-*.patch.receipt.json
             ${{ runner.temp }}/orca-recovery-source-evidence.json
             ${{ runner.temp }}/orca-recovery-hold-evidence.json
           if-no-files-found: ignore
