@@ -233,7 +233,14 @@ def test_worker_preserves_nonzero_exit_diagnostics_without_authorizing_followup(
         print("runtime stdout: stage=planner")
         import sys
         print("runtime stderr: model invocation failed", file=sys.stderr)
-        goal_state.write_text('{"stage":"planner","error":"model_unavailable"}', encoding="utf-8")
+        goal_state.write_text(json.dumps({"tasks": [{
+            "task_id": task_id, "status": "HELD",
+            "hold_reason": "guarded_runtime_or_evidence_gate_failed",
+            "failure_evidence": {
+                "stage": "child_runner", "reason_code": "runner_nonzero_exit",
+                "child_exit_code": 1, "result_status": "BLOCKED",
+            },
+        }]}), encoding="utf-8")
         return 17
 
     worker = adapter.GoalRuntimeWorker(
@@ -255,5 +262,16 @@ def test_worker_preserves_nonzero_exit_diagnostics_without_authorizing_followup(
     assert "stage=planner" in diagnostic["stdout_tail"]
     assert "model invocation failed" in diagnostic["stderr_tail"]
     assert diagnostic["goal_state_file_exists"] is True
+    assert diagnostic["goal_state_task_diagnostic"] == {
+        "task_id": task_id,
+        "status": "HELD",
+        "hold_reason": "guarded_runtime_or_evidence_gate_failed",
+        "failure_evidence": {
+            "stage": "child_runner",
+            "reason_code": "runner_nonzero_exit",
+            "result_status": "BLOCKED",
+            "child_exit_code": 1,
+        },
+    }
     assert diagnostic["results_file_exists"] is False
     assert "execution_authorized" not in diagnostic

@@ -98,7 +98,8 @@ def build_recovery_readback(*, state: dict[str, Any], queue_ref_sha: str,
             run_attempt=source_run_attempt, base_sha=source_sha,
             queue_branch="orca-state", queue_path="state/multi-lease-queue.json",
             queue_ref_sha=queue_ref_sha, queue_revision=state["revision"],
-            receipts=receipts, source_workflow=source_workflow)
+            receipts=receipts, source_workflow=source_workflow,
+            expected_task_ids=list(PARENT_TASK_IDS))
         hold = build_recovery_hold(
             evidence, repository=source_repository, run_id=source_run_id,
             run_attempt=source_run_attempt, source_sha=source_sha, queue_state=state)

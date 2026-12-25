@@ -138,3 +138,54 @@ def test_bridge_rejects_queue_snapshot_revision_mismatch():
             evidence, repository="nonkun12/line-bot", run_id="700001",
             run_attempt=2, source_sha="a" * 40, queue_state=queue_state,
         )
+
+
+def _current_run_receipt(task_id):
+    return {
+        "task_id": task_id,
+        "lease_id": ("d" * 64),
+        "status": "failed",
+        "source_run_id": "700001",
+        "source_run_attempt": 2,
+        "base_sha": "a" * 40,
+    }
+
+
+def test_receipt_evidence_requires_exact_three_expected_current_run_receipts():
+    from scripts.orca_multi_lease_goal_runtime_adapter import build_receipt_evidence
+
+    expected = ["task-a", "task-b", "task-c"]
+    evidence = build_receipt_evidence(
+        repository="nonkun12/line-bot",
+        run_id="700001",
+        run_attempt=2,
+        base_sha="a" * 40,
+        queue_branch="orca-state",
+        queue_path="state/multi-lease-queue.json",
+        queue_ref_sha="c" * 40,
+        queue_revision=19,
+        receipts=[_current_run_receipt(task_id) for task_id in expected],
+        expected_task_ids=expected,
+    )
+    assert {row["task_id"] for row in evidence["results"]} == set(expected)
+
+
+def test_receipt_evidence_rejects_missing_current_run_worker_receipt():
+    from scripts.orca_multi_lease_goal_runtime_adapter import (
+        MultiLeaseAdapterError,
+        build_receipt_evidence,
+    )
+
+    with pytest.raises(MultiLeaseAdapterError, match="multi_lease_current_run_receipts_incomplete"):
+        build_receipt_evidence(
+            repository="nonkun12/line-bot",
+            run_id="700001",
+            run_attempt=2,
+            base_sha="a" * 40,
+            queue_branch="orca-state",
+            queue_path="state/multi-lease-queue.json",
+            queue_ref_sha="c" * 40,
+            queue_revision=19,
+            receipts=[_current_run_receipt("task-a"), _current_run_receipt("task-b")],
+            expected_task_ids=["task-a", "task-b", "task-c"],
+        )

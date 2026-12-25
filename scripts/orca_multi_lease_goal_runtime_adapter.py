@@ -22,6 +22,7 @@ def build_receipt_evidence(
     queue_branch: str, queue_path: str, queue_ref_sha: str,
     queue_revision: int, receipts: list[dict],
     source_workflow: str = ".github/workflows/distributed-autonomous-loop.yml",
+    expected_task_ids: list[str] | None = None,
 ) -> dict:
     """Build a minimal provenance envelope around immutable queue receipts.
 
@@ -49,6 +50,14 @@ def build_receipt_evidence(
         if row.get("source_run_id") == run_id
         and row.get("source_run_attempt") == run_attempt
     ]
+    if expected_task_ids is not None:
+        if (not isinstance(expected_task_ids, list) or len(expected_task_ids) != 3
+                or any(not isinstance(item, str) or not item.strip() for item in expected_task_ids)
+                or len(set(expected_task_ids)) != 3):
+            raise MultiLeaseAdapterError("multi_lease_expected_exact_three_task_ids_invalid")
+        matched_ids = [row.get("task_id") for row in matching_receipts]
+        if len(matched_ids) != 3 or set(matched_ids) != set(expected_task_ids):
+            raise MultiLeaseAdapterError("multi_lease_current_run_receipts_incomplete")
     for row in matching_receipts:
         if (
             row.get("base_sha") != base_sha
@@ -260,6 +269,7 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
         queue_revision=final_state.get("revision"),
         receipts=receipts,
         source_workflow=values.get("ORCA_SOURCE_WORKFLOW_PATH", ".github/workflows/distributed-autonomous-loop.yml"),
+        expected_task_ids=requested_task_ids,
     )
     evidence_path.parent.mkdir(parents=True, exist_ok=True)
     evidence_path.write_text(

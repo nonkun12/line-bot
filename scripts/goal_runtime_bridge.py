@@ -309,6 +309,11 @@ def _failure_evidence(child_returncode: int, row: dict[str, Any] | None) -> dict
         result.update(stage="child_runner", reason_code="runner_nonzero_exit")
     else:
         result.update(stage="independent_evidence", reason_code="success_evidence_rejected")
+    raw_failure = row.get("failure_code") or row.get("failure_reason")
+    if isinstance(raw_failure, str):
+        safe_code = extract_safe_failure_code(raw_failure)
+        if safe_code and is_safe_failure_code(safe_code):
+            result["failure_code"] = safe_code
     return result
 
 def _append_hold_diagnostic(path: Path, decision: dict[str, Any], goal: dict[str, Any]) -> None:
