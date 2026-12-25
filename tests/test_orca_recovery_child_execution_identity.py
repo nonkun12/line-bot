@@ -127,4 +127,3 @@ def test_invalid_recovery_parent_identity_fails_closed():
         run_minimal_autonomous_loop.recovery_identity_for_catalog_task({
             "id": "child-task", "recovery_parent_task_id": "../untrusted"
         })
-
