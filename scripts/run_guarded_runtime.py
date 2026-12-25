@@ -777,16 +777,6 @@ def main() -> int:
         print("EXECUTION_APPROVAL=BLOCKED reason=approval_missing_invalid_or_consumed", flush=True)
         return 81
 
-    # Advisory retrieval must never alter the exact task string used by the
-    # approval digest. Append it only after the task-bound approval is verified.
-    instruction = _augment_with_advisory_context(
-        instruction, os.environ.get("DEV_ADVISORY_CONTEXT", "")
-    )
-    worker.ask = guarded_ask
-    worker.ask_text = guarded_ask_text
-    history_path = Path(os.environ.get("SELF_IMPROVEMENT_HISTORY_PATH", "/tmp/line-bot-self-improvement.jsonl"))
-    instruction = _augment_instruction_with_history(instruction, history_path)
-    instruction = _augment_with_hermes_advice(instruction, history_path)
     shared_stop_repository = (
         os.environ.get("AI_REPORT_GITHUB_REPO")
         or os.environ.get("GITHUB_REPOSITORY")
@@ -804,6 +794,16 @@ def main() -> int:
     # Do not let the GitHub credential flow into task execution or pytest.
     os.environ.pop("GITHUB_TOKEN", None)
     os.environ.pop("GH_TOKEN", None)
+    # Advisory retrieval must never alter the exact task string used by the
+    # approval digest. Append it only after the task-bound approval is verified.
+    instruction = _augment_with_advisory_context(
+        instruction, os.environ.get("DEV_ADVISORY_CONTEXT", "")
+    )
+    worker.ask = guarded_ask
+    worker.ask_text = guarded_ask_text
+    history_path = Path(os.environ.get("SELF_IMPROVEMENT_HISTORY_PATH", "/tmp/line-bot-self-improvement.jsonl"))
+    instruction = _augment_instruction_with_history(instruction, history_path)
+    instruction = _augment_with_hermes_advice(instruction, history_path)
     exit_code = 1
     try:
         exit_code = runtime.execute(
