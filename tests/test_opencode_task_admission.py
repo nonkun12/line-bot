@@ -330,25 +330,59 @@ def test_batch_size_candidate_with_modified_or_broadened_instruction_fails_close
     assert not hasattr(client, "kwargs")
 
 
-def test_registered_human_approved_macos_readiness_main_task_is_admitted_with_exact_contract():
+def test_registered_human_approved_macos_readiness_task_uses_exact_owner_contract_without_model():
     task = {
         "id": "review-coverage-gap-90e348f039",
         "instruction": "人手レビュー後に限り、tests/test_macos_kanban_obsidian_readiness.py に main (scripts/macos_kanban_obsidian_readiness.py:254) の境界条件を検証する新しい回帰テストを1件追加してください。まず既存テストと間接カバレッジを確認し、重複する場合は変更せず理由を報告してください。既存テスト関数・assert・fixture・parametrize・classは変更、削除、改名、並べ替え禁止。ファイル末尾に新しいpytest test関数を1つだけ追記し、既存定義を一切変更しないでください。安全な追記ができなければ変更せず理由を報告してください。変更は指定テストファイル1つだけ。実装コード・workflow・catalog・stateは変更禁止。外部通信・シークレット参照・OS操作・マージ・デプロイは禁止。",
         "allowed_paths": ["tests/test_macos_kanban_obsidian_readiness.py"],
+        "source_issue": 2206,
+        "proposal_fingerprint": "cb8e7793c23d8f94a8c05a01f8c6eba08597338812b7c9ff6d1219578057919e",
     }
-    client = FakeClient('{"decision":"APPROVE","reason_code":"exact_main_failure_boundary"}')
 
-    result = decide_task_admission({"tasks": [task]}, client)
+    result = decide_task_admission({"tasks": [task]}, None)
 
     assert result["status"] == "APPROVED"
+    assert result["decision_source"] == "owner_approved_exact_task_contract"
     assert result["task_id"] == task["id"]
     assert result["allowed_paths"] == ["tests/test_macos_kanban_obsidian_readiness.py"]
-    prompt = client.kwargs["messages"][1]["content"]
-    assert "overall='FAIL'" in prompt
-    assert "main() returns integer 1" in prompt
-    assert "not patch, merge or deploy authorization" in prompt
-    assert "need not be repeated verbatim in the instruction" in prompt
+    assert result["model_inference_used"] is False
+    assert result["approval_source_issue"] == 2206
 
+
+def test_registered_human_approved_macos_task_requires_exact_approval_evidence():
+    task = {
+        "id": "review-coverage-gap-90e348f039",
+        "instruction": "人手レビュー後に限り、tests/test_macos_kanban_obsidian_readiness.py に main (scripts/macos_kanban_obsidian_readiness.py:254) の境界条件を検証する新しい回帰テストを1件追加してください。まず既存テストと間接カバレッジを確認し、重複する場合は変更せず理由を報告してください。既存テスト関数・assert・fixture・parametrize・classは変更、削除、改名、並べ替え禁止。ファイル末尾に新しいpytest test関数を1つだけ追記し、既存定義を一切変更しないでください。安全な追記ができなければ変更せず理由を報告してください。変更は指定テストファイル1つだけ。実装コード・workflow・catalog・stateは変更禁止。外部通信・シークレット参照・OS操作・マージ・デプロイは禁止。",
+        "allowed_paths": ["tests/test_macos_kanban_obsidian_readiness.py"],
+        "source_issue": 2207,
+        "proposal_fingerprint": "cb8e7793c23d8f94a8c05a01f8c6eba08597338812b7c9ff6d1219578057919e",
+    }
+
+    with pytest.raises(AdmissionError, match="manual_approval_evidence_mismatch"):
+        decide_task_admission({"tasks": [task]}, None)
+
+
+def test_main_skips_model_for_exact_owner_approved_manual_candidate(monkeypatch, tmp_path):
+    import sys
+    from scripts import opencode_task_admission as admission
+
+    task = {
+        "id": "review-coverage-gap-90e348f039",
+        "instruction": "人手レビュー後に限り、tests/test_macos_kanban_obsidian_readiness.py に main (scripts/macos_kanban_obsidian_readiness.py:254) の境界条件を検証する新しい回帰テストを1件追加してください。まず既存テストと間接カバレッジを確認し、重複する場合は変更せず理由を報告してください。既存テスト関数・assert・fixture・parametrize・classは変更、削除、改名、並べ替え禁止。ファイル末尾に新しいpytest test関数を1つだけ追記し、既存定義を一切変更しないでください。安全な追記ができなければ変更せず理由を報告してください。変更は指定テストファイル1つだけ。実装コード・workflow・catalog・stateは変更禁止。外部通信・シークレット参照・OS操作・マージ・デプロイは禁止。",
+        "allowed_paths": ["tests/test_macos_kanban_obsidian_readiness.py"],
+        "source_issue": 2206,
+        "proposal_fingerprint": "cb8e7793c23d8f94a8c05a01f8c6eba08597338812b7c9ff6d1219578057919e",
+    }
+    queue_path = tmp_path / "queue.json"
+    output_path = tmp_path / "admission.json"
+    queue_path.write_text(json.dumps({"tasks": [task]}), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["opencode_task_admission", "--queue", str(queue_path), "--output", str(output_path)])
+    monkeypatch.setattr(admission, "create_local_model_client_from_env", lambda: pytest.fail("model must not be created"))
+
+    assert admission.main() == 0
+    result = json.loads(output_path.read_text(encoding="utf-8"))
+    assert result["decision_source"] == "owner_approved_exact_task_contract"
+    assert result["model_inference_used"] is False
 
 def test_registered_human_approved_macos_task_rejects_any_instruction_change():
     task = {
