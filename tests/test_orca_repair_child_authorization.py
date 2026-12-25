@@ -153,6 +153,10 @@ def test_repair_authorization_is_consumed_durably_before_execution(signing_mater
     assert result["patch_authorized"] is False
     assert store.state["revision"] == bindings["queue_revision"] + 1
     assert store.state["repair_child_authorizations"][0]["nonce"] == approval["nonce"]
+    assert store.state["repair_child_receipts"][0]["event"] == "AUTHORIZED"
+    assert store.state["repair_child_receipts"][0]["approval_id"] == approval["approval_id"]
+    assert store.state["repair_child_receipts"][0]["child_task_id"] == approval["child_task_id"]
+    assert store.state["repair_child_receipts"][0]["retry_authorized"] is False
 
 
 @pytest.mark.parametrize("flag", ["emergency_stop", "global_hold"])
