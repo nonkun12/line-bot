@@ -495,6 +495,106 @@ def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
                 raise ValueError("conflicting versioned task definitions")
             definitions[task_id] = normalized
 
+    if os.environ.get("ORCA_RECOVERY_CHILD_ADMISSION", "").casefold() == "true":
+        # A run-scoped Recovery AI child may be admitted only when the exact
+        # appended catalog entry is backed by the one-time Ed25519 approval
+        # already verified by Orca Admission. The queue is not itself trusted:
+        # its descriptor must match the signed task and immutable base catalog.
+        try:
+            runtime_queue = json.loads(QUEUE.read_text(encoding="utf-8"))
+            queued_tasks = runtime_queue.get("tasks") if isinstance(runtime_queue, dict) else None
+            snapshot_path = Path(os.environ.get("AUTONOMOUS_LOOP_TASK_CATALOG", "")).resolve()
+            snapshot_bytes = snapshot_path.read_bytes()
+            snapshot = json.loads(snapshot_bytes.decode("utf-8"))
+            snapshot_tasks = snapshot.get("tasks") if isinstance(snapshot, dict) else None
+        except (OSError, UnicodeError, TypeError, ValueError):
+            raise ValueError("recovery_child_admission_evidence_unavailable") from None
+        if (not isinstance(queued_tasks, list) or len(queued_tasks) != 1
+                or not isinstance(queued_tasks[0], dict)
+                or not isinstance(snapshot_tasks, list)
+                or len(snapshot_tasks) != len(base_catalog_tasks) + 1
+                or snapshot_tasks[:-1] != base_catalog_tasks):
+            raise ValueError("recovery_child_catalog_base_mismatch")
+        queued = queued_tasks[0]
+        child = snapshot_tasks[-1]
+        parent_id = child.get("recovery_parent_task_id") if isinstance(child, dict) else None
+        parents = [row for row in base_catalog_tasks
+                   if isinstance(row, dict) and row.get("id") == parent_id]
+        run_id = os.environ.get("GITHUB_RUN_ID", "")
+        run_attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")
+        if (len(parents) != 1 or not isinstance(parent_id, str) or not parent_id
+                or not re.fullmatch(r"[1-9][0-9]{0,19}", run_id)
+                or not re.fullmatch(r"[1-9][0-9]{0,5}", run_attempt)
+                or child.get("id") != f"{parent_id}-r{run_id}a{run_attempt}"
+                or child.get("recovery_requires_human_approval") is not True):
+            raise ValueError("recovery_child_lineage_invalid")
+        parent = parents[0]
+        lineage_values = {
+            "source_lease_id": child.get("recovery_source_lease_id"),
+            "source_evidence_sha256": child.get("recovery_source_evidence_sha256"),
+            "recovery_hold_evidence_sha256": child.get("recovery_evidence_sha256"),
+            "source_queue_revision": child.get("recovery_queue_revision"),
+            "source_queue_ref_sha": child.get("recovery_queue_ref_sha"),
+        }
+        if (not isinstance(lineage_values["source_lease_id"], str)
+                or not re.fullmatch(r"[0-9a-f]{64}", lineage_values["source_lease_id"])
+                or not isinstance(lineage_values["source_evidence_sha256"], str)
+                or not re.fullmatch(r"[0-9a-f]{64}", lineage_values["source_evidence_sha256"])
+                or not isinstance(lineage_values["recovery_hold_evidence_sha256"], str)
+                or not re.fullmatch(r"[0-9a-f]{64}", lineage_values["recovery_hold_evidence_sha256"])
+                or type(lineage_values["source_queue_revision"]) is not int
+                or lineage_values["source_queue_revision"] < 0
+                or not isinstance(lineage_values["source_queue_ref_sha"], str)
+                or not re.fullmatch(r"[0-9a-f]{40}", lineage_values["source_queue_ref_sha"])):
+            raise ValueError("recovery_child_lineage_invalid")
+        expected_lineage = (
+            "Recovery lineage (verified evidence; not execution permission): "
+            + f"parent_task_id={parent_id}; source_lease_id={lineage_values['source_lease_id']}; "
+            + f"source_failure_evidence_sha256={lineage_values['source_evidence_sha256']}; "
+            + f"recovery_hold_evidence_sha256={lineage_values['recovery_hold_evidence_sha256']}; "
+            + f"source_queue_revision={lineage_values['source_queue_revision']}; "
+            + f"source_queue_ref_sha={lineage_values['source_queue_ref_sha']}"
+        )
+        if (not isinstance(parent.get("instruction"), str)
+                or child.get("instruction") != parent["instruction"].rstrip() + "\\n\\n" + expected_lineage
+                or child.get("allowed_paths") != parent.get("allowed_paths")
+                or child.get("execution_approved") is not True
+                or any(child.get(key) != parent.get(key) for key in (
+                    "repair_approved", "kind", "priority", "risk_level"
+                ) if key in parent)):
+            raise ValueError("recovery_child_definition_mismatch")
+        task_id = queued.get("id")
+        instruction = queued.get("instruction")
+        paths = queued.get("allowed_paths")
+        approval = queued.get("approval")
+        if (task_id != child.get("id") or instruction != child.get("instruction")
+                or paths != child.get("allowed_paths") or queued.get("execution_approved") is not True
+                or not isinstance(instruction, str) or not instruction.strip()
+                or not isinstance(paths, list) or not paths):
+            raise ValueError("recovery_child_queue_mismatch")
+        raw_keys = os.environ.get("ORCA_APPROVAL_PUBLIC_KEYS_JSON", "")
+        try:
+            public_keys = json.loads(raw_keys)
+            descriptor = {
+                "task_id": task_id,
+                "base_sha": evidence_sha,
+                "allowed_paths": paths,
+                "instruction_sha256": hashlib.sha256(instruction.encode("utf-8")).hexdigest(),
+            }
+            from scripts.orca_approval_verifier import build_ed25519_verifier
+            verifier = build_ed25519_verifier(public_keys)
+            verified = verifier(approval, descriptor)
+        except Exception:
+            raise ValueError("recovery_child_signature_invalid") from None
+        if verified is not True:
+            raise ValueError("recovery_child_signature_invalid")
+        definitions[task_id] = {
+            "id": task_id,
+            "instruction": instruction,
+            "allowed_paths": list(paths),
+            "execution_approved": True,
+            "repair_approved": False,
+        }
     if os.environ.get("AUTONOMOUS_TEST_ADMISSION_POLICY", "").casefold() == "true":
         catalog_path = Path(os.environ.get("AUTONOMOUS_LOOP_TASK_CATALOG", "")).resolve()
         if catalog_path != POLICY_ADMISSION_CATALOG_PATH.resolve():
