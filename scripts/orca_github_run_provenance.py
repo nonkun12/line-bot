@@ -43,6 +43,7 @@ def verify_source_run_metadata(
     status = metadata.get("status")
     if (
         str(actual_id) != run_id
+        or type(actual_attempt) is not int
         or actual_attempt != run_attempt
         or actual_repo != repository
         or workflow != workflow_path
