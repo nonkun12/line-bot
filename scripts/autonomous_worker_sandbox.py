@@ -185,7 +185,7 @@ def run_sandboxed_worker(
             if remote.returncode:
                 raise WorkerSandboxError("worker_remote_removal_failed")
             sandbox_command = build_worker_sandbox_command(
-                checkout, command, environment=safe_environment, python=python,
+                checkout, command, environment=environment, python=python,
             )
             return subprocess.run(
                 sandbox_command, cwd=checkout, text=True, capture_output=True,
