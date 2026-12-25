@@ -276,10 +276,15 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
     assert all(row["recovery_source_evidence_sha256"] for row in child_receipts)
 
 
-def test_repair_authorization_parent_revalidation_accepts_real_three_parent_hold():
+def test_repair_authorization_parent_revalidation_accepts_real_three_parent_hold(monkeypatch):
     from scripts.orca_repair_child_authorization import _validate_parent_recovery_evidence
+    from scripts.orca_github_run_provenance import authenticate_parent_source_run
 
     state = _state()
+    monkeypatch.setattr(
+        "scripts.orca_github_run_provenance.authenticate_parent_source_run",
+        lambda state, token, repository: _attestation(state),
+    )
     queue_ref_sha = "1" * 40
     _, hold = build_recovery_readback(
         state=state, queue_ref_sha=queue_ref_sha, repository="nonkun12/line-bot",
