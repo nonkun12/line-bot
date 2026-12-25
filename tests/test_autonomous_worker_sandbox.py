@@ -251,6 +251,13 @@ def test_real_goal_runtime_entrypoint_is_invoked_inside_sandbox_and_fails_closed
         ["git", "-C", str(repo), "rev-parse", "HEAD"],
         text=True, capture_output=True, check=True,
     ).stdout.strip()
+    worktree = tmp_path / "coordinator-worktree"
+    subprocess.run(
+        ["git", "-C", str(repo), "worktree", "add", "--detach", str(worktree), base],
+        check=True,
+    )
+    assert (worktree / ".git").is_file()
+    monkeypatch.setattr(guarded_runtime, "ROOT", worktree)
     task_id = "uhip-confidence-out-of-range-rejection"
     monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
     monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps(["uhip/tests/test_schema_contracts.py"]))
@@ -262,16 +269,22 @@ def test_real_goal_runtime_entrypoint_is_invoked_inside_sandbox_and_fails_closed
     monkeypatch.setenv("ORCA_APPROVAL_PUBLIC_KEYS_JSON", "public-keys-canary")
     monkeypatch.setattr("core.emergency_stop.local_stop_active", lambda root: False)
 
-    with pytest.raises(WorkerSandboxError, match="worker_execution_not_patch_ready"):
-        guarded_runtime._run_sandboxed_goal_worker(
-            "", expected_base_sha=base, trusted_shared_stop_checker=lambda: False,
-        )
+    try:
+        with pytest.raises(WorkerSandboxError, match="worker_execution_not_patch_ready"):
+            guarded_runtime._run_sandboxed_goal_worker(
+                "", expected_base_sha=base, trusted_shared_stop_checker=lambda: False,
+            )
 
-    patch_files = list(tmp_path.glob("goal-worker-*.patch"))
+        patch_files = list(tmp_path.glob("goal-worker-*.patch"))
     assert len(patch_files) == 1
     metadata = json.loads(
         patch_files[0].with_suffix(".patch.json").read_text(encoding="utf-8")
     )
     assert metadata["worker_returncode"] == 81
     assert metadata["patch_size"] == 0
-    assert metadata["base_sha"] == base
+        assert metadata["base_sha"] == base
+    finally:
+        subprocess.run(
+            ["git", "-C", str(repo), "worktree", "remove", "--force", str(worktree)],
+            check=False, capture_output=True,
+        )
