@@ -104,8 +104,9 @@ def test_executor_rejects_patch_outside_allowed_path(tmp_path, monkeypatch):
     )
     with pytest.raises(RepairChildExecutionError, match="patch_scope_mismatch"):
         execute_repair_child(
-            authorization=authorization, consumption=consumption,
-            repo_root=root, patch_text=patch, test_path="tests/test_example.py",
+            store=object(), authorization=authorization, expected={},
+            public_keys={}, repo_root=root, patch_text=patch,
+            test_path="tests/test_example.py",
         )
 
 
