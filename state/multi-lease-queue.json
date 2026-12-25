@@ -22,27 +22,6 @@
       "source_run_id": "51759591999",
       "source_workflow": ".github/workflows/orca-three-worker-goal-runtime.yml",
       "task_id": "task-refill-read-json-test-20261102-r51759591999a1"
-    },
-    "5980ab19f4f08751e8756a0781fa4ec205320125d42edfb458b21fc7895403b8": {
-      "attempt": 1,
-      "base_sha": "566fb4410227ccae99b7b5059241466080ba975e",
-      "expires_at": "2026-12-25T09:18:25.386765Z",
-      "lease_id": "5980ab19f4f08751e8756a0781fa4ec205320125d42edfb458b21fc7895403b8",
-      "owner": "github-actions:nonkun12:worker-3",
-      "recovery_decision_fingerprint": "e1be86fd49af68e9bcadbf5d398515f9f81bb52de6d7270131c81065cf786520",
-      "recovery_evidence_sha256": "a43ee509f9acabbb7e408a8b20f0eb694a46b361e9ebd9318be316c1bff7fc5f",
-      "recovery_human_approved_readmission": true,
-      "recovery_parent_task_id": "queue-progress-rejects-whitespace-only-task-id-20261204",
-      "recovery_queue_ref_sha": "f562cd6dce41814975c77d50d3012cd1fc6485ad",
-      "recovery_queue_revision": 58,
-      "recovery_source_evidence_sha256": "e1be86fd49af68e9bcadbf5d398515f9f81bb52de6d7270131c81065cf786520",
-      "recovery_source_lease_id": "6508e7c2c386e5f940febccefde33b015ffa029dba443eee095485dcd8b3eba8",
-      "run_id": "51759591999:3",
-      "source_repository": "nonkun12/line-bot",
-      "source_run_attempt": 1,
-      "source_run_id": "51759591999",
-      "source_workflow": ".github/workflows/orca-three-worker-goal-runtime.yml",
-      "task_id": "queue-progress-rejects-whitespace-only-task-id-20261204-r51759591999a1"
     }
   },
   "results": [
@@ -932,9 +911,44 @@
       "source_workflow": ".github/workflows/orca-three-worker-goal-runtime.yml",
       "status": "failed",
       "task_id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125-r51759591999a1"
+    },
+    {
+      "attempt": 1,
+      "base_sha": "566fb4410227ccae99b7b5059241466080ba975e",
+      "evidence_sha256": "f33bfd46b28b69d589afe06ef04946c03998e9461894bb96f25031a4f333cb89",
+      "lease_id": "5980ab19f4f08751e8756a0781fa4ec205320125d42edfb458b21fc7895403b8",
+      "owner": "github-actions:nonkun12:worker-3",
+      "recorded_at": "2026-12-25T09:03:46.815977Z",
+      "recovery_ai_hold": {
+        "decision": "HOLD",
+        "execution_authorized": false,
+        "fingerprint": "f33bfd46b28b69d589afe06ef04946c03998e9461894bb96f25031a4f333cb89",
+        "hold_clear_authorized": false,
+        "merge_deploy_authorized": false,
+        "patch_authorized": false,
+        "reason_code": "worker_failure_receipt",
+        "requires_human": true,
+        "resume_authorized": false,
+        "retry_authorized": false
+      },
+      "recovery_decision_fingerprint": "e1be86fd49af68e9bcadbf5d398515f9f81bb52de6d7270131c81065cf786520",
+      "recovery_evidence_sha256": "a43ee509f9acabbb7e408a8b20f0eb694a46b361e9ebd9318be316c1bff7fc5f",
+      "recovery_human_approved_readmission": true,
+      "recovery_parent_task_id": "queue-progress-rejects-whitespace-only-task-id-20261204",
+      "recovery_queue_ref_sha": "f562cd6dce41814975c77d50d3012cd1fc6485ad",
+      "recovery_queue_revision": 58,
+      "recovery_source_evidence_sha256": "e1be86fd49af68e9bcadbf5d398515f9f81bb52de6d7270131c81065cf786520",
+      "recovery_source_lease_id": "6508e7c2c386e5f940febccefde33b015ffa029dba443eee095485dcd8b3eba8",
+      "run_id": "51759591999:3",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "51759591999",
+      "source_workflow": ".github/workflows/orca-three-worker-goal-runtime.yml",
+      "status": "failed",
+      "task_id": "queue-progress-rejects-whitespace-only-task-id-20261204-r51759591999a1"
     }
   ],
-  "revision": 61,
+  "revision": 62,
   "schema_version": 1,
   "tasks": [
     {
@@ -2369,7 +2383,7 @@
       "updated_at": "2026-12-25T09:03:44.639942Z"
     },
     {
-      "active_lease_id": "5980ab19f4f08751e8756a0781fa4ec205320125d42edfb458b21fc7895403b8",
+      "active_lease_id": null,
       "allowed_paths": [
         "tests/test_distributed_loop_queue_progress.py"
       ],
@@ -2399,8 +2413,9 @@
       "recovery_queue_revision": 58,
       "recovery_source_evidence_sha256": "e1be86fd49af68e9bcadbf5d398515f9f81bb52de6d7270131c81065cf786520",
       "recovery_source_lease_id": "6508e7c2c386e5f940febccefde33b015ffa029dba443eee095485dcd8b3eba8",
-      "status": "leased",
-      "task_id": "queue-progress-rejects-whitespace-only-task-id-20261204-r51759591999a1"
+      "status": "failed",
+      "task_id": "queue-progress-rejects-whitespace-only-task-id-20261204-r51759591999a1",
+      "updated_at": "2026-12-25T09:03:46.815977Z"
     }
   ]
 }
