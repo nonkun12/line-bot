@@ -344,7 +344,7 @@ def run_sandboxed_worker(
                     "worker_returncode": process.returncode,
                 }
                 output.with_suffix(output.suffix + ".json").write_text(
-                    json.dumps(metadata, sort_keys=True) + "\\n", encoding="utf-8",
+                    json.dumps(metadata, sort_keys=True) + "\n", encoding="utf-8",
                 )
             return subprocess.CompletedProcess(sandbox_command, process.returncode, stdout, stderr)
     except WorkerSandboxError:
