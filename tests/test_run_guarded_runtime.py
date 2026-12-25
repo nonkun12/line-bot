@@ -1505,7 +1505,8 @@ def test_worker_patch_ready_summary_is_hold_and_not_publish_authorized(monkeypat
     assert payload["post_generation_rea"]["publish_gate_passed"] is False
 
 
-def test_goal_worker_blocks_model_task_until_isolated_broker_exists(monkeypatch):
+def test_goal_worker_blocks_model_task_until_isolated_broker_is_attested(monkeypatch):
+    import pytest
     import scripts.autonomous_worker_sandbox as sandbox
 
     monkeypatch.setenv("AUTONOMOUS_TASK_ID", "non-deterministic-model-task")
@@ -1514,8 +1515,8 @@ def test_goal_worker_blocks_model_task_until_isolated_broker_exists(monkeypatch)
         sandbox, "run_sandboxed_worker",
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("worker must not start")),
     )
-    assert guarded_runtime._run_sandboxed_goal_worker(
-        "model task", expected_base_sha="a" * 40,
-        trusted_shared_stop_checker=lambda: False,
-    ) == 83
-    assert __import__("os").environ["AUTONOMOUS_MODEL_PROVIDER_BLOCK_REASON"] == "isolated_model_broker_unavailable"
+    with pytest.raises(sandbox.WorkerSandboxError, match="trusted_gemma_model_attestation_missing"):
+        guarded_runtime._run_sandboxed_goal_worker(
+            "model task", expected_base_sha="a" * 40,
+            trusted_shared_stop_checker=lambda: False,
+        )
