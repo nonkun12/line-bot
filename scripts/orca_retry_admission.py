@@ -57,7 +57,7 @@ def _validate_identity(identity: dict[str, Any]) -> dict[str, Any]:
         r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", identity["repository"]
     ):
         raise RetryAdmissionError("source_repository_invalid")
-    if identity["source_workflow_path"] != ".github/workflows/distributed-autonomous-loop.yml":
+    if identity["source_workflow_path"] not in {".github/workflows/distributed-autonomous-loop.yml", ".github/workflows/orca-three-worker-goal-runtime.yml"}:
         raise RetryAdmissionError("source_workflow_path_invalid")
     if not isinstance(identity["source_run_id"], str) or not _RUN_ID.fullmatch(identity["source_run_id"]):
         raise RetryAdmissionError("source_run_id_invalid")
