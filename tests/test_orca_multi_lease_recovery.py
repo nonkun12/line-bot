@@ -170,3 +170,31 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
         child["source_evidence_sha256"] for child in children
         if child["task_id"] == row["task_id"]
     ) for row in queued)
+
+    now = datetime.now(timezone.utc)
+    workers = [{
+        "owner": f"recovery-worker-{index}",
+        "run_id": f"fresh-run:{index}",
+        "source_run_id": "51700000003",
+        "source_run_attempt": 1,
+        "source_workflow": ".github/workflows/orca-three-worker-goal-runtime.yml",
+        "source_repository": "nonkun12/line-bot",
+    } for index in range(1, 4)]
+    claimed_state, leases = claim_batch(
+        store.state, expected_revision=store.state["revision"], workers=workers,
+        approval_verifier=lambda approval, task: True,
+        task_validator=lambda task: True, max_claims=3, lease_seconds=900, now=now,
+    )
+    for index, lease in enumerate(leases, start=1):
+        claimed_state = fail_lease(
+            claimed_state, expected_revision=claimed_state["revision"],
+            lease_id=lease["lease_id"], owner=lease["owner"], run_id=lease["run_id"],
+            base_sha=lease["base_sha"], evidence_sha256=f"{index + 30:064x}", now=now,
+        )
+    child_receipts = [row for row in claimed_state["results"]
+                      if row.get("recovery_parent_task_id") in PARENT_TASK_IDS]
+    assert len(child_receipts) == 3
+    assert all(row["recovery_human_approved_readmission"] is True
+               for row in child_receipts)
+    assert all(row["recovery_source_lease_id"] for row in child_receipts)
+    assert all(row["recovery_source_evidence_sha256"] for row in child_receipts)
