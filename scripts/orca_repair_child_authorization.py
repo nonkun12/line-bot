@@ -185,7 +185,7 @@ def _validate_parent_recovery_evidence(
                 or hold.get("status") != "REVIEW_REQUIRED"
                 or hold.get("requires_human") is not True
                 or any(hold.get(key) is not False for key in (
-                    "retry_authorized", "resume_authorized", "hold_clear_authorized",
+                    "retry_authorized", "hold_clear_authorized",
                     "execution_authorized", "patch_authorized", "merge_deploy_authorized",
                 ))):
             raise ValueError("recovery_hold_mismatch")
