@@ -59,7 +59,8 @@ def _failed_parent_evidence(state: dict[str, Any], parent_id: str) -> dict[str, 
 
 
 def build_recovery_readback(*, state: dict[str, Any], queue_ref_sha: str,
-                            repository: str) -> tuple[dict[str, Any], dict[str, Any]]:
+                            repository: str, source_run_attestation: dict[str, str] | None = None
+                            ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Generate a Recovery AI artifact from durable receipts and validate readback."""
     from scripts.orca_multi_lease_goal_runtime_adapter import build_receipt_evidence
     from scripts.orca_recovery_evidence_bridge import build_recovery_hold
@@ -75,6 +76,21 @@ def build_recovery_readback(*, state: dict[str, Any], queue_ref_sha: str,
     source_repository, source_run_id = first.get("source_repository"), first.get("source_run_id")
     source_run_attempt, source_workflow = first.get("source_run_attempt"), first.get("source_workflow")
     source_sha = first.get("base_sha")
+    if source_run_attestation is None:
+        raise RecoveryReadmissionError("recovery_source_run_not_authenticated")
+    from scripts.orca_github_run_provenance import SourceRunProvenanceError, verify_source_run_metadata
+    try:
+        verified_source = verify_source_run_metadata(
+            {"id": int(source_run_attestation["run_id"]),
+             "run_attempt": int(source_run_attestation["run_attempt"]),
+             "repository": {"full_name": source_run_attestation["repository"]},
+             "path": source_run_attestation["workflow"],
+             "head_sha": source_run_attestation["head_sha"],
+             "status": source_run_attestation["status"]},
+            repository=repository, run_id=source_run_id,
+            run_attempt=source_run_attempt, workflow_path=source_workflow)
+    except (KeyError, TypeError, ValueError, SourceRunProvenanceError):
+        raise RecoveryReadmissionError("recovery_source_run_attestation_invalid") from None
     if source_repository != repository:
         raise RecoveryReadmissionError("recovery_source_repository_mismatch")
     if (not isinstance(source_run_id, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", source_run_id)
@@ -100,6 +116,7 @@ def build_recovery_readback(*, state: dict[str, Any], queue_ref_sha: str,
             queue_ref_sha=queue_ref_sha, queue_revision=state["revision"],
             receipts=receipts, source_workflow=source_workflow,
             expected_task_ids=list(PARENT_TASK_IDS))
+        evidence["source"]["github_run"] = verified_source
         hold = build_recovery_hold(
             evidence, repository=source_repository, run_id=source_run_id,
             run_attempt=source_run_attempt, source_sha=source_sha, queue_state=state)
@@ -136,9 +153,15 @@ def verify_recovery_hold_readback(*, evidence: dict[str, Any], hold: dict[str, A
 
 def build_recovery_child_catalog(
     *, state: dict[str, Any], catalog: dict[str, Any], run_id: str, run_attempt: int,
-    recovery_hold: dict[str, Any],
+    recovery_hold: dict[str, Any], evidence: dict[str, Any],
 ) -> tuple[dict[str, Any], list[dict[str, str]]]:
     """Create fresh child IDs only from read-back-verified Recovery AI HOLD evidence."""
+    if not verify_recovery_hold_readback(evidence=evidence, hold=recovery_hold, state=state):
+        raise RecoveryReadmissionError("recovery_hold_readback_not_verified")
+    source = evidence.get("source") if isinstance(evidence, dict) else None
+    github_run = source.get("github_run") if isinstance(source, dict) else None
+    if not isinstance(github_run, dict) or github_run.get("status") != "completed":
+        raise RecoveryReadmissionError("recovery_source_run_not_authenticated")
     if (not isinstance(recovery_hold, dict) or recovery_hold.get("mode") != "READ_ONLY"
             or recovery_hold.get("status") != "REVIEW_REQUIRED"
             or recovery_hold.get("requires_human") is not True
@@ -151,6 +174,8 @@ def build_recovery_child_catalog(
         raise RecoveryReadmissionError("recovery_hold_receipts_missing")
     hold_by_task = {row.get("task_id"): row for row in hold_rows if isinstance(row, dict)}
     evidence_digest = recovery_hold.get("evidence_sha256")
+    if github_run.get("repository") != source.get("repository") or github_run.get("run_id") != source.get("run_id") or github_run.get("workflow") != source.get("workflow"):
+        raise RecoveryReadmissionError("recovery_source_run_attestation_mismatch")
     queue_pointer = recovery_hold.get("queue")
     if (not isinstance(evidence_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", evidence_digest)
             or not isinstance(queue_pointer, dict)
