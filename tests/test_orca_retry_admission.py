@@ -54,6 +54,9 @@ def _verifier(**kwargs):
         "source_run_id": int(IDENTITY["source_run_id"]),
         "source_run_attempt": IDENTITY["source_run_attempt"],
         "source_run_sha": IDENTITY["source_run_sha"],
+        "source_workflow_path": IDENTITY["source_workflow_path"],
+        "lease_id": IDENTITY["lease_id"],
+        "queue_evidence_sha256": IDENTITY["queue_evidence_sha256"],
         "task_ids": [IDENTITY["task_id"]],
     }
 
