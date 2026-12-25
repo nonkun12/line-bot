@@ -104,7 +104,7 @@ def execute_repair_child(
     _validate_patch_scope(patch_text, test_path)
 
     source = Path(repo_root).resolve(strict=True)
-    if not source.is_dir() or not (source / ".git").is_dir():
+    if not source.is_dir() or not (source / ".git").exists():
         raise RepairChildExecutionError("repair_child_repository_invalid")
     target = source / test_path
     cursor = source
@@ -124,6 +124,18 @@ def execute_repair_child(
                 ignore=shutil.ignore_patterns(".venv", "venv", "__pycache__",
                                               ".pytest_cache", ".mypy_cache", ".ruff_cache"),
             )
+            staged_git = staged / ".git"
+            if staged_git.is_dir():
+                shutil.rmtree(staged_git)
+            elif staged_git.exists():
+                staged_git.unlink()
+            initialized = subprocess.run(
+                ["git", "init", "-q"], cwd=staged, text=True,
+                capture_output=True, timeout=10,
+                env={"PATH": os.defpath, "LANG": "C"},
+            )
+            if initialized.returncode != 0:
+                raise RepairChildExecutionError("repair_child_staging_git_init_failed")
             before = _file_inventory(staged)
             check = subprocess.run(
                 ["git", "apply", "--check", "--whitespace=error", "-"],

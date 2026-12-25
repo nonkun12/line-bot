@@ -29,15 +29,27 @@ def main() -> int:
     if not isinstance(authorization, dict) or not isinstance(public_keys, dict):
         raise SystemExit("repair_child_authorization_or_keys_invalid")
 
-    head = subprocess.run(
-        ["git", "rev-parse", "HEAD"], check=True, text=True,
-        capture_output=True, timeout=10,
-    ).stdout.strip()
     requested = os.environ.get("INPUT_BASE_SHA", "")
     if (not re.fullmatch(r"[0-9a-f]{40}", requested)
-            or requested != authorization.get("base_sha")
-            or head != requested):
+            or requested != authorization.get("base_sha")):
         raise SystemExit("repair_child_checkout_sha_mismatch")
+    source_root = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "orca-repair-source"
+    if source_root.exists():
+        raise SystemExit("repair_child_source_worktree_already_exists")
+    subprocess.run(
+        ["git", "fetch", "--no-tags", "origin", requested],
+        check=True, text=True, capture_output=True, timeout=60,
+    )
+    subprocess.run(
+        ["git", "worktree", "add", "--detach", str(source_root), requested],
+        check=True, text=True, capture_output=True, timeout=60,
+    )
+    head = subprocess.run(
+        ["git", "-C", str(source_root), "rev-parse", "HEAD"], check=True,
+        text=True, capture_output=True, timeout=10,
+    ).stdout.strip()
+    if head != requested:
+        raise SystemExit("repair_child_source_worktree_sha_mismatch")
 
     repository = os.environ.get("GITHUB_REPOSITORY", "")
     if repository != "nonkun12/line-bot":
@@ -58,7 +70,7 @@ def main() -> int:
     )
     result = execute_repair_child(
         store=store, authorization=authorization, expected=expected,
-        public_keys=public_keys, repo_root=Path.cwd(), patch_text=patch,
+        public_keys=public_keys, repo_root=source_root, patch_text=patch,
         test_path=authorization["allowed_paths"][0], timeout_seconds=180,
     )
     output = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "orca-repair-child-result.json"
