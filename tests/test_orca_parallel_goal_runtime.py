@@ -64,6 +64,7 @@ def test_isolated_worker_uses_and_removes_unique_git_worktree(tmp_path, monkeypa
 
 def test_isolated_worker_initializes_goal_runtime_state_before_run(tmp_path, monkeypatch):
     """The bridge reads state before claiming; a missing file becomes ValueError."""
+    import hashlib
     import json
 
     import scripts.orca_goal_runtime_adapter as adapter
@@ -225,9 +226,8 @@ def test_isolated_recovery_worker_receives_only_its_own_signed_child_catalog(tmp
     task = {
         "task_id": child_one["id"],
         "base_sha": base,
-        "instruction": child_one["instruction"],
+        "instruction_sha256": hashlib.sha256(child_one["instruction"].encode("utf-8")).hexdigest(),
         "allowed_paths": child_one["allowed_paths"],
-        "recovery_parent_task_id": parent["id"],
         "approval": {"signature": "signed"},
     }
     worker = factory(task, {"lease_id": "1" * 64}, child_one["instruction"], child_one["allowed_paths"])
