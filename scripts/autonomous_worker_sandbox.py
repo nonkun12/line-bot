@@ -227,8 +227,16 @@ def run_sandboxed_worker(
                 checkout, command, environment=environment, python=python,
             )
             # The trusted coordinator remains outside the namespace and owns
-            # shared STOP credentials. It polls here and kills the entire worker
-            # process group; no STOP token or broker socket enters the sandbox.
+            # shared STOP credentials. It polls at a bounded rate and kills the
+            # entire worker process group; no token or broker socket enters sandbox.
+            if stop_checker is not None:
+                try:
+                    if stop_checker():
+                        return subprocess.CompletedProcess(
+                            [], 82, "", "worker_blocked_by_trusted_stop_supervisor",
+                        )
+                except Exception:
+                    raise WorkerSandboxError("worker_stop_status_unverifiable") from None
             with tempfile.TemporaryFile(mode="w+b") as stdout_file, tempfile.TemporaryFile(mode="w+b") as stderr_file:
                 process = subprocess.Popen(
                     sandbox_command, cwd=checkout,
@@ -275,8 +283,17 @@ def run_sandboxed_worker(
                             signal_worker(signal.SIGKILL)
                             process.wait()
                         raise WorkerSandboxError("worker_execution_timeout")
-                    time.sleep(0.25)
+                    time.sleep(5.0)
                 stdout, stderr = read_output(stdout_file), read_output(stderr_file)
+                if stop_checker is not None:
+                    try:
+                        if stop_checker():
+                            return subprocess.CompletedProcess(
+                                sandbox_command, 82, stdout,
+                                stderr + "\\nworker_terminated_by_trusted_stop_supervisor",
+                            )
+                    except Exception:
+                        raise WorkerSandboxError("worker_stop_status_unverifiable") from None
             if patch_output is not None:
                 output = Path(patch_output).resolve()
                 diff = subprocess.run(
