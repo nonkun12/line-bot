@@ -3,6 +3,8 @@ run-name: Orca three-worker execution (run_id=${{ github.run_id }})
 
 on:
   workflow_dispatch:
+  issue_comment:
+    types: [created]
 
 permissions:
   contents: read
@@ -13,7 +15,18 @@ concurrency:
 
 jobs:
   prepare-recovery-candidates:
-    if: github.repository == 'nonkun12/line-bot' && github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'nonkun12/line-bot' &&
+      (
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+        (
+          github.event_name == 'issue_comment' &&
+          github.event.issue.pull_request &&
+          github.event.comment.body == '/orca-three-worker-goal-runtime' &&
+          github.event.comment.author_association == 'OWNER' &&
+          github.event.comment.user.login == 'nonkun12'
+        )
+      )
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -131,7 +144,18 @@ jobs:
 
   execute-three-workers:
     needs: prepare-recovery-candidates
-    if: github.repository == 'nonkun12/line-bot' && github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'nonkun12/line-bot' &&
+      (
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+        (
+          github.event_name == 'issue_comment' &&
+          github.event.issue.pull_request &&
+          github.event.comment.body == '/orca-three-worker-goal-runtime' &&
+          github.event.comment.author_association == 'OWNER' &&
+          github.event.comment.user.login == 'nonkun12'
+        )
+      )
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     environment: orca-admission
