@@ -49,7 +49,7 @@ class MultiLeaseQueueTests(unittest.TestCase):
         )
         self.assertEqual([lease["task_id"] for lease in leases], ["task-wanted-2", "task-wanted-0", "task-wanted-1"])
         self.assertEqual([row["status"] for row in claimed["tasks"] if row["task_id"].startswith("task-old-")], ["queued", "queued"])
-        self.assertEqual([row["attempts"] for row in claimed["tasks"] if row["task_id"].startswith("old-")], [0, 0])
+        self.assertEqual([row["attempts"] for row in claimed["tasks"] if row["task_id"].startswith("task-old-")], [0, 0])
 
     def test_explicit_task_ids_reject_missing_or_duplicate_targets_atomically(self):
         initial = new_state(tasks=[task("wanted-0"), task("wanted-1"), task("wanted-2")])
