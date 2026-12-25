@@ -89,3 +89,36 @@ def fetch_and_verify_source_run(
         metadata, repository=repository, run_id=run_id,
         run_attempt=run_attempt, workflow_path=workflow_path,
     )
+
+
+def authenticate_parent_source_run(
+    state: dict[str, Any], *, token: str, repository: str, opener=urlopen,
+) -> dict[str, str]:
+    """Authenticate the one source run shared by the three designated parent receipts."""
+    from scripts.orca_multi_lease_recovery import PARENT_TASK_IDS
+
+    if not isinstance(state, dict) or not isinstance(state.get("results"), list):
+        raise SourceRunProvenanceError("source_run_parent_receipts_missing")
+    receipts = []
+    for task_id in PARENT_TASK_IDS:
+        rows = [row for row in state["results"]
+                if isinstance(row, dict) and row.get("task_id") == task_id]
+        if len(rows) != 1:
+            raise SourceRunProvenanceError("source_run_parent_receipt_ambiguous")
+        receipts.append(rows[0])
+    first = receipts[0]
+    run_id = first.get("source_run_id")
+    attempt = first.get("source_run_attempt")
+    workflow = first.get("source_workflow")
+    if any(
+        row.get("source_repository") != repository
+        or row.get("source_run_id") != run_id
+        or row.get("source_run_attempt") != attempt
+        or row.get("source_workflow") != workflow
+        for row in receipts
+    ):
+        raise SourceRunProvenanceError("source_run_parent_receipts_mixed")
+    return fetch_and_verify_source_run(
+        token=token, repository=repository, run_id=run_id,
+        run_attempt=attempt, workflow_path=workflow, opener=opener,
+    )
