@@ -76,6 +76,7 @@ def test_bubblewrap_mounts_only_the_explicit_broker_socket(tmp_path, monkeypatch
     socket_path = tmp_path / "broker.sock"
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     listener.bind(str(socket_path))
+    socket_path.chmod(0o600)
     monkeypatch.setattr(sandbox.shutil, "which", lambda name: "/usr/bin/" + name)
     monkeypatch.setattr(sandbox, "_runtime_directories", lambda python: [Path(sys.prefix)])
     try:
