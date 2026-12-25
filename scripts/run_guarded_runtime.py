@@ -645,6 +645,24 @@ def _write_summary(
             "execution_authorized": False, "patch_authorized": False,
             "hold_clear_authorized": False, "merge_deploy_authorized": False,
         }
+    worker_rea_status = os.environ.get("AUTONOMOUS_WORKER_REA_STATUS", "")
+    if worker_rea_status:
+        payload["goal_worker"] = {
+            "isolation": os.environ.get("AUTONOMOUS_WORKER_ISOLATION_STATUS", "BLOCKED"),
+            "stop_supervisor": os.environ.get("AUTONOMOUS_WORKER_STOP_SUPERVISOR", "UNVERIFIED"),
+            "rea_gate": worker_rea_status,
+            "task_id_sha256": os.environ.get("AUTONOMOUS_WORKER_TASK_ID_SHA256", ""),
+            "instruction_sha256": os.environ.get("AUTONOMOUS_WORKER_INSTRUCTION_SHA256", ""),
+            "allowed_paths_sha256": os.environ.get("AUTONOMOUS_WORKER_ALLOWED_PATHS_SHA256", ""),
+            "base_sha": os.environ.get("AUTONOMOUS_WORKER_BASE_SHA", ""),
+            "target_sha": os.environ.get("AUTONOMOUS_WORKER_TARGET_SHA", ""),
+            "patch_sha256": os.environ.get("AUTONOMOUS_WORKER_PATCH_SHA256", ""),
+            "changed_paths": json.loads(os.environ.get("AUTONOMOUS_WORKER_CHANGED_PATHS_JSON", "[]")),
+            "receipt_path": os.environ.get("AUTONOMOUS_WORKER_RECEIPT_PATH", ""),
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "merge_deploy_authorized": False,
+        }
     postgen_status = os.environ.get("AUTONOMOUS_POSTGEN_REA_STATUS", "")
     if postgen_status:
         payload["post_generation_rea"] = {
@@ -805,6 +823,8 @@ def _run_sandboxed_goal_worker(
         environment=worker_env, timeout=900,
         stop_checker=trusted_stop_supervisor, patch_output=patch_path,
     )
+    if result.returncode == 82:
+        raise WorkerSandboxError("worker_stopped_by_trusted_supervisor")
     metadata_path = patch_path.with_suffix(patch_path.suffix + ".json")
     if not metadata_path.is_file():
         raise WorkerSandboxError("worker_patch_metadata_missing")
@@ -817,6 +837,7 @@ def _run_sandboxed_goal_worker(
         not isinstance(metadata, dict)
         or metadata.get("schema") != "goal-worker-patch-v1"
         or metadata.get("base_sha") != expected_base_sha
+        or metadata.get("worker_head_sha") != expected_base_sha
         or metadata.get("worker_returncode") != result.returncode
         or metadata.get("patch_size") != len(patch_bytes)
         or metadata.get("patch_sha256") != hashlib.sha256(patch_bytes).hexdigest()
@@ -883,9 +904,16 @@ def _run_sandboxed_goal_worker(
     )
     # A patch is now independently scanned, but is intentionally not applied
     # or published here. A separate approval/publisher must consume this receipt.
+    instruction_sha = hashlib.sha256(instruction.encode("utf-8")).hexdigest()
+    allowed_paths_sha = hashlib.sha256(
+        json.dumps(allowed_paths, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    receipt_path = patch_path.with_suffix(patch_path.suffix + ".receipt.json")
     receipt = {
         "schema": "goal-worker-coordinator-receipt-v1",
         "task_id_sha256": task_digest,
+        "instruction_sha256": instruction_sha,
+        "allowed_paths_sha256": allowed_paths_sha,
         "base_sha": expected_base_sha,
         "target_sha": target.stdout.strip(),
         "patch_sha256": metadata["patch_sha256"],
@@ -896,9 +924,22 @@ def _run_sandboxed_goal_worker(
         "patch_authorized": False,
         "merge_deploy_authorized": False,
     }
-    patch_path.with_suffix(patch_path.suffix + ".receipt.json").write_text(
-        json.dumps(receipt, sort_keys=True) + "\\n", encoding="utf-8",
-    )
+    receipt_path.write_text(json.dumps(receipt, sort_keys=True) + "\\n", encoding="utf-8")
+    os.environ["AUTONOMOUS_WORKER_ISOLATION_STATUS"] = "PASS"
+    os.environ["AUTONOMOUS_WORKER_STOP_SUPERVISOR"] = "PASS"
+    os.environ["AUTONOMOUS_WORKER_REA_STATUS"] = "PASS"
+    os.environ["AUTONOMOUS_WORKER_TASK_ID_SHA256"] = task_digest
+    os.environ["AUTONOMOUS_WORKER_INSTRUCTION_SHA256"] = instruction_sha
+    os.environ["AUTONOMOUS_WORKER_ALLOWED_PATHS_SHA256"] = allowed_paths_sha
+    os.environ["AUTONOMOUS_WORKER_BASE_SHA"] = expected_base_sha
+    os.environ["AUTONOMOUS_WORKER_TARGET_SHA"] = target.stdout.strip()
+    os.environ["AUTONOMOUS_WORKER_PATCH_SHA256"] = metadata["patch_sha256"]
+    os.environ["AUTONOMOUS_WORKER_CHANGED_PATHS_JSON"] = json.dumps(changed_paths)
+    os.environ["AUTONOMOUS_WORKER_RECEIPT_PATH"] = str(receipt_path)
+    os.environ["AUTONOMOUS_POSTGEN_REA_STATUS"] = "PASS"
+    os.environ["AUTONOMOUS_POSTGEN_REA_BASE_SHA"] = expected_base_sha
+    os.environ["AUTONOMOUS_POSTGEN_REA_TARGET_SHA"] = target.stdout.strip()
+    os.environ["AUTONOMOUS_POSTGEN_REA_DIFF_SHA256"] = report["diff_sha256"]
     return 84
 
 
@@ -1035,7 +1076,7 @@ def main() -> int:
     finally:
         worker.ask = original_worker_ask
         worker.ask_text = original_worker_ask_text
-        summary_status = "PASS" if exit_code == 0 else ("BLOCKED" if exit_code == 83 else "FAIL")
+        summary_status = "PASS" if exit_code == 0 else ("HOLD" if exit_code == 84 else ("BLOCKED" if exit_code == 83 else "FAIL"))
         _write_summary(summary_status, exit_code, start_sha, summary_path, rea_evidence, approval_evidence)
 
 
