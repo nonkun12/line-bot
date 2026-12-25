@@ -189,7 +189,7 @@ def test_distributed_loop_posts_final_report_to_issue_or_pull_request_by_event_t
 
 def test_opencode_admission_failure_reason_is_archived_without_widening_execution():
     text = WORKFLOW.read_text(encoding="utf-8")
-    start = text.index("- name: Local Gemma 4 E2B decides bounded task admission")
+    start = text.index("- name: Admit exact owner-approved task or consult local Gemma 4 E2B")
     end = text.index("- name: Run one bounded autonomous task", start)
     step = text[start:end]
     assert "tee /tmp/opencode-task-admission.log" in step
