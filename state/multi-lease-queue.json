@@ -961,7 +961,7 @@
       "task_id": "task-refill-read-json-test-20261102-r51759591999a1"
     }
   ],
-  "revision": 63,
+  "revision": 64,
   "schema_version": 1,
   "tasks": [
     {
@@ -2430,6 +2430,108 @@
       "status": "failed",
       "task_id": "queue-progress-rejects-whitespace-only-task-id-20261204-r51759591999a1",
       "updated_at": "2026-12-25T09:03:46.815977Z"
+    },
+    {
+      "active_lease_id": null,
+      "allowed_paths": [
+        "tests/test_autonomous_task_refill.py"
+      ],
+      "approval": {
+        "allowed_paths": [
+          "tests/test_autonomous_task_refill.py"
+        ],
+        "approval_id": "6ad1aa38-a646-4ddf-97e5-7371fa10adb9",
+        "base_sha": "1d5d7f6429a10893719e9d8b36a551c208e861b1",
+        "expires_at": "2026-12-25T10:44:28.057542Z",
+        "instruction_sha256": "6da7838f1cd1abe76a3483f64c80c2d31d70928a4834740ed58710301578aede",
+        "issued_at": "2026-12-25T10:29:28.057542Z",
+        "key_id": "iphone-ed25519-01",
+        "schema_version": 1,
+        "signature": "n1URB0wW0b4sMyvikqBjsv/yvmWijV8iglOAYao3C67I/aLtAfdQ+OdhHUoN07Nj75k9tVrEMcUQShIQa/jGBQ==",
+        "task_id": "task-refill-read-json-test-20261102-r51767563797a1"
+      },
+      "attempts": 0,
+      "base_sha": "1d5d7f6429a10893719e9d8b36a551c208e861b1",
+      "instruction_sha256": "6da7838f1cd1abe76a3483f64c80c2d31d70928a4834740ed58710301578aede",
+      "max_attempts": 1,
+      "recovery_decision_fingerprint": "6b4b309a2e56c6ce11b8bb61d5676e865868e2b256968c698a786b2fb17c08aa",
+      "recovery_evidence_sha256": "c3debc411be1095578ea89e21f2f40367337f19dfa71873dbedd4204e209baef",
+      "recovery_human_approved_readmission": true,
+      "recovery_parent_task_id": "task-refill-read-json-test-20261102",
+      "recovery_queue_ref_sha": "2080cb3892f020604e64f964ae92469542506cdb",
+      "recovery_queue_revision": 63,
+      "recovery_source_evidence_sha256": "6b4b309a2e56c6ce11b8bb61d5676e865868e2b256968c698a786b2fb17c08aa",
+      "recovery_source_lease_id": "8b97ac4831caf991bb72be7b56231f795efbbd026976144b25dec64590fdf721",
+      "status": "queued",
+      "task_id": "task-refill-read-json-test-20261102-r51767563797a1"
+    },
+    {
+      "active_lease_id": null,
+      "allowed_paths": [
+        "tests/test_autonomous_task_proposals.py"
+      ],
+      "approval": {
+        "allowed_paths": [
+          "tests/test_autonomous_task_proposals.py"
+        ],
+        "approval_id": "650c4044-c1f2-4079-92e9-0c1f13dd942e",
+        "base_sha": "1d5d7f6429a10893719e9d8b36a551c208e861b1",
+        "expires_at": "2026-12-25T10:44:28.057785Z",
+        "instruction_sha256": "c55d1fcd21e8f49e16362ffad74f1ddd9d10d881dce25a1765c51d157fb28cab",
+        "issued_at": "2026-12-25T10:29:28.057785Z",
+        "key_id": "iphone-ed25519-01",
+        "schema_version": 1,
+        "signature": "ZtUHGNlq9l682JtRRm4viEo6aibD/He45kfwV5dqp5W4w34QPI6MlJJ5E1HTTnzPKmwMcDVs5O53BJzrGSyeBw==",
+        "task_id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125-r51767563797a1"
+      },
+      "attempts": 0,
+      "base_sha": "1d5d7f6429a10893719e9d8b36a551c208e861b1",
+      "instruction_sha256": "c55d1fcd21e8f49e16362ffad74f1ddd9d10d881dce25a1765c51d157fb28cab",
+      "max_attempts": 1,
+      "recovery_decision_fingerprint": "41209fb3c5c21cfbb4520a9cb9fae602cfc177a827a50204be3300e7fa6884df",
+      "recovery_evidence_sha256": "c3debc411be1095578ea89e21f2f40367337f19dfa71873dbedd4204e209baef",
+      "recovery_human_approved_readmission": true,
+      "recovery_parent_task_id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125",
+      "recovery_queue_ref_sha": "2080cb3892f020604e64f964ae92469542506cdb",
+      "recovery_queue_revision": 63,
+      "recovery_source_evidence_sha256": "41209fb3c5c21cfbb4520a9cb9fae602cfc177a827a50204be3300e7fa6884df",
+      "recovery_source_lease_id": "28bcf01bc07a637dd1804f75fa3fe6466534a5daa0d48a76a4ae07e488504220",
+      "status": "queued",
+      "task_id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125-r51767563797a1"
+    },
+    {
+      "active_lease_id": null,
+      "allowed_paths": [
+        "tests/test_distributed_loop_queue_progress.py"
+      ],
+      "approval": {
+        "allowed_paths": [
+          "tests/test_distributed_loop_queue_progress.py"
+        ],
+        "approval_id": "07bb5052-b31f-4522-91f5-cabc5b3014f8",
+        "base_sha": "1d5d7f6429a10893719e9d8b36a551c208e861b1",
+        "expires_at": "2026-12-25T10:44:28.057841Z",
+        "instruction_sha256": "a8360a250b34cf4e6e194aaa4a4a31343e874166af4f9ab80453a80e27f2ab51",
+        "issued_at": "2026-12-25T10:29:28.057841Z",
+        "key_id": "iphone-ed25519-01",
+        "schema_version": 1,
+        "signature": "/n3ZR2JNsp/DnVXES8SQBYeG7EQQxO7ct+puHWfJZDjZUcyfVh26BE3FYjpNBxqHR7iqQsGaVv/2RRX4arW7DA==",
+        "task_id": "queue-progress-rejects-whitespace-only-task-id-20261204-r51767563797a1"
+      },
+      "attempts": 0,
+      "base_sha": "1d5d7f6429a10893719e9d8b36a551c208e861b1",
+      "instruction_sha256": "a8360a250b34cf4e6e194aaa4a4a31343e874166af4f9ab80453a80e27f2ab51",
+      "max_attempts": 1,
+      "recovery_decision_fingerprint": "e1be86fd49af68e9bcadbf5d398515f9f81bb52de6d7270131c81065cf786520",
+      "recovery_evidence_sha256": "c3debc411be1095578ea89e21f2f40367337f19dfa71873dbedd4204e209baef",
+      "recovery_human_approved_readmission": true,
+      "recovery_parent_task_id": "queue-progress-rejects-whitespace-only-task-id-20261204",
+      "recovery_queue_ref_sha": "2080cb3892f020604e64f964ae92469542506cdb",
+      "recovery_queue_revision": 63,
+      "recovery_source_evidence_sha256": "e1be86fd49af68e9bcadbf5d398515f9f81bb52de6d7270131c81065cf786520",
+      "recovery_source_lease_id": "6508e7c2c386e5f940febccefde33b015ffa029dba443eee095485dcd8b3eba8",
+      "status": "queued",
+      "task_id": "queue-progress-rejects-whitespace-only-task-id-20261204-r51767563797a1"
     }
   ]
 }
