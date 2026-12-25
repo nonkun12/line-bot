@@ -562,10 +562,16 @@ def run(args: argparse.Namespace) -> int:
                 child_queue = Path(queue_tmp) / "queue.json"
                 child_queue.write_text(json.dumps(one_queue, ensure_ascii=False) + "\n", encoding="utf-8")
                 env = os.environ.copy()
-                # The trusted guard needs the short-lived GitHub token for
-                # shared STOP and one-time approval checks. run_guarded_runtime
-                # removes it before entering the task runtime and its tests.
+                # The trusted guard needs one short-lived GitHub token for
+                # shared STOP and one-time approval checks. Normalize it to one
+                # variable; run_guarded_runtime removes it before task execution.
                 # Never pass the signing private key beyond this process.
+                github_token = (env.get("GITHUB_TOKEN") or env.get("GH_TOKEN") or "").strip()
+                env.pop("GH_TOKEN", None)
+                if github_token:
+                    env["GITHUB_TOKEN"] = github_token
+                else:
+                    env.pop("GITHUB_TOKEN", None)
                 env.pop("ORCA_APPROVAL_PRIVATE_KEY_PEM", None)
                 # Resume identity is orchestration-only. Do not leak it into the
                 # child runtime or its pytest suite, where it can alter unrelated
