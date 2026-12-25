@@ -6,6 +6,7 @@ from scripts.orca_approval_verifier import ApprovalVerificationError, verify_ed2
 from scripts.orca_github_multi_lease_store import GitHubMultiLeaseStateStore, MultiLeaseStoreError
 from scripts.orca_multi_lease_queue import MultiLeaseError, validate_state
 from scripts.orca_state_branch_guard import OrcaStateBranchGuardError, require_protected_branch
+from scripts.orca_multi_lease_recovery import PARENT_TASK_IDS, _failed_parent_evidence
 
 class AdmissionError(ValueError):
     """A signed task batch cannot be safely admitted."""
@@ -29,13 +30,38 @@ def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
         raise AdmissionError("admission_expected_base_sha_invalid")
     if task.get("base_sha") != expected_base_sha:
         raise AdmissionError("admission_base_sha_mismatch")
-    if task.get("task_id") not in _ALLOWED_TRIAL_TASK_IDS:
+    task_id = task.get("task_id")
+    is_recovery_child = isinstance(task_id, str) and re.fullmatch(
+        r"(task-refill-read-json-test-20261102|proposal-generator-unknown-goal-status-exclusion-regression-20261125|queue-progress-rejects-whitespace-only-task-id-20261204)-r[1-9][0-9]{0,19}a[1-9][0-9]{0,3}",
+        task_id,
+    ) is not None
+    if task_id not in _ALLOWED_TRIAL_TASK_IDS and not is_recovery_child:
         raise AdmissionError("admission_task_not_in_three_worker_trial")
     matches = [item for item in catalog["tasks"]
                if isinstance(item, dict) and item.get("id") == task.get("task_id")]
     if len(matches) != 1:
         raise AdmissionError("admission_catalog_task_missing_or_ambiguous")
     entry = matches[0]
+    if is_recovery_child:
+        parent_id = entry.get("recovery_parent_task_id")
+        if (parent_id not in PARENT_TASK_IDS
+                or not re.fullmatch(re.escape(parent_id) + r"-r[1-9][0-9]{0,19}a[1-9][0-9]{0,3}", task_id)
+                or entry.get("recovery_requires_human_approval") is not True):
+            raise AdmissionError("recovery_child_lineage_invalid")
+        try:
+            receipt = _failed_parent_evidence(state, parent_id)
+        except ValueError as exc:
+            raise AdmissionError(str(exc)) from None
+        if (entry.get("recovery_source_lease_id") != receipt.get("lease_id")
+                or entry.get("recovery_source_evidence_sha256") != receipt.get("evidence_sha256")
+                or entry.get("recovery_decision_fingerprint") != receipt.get("recovery_ai_hold", {}).get("fingerprint")
+                or not isinstance(entry.get("recovery_evidence_sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", entry["recovery_evidence_sha256"])
+                or not isinstance(entry.get("recovery_queue_ref_sha"), str)
+                or not re.fullmatch(r"[0-9a-f]{40}", entry["recovery_queue_ref_sha"])
+                or type(entry.get("recovery_queue_revision")) is not int
+                or f"recovery_hold_evidence_sha256={entry['recovery_evidence_sha256']}" not in entry.get("instruction", "")):
+            raise AdmissionError("recovery_parent_evidence_mismatch")
     if entry.get("execution_approved") is not True:
         raise AdmissionError("admission_catalog_execution_not_approved")
     instruction, paths = entry.get("instruction"), entry.get("allowed_paths")
@@ -68,16 +94,57 @@ def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
         verify_ed25519_approval(approval, queued, public_keys)
     except ApprovalVerificationError as exc:
         raise AdmissionError("approval_rejected:" + str(exc)) from None
-    return {**queued, "approval": copy.deepcopy(approval)}
+    lineage = {}
+    if is_recovery_child:
+        lineage = {
+            "recovery_parent_task_id": entry["recovery_parent_task_id"],
+            "recovery_source_lease_id": entry["recovery_source_lease_id"],
+            "recovery_source_evidence_sha256": entry["recovery_source_evidence_sha256"],
+            "recovery_decision_fingerprint": entry["recovery_decision_fingerprint"],
+            "recovery_evidence_sha256": entry["recovery_evidence_sha256"],
+            "recovery_queue_revision": entry["recovery_queue_revision"],
+            "recovery_queue_ref_sha": entry["recovery_queue_ref_sha"],
+            "recovery_human_approved_readmission": True,
+        }
+    return {**queued, **lineage, "approval": copy.deepcopy(approval)}
 
-def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, store) -> str:
+def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, store,
+                expected_queue_ref_sha: str | None = None,
+                expected_queue_revision: int | None = None) -> str:
     """Validate exactly three task-bound approvals, then CAS-commit once."""
     if not isinstance(tasks, list) or len(tasks) != 3:
         raise AdmissionError("admission_batch_must_contain_exactly_three_tasks")
     if not isinstance(approvals, list) or len(approvals) != 3:
         raise AdmissionError("admission_batch_must_contain_exactly_three_approvals")
     task_ids = [item.get("task_id") if isinstance(item, dict) else None for item in tasks]
-    if len(set(task_ids)) != 3 or set(task_ids) != _ALLOWED_TRIAL_TASK_IDS:
+    if any(not isinstance(value, str) for value in task_ids) or len(set(task_ids)) != 3:
+        raise AdmissionError("admission_batch_task_set_mismatch")
+    if not isinstance(catalog, dict) or not isinstance(catalog.get("tasks"), list):
+        raise AdmissionError("admission_catalog_invalid")
+    is_recovery_batch = set(task_ids) != _ALLOWED_TRIAL_TASK_IDS
+    if is_recovery_batch:
+        child_pattern = (
+            r"(?:task-refill-read-json-test-20261102|"
+            r"proposal-generator-unknown-goal-status-exclusion-regression-20261125|"
+            r"queue-progress-rejects-whitespace-only-task-id-20261204)"
+            r"-r[1-9][0-9]{0,19}a[1-9][0-9]{0,3}"
+        )
+        if any(not re.fullmatch(child_pattern, task_id) for task_id in task_ids):
+            raise AdmissionError("admission_batch_task_set_mismatch")
+        catalog_rows = [row for row in catalog.get("tasks", []) if isinstance(row, dict)]
+        parent_by_child = {
+            row.get("id"): row.get("recovery_parent_task_id")
+            for row in catalog_rows if row.get("id") in task_ids
+        }
+        suffixes = {task_id.rsplit("-r", 1)[-1] for task_id in task_ids}
+        if (set(parent_by_child) != set(task_ids)
+                or set(parent_by_child.values()) != set(PARENT_TASK_IDS)
+                or len(suffixes) != 1
+                or any(not re.fullmatch(r"[1-9][0-9]{0,19}a[1-9][0-9]{0,3}", suffix) for suffix in suffixes)
+                or any(task_id != parent_by_child[task_id] + "-r" + task_id.rsplit("-r", 1)[-1]
+                       for task_id in task_ids)):
+            raise AdmissionError("admission_recovery_batch_lineage_mismatch")
+    elif set(task_ids) != _ALLOWED_TRIAL_TASK_IDS:
         raise AdmissionError("admission_batch_task_set_mismatch")
     approval_ids = [item.get("approval_id") if isinstance(item, dict) else None
                     for item in approvals]
@@ -86,27 +153,43 @@ def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, st
     if len(set(approval_ids)) != 3:
         raise AdmissionError("admission_batch_duplicate_approval_id")
     ref_sha, state = store.load()
-    # Re-admission may replace only the exact stale, never-attempted trial rows.
-    # Never overwrite active, leased, attempted, current-base, or unrelated work.
-    existing_by_id = {}
-    for row in state["tasks"]:
-        task_id = row.get("task_id")
-        if task_id in _ALLOWED_TRIAL_TASK_IDS:
-            existing_by_id.setdefault(task_id, []).append(row)
+    if is_recovery_batch and (
+        expected_queue_ref_sha != ref_sha
+        or expected_queue_revision != state.get("revision")
+    ):
+        raise AdmissionError("recovery_source_queue_snapshot_stale")
+    if is_recovery_batch:
+        child_rows = [
+            row for row in catalog.get("tasks", [])
+            if isinstance(row, dict) and row.get("id") in task_ids
+        ]
+        if (len(child_rows) != 3
+                or any(row.get("recovery_queue_ref_sha") != expected_queue_ref_sha
+                       or row.get("recovery_queue_revision") != expected_queue_revision
+                       for row in child_rows)):
+            raise AdmissionError("recovery_child_queue_snapshot_binding_mismatch")
     replace_ids = set()
-    for task_id in _ALLOWED_TRIAL_TASK_IDS:
-        matches = existing_by_id.get(task_id, [])
-        if len(matches) > 1:
-            raise AdmissionError("multi_lease_existing_trial_task_ambiguous")
-        if not matches:
-            continue
-        row = matches[0]
-        if row.get("base_sha") == expected_base_sha:
-            raise AdmissionError("multi_lease_task_already_exists")
-        if (row.get("status") != "queued" or row.get("attempts") != 0
-                or row.get("active_lease_id") is not None):
-            raise AdmissionError("multi_lease_existing_trial_task_not_replaceable")
-        replace_ids.add(task_id)
+    if not is_recovery_batch:
+        # Legacy admission may replace only exact stale, never-attempted queued rows.
+        # Failed/attempted rows are immutable and must use a Recovery AI child ID.
+        existing_by_id = {}
+        for row in state["tasks"]:
+            task_id = row.get("task_id")
+            if task_id in _ALLOWED_TRIAL_TASK_IDS:
+                existing_by_id.setdefault(task_id, []).append(row)
+        for task_id in _ALLOWED_TRIAL_TASK_IDS:
+            matches = existing_by_id.get(task_id, [])
+            if len(matches) > 1:
+                raise AdmissionError("multi_lease_existing_trial_task_ambiguous")
+            if not matches:
+                continue
+            row = matches[0]
+            if row.get("base_sha") == expected_base_sha:
+                raise AdmissionError("multi_lease_task_already_exists")
+            if (row.get("status") != "queued" or row.get("attempts") != 0
+                    or row.get("active_lease_id") is not None):
+                raise AdmissionError("multi_lease_existing_trial_task_not_replaceable")
+            replace_ids.add(task_id)
     queued_by_id = {}
     for task, approval in zip(tasks, approvals):
         queued_by_id[task["task_id"]] = build_queued_task(
@@ -163,8 +246,18 @@ def main() -> int:
         store = GitHubMultiLeaseStateStore(token=token, repository=repository,
             branch=branch, path=os.environ.get("ORCA_MULTI_LEASE_STATE_PATH",
                                                "state/multi-lease-queue.json"))
+        expected_queue_ref_sha = os.environ.get("ORCA_RECOVERY_SOURCE_QUEUE_REF_SHA")
+        expected_queue_revision_raw = os.environ.get("ORCA_RECOVERY_SOURCE_QUEUE_REVISION")
+        expected_queue_revision = None
+        if expected_queue_revision_raw is not None:
+            try:
+                expected_queue_revision = int(expected_queue_revision_raw)
+            except ValueError:
+                raise AdmissionError("recovery_source_queue_revision_invalid") from None
         commit_sha = admit_batch(tasks=tasks, approvals=approvals, catalog=catalog,
-            expected_base_sha=base_sha, public_keys=public_keys, store=store)
+            expected_base_sha=base_sha, public_keys=public_keys, store=store,
+            expected_queue_ref_sha=expected_queue_ref_sha,
+            expected_queue_revision=expected_queue_revision)
         print(json.dumps({"status":"ADMITTED","task_ids":[t["task_id"] for t in tasks],
             "queue_commit_sha":commit_sha,"atomic_batch_size":3,
             "workers_started":False,"execution_authorized":False,
