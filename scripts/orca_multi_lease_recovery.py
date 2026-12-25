@@ -36,15 +36,24 @@ def _failed_parent_evidence(state: dict[str, Any], parent_id: str) -> dict[str, 
         raise RecoveryReadmissionError("recovery_parent_receipt_missing_or_ambiguous")
     receipt = receipts[0]
     hold = receipt.get("recovery_ai_hold")
-    if (receipt.get("status") != "failed" or not isinstance(hold, dict)
+    evidence = receipt.get("evidence_sha256")
+    if (receipt.get("task_id") != parent_id
+            or receipt.get("status") != "failed"
+            or receipt.get("base_sha") != parent.get("base_sha")
+            or receipt.get("attempt") != parent.get("attempts")
+            or not isinstance(hold, dict)
             or hold.get("decision") != "HOLD"
             or hold.get("requires_human") is not True
             or hold.get("retry_authorized") is not False
             or hold.get("resume_authorized") is not False
             or hold.get("hold_clear_authorized") is not False
-            or hold.get("fingerprint") != receipt.get("evidence_sha256")
-            or not re.fullmatch(r"[0-9a-f]{64}", str(receipt.get("evidence_sha256", "")))
-            or not isinstance(receipt.get("lease_id"), str) or not receipt["lease_id"]):
+            or hold.get("execution_authorized") is not False
+            or hold.get("patch_authorized") is not False
+            or hold.get("merge_deploy_authorized") is not False
+            or hold.get("fingerprint") != evidence
+            or not isinstance(evidence, str) or not re.fullmatch(r"[0-9a-f]{64}", evidence)
+            or not isinstance(receipt.get("lease_id"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", receipt["lease_id"])):
         raise RecoveryReadmissionError("recovery_ai_hold_evidence_invalid")
     return receipt
 
@@ -76,6 +85,8 @@ def build_recovery_child_catalog(
             raise RecoveryReadmissionError("recovery_parent_catalog_not_approved")
         receipt = _failed_parent_evidence(state, parent_id)
         child_id = f"{parent_id}-r{run_id}"
+        if child_id in entries:
+            raise RecoveryReadmissionError("recovery_child_catalog_id_already_exists")
         if any(isinstance(row, dict) and row.get("task_id") == child_id
                for row in state.get("tasks", [])):
             raise RecoveryReadmissionError("recovery_child_task_id_already_exists")
