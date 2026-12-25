@@ -107,3 +107,23 @@ def test_registry_preflight_binds_recovery_parent_to_signed_catalog_identity():
 def test_recovery_parent_identity_is_explicitly_allowlisted_inside_sandbox():
     assert "AUTONOMOUS_RECOVERY_PARENT_TASK_ID" in autonomous_worker_sandbox.WORKER_ENV_ALLOWLIST
     assert "ORCA_RECOVERY_CHILD_ADMISSION" in autonomous_worker_sandbox.WORKER_ENV_ALLOWLIST
+
+@pytest.mark.parametrize("parent_id", sorted(PARENT_TARGETS))
+def test_recovery_child_inherits_parent_hold_identity(parent_id):
+    child = {
+        "id": f"{parent_id}-r51759591999a1",
+        "recovery_parent_task_id": parent_id,
+    }
+    assert run_minimal_autonomous_loop.recovery_identity_for_catalog_task(child) == parent_id
+
+
+def test_non_recovery_task_uses_its_own_recovery_identity():
+    task = {"id": "ordinary-task"}
+    assert run_minimal_autonomous_loop.recovery_identity_for_catalog_task(task) == "ordinary-task"
+
+
+def test_invalid_recovery_parent_identity_fails_closed():
+    with pytest.raises(ValueError, match="recovery parent identity invalid"):
+        run_minimal_autonomous_loop.recovery_identity_for_catalog_task({
+            "id": "child-task", "recovery_parent_task_id": "../untrusted"
+        })
