@@ -1502,3 +1502,19 @@ def test_worker_patch_ready_summary_is_hold_and_not_publish_authorized(monkeypat
     assert payload["goal_worker"]["patch_authorized"] is False
     assert payload["goal_worker"]["merge_deploy_authorized"] is False
     assert payload["post_generation_rea"]["publish_gate_passed"] is False
+
+
+def test_goal_worker_blocks_model_task_until_isolated_broker_exists(monkeypatch):
+    import scripts.autonomous_worker_sandbox as sandbox
+
+    monkeypatch.setenv("AUTONOMOUS_TASK_ID", "non-deterministic-model-task")
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps(["tests/test_example.py"]))
+    monkeypatch.setattr(
+        sandbox, "run_sandboxed_worker",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("worker must not start")),
+    )
+    assert guarded_runtime._run_sandboxed_goal_worker(
+        "model task", expected_base_sha="a" * 40,
+        trusted_shared_stop_checker=lambda: False,
+    ) == 83
+    assert __import__("os").environ["AUTONOMOUS_MODEL_PROVIDER_BLOCK_REASON"] == "isolated_model_broker_unavailable"
