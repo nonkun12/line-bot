@@ -65,14 +65,19 @@ def test_worker_still_requires_exact_execution_approved_catalog_entry(
     instruction = "append one bounded regression test"
     allowed_paths = ["tests/test_english_core_image_auto_batch.py"]
     catalog_path = tmp_path / "catalog.json"
+    approval = {"approval_id": "signed-approval-placeholder", "task_id": task_id}
     catalog_path.write_text(json.dumps({"tasks": [{
         "id": task_id,
         "instruction": instruction,
         "allowed_paths": allowed_paths,
         "execution_approved": True,
+        "recovery_parent_task_id": "parent-test-task",
     }]}), encoding="utf-8")
 
     def runner(args):
+        queued = json.loads(args.task_queue.read_text(encoding="utf-8"))["tasks"][0]
+        assert queued["approval"] == approval
+        assert queued["recovery_parent_task_id"] == "parent-test-task"
         args.results.write_text(
             json.dumps({"task_id": task_id, "status": "NO_CHANGE"}) + "\n",
             encoding="utf-8",
@@ -90,7 +95,8 @@ def test_worker_still_requires_exact_execution_approved_catalog_entry(
         root=tmp_path,
     )
     result = worker.run_claimed_task(
-        task={"task_id": task_id, "base_sha": "a" * 40, "orca_lease": {"lease_id": "lease-1"}},
+        task={"task_id": task_id, "base_sha": "a" * 40, "orca_lease": {"lease_id": "lease-1"},
+              "approval": approval, "recovery_parent_task_id": "parent-test-task"},
         instruction=instruction,
         allowed_paths=allowed_paths,
     )
@@ -230,9 +236,10 @@ def test_worker_preserves_nonzero_exit_diagnostics_without_authorizing_followup(
     goal_state = tmp_path / "goal-state.json"
 
     def runner(args):
-        print("runtime stdout: stage=planner")
-        import sys
-        print("runtime stderr: model invocation failed", file=sys.stderr)
+        args.runtime_diagnostic_output.write_text(json.dumps({
+            "stdout_tail": "runtime stdout: stage=planner",
+            "stderr_tail": "runtime stderr: model invocation failed",
+        }), encoding="utf-8")
         goal_state.write_text(json.dumps({"tasks": [{
             "task_id": task_id, "status": "HELD",
             "hold_reason": "guarded_runtime_or_evidence_gate_failed",
