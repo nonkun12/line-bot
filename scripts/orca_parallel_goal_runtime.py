@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import fcntl
 import hashlib
 import json
 import os
@@ -23,6 +24,26 @@ def _git(root: Path, *args: str) -> str:
     if completed.returncode:
         raise IsolatedGoalRuntimeError("git_" + (args[0] if args else "command") + "_failed")
     return completed.stdout.strip()
+
+
+def _git_worktree_metadata_lock(scratch_root: Path):
+    """Serialize Git's shared worktree metadata mutations across parallel workers."""
+    class _Lock:
+        def __enter__(self):
+            self.fd = os.open(
+                scratch_root / ".git-worktree-metadata.lock",
+                os.O_CREAT | os.O_RDWR,
+                0o600,
+            )
+            fcntl.flock(self.fd, fcntl.LOCK_EX)
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            fcntl.flock(self.fd, fcntl.LOCK_UN)
+            os.close(self.fd)
+            return False
+
+    return _Lock()
 
 
 def _within_scope(path: str, allowed_paths: list[str]) -> bool:
@@ -54,7 +75,8 @@ class _IsolatedGoalRuntimeWorker:
             raise IsolatedGoalRuntimeError("source_checkout_base_sha_mismatch")
         with tempfile.TemporaryDirectory(prefix="orca-worker-", dir=self.scratch_root) as temp:
             worktree = Path(temp) / "checkout"
-            _git(self.repo_root, "worktree", "add", "--detach", str(worktree), base_sha)
+            with _git_worktree_metadata_lock(self.scratch_root):
+                _git(self.repo_root, "worktree", "add", "--detach", str(worktree), base_sha)
             try:
                 if worktree.is_symlink() or _git(worktree, "rev-parse", "--show-toplevel") != str(worktree):
                     raise IsolatedGoalRuntimeError("worker_worktree_root_invalid")
@@ -129,10 +151,11 @@ class _IsolatedGoalRuntimeWorker:
                 return receipt
             finally:
                 # Never retain task output as a branch or commit.
-                subprocess.run(
-                    ["git", "-C", str(self.repo_root), "worktree", "remove", "--force", str(worktree)],
-                    capture_output=True, text=True, check=False, timeout=30,
-                )
+                with _git_worktree_metadata_lock(self.scratch_root):
+                    subprocess.run(
+                        ["git", "-C", str(self.repo_root), "worktree", "remove", "--force", str(worktree)],
+                        capture_output=True, text=True, check=False, timeout=30,
+                    )
 
 
 def isolated_goal_runtime_worker_factory(
