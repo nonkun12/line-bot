@@ -119,6 +119,17 @@ def test_rejects_recovery_receipt_without_valid_human_hold(mutation):
                                      run_attempt=1, recovery_hold=valid_hold, evidence=_evidence(_state()), source_run_attestation=_attestation(_state()))
 
 
+
+def test_readback_rejects_github_head_sha_different_from_receipt_base_sha():
+    state = _state()
+    attestation = _attestation(state)
+    attestation["head_sha"] = "c" * 40
+    with pytest.raises(RecoveryReadmissionError, match="recovery_source_head_sha_mismatch"):
+        build_recovery_readback(
+            state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot",
+            source_run_attestation=attestation)
+
+
 def test_readback_rejects_tampered_recovery_hold_digest():
     state = _state()
     evidence, hold = build_recovery_readback(
