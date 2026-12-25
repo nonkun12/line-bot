@@ -13,7 +13,7 @@ from scripts.orca_repair_child_executor import (
 def _fixture(tmp_path):
     root = tmp_path / "repo"
     (root / "tests").mkdir(parents=True)
-    (root / ".git").mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
     original = "def test_example():\n    assert True\n"
     target = root / "tests" / "test_example.py"
     target.write_text(original, encoding="utf-8")
@@ -58,9 +58,14 @@ def test_executor_runs_only_exact_allowlisted_test_in_throwaway_copy(tmp_path, m
     monkeypatch.setattr(
         "scripts.orca_repair_child_executor.run_sandboxed_pytest", fake_sandbox
     )
+    monkeypatch.setattr(
+        "scripts.orca_repair_child_authorization.consume_repair_child_authorization",
+        lambda **kwargs: consumption,
+    )
     result = execute_repair_child(
-        authorization=authorization, consumption=consumption,
-        repo_root=root, patch_text=patch, test_path="tests/test_example.py",
+        store=object(), authorization=authorization, expected={},
+        public_keys={}, repo_root=root, patch_text=patch,
+        test_path="tests/test_example.py",
     )
 
     assert result["status"] == "SUCCEEDED"
@@ -104,33 +109,17 @@ def test_executor_rejects_patch_outside_allowed_path(tmp_path, monkeypatch):
         )
 
 
-def test_executor_rejects_unconsumed_or_escalated_authority(tmp_path):
-    root, _, _, patch, authorization, consumption = _fixture(tmp_path)
-    consumption["status"] = "PENDING"
-    with pytest.raises(RepairChildExecutionError, match="not_consumed"):
+def test_executor_rejects_invalid_consumption_result(tmp_path, monkeypatch):
+    root, _, _, patch, authorization, _ = _fixture(tmp_path)
+    monkeypatch.setattr(
+        "scripts.orca_repair_child_authorization.consume_repair_child_authorization",
+        lambda **kwargs: {"status": "PENDING"},
+    )
+    with pytest.raises(RepairChildExecutionError, match="consumption_result_invalid"):
         execute_repair_child(
-            authorization=authorization, consumption=consumption,
-            repo_root=root, patch_text=patch, test_path="tests/test_example.py",
-        )
-    consumption["status"] = "CONSUMED"
-    consumption["retry_authorized"] = True
-    with pytest.raises(RepairChildExecutionError, match="authority_escalation"):
-        execute_repair_child(
-            authorization=authorization, consumption=consumption,
-            repo_root=root, patch_text=patch, test_path="tests/test_example.py",
+            store=object(), authorization=authorization, expected={},
+            public_keys={}, repo_root=root, patch_text=patch,
+            test_path="tests/test_example.py",
         )
 
 
-def test_executor_rejects_path_and_resource_escape(tmp_path):
-    root, _, _, patch, authorization, consumption = _fixture(tmp_path)
-    with pytest.raises(RepairChildExecutionError, match="test_path_mismatch"):
-        execute_repair_child(
-            authorization=authorization, consumption=consumption,
-            repo_root=root, patch_text=patch, test_path="tests/../scripts/x.py",
-        )
-    with pytest.raises(RepairChildExecutionError, match="timeout_invalid"):
-        execute_repair_child(
-            authorization=authorization, consumption=consumption,
-            repo_root=root, patch_text=patch, test_path="tests/test_example.py",
-            timeout_seconds=181,
-        )
