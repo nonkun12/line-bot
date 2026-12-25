@@ -1569,6 +1569,6 @@ def test_goal_worker_failure_emits_bounded_redacted_inner_diagnostics(monkeypatc
 
 def test_safe_worker_output_tail_is_bounded_and_redacts_api_keys():
     secret = "sk-" + "A" * 32
-    result = guarded_runtime._safe_worker_output_tail("prefix " + secret + " suffix", limit=24)
-    assert len(result) <= 24
+    result = guarded_runtime._safe_worker_output_tail("prefix " + secret + " suffix", limit=100)
+    assert len(result) <= 100
     assert secret not in result
