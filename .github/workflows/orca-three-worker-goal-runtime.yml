@@ -161,13 +161,25 @@ jobs:
           from cryptography.hazmat.primitives import serialization
           from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
           from scripts.orca_task_approval_signer import build_signed_task_approval
-          task_ids = (
-              "task-refill-read-json-test-20261102",
-              "proposal-generator-unknown-goal-status-exclusion-regression-20261125",
-              "queue-progress-rejects-whitespace-only-task-id-20261204",
-          )
+          from scripts.orca_multi_lease_recovery import build_recovery_child_catalog
+          from scripts.orca_github_multi_lease_store import GitHubMultiLeaseStateStore
+          from scripts.orca_state_branch_guard import require_protected_branch
+          repository = os.environ["GITHUB_REPOSITORY"]
+          token = os.environ["GITHUB_TOKEN"]
+          branch = os.environ.get("ORCA_STATE_BRANCH", "orca-state")
+          require_protected_branch(repository=repository, branch=branch, token=token)
+          store = GitHubMultiLeaseStateStore(
+              token=token, repository=repository, branch=branch,
+              path=os.environ.get("ORCA_MULTI_LEASE_STATE_PATH", "state/multi-lease-queue.json"))
+          _, queue_state = store.load()
           with open(".github/autonomous-loop-task-catalog.json", encoding="utf-8") as handle:
-              catalog = json.load(handle)
+              base_catalog = json.load(handle)
+          catalog, recovery_children = build_recovery_child_catalog(
+              state=queue_state, catalog=base_catalog, run_id=os.environ["GITHUB_RUN_ID"])
+          with open(".github/autonomous-loop-task-catalog.json", "w", encoding="utf-8") as handle:
+              json.dump(catalog, handle, ensure_ascii=False, sort_keys=True, indent=2)
+              handle.write("\\n")
+          task_ids = [row["task_id"] for row in recovery_children]
           entries = {row.get("id"): row for row in catalog.get("tasks", []) if isinstance(row, dict)}
           private = serialization.load_pem_private_key(
               os.environ["ORCA_APPROVAL_PRIVATE_KEY_PEM"].encode("utf-8"), password=None)
@@ -198,6 +210,9 @@ jobs:
               env.write("ORCA_MULTI_LEASE_ADMISSION_APPROVALS_JSON=" +
                         json.dumps(approvals, separators=(",", ":")) + "\n")
           print(json.dumps({"signed_task_count": len(tasks), "base_sha": os.environ["GITHUB_SHA"],
+                            "recovery_parent_count": len(recovery_children),
+                            "fresh_child_task_ids": task_ids,
+                            "source_evidence_sha256": [row["source_evidence_sha256"] for row in recovery_children],
                             "private_key_material_emitted": False}))
           PY
       - name: Atomically admit the three signed tasks
