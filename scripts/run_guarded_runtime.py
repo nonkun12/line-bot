@@ -782,9 +782,10 @@ def _run_sandboxed_goal_worker(
     task_id = os.environ.get("AUTONOMOUS_TASK_ID", "").strip()
     if not task_id:
         raise WorkerSandboxError("worker_task_identity_missing")
-    # Model access is mediated by a trusted host-side Unix-socket broker.
-    # The isolated worker receives neither host networking nor provider credentials.
-    if (
+    # Provider-free tasks retain their existing no-model execution path.
+    # Model-dependent tasks must use the fixed, locally attested Gemma broker.
+    model_required = not runtime._is_provider_free_autonomous_task(task_id)
+    if model_required and (
         os.environ.get("LOCAL_MODEL_PROVIDER") != "litert-lm"
         or os.environ.get("RSI_MODEL_PROVIDER") != "litert-lm"
         or os.environ.get("RSI_LOCAL_TASK_MODEL_NAME") != "gemma4-e2b"
@@ -812,16 +813,6 @@ def _run_sandboxed_goal_worker(
         "AUTO_APPLY_PATCH": "false",
         "dispatch_allowed": "false",
         "GITHUB_SHA": expected_base_sha,
-        "RSI_MODEL_PROVIDER": "litert-lm",
-        "LOCAL_MODEL_PROVIDER": "litert-lm",
-        "RSI_LOCAL_TASK_MODEL_NAME": "gemma4-e2b",
-        "RSI_LOCAL_MODEL_NAME": "gemma4-e2b",
-        "RSI_LOCAL_MODEL_BASE_URL": "http://127.0.0.1:9379/v1",
-        "RSI_LOCAL_MODEL_PROTOCOL": "openai-compatible",
-        "RSI_LOCAL_MODEL_TIMEOUT": "240",
-        "AUTONOMOUS_RUN_SOURCE": "distributed-loop",
-        "LOCAL_MODEL_INFERENCE_VERIFIED": "true",
-        "FREE_ONLY_BILLING_GUARD_CONFIRMED": "true",
     }
     for key in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_REPOSITORY",
                 "GITHUB_WORKFLOW", "GITHUB_WORKFLOW_REF", "GITHUB_EVENT_NAME",
@@ -829,6 +820,20 @@ def _run_sandboxed_goal_worker(
         value = os.environ.get(key)
         if value is not None:
             worker_env[key] = value
+
+    if model_required:
+        worker_env.update({
+            "RSI_MODEL_PROVIDER": "litert-lm",
+            "LOCAL_MODEL_PROVIDER": "litert-lm",
+            "RSI_LOCAL_TASK_MODEL_NAME": "gemma4-e2b",
+            "RSI_LOCAL_MODEL_NAME": "gemma4-e2b",
+            "RSI_LOCAL_MODEL_BASE_URL": "http://127.0.0.1:9379/v1",
+            "RSI_LOCAL_MODEL_PROTOCOL": "openai-compatible",
+            "RSI_LOCAL_MODEL_TIMEOUT": "240",
+            "AUTONOMOUS_RUN_SOURCE": "distributed-loop",
+            "LOCAL_MODEL_INFERENCE_VERIFIED": "true",
+            "FREE_ONLY_BILLING_GUARD_CONFIRMED": "true",
+        })
 
     patch_root = Path(os.environ.get("AUTONOMOUS_WORKER_PATCH_DIR", "/tmp"))
     patch_root.mkdir(parents=True, exist_ok=True)
@@ -844,21 +849,28 @@ def _run_sandboxed_goal_worker(
             return True
         return bool(trusted_shared_stop_checker())
 
-    from scripts.gemma_model_broker import GemmaModelBroker
+    if model_required:
+        from scripts.gemma_model_broker import GemmaModelBroker
 
-    with tempfile.TemporaryDirectory(prefix="gemma-model-broker-") as broker_directory:
-        broker_socket = Path(broker_directory) / "gemma-model-broker.sock"
-        broker = GemmaModelBroker(broker_socket).start()
-        try:
-            worker_env["RSI_LOCAL_MODEL_UNIX_SOCKET"] = "/run/gemma-model-broker.sock"
-            result = run_sandboxed_worker(
-                ROOT, ["-m", "scripts.run_guarded_runtime"],
-                environment=worker_env, timeout=900,
-                stop_checker=trusted_stop_supervisor, patch_output=patch_path,
-                broker_socket_path=broker_socket,
-            )
-        finally:
-            broker.close()
+        with tempfile.TemporaryDirectory(prefix="gemma-model-broker-") as broker_directory:
+            broker_socket = Path(broker_directory) / "gemma-model-broker.sock"
+            broker = GemmaModelBroker(broker_socket).start()
+            try:
+                worker_env["RSI_LOCAL_MODEL_UNIX_SOCKET"] = "/run/gemma-model-broker.sock"
+                result = run_sandboxed_worker(
+                    ROOT, ["-m", "scripts.run_guarded_runtime"],
+                    environment=worker_env, timeout=900,
+                    stop_checker=trusted_stop_supervisor, patch_output=patch_path,
+                    broker_socket_path=broker_socket,
+                )
+            finally:
+                broker.close()
+    else:
+        result = run_sandboxed_worker(
+            ROOT, ["-m", "scripts.run_guarded_runtime"],
+            environment=worker_env, timeout=900,
+            stop_checker=trusted_stop_supervisor, patch_output=patch_path,
+        )
     if result.returncode == 82:
         raise WorkerSandboxError("worker_stopped_by_trusted_supervisor")
     metadata_path = patch_path.with_suffix(patch_path.suffix + ".json")
