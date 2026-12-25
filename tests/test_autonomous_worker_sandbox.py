@@ -208,6 +208,11 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
          "commit", "-qm", "fixture"],
         check=True,
     )
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "--local",
+         "http.https://github.com/.extraheader", "AUTHORIZATION: basic host-secret-canary"],
+        check=True,
+    )
     worktree = tmp_path / "source-worktree"
     subprocess.run(
         ["git", "-C", str(repo), "worktree", "add", "--detach", str(worktree), "HEAD"],
@@ -218,7 +223,10 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
         patch_path = tmp_path / "worker.patch"
         result = run_sandboxed_worker(
             worktree,
-            ["-c", "from pathlib import Path; Path('allowed.py').write_text('value = 2')"],
+            ["-c", "from pathlib import Path; config=Path('.git/config').read_text(); "
+             "assert 'host-secret-canary' not in config; "
+             "Path('.git/config').write_text('[http]\\\\nextraheader = worker-secret-canary\\\\n'); "
+             "Path('allowed.py').write_text('value = 2')"],
             environment={"DEV_INSTRUCTION": "change one allowed test fixture"},
             patch_output=patch_path,
         )
@@ -227,6 +235,9 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
         metadata = json.loads(patch_path.with_suffix(".patch.json").read_text(encoding="utf-8"))
         assert patch
         assert b"allowed.py" in patch
+        assert b"host-secret-canary" not in patch
+        assert b"worker-secret-canary" not in patch
+        assert "host-secret-canary" in (repo / ".git" / "config").read_text(encoding="utf-8")
         assert metadata["schema"] == "goal-worker-patch-v1"
         assert metadata["changed_paths"] == ["allowed.py"]
         assert metadata["patch_sha256"]
