@@ -26,6 +26,15 @@ class WorkerSandboxError(RuntimeError):
     """A worker cannot be launched with the required isolation."""
 
 
+_MINIMAL_WORKER_GIT_CONFIG = (
+    "[core]\\n"
+    "\\trepositoryformatversion = 0\\n"
+    "\\tfilemode = true\\n"
+    "\\tbare = false\\n"
+    "\\tlogallrefupdates = true\\n"
+)
+
+
 WORKER_ENV_ALLOWLIST = frozenset({
     "DEV_INSTRUCTION",
     "AUTONOMOUS_TASK_ID",
@@ -227,6 +236,11 @@ def run_sandboxed_worker(
             )
             if remote.returncode:
                 raise WorkerSandboxError("worker_remote_removal_failed")
+            private_git_config = checkout / ".git" / "config"
+            if private_git_config.is_symlink() or not private_git_config.is_file():
+                raise WorkerSandboxError("worker_git_config_invalid")
+            private_git_config.write_text(_MINIMAL_WORKER_GIT_CONFIG, encoding="utf-8")
+            private_git_config.chmod(0o600)
             _make_worker_checkout_writable(checkout)
             sandbox_command = build_worker_sandbox_command(
                 checkout, command, environment=environment, python=python,
@@ -300,8 +314,17 @@ def run_sandboxed_worker(
                     except Exception:
                         raise WorkerSandboxError("worker_stop_status_unverifiable") from None
             git_dir = checkout / ".git"
-            if git_dir.is_symlink() or not git_dir.is_dir():
+            private_git_config = git_dir / "config"
+            if (
+                git_dir.is_symlink() or not git_dir.is_dir()
+                or private_git_config.is_symlink() or not private_git_config.is_file()
+            ):
                 raise WorkerSandboxError("worker_git_metadata_tampered")
+            # A worker can rewrite its private .git/config. Replace it before
+            # host-side git reads so injected credential headers/includes or
+            # external diff hooks cannot run in the trusted coordinator.
+            private_git_config.write_text(_MINIMAL_WORKER_GIT_CONFIG, encoding="utf-8")
+            private_git_config.chmod(0o600)
             trusted_git_env = {
                 "PATH": os.defpath, "LANG": "C", "GIT_CONFIG_NOSYSTEM": "1",
                 "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_OPTIONAL_LOCKS": "0",
