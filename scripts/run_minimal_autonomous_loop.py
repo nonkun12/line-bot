@@ -971,6 +971,16 @@ def run_task(
             "failure_reason": "control_tower_head_changed",
         }
     env = os.environ.copy()
+    # Carry the one-time Orca task signature into the guarded runtime. The
+    # approval remains task-scoped and is consumed before worker execution;
+    # never synthesize an approval when the durable queue has none.
+    signed_approval = task.get("approval")
+    if isinstance(signed_approval, dict):
+        env["ORCA_SIGNED_TASK_APPROVAL_JSON"] = json.dumps(
+            signed_approval, ensure_ascii=False, sort_keys=True,
+        )
+    else:
+        env.pop("ORCA_SIGNED_TASK_APPROVAL_JSON", None)
     if _deterministic_target_for_task(task) is not None and not _is_review_coverage_gap_model_task(task):
         # Do not expose provider credentials to deterministic test-only tasks.
         for key in (
