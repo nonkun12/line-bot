@@ -146,6 +146,8 @@ def test_guarded_runtime_keeps_token_for_stop_checks_but_removes_it_before_task_
     from scripts import rea_control_tower_adapter
 
     monkeypatch.setenv("GITHUB_TOKEN", "trusted-read-token")
+    monkeypatch.setenv("ORCA_SIGNED_TASK_APPROVAL_JSON", "{}")
+    monkeypatch.setenv("ORCA_APPROVAL_PUBLIC_KEYS_JSON", "{}")
     monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
     monkeypatch.setenv("AUTONOMOUS_TASK_ID", "bounded-test-task")
     monkeypatch.setenv("DEV_INSTRUCTION", "Run one bounded test")
@@ -174,6 +176,8 @@ def test_guarded_runtime_keeps_token_for_stop_checks_but_removes_it_before_task_
     def fake_execute(instruction, *, shared_stop_checker):
         assert "GITHUB_TOKEN" not in os.environ
         assert "GH_TOKEN" not in os.environ
+        assert "ORCA_SIGNED_TASK_APPROVAL_JSON" not in os.environ
+        assert "ORCA_APPROVAL_PUBLIC_KEYS_JSON" not in os.environ
         assert shared_stop_checker() is False
         return 0
 
@@ -184,3 +188,52 @@ def test_guarded_runtime_keeps_token_for_stop_checks_but_removes_it_before_task_
         "repository": "nonkun12/line-bot",
         "token": "trusted-read-token",
     }
+
+
+def test_orca_ed25519_approval_is_accepted_as_task_bound_execution_approval(monkeypatch):
+    import base64
+    import hashlib
+    import json
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from scripts.orca_task_approval_signer import build_signed_task_approval
+
+    task_id = "parent-task-r123a1"
+    base_sha = "a" * 40
+    instruction = "Run the bounded test task."
+    allowed_paths = ["tests/test_parent.py"]
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    public_keys = {"test-key": base64.b64encode(public).decode("ascii")}
+    descriptor = {
+        "task_id": task_id,
+        "base_sha": base_sha,
+        "allowed_paths": allowed_paths,
+        "instruction_sha256": hashlib.sha256(instruction.encode()).hexdigest(),
+    }
+    approval = build_signed_task_approval(descriptor, private, key_id="test-key")
+
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
+    monkeypatch.setenv("GITHUB_ACTOR", "nonkun12")
+    monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps(allowed_paths))
+    monkeypatch.setenv("ORCA_APPROVAL_PUBLIC_KEYS_JSON", json.dumps(public_keys))
+    monkeypatch.setenv("ORCA_SIGNED_TASK_APPROVAL_JSON", json.dumps(approval))
+
+    evidence = guarded_runtime._verify_execution_approval(base_sha, instruction)
+
+    assert evidence["gate"] == "PASS"
+    assert evidence["reason_code"] == "orca_ed25519_task_approval_verified"
+    assert evidence["execution_authorized"] is True
+    assert evidence["task_id"] == task_id
+    assert evidence["base_sha"] == base_sha
+
+    monkeypatch.setenv("ORCA_SIGNED_TASK_APPROVAL_JSON", json.dumps({**approval, "base_sha": "b" * 40}))
+    rejected = guarded_runtime._verify_execution_approval(base_sha, instruction)
+    assert rejected["execution_authorized"] is False
