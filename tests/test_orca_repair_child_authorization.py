@@ -74,6 +74,15 @@ def test_signed_repair_authorization_rejects_binding_drift(signing_material, bin
         verify_signed_repair_child_authorization(approval, changed, keys, now=now)
 
 
+def test_signed_repair_authorization_rejects_windows_path_separators(bindings):
+    changed = dict(bindings)
+    changed["allowed_paths"] = ["tests\\\\test_repair_target.py"]
+
+    with pytest.raises(RepairChildAuthorizationError, match="scope_not_test_only"):
+        from scripts.orca_repair_child_authorization import _validate_bindings
+        _validate_bindings(changed)
+
+
 def test_signed_repair_authorization_expires(signing_material, bindings):
     private, keys = signing_material
     now = datetime(2026, 12, 25, 12, tzinfo=timezone.utc)
