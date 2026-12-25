@@ -136,3 +136,51 @@ def test_guarded_ask_text_omits_json_mode_and_keeps_token_bound():
     assert kwargs["reasoning_effort"] == "low"
     assert kwargs["include_reasoning"] is False
 
+
+
+def test_guarded_runtime_keeps_token_for_stop_checks_but_removes_it_before_task_execution(
+    tmp_path, monkeypatch
+):
+    import os
+    from core import emergency_stop, line_development_runtime
+    from scripts import rea_control_tower_adapter
+
+    monkeypatch.setenv("GITHUB_TOKEN", "trusted-read-token")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
+    monkeypatch.setenv("AUTONOMOUS_TASK_ID", "bounded-test-task")
+    monkeypatch.setenv("DEV_INSTRUCTION", "Run one bounded test")
+    monkeypatch.setenv("AUTONOMOUS_SUMMARY_PATH", str(tmp_path / "summary.json"))
+    monkeypatch.setattr(guarded_runtime, "_git", lambda *args: "a" * 40)
+    monkeypatch.setattr(rea_control_tower_adapter, "prepare_rea_evidence", lambda *args, **kwargs: {"gate": "PASS"})
+    monkeypatch.setattr(rea_control_tower_adapter, "rea_evidence_is_valid_pass", lambda *args, **kwargs: True)
+    monkeypatch.setattr(emergency_stop, "local_stop_active", lambda root: False)
+    monkeypatch.setattr(guarded_runtime, "_shared_stop_active", lambda: False)
+    monkeypatch.setattr(guarded_runtime.runtime, "_provider_block_reason", lambda task_id: None)
+    monkeypatch.setattr(
+        guarded_runtime, "_verify_execution_approval",
+        lambda *args: {"execution_authorized": True, "task_id": "bounded-test-task"},
+    )
+    monkeypatch.setattr(guarded_runtime, "_consume_execution_approval", lambda *args: {"gate": "PASS"})
+    monkeypatch.setattr(guarded_runtime, "_augment_with_advisory_context", lambda instruction, context: instruction)
+    monkeypatch.setattr(guarded_runtime, "_augment_instruction_with_history", lambda instruction, path: instruction)
+    monkeypatch.setattr(guarded_runtime, "_augment_with_hermes_advice", lambda instruction, path: instruction)
+
+    observed = {}
+    monkeypatch.setattr(
+        emergency_stop, "get_status",
+        lambda repository, token: observed.update(repository=repository, token=token) or False,
+    )
+
+    def fake_execute(instruction, *, shared_stop_checker):
+        assert "GITHUB_TOKEN" not in os.environ
+        assert "GH_TOKEN" not in os.environ
+        assert shared_stop_checker() is False
+        return 0
+
+    monkeypatch.setattr(line_development_runtime, "execute", fake_execute)
+
+    assert guarded_runtime.main() == 0
+    assert observed == {
+        "repository": "nonkun12/line-bot",
+        "token": "trusted-read-token",
+    }
