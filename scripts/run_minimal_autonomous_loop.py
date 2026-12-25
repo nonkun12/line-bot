@@ -855,6 +855,14 @@ def _kill_process_group(process: subprocess.Popen[str]) -> None:
 def _deterministic_target_for_task(task: dict[str, object]) -> str | None:
     """Resolve only queue tasks whose ID and allowed path match the runtime policy."""
     task_id = str(task.get("id", "")).strip()
+    recovery_parent_task_id = task.get("recovery_parent_task_id")
+    if recovery_parent_task_id is not None:
+        if (
+            not isinstance(recovery_parent_task_id, str)
+            or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", recovery_parent_task_id)
+        ):
+            return None
+        task_id = recovery_parent_task_id
     allowed_paths = task.get("allowed_paths")
     if not task_id or not isinstance(allowed_paths, list):
         return None
