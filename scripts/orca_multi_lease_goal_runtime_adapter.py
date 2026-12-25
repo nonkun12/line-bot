@@ -228,6 +228,7 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     factory = isolated_goal_runtime_worker_factory(
         repo_root=Path(values.get("GITHUB_WORKSPACE", ".")).resolve(),
         scratch_root=Path(values.get("RUNNER_TEMP", "/tmp")) / "orca-three-worker",
+        catalog=catalog,
     )
     result = run_parallel(
         store=store,
