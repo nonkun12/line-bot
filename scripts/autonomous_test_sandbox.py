@@ -360,7 +360,7 @@ def run_sandboxed_pytest(
     try:
         with tempfile.TemporaryDirectory(prefix="autonomous-test-sandbox-", dir="/tmp") as staging:
             staging_root = Path(staging)
-            staging_root.chmod(0o755)
+            staging_root.chmod(0o700)
             staged_repository = staging_root / "repo"
             shutil.copytree(
                 source_root,
