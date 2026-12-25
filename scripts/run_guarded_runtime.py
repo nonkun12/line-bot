@@ -758,7 +758,7 @@ def _sandbox_worker_main() -> int:
     }
     if forbidden_environment.intersection(os.environ):
         print("GOAL_WORKER_SANDBOX=BLOCKED reason=credential_environment_present", flush=True)
-        return 82
+        return 86
     instruction = os.environ.get("DEV_INSTRUCTION", "").strip()[: worker.MAX_INSTRUCTION_LENGTH]
     task_id = os.environ.get("AUTONOMOUS_TASK_ID", "").strip()
     if not instruction or not task_id:
