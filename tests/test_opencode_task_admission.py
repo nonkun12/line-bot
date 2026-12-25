@@ -93,7 +93,7 @@ def test_workflow_uses_verified_local_gemma4_admission_instead_of_manual_task_ap
     from pathlib import Path
 
     workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
-    gate = workflow.index("- name: Local Gemma 4 E2B decides bounded task admission")
+    gate = workflow.index("- name: Admit exact owner-approved task or consult local Gemma 4 E2B")
     runner = workflow.index("- name: Run one bounded autonomous task")
     segment = workflow[gate:runner]
     assert "opencode_task_admission" in segment
