@@ -604,6 +604,8 @@ def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
             raise ValueError("recovery_child_signature_invalid") from None
         if verified is not True:
             raise ValueError("recovery_child_signature_invalid")
+        if task_id in definitions:
+            raise ValueError("recovery_child_task_id_already_registered")
         definitions[task_id] = {
             "id": task_id,
             "instruction": instruction,
