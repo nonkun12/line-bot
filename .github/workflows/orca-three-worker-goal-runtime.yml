@@ -200,7 +200,9 @@ jobs:
           print(json.dumps({"signed_task_count": len(tasks), "base_sha": os.environ["GITHUB_SHA"],
                             "private_key_material_emitted": False}))
           PY
-          python -c "from scripts.orca_multi_lease_admit import main; raise SystemExit(main())"
+      - name: Atomically admit the three signed tasks
+        id: admission
+        run: python -c "from scripts.orca_multi_lease_admit import main; raise SystemExit(main())"
 
       - name: Claim and execute exactly three signed tasks in isolated workers
         id: execute
