@@ -346,6 +346,9 @@ def run_sandboxed_worker(
                 output.with_suffix(output.suffix + ".json").write_text(
                     json.dumps(metadata, sort_keys=True) + "\n", encoding="utf-8",
                 )
+            if patch_output is not None:
+                output.chmod(0o600)
+                output.with_suffix(output.suffix + ".json").chmod(0o600)
             return subprocess.CompletedProcess(sandbox_command, process.returncode, stdout, stderr)
     except WorkerSandboxError:
         raise
