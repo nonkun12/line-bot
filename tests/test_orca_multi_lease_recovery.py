@@ -245,3 +245,20 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
                for row in child_receipts)
     assert all(row["recovery_source_lease_id"] for row in child_receipts)
     assert all(row["recovery_source_evidence_sha256"] for row in child_receipts)
+
+
+def test_repair_authorization_parent_revalidation_accepts_real_three_parent_hold():
+    from scripts.orca_repair_child_authorization import _validate_parent_recovery_evidence
+
+    state = _state()
+    queue_ref_sha = "1" * 40
+    _, hold = build_recovery_readback(
+        state=state, queue_ref_sha=queue_ref_sha, repository="nonkun12/line-bot")
+    expected = {
+        "parent_task_id": PARENT_TASK_IDS[0],
+        "source_evidence_sha256": state["results"][0]["evidence_sha256"],
+        "recovery_evidence_sha256": hold["evidence_sha256"],
+    }
+
+    _validate_parent_recovery_evidence(
+        state=state, queue_ref_sha=queue_ref_sha, expected=expected)
