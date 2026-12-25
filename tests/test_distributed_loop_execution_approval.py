@@ -74,7 +74,7 @@ def test_distributed_workflow_uses_local_gemma4_admission_before_task_runner():
     from pathlib import Path
 
     workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
-    admission = workflow.index("- name: Local Gemma 4 E2B decides bounded task admission")
+    admission = workflow.index("- name: Admit exact owner-approved task or consult local Gemma 4 E2B")
     runner = workflow.index("- name: Run one bounded autonomous task")
     gate = workflow[admission:runner]
     assert admission < runner

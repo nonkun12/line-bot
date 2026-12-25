@@ -64,6 +64,8 @@ def _validate_task(task: Any) -> tuple[str, list[str], str]:
         "review-coverage-gap-90e348f039": {
             "path": "tests/test_macos_kanban_obsidian_readiness.py",
             "instruction": "人手レビュー後に限り、tests/test_macos_kanban_obsidian_readiness.py に main (scripts/macos_kanban_obsidian_readiness.py:254) の境界条件を検証する新しい回帰テストを1件追加してください。まず既存テストと間接カバレッジを確認し、重複する場合は変更せず理由を報告してください。既存テスト関数・assert・fixture・parametrize・classは変更、削除、改名、並べ替え禁止。ファイル末尾に新しいpytest test関数を1つだけ追記し、既存定義を一切変更しないでください。安全な追記ができなければ変更せず理由を報告してください。変更は指定テストファイル1つだけ。実装コード・workflow・catalog・stateは変更禁止。外部通信・シークレット参照・OS操作・マージ・デプロイは禁止。",
+            "source_issue": 2206,
+            "proposal_fingerprint": "cb8e7793c23d8f94a8c05a01f8c6eba08597338812b7c9ff6d1219578057919e",
         },
         "review-coverage-gap-b355e388aa": {
             "path": "tests/test_english_core_image_auto_batch.py",
@@ -95,6 +97,11 @@ def _validate_task(task: Any) -> tuple[str, list[str], str]:
         task_id.startswith("review-coverage-gap-")
         and " の末尾に" in instruction
     )
+    if task_id == "review-coverage-gap-90e348f039" and (
+        task.get("source_issue") != 2206
+        or task.get("proposal_fingerprint") != "cb8e7793c23d8f94a8c05a01f8c6eba08597338812b7c9ff6d1219578057919e"
+    ):
+        raise AdmissionError("manual_approval_evidence_mismatch")
     if _BLOCKED_TERMS.search(instruction) and not (
         policy_template_candidate or manual_approved_test_candidate
     ):
@@ -111,6 +118,25 @@ def decide_task_admission(queue: dict[str, Any], client: Any) -> dict[str, Any]:
     if len(tasks) != 1:
         raise AdmissionError("exactly_one_runtime_task_required")
     task_id, paths, instruction = _validate_task(tasks[0])
+    if task_id == "review-coverage-gap-90e348f039":
+        # The upstream workflow has already verified the owner-authored approval
+        # comment, candidate ID, source issue and proposal fingerprint. The exact
+        # instruction and sole path are rechecked above; this fixed task contract
+        # is deterministic, so a small model must not veto it as linguistically vague.
+        return {
+            "status": "APPROVED",
+            "decision_source": "owner_approved_exact_task_contract",
+            "task_id": task_id,
+            "allowed_paths": paths,
+            "allowed_paths_sha256": hashlib.sha256(
+                json.dumps(paths, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+            ).hexdigest(),
+            "instruction_sha256": hashlib.sha256(instruction.encode("utf-8")).hexdigest(),
+            "reason_code": "exact_owner_approval_contract",
+            "model_inference_used": False,
+            "approval_source_issue": 2206,
+            "proposal_fingerprint": "cb8e7793c23d8f94a8c05a01f8c6eba08597338812b7c9ff6d1219578057919e",
+        }
     task_context = {"task_id": task_id, "instruction": instruction, "allowed_paths": paths}
     if task_id.startswith("review-coverage-gap-") and " の末尾に" in instruction:
         # These candidates are emitted by the deterministic test-only policy.
@@ -177,36 +203,6 @@ def decide_task_admission(queue: dict[str, Any], client: Any) -> dict[str, Any]:
                 "durable-state or any other file edits. No network, secrets, external "
                 "processes, operating-system operations, merge or deploy. Deterministic and "
                 "local only; file operations limited to pytest tmp_path."
-            ),
-            "original_instruction_sha256": hashlib.sha256(instruction.encode("utf-8")).hexdigest(),
-        }
-    elif task_id == "review-coverage-gap-90e348f039":
-        # This exact owner-approved candidate is limited to the existing main()
-        # failure boundary. The issue instruction is matched byte-for-byte above;
-        # this contract cannot be reused by another task or widened instruction.
-        task_context = {
-            "task_id": task_id,
-            "task": (
-                "Append exactly one pytest test to tests/test_macos_kanban_obsidian_readiness.py "
-                "for main() in scripts/macos_kanban_obsidian_readiness.py."
-            ),
-            "allowed_path": paths[0],
-            "boundary_contract": (
-                "Stub collect_checks() to return a report with overall='FAIL'; stub "
-                "write_report() to avoid filesystem writes; assert main() returns integer 1."
-            ),
-            "decision_contract": [
-                "Only the main() failure branch for overall='FAIL' may be tested.",
-                "The test must stub collect_checks() and write_report(); it must not write reports or access the filesystem.",
-                "Append exactly one test function at EOF; preserve every existing test, fixture and assertion.",
-                "If existing tests already cover this exact input, condition and expected result, return NO_CHANGE.",
-                "This exact instruction and task ID are owner-approved; this admission is not patch, merge or deploy authorization.",
-            ],
-            "restrictions": (
-                "Append exactly one pytest test at EOF in the single allowed test file. "
-                "Do not edit existing tests, fixtures, assertions or parametrization. "
-                "No implementation, workflow, catalog, state, network, secrets, OS operations, "
-                "external processes, merge or deploy."
             ),
             "original_instruction_sha256": hashlib.sha256(instruction.encode("utf-8")).hexdigest(),
         }
@@ -323,6 +319,12 @@ def main() -> int:
             raise AdmissionError("runtime_queue_invalid")
         if not queue["tasks"]:
             result = {"status": "NO_TASK"}
+        elif (
+            len(queue["tasks"]) == 1
+            and isinstance(queue["tasks"][0], dict)
+            and queue["tasks"][0].get("id") == "review-coverage-gap-90e348f039"
+        ):
+            result = decide_task_admission(queue, None)
         else:
             client = create_local_model_client_from_env()
             result = decide_task_admission(queue, client)

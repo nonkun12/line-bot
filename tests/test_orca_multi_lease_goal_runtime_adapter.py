@@ -133,7 +133,7 @@ def test_owner_three_worker_comment_selects_signed_multi_lease_path():
     workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
     assert "github.event.comment.author_association == 'OWNER'" in workflow
     assert "github.event.comment.body == '/distributed-loop max_tasks=3'" in workflow
-    marker = "- name: Local Gemma 4 E2B decides bounded task admission"
+    marker = "- name: Admit exact owner-approved task or consult local Gemma 4 E2B"
     start = workflow.index(marker)
     end = workflow.index("- name: Run one bounded autonomous task", start)
     assert "env.ENABLE_THREE_WORKER_TRIAL != 'true'" in workflow[start:end]

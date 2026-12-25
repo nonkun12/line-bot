@@ -974,7 +974,7 @@ jobs:
 
       # Local Gemma 4 E2B makes the task-level decision after deterministic scope validation.
       # Admission uses only the already-verified loopback LiteRT-LM endpoint.
-      - name: Local Gemma 4 E2B decides bounded task admission
+      - name: Admit exact owner-approved task or consult local Gemma 4 E2B
         id: execution_approval
         if: success() && env.TRIGGER_MODE == 'normal' && env.ENABLE_THREE_WORKER_TRIAL != 'true'
         env:
