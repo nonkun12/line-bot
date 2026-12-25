@@ -65,7 +65,7 @@ def _validate_patch_scope(patch: str, allowed_path: str) -> None:
         "Binary files ",
     )) for line in patch.splitlines()):
         raise RepairChildExecutionError("repair_child_patch_metadata_unsupported")
-    if any(part in ("", ".", "..") for part in Path(allowed_path).parts):
+    if any(part in ("", ".", "..") for part in allowed_path.split("/")):
         raise RepairChildExecutionError("repair_child_path_escape")
     if not allowed_path.startswith("tests/") or "\\" in allowed_path:
         raise RepairChildExecutionError("repair_child_path_not_test_only")
