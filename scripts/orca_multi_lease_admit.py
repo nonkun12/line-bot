@@ -60,7 +60,7 @@ def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
                 or not isinstance(entry.get("recovery_queue_ref_sha"), str)
                 or not re.fullmatch(r"[0-9a-f]{40}", entry["recovery_queue_ref_sha"])
                 or type(entry.get("recovery_queue_revision")) is not int
-                or f"recovery_hold_evidence_sha256={entry['recovery_evidence_sha256']}" not in instruction):
+                or f"recovery_hold_evidence_sha256={entry['recovery_evidence_sha256']}" not in entry.get("instruction", "")):
             raise AdmissionError("recovery_parent_evidence_mismatch")
     if entry.get("execution_approved") is not True:
         raise AdmissionError("admission_catalog_execution_not_approved")
@@ -158,6 +158,16 @@ def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, st
         or expected_queue_revision != state.get("revision")
     ):
         raise AdmissionError("recovery_source_queue_snapshot_stale")
+    if is_recovery_batch:
+        child_rows = [
+            row for row in catalog.get("tasks", [])
+            if isinstance(row, dict) and row.get("id") in task_ids
+        ]
+        if (len(child_rows) != 3
+                or any(row.get("recovery_queue_ref_sha") != expected_queue_ref_sha
+                       or row.get("recovery_queue_revision") != expected_queue_revision
+                       for row in child_rows)):
+            raise AdmissionError("recovery_child_queue_snapshot_binding_mismatch")
     replace_ids = set()
     if not is_recovery_batch:
         # Legacy admission may replace only exact stale, never-attempted queued rows.
