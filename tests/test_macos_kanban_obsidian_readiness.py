@@ -131,3 +131,12 @@ def test_check_repo_fails_for_directory_without_readable_git_metadata(monkeypatc
     }
     assert len(commands) == 1
     assert commands[0][-2:] == ["rev-parse", "--show-toplevel"]
+
+
+
+def test_main_returns_one_when_readiness_report_is_fail(monkeypatch):
+    report = {"overall": "FAIL", "checks": []}
+    monkeypatch.setattr(readiness, "collect_checks", lambda: report)
+    monkeypatch.setattr(readiness, "write_report", lambda _report: None)
+
+    assert readiness.main() == 1

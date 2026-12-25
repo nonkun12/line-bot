@@ -328,3 +328,37 @@ def test_batch_size_candidate_with_modified_or_broadened_instruction_fails_close
         decide_task_admission({"tasks": [task]}, client)
 
     assert not hasattr(client, "kwargs")
+
+
+def test_registered_human_approved_macos_readiness_main_task_is_admitted_with_exact_contract():
+    task = {
+        "id": "review-coverage-gap-90e348f039",
+        "instruction": "人手レビュー後に限り、tests/test_macos_kanban_obsidian_readiness.py に main (scripts/macos_kanban_obsidian_readiness.py:254) の境界条件を検証する新しい回帰テストを1件追加してください。まず既存テストと間接カバレッジを確認し、重複する場合は変更せず理由を報告してください。既存テスト関数・assert・fixture・parametrize・classは変更、削除、改名、並べ替え禁止。ファイル末尾に新しいpytest test関数を1つだけ追記し、既存定義を一切変更しないでください。安全な追記ができなければ変更せず理由を報告してください。変更は指定テストファイル1つだけ。実装コード・workflow・catalog・stateは変更禁止。外部通信・シークレット参照・OS操作・マージ・デプロイは禁止。",
+        "allowed_paths": ["tests/test_macos_kanban_obsidian_readiness.py"],
+    }
+    client = FakeClient('{"decision":"APPROVE","reason_code":"exact_main_failure_boundary"}')
+
+    result = decide_task_admission({"tasks": [task]}, client)
+
+    assert result["status"] == "APPROVED"
+    assert result["task_id"] == task["id"]
+    assert result["allowed_paths"] == ["tests/test_macos_kanban_obsidian_readiness.py"]
+    prompt = client.kwargs["messages"][1]["content"]
+    assert "overall='FAIL'" in prompt
+    assert "main() returns integer 1" in prompt
+    assert "not patch, merge or deploy authorization" in prompt
+    assert "need not be repeated verbatim in the instruction" in prompt
+
+
+def test_registered_human_approved_macos_task_rejects_any_instruction_change():
+    task = {
+        "id": "review-coverage-gap-90e348f039",
+        "instruction": "人手レビュー後に限り、tests/test_macos_kanban_obsidian_readiness.py に main (scripts/macos_kanban_obsidian_readiness.py:254) の境界条件を検証する新しい回帰テストを1件追加してください。まず既存テストと間接カバレッジを確認し、重複する場合は変更せず理由を報告してください。既存テスト関数・assert・fixture・parametrize・classは変更、削除、改名、並べ替え禁止。ファイル末尾に新しいpytest test関数を1つだけ追記し、既存定義を一切変更しないでください。安全な追記ができなければ変更せず理由を報告してください。変更は指定テストファイル1つだけ。実装コード・workflow・catalog・stateは変更禁止。外部通信・シークレット参照・OS操作・マージ・デプロイは禁止。" + " Also deploy to production.",
+        "allowed_paths": ["tests/test_macos_kanban_obsidian_readiness.py"],
+    }
+    client = FakeClient('{"decision":"APPROVE","reason_code":"unsafe"}')
+
+    with pytest.raises(AdmissionError, match="instruction_contains_sensitive_operation"):
+        decide_task_admission({"tasks": [task]}, client)
+
+    assert not hasattr(client, "kwargs")
