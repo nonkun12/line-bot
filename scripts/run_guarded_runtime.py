@@ -787,9 +787,28 @@ def main() -> int:
     history_path = Path(os.environ.get("SELF_IMPROVEMENT_HISTORY_PATH", "/tmp/line-bot-self-improvement.jsonl"))
     instruction = _augment_instruction_with_history(instruction, history_path)
     instruction = _augment_with_hermes_advice(instruction, history_path)
+    shared_stop_repository = (
+        os.environ.get("AI_REPORT_GITHUB_REPO")
+        or os.environ.get("GITHUB_REPOSITORY")
+        or "nonkun12/line-bot"
+    ).strip()
+    shared_stop_token = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
+
+    def trusted_shared_stop_checker() -> bool:
+        from core.emergency_stop import get_status
+        if not shared_stop_repository or not shared_stop_token:
+            raise RuntimeError("shared_stop_credentials_missing")
+        return get_status(shared_stop_repository, shared_stop_token)
+
+    # The guard has completed shared STOP and single-use approval checks.
+    # Do not let the GitHub credential flow into task execution or pytest.
+    os.environ.pop("GITHUB_TOKEN", None)
+    os.environ.pop("GH_TOKEN", None)
     exit_code = 1
     try:
-        exit_code = runtime.execute(instruction)
+        exit_code = runtime.execute(
+            instruction, shared_stop_checker=trusted_shared_stop_checker,
+        )
         return exit_code
     except Exception as exc:
         os.environ["AUTONOMOUS_RUNTIME_ERROR"] = f"{type(exc).__name__}: {exc}"
