@@ -46,6 +46,58 @@ def test_queue_is_nonempty_and_run_limit_is_bounded():
     assert all(task["id"] and task["instruction"] and task["allowed_paths"] for task in tasks)
 
 
+def test_load_tasks_preserves_opaque_signed_orca_approval_for_independent_verification(
+    monkeypatch, tmp_path: Path
+):
+    approval = {
+        "schema_version": 1,
+        "approval_id": "approval-test-1",
+        "task_id": "signed-task",
+        "base_sha": "a" * 40,
+        "allowed_paths": ["tests/test_signed_task.py"],
+        "instruction_sha256": "b" * 64,
+        "issued_at": "2026-12-26T00:00:00Z",
+        "expires_at": "2026-12-26T00:10:00Z",
+        "key_id": "test-key",
+        "signature": "opaque-signature",
+    }
+    queue = tmp_path / "queue.json"
+    queue.write_text(json.dumps({
+        "max_tasks_per_run": 1,
+        "tasks": [{
+            "id": "signed-task",
+            "instruction": "run the exact signed test",
+            "allowed_paths": ["tests/test_signed_task.py"],
+            "approval": approval,
+        }],
+    }), encoding="utf-8")
+    monkeypatch.setattr(loop, "QUEUE", queue)
+
+    loaded = load_tasks()
+
+    assert loaded[0]["approval"] == approval
+    assert loaded[0]["id"] == approval["task_id"]
+    # Loading is transport only; cryptographic verification remains in the
+    # guarded runtime and is not inferred from this field's presence.
+
+
+def test_load_tasks_does_not_synthesize_orca_approval_when_absent(monkeypatch, tmp_path: Path):
+    queue = tmp_path / "queue.json"
+    queue.write_text(json.dumps({
+        "max_tasks_per_run": 1,
+        "tasks": [{
+            "id": "unsigned-task",
+            "instruction": "must remain blocked",
+            "allowed_paths": ["tests/test_unsigned_task.py"],
+        }],
+    }), encoding="utf-8")
+    monkeypatch.setattr(loop, "QUEUE", queue)
+
+    loaded = load_tasks()
+
+    assert "approval" not in loaded[0]
+
+
 def test_registry_preflight_reports_queue_catalog_counts_and_unregistered_ids():
     registered = [{"id": "known-task", "instruction": "test", "allowed_paths": ["tests/test_known.py"], "execution_approved": True}]
     queued = [
