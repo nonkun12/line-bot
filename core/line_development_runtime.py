@@ -3344,9 +3344,14 @@ def _shared_stop_is_active() -> bool:
     return get_status(repository, token)
 
 
-def execute(instruction: str) -> int:
-    """Run one real guarded development request through the quality pipeline."""
-    stop_controller = ImmediateStopController(shared_status_checker=_shared_stop_is_active)
+def execute(instruction: str, *, shared_stop_checker=None) -> int:
+    """Run one real guarded development request through the quality pipeline.
+
+    A trusted caller may supply an in-process STOP checker so its API token
+    never needs to remain in the environment inherited by task subprocesses.
+    """
+    checker = shared_stop_checker if callable(shared_stop_checker) else _shared_stop_is_active
+    stop_controller = ImmediateStopController(shared_status_checker=checker)
     try:
         stop_controller.assert_can_execute()
     except ImmediateStop as exc:
