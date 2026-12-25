@@ -173,17 +173,18 @@ def test_guarded_runtime_keeps_token_for_stop_checks_but_removes_it_before_task_
         lambda repository, token: observed.update(repository=repository, token=token) or False,
     )
 
-    def fake_execute(instruction, *, shared_stop_checker):
+    def fake_sandbox_worker(instruction, *, expected_base_sha, trusted_shared_stop_checker):
         assert "GITHUB_TOKEN" not in os.environ
         assert "GH_TOKEN" not in os.environ
         assert "ORCA_SIGNED_TASK_APPROVAL_JSON" not in os.environ
         assert "ORCA_APPROVAL_PUBLIC_KEYS_JSON" not in os.environ
-        assert shared_stop_checker() is False
+        assert expected_base_sha == "a" * 40
+        assert trusted_shared_stop_checker() is False
         return 0
 
     original_worker_ask = guarded_runtime.worker.ask
     original_worker_ask_text = guarded_runtime.worker.ask_text
-    monkeypatch.setattr(line_development_runtime, "execute", fake_execute)
+    monkeypatch.setattr(guarded_runtime, "_run_sandboxed_goal_worker", fake_sandbox_worker)
 
     assert guarded_runtime.main() == 0
     assert guarded_runtime.worker.ask is original_worker_ask
