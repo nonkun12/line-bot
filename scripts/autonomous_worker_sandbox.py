@@ -67,6 +67,7 @@ def build_worker_sandbox_command(
     environment: Mapping[str, str] | None = None,
     python: str = sys.executable,
 ) -> list[str]:
+    safe_environment = _worker_environment(environment)
     root = Path(staged_repository).resolve(strict=True)
     if not root.is_dir() or not (root / ".git").is_dir():
         raise WorkerSandboxError("worker_checkout_invalid")
@@ -136,7 +137,7 @@ def build_worker_sandbox_command(
     args.extend([
         "--chdir", "/workspace/repo", "--clearenv",
     ])
-    for key, value in _worker_environment(environment).items():
+    for key, value in safe_environment.items():
         args.extend(["--setenv", key, value])
     library_dir_raw = sysconfig.get_config_var("LIBDIR")
     library_dir = Path(library_dir_raw).resolve() if library_dir_raw else None
