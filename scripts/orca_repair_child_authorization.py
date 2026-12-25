@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import os
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -177,9 +178,15 @@ def _validate_parent_recovery_evidence(
         receipt = _failed_parent_evidence(state, expected["parent_task_id"])
         if receipt.get("evidence_sha256") != expected["source_evidence_sha256"]:
             raise ValueError("source_evidence_mismatch")
+        from scripts.orca_github_run_provenance import authenticate_parent_source_run
+        token = os.environ.get("GITHUB_TOKEN")
+        attestation = authenticate_parent_source_run(
+            state, token=token, repository=receipt["source_repository"],
+        )
         evidence, hold = build_recovery_readback(
             state=state, queue_ref_sha=queue_ref_sha,
             repository=receipt["source_repository"],
+            source_run_attestation=attestation,
         )
         if (hold.get("evidence_sha256") != expected["recovery_evidence_sha256"]
                 or hold.get("status") != "REVIEW_REQUIRED"
