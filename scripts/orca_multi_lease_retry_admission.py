@@ -68,6 +68,8 @@ def consume_retry_admission_atomically(
             or receipt.get("task_id") != task_id
             or receipt.get("source_run_id") != expected_bindings.get("source_run_id")
             or receipt.get("source_run_attempt") != expected_bindings.get("source_run_attempt")
+            or receipt.get("source_repository") != expected_bindings.get("source_repository")
+            or receipt.get("source_workflow") != expected_bindings.get("source_workflow")
             or receipt.get("base_sha") != expected_bindings.get("source_sha")
             or lease_id in state.get("leases", {})
             or task.get("active_lease_id") is not None
