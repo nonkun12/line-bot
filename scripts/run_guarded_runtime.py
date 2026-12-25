@@ -886,7 +886,8 @@ def _run_sandboxed_goal_worker(
         if apply.returncode:
             raise WorkerSandboxError("coordinator_patch_apply_check_failed")
         commit = subprocess.run(
-            ["git", "-C", str(review_repo), "-c", "user.name=goal-runtime-coordinator",
+            ["git", "-C", str(review_repo), "-c", "core.hooksPath=/dev/null",
+             "-c", "commit.gpgsign=false", "-c", "user.name=goal-runtime-coordinator",
              "-c", "user.email=goal-runtime-coordinator@localhost", "commit", "-m",
              "verify isolated Goal worker patch"],
             text=True, capture_output=True, timeout=30,
