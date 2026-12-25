@@ -6,6 +6,8 @@ no host PID, mount, IPC, or network namespace.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import shutil
 import signal
@@ -179,6 +181,7 @@ def run_sandboxed_worker(
     timeout: int = 900,
     python: str = sys.executable,
     stop_checker: Callable[[], bool] | None = None,
+    patch_output: str | Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     source = Path(repository).resolve(strict=True)
     if not source.is_dir() or not (source / ".git").is_dir():
@@ -191,6 +194,14 @@ def run_sandboxed_worker(
             staging = Path(temporary)
             staging.chmod(0o755)
             checkout = staging / "repo"
+            source_head = subprocess.run(
+                ["git", "-C", str(source), "rev-parse", "HEAD"],
+                text=True, capture_output=True, timeout=15,
+                env={"PATH": os.defpath, "LANG": "C"},
+            )
+            if source_head.returncode or not source_head.stdout.strip():
+                raise WorkerSandboxError("worker_source_head_unavailable")
+            base_sha = source_head.stdout.strip()
             clone = subprocess.run(
                 ["git", "clone", "--quiet", "--no-hardlinks", str(source), str(checkout)],
                 text=True, capture_output=True, timeout=120,
@@ -249,6 +260,46 @@ def run_sandboxed_worker(
                     raise WorkerSandboxError("worker_execution_timeout")
                 time.sleep(0.25)
             stdout, stderr = process.communicate()
+            if patch_output is not None:
+                output = Path(patch_output).resolve()
+                diff = subprocess.run(
+                    ["git", "-C", str(checkout), "diff", "--binary", base_sha, "HEAD"],
+                    text=False, capture_output=True, timeout=30,
+                    env={"PATH": os.defpath, "LANG": "C"},
+                )
+                if diff.returncode:
+                    raise WorkerSandboxError("worker_patch_collection_failed")
+                changed = subprocess.run(
+                    ["git", "-C", str(checkout), "diff", "--name-only", base_sha, "HEAD"],
+                    text=True, capture_output=True, timeout=15,
+                    env={"PATH": os.defpath, "LANG": "C"},
+                )
+                untracked = subprocess.run(
+                    ["git", "-C", str(checkout), "ls-files", "--others", "--exclude-standard"],
+                    text=True, capture_output=True, timeout=15,
+                    env={"PATH": os.defpath, "LANG": "C"},
+                )
+                if changed.returncode or untracked.returncode or untracked.stdout.strip():
+                    raise WorkerSandboxError("worker_patch_paths_unverifiable")
+                patch_bytes = diff.stdout
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_bytes(patch_bytes)
+                metadata = {
+                    "schema": "goal-worker-patch-v1",
+                    "base_sha": base_sha,
+                    "worker_head_sha": subprocess.run(
+                        ["git", "-C", str(checkout), "rev-parse", "HEAD"],
+                        text=True, capture_output=True, timeout=15,
+                        env={"PATH": os.defpath, "LANG": "C"},
+                    ).stdout.strip(),
+                    "patch_sha256": hashlib.sha256(patch_bytes).hexdigest(),
+                    "changed_paths": [line for line in changed.stdout.splitlines() if line],
+                    "patch_size": len(patch_bytes),
+                    "worker_returncode": process.returncode,
+                }
+                output.with_suffix(output.suffix + ".json").write_text(
+                    json.dumps(metadata, sort_keys=True) + "\\n", encoding="utf-8",
+                )
             return subprocess.CompletedProcess(sandbox_command, process.returncode, stdout, stderr)
     except WorkerSandboxError:
         raise
