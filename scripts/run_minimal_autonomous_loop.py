@@ -529,9 +529,20 @@ def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
                 or child.get("recovery_requires_human_approval") is not True):
             raise ValueError("recovery_child_lineage_invalid")
         parent = parents[0]
+        recovery_keys = {
+            "recovery_parent_task_id", "recovery_source_lease_id",
+            "recovery_source_evidence_sha256", "recovery_decision_fingerprint",
+            "recovery_evidence_sha256", "recovery_queue_revision",
+            "recovery_queue_ref_sha", "recovery_requires_human_approval",
+        }
+        if (set(child) != set(parent) | recovery_keys
+                or any(child.get(key) != value for key, value in parent.items()
+                       if key not in {"id", "instruction"})):
+            raise ValueError("recovery_child_definition_mismatch")
         lineage_values = {
             "source_lease_id": child.get("recovery_source_lease_id"),
             "source_evidence_sha256": child.get("recovery_source_evidence_sha256"),
+            "decision_fingerprint": child.get("recovery_decision_fingerprint"),
             "recovery_hold_evidence_sha256": child.get("recovery_evidence_sha256"),
             "source_queue_revision": child.get("recovery_queue_revision"),
             "source_queue_ref_sha": child.get("recovery_queue_ref_sha"),
@@ -540,6 +551,8 @@ def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
                 or not re.fullmatch(r"[0-9a-f]{64}", lineage_values["source_lease_id"])
                 or not isinstance(lineage_values["source_evidence_sha256"], str)
                 or not re.fullmatch(r"[0-9a-f]{64}", lineage_values["source_evidence_sha256"])
+                or not isinstance(lineage_values["decision_fingerprint"], str)
+                or not re.fullmatch(r"[0-9a-f]{64}", lineage_values["decision_fingerprint"])
                 or not isinstance(lineage_values["recovery_hold_evidence_sha256"], str)
                 or not re.fullmatch(r"[0-9a-f]{64}", lineage_values["recovery_hold_evidence_sha256"])
                 or type(lineage_values["source_queue_revision"]) is not int
@@ -567,7 +580,9 @@ def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
         instruction = queued.get("instruction")
         paths = queued.get("allowed_paths")
         approval = queued.get("approval")
-        if (task_id != child.get("id") or instruction != child.get("instruction")
+        if (set(queued) - {"id", "instruction", "allowed_paths", "execution_approved", "approval", "recovery_parent_task_id"}
+                or task_id != child.get("id") or queued.get("recovery_parent_task_id") != parent_id
+                or instruction != child.get("instruction")
                 or paths != child.get("allowed_paths") or queued.get("execution_approved") is not True
                 or not isinstance(instruction, str) or not instruction.strip()
                 or not isinstance(paths, list) or not paths):
