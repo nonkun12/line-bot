@@ -7,7 +7,7 @@ WORKFLOW = ROOT / ".github" / "workflows" / "distributed-autonomous-loop.yml"
 
 def test_empty_runtime_queue_skips_opencode_and_is_not_an_approval():
     source = WORKFLOW.read_text(encoding="utf-8")
-    start = source.index("- name: Local Gemma 4 E2B decides bounded task admission")
+    start = source.index("- name: Admit exact owner-approved task or consult local Gemma 4 E2B")
     end = source.index("- name: Run one bounded autonomous task", start)
     step = source[start:end]
 
@@ -22,7 +22,7 @@ def test_empty_runtime_queue_skips_opencode_and_is_not_an_approval():
 
 def test_invalid_runtime_queue_schema_remains_fail_closed():
     source = WORKFLOW.read_text(encoding="utf-8")
-    start = source.index("- name: Local Gemma 4 E2B decides bounded task admission")
+    start = source.index("- name: Admit exact owner-approved task or consult local Gemma 4 E2B")
     end = source.index("- name: Run one bounded autonomous task", start)
     step = source[start:end]
 
