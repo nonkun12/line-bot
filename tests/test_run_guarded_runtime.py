@@ -1528,7 +1528,7 @@ def test_goal_worker_blocks_model_task_until_isolated_broker_is_attested(monkeyp
     [
         (RuntimeError("shared_stop_credentials_missing"), "shared_stop_credentials_missing"),
         (RuntimeError("github_http_403"), "github_http_403"),
-        (RuntimeError("github_request_TimeoutError"), "github_request_timeouterror"),
+        (RuntimeError("github_request_TimeoutError"), "runtimeerror"),
         (RuntimeError("Authorization Bearer secret-token-value"), "runtimeerror"),
         (RuntimeError(""), "runtimeerror"),
     ],
