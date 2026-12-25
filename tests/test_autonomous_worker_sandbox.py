@@ -109,6 +109,10 @@ def test_worker_supervisor_kills_process_group_when_trusted_stop_is_active(tmp_p
             checkout = Path(command[-1])
             checkout.mkdir()
             (checkout / ".git").mkdir()
+            (checkout / ".git" / "config").write_text(
+                "[core]\\nrepositoryformatversion = 0\\nfilemode = true\\nbare = false\\n",
+                encoding="utf-8",
+            )
         return subprocess.CompletedProcess(command, 0, "", "")
 
     class FakeProcess:
@@ -156,6 +160,10 @@ def test_worker_supervisor_fails_closed_when_stop_status_is_unverifiable(tmp_pat
             checkout = Path(command[-1])
             checkout.mkdir()
             (checkout / ".git").mkdir()
+            (checkout / ".git" / "config").write_text(
+                "[core]\\nrepositoryformatversion = 0\\nfilemode = true\\nbare = false\\n",
+                encoding="utf-8",
+            )
         return subprocess.CompletedProcess(command, 0, "", "")
 
     class FakeProcess:
