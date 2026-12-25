@@ -64,3 +64,21 @@ def test_fetch_and_verify_fails_closed_on_api_error():
             workflow_path=".github/workflows/orca-three-worker-goal-runtime.yml",
             opener=denied,
         )
+
+
+def test_parent_receipts_must_share_one_exact_source_run():
+    from scripts.orca_github_run_provenance import authenticate_parent_source_run
+    from scripts.orca_multi_lease_recovery import PARENT_TASK_IDS
+
+    rows = [{
+        "task_id": task_id, "source_repository": "nonkun12/line-bot",
+        "source_run_id": "51696195918", "source_run_attempt": 1,
+        "source_workflow": ".github/workflows/orca-three-worker-goal-runtime.yml",
+    } for task_id in PARENT_TASK_IDS]
+    state = {"results": rows}
+    def unused(*args, **kwargs):
+        raise AssertionError("mixed provenance must fail before API access")
+    rows[2]["source_workflow"] = ".github/workflows/distributed-autonomous-loop.yml"
+    with pytest.raises(SourceRunProvenanceError, match="source_run_parent_receipts_mixed"):
+        authenticate_parent_source_run(
+            state, token="token", repository="nonkun12/line-bot", opener=unused)
