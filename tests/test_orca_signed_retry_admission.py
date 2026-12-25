@@ -50,6 +50,15 @@ def test_any_source_or_task_mismatch_is_rejected(field, value):
     with pytest.raises(SignedRetryAdmissionError, match="binding_mismatch"):
         verify_signed_retry_admission(signed, {**BINDINGS, field: value}, public, now=NOW)
 
+def test_three_worker_workflow_is_an_explicitly_trusted_signed_source():
+    private, public = make_pair()
+    bindings = {**BINDINGS, "source_workflow": ".github/workflows/orca-three-worker-goal-runtime.yml"}
+    signed = build_signed_retry_admission(
+        bindings, private, key_id="test-key", now=NOW, ttl_seconds=600,
+        approval_id="approval-three-worker", nonce="nonce-three-worker")
+    assert verify_signed_retry_admission(signed, bindings, public, now=NOW) is True
+
+
 def test_expired_unknown_key_and_bad_signature_are_rejected():
     signed, public = make_admission()
     later = datetime(2026, 12, 22, 12, 20, tzinfo=timezone.utc)
