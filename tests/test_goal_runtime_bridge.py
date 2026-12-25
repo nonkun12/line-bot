@@ -710,3 +710,23 @@ def test_failure_evidence_extracts_canonical_safe_failure_code():
         "failure_reason": "invalid_change",
     })
     assert evidence["failure_code"] == "invalid_change"
+
+
+def test_child_halt_marker_is_fixed_and_secret_free():
+    from scripts.goal_runtime_bridge import _child_halt_marker
+
+    assert _child_halt_marker(0) is None
+    assert _child_halt_marker(78) == (
+        "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=78"
+    )
+    assert _child_halt_marker(1) == (
+        "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=1"
+    )
+
+
+def test_child_halt_marker_rejects_non_integer_exit_codes():
+    import pytest
+    from scripts.goal_runtime_bridge import _child_halt_marker
+
+    with pytest.raises(TypeError, match="child_returncode_must_be_int"):
+        _child_halt_marker("1")
