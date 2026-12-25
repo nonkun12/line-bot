@@ -279,6 +279,22 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     return result
 
 
+def worker_results_exit_code(result: dict) -> int:
+    """Fail the Actions job when any of the three worker outcomes is failed or unknown.
+
+    REVIEW_PENDING and the two explicit REA handoff states are valid execution
+    outcomes, not final approval. They never authorize patch application or merge.
+    """
+    workers = result.get("workers") if isinstance(result, dict) else None
+    if not isinstance(workers, dict) or len(workers) != 3:
+        return 81
+    allowed = {"REVIEW_PENDING", "PATCH_PENDING_REA", "PROVISIONAL_PENDING_REA"}
+    if any(not isinstance(row, dict) or row.get("status") not in allowed
+           for row in workers.values()):
+        return 81
+    return 0
+
+
 def main() -> int:
     try:
         result = run_three_workers()
@@ -295,16 +311,18 @@ def main() -> int:
             safe_workers[task_id] = {
                 key: value for key, value in row.items() if key != "patch_base64"
             }
+        exit_code = worker_results_exit_code(result)
         print(json.dumps({
             "status": result.get("status"),
             "claimed": result.get("claimed"),
             "workers": safe_workers,
             "results_path": str(output_path),
+            "worker_outcomes_accepted_for_rea": exit_code == 0,
             "execution_authorized": False,
             "patch_authorized": False,
             "merge_deploy_authorized": False,
         }, ensure_ascii=False, sort_keys=True))
-        return 0
+        return exit_code
     except Exception as exc:
         reason = str(exc) if isinstance(exc, MultiLeaseAdapterError) else "multi_lease_adapter_failed"
         print(json.dumps({
