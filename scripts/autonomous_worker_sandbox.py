@@ -276,7 +276,7 @@ def run_sandboxed_worker(
             )
             # The trusted coordinator remains outside the namespace and owns
             # shared STOP credentials. It polls at a bounded rate and kills the
-            # entire worker process group; no token or broker socket enters sandbox.
+            # entire worker process group; only the fixed, permission-limited model broker socket is mounted.
             if stop_checker is not None:
                 try:
                     if stop_checker():
