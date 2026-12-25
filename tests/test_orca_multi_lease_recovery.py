@@ -136,7 +136,7 @@ def test_rejects_nonfailed_parent_and_duplicate_child_id():
     valid_hold = _hold(_state())
     with pytest.raises(RecoveryReadmissionError, match="parent_not_terminal_failed"):
         build_recovery_child_catalog(state=state, catalog=_catalog(), run_id="51700000001",
-                                     run_attempt=1, recovery_hold=valid_hold)
+                                     run_attempt=1, recovery_hold=valid_hold, evidence=_evidence(_state()))
     state = _state()
     state["tasks"].append({
         "task_id": PARENT_TASK_IDS[0] + "-r51700000002a1",
@@ -147,7 +147,7 @@ def test_rejects_nonfailed_parent_and_duplicate_child_id():
     valid_hold = _hold(_state())
     with pytest.raises(RecoveryReadmissionError, match="child_task_id_already_exists"):
         build_recovery_child_catalog(state=state, catalog=_catalog(), run_id="51700000002",
-                                     run_attempt=1, recovery_hold=valid_hold)
+                                     run_attempt=1, recovery_hold=valid_hold, evidence=_evidence(_state()))
 
 
 class _MemoryStore:
@@ -172,7 +172,8 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
     state = _state()
     original_parents = copy.deepcopy(state["tasks"])
     recovery_evidence, recovery_hold = build_recovery_readback(
-        state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot")
+        state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot",
+        source_run_attestation=_attestation(state))
     assert verify_recovery_hold_readback(evidence=recovery_evidence, hold=recovery_hold, state=state)
     catalog, children = build_recovery_child_catalog(
         state=state, catalog=_catalog(), run_id="51700000003", run_attempt=1,
@@ -270,7 +271,8 @@ def test_repair_authorization_parent_revalidation_accepts_real_three_parent_hold
     state = _state()
     queue_ref_sha = "1" * 40
     _, hold = build_recovery_readback(
-        state=state, queue_ref_sha=queue_ref_sha, repository="nonkun12/line-bot")
+        state=state, queue_ref_sha=queue_ref_sha, repository="nonkun12/line-bot",
+        source_run_attestation=_attestation(state))
     expected = {
         "parent_task_id": PARENT_TASK_IDS[0],
         "source_evidence_sha256": state["results"][0]["evidence_sha256"],
