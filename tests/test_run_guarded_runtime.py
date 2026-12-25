@@ -612,7 +612,10 @@ def test_common_runtime_records_rea_evidence_on_success(monkeypatch, tmp_path):
     monkeypatch.setattr(guarded_runtime, "_augment_with_hermes_advice", lambda instruction, path: instruction)
     monkeypatch.setattr(guarded_runtime, "_shared_stop_active", lambda: False)
     executed_instructions = []
-    monkeypatch.setattr(guarded_runtime.runtime, "execute", lambda instruction: executed_instructions.append(instruction) or 0)
+    monkeypatch.setattr(
+        guarded_runtime.runtime, "execute",
+        lambda instruction, **kwargs: executed_instructions.append(instruction) or 0,
+    )
     monkeypatch.setenv("AUTONOMOUS_SUMMARY_PATH", str(tmp_path / "summary.json"))
     instruction = "safe test instruction"
     monkeypatch.setenv("DEV_INSTRUCTION", instruction)
