@@ -121,7 +121,9 @@ def verify_signed_repair_child_authorization(
         raise RepairChildAuthorizationError("repair_authorization_payload_invalid") from None
     if authorization["schema_version"] != 1 or type(authorization["schema_version"]) is not int:
         raise RepairChildAuthorizationError("repair_authorization_schema_invalid")
-    if authorization["scope"] != "repair_only" or authorization["max_executions"] != 1:
+    if (authorization["scope"] != "repair_only"
+            or type(authorization["max_executions"]) is not int
+            or authorization["max_executions"] != 1):
         raise RepairChildAuthorizationError("repair_authorization_scope_invalid")
     if type(authorization["queue_revision"]) is not int:
         raise RepairChildAuthorizationError("repair_authorization_queue_revision_invalid")
