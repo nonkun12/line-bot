@@ -156,16 +156,16 @@ def _make_worker_checkout_writable(root: Path) -> None:
     """Ensure the private clone is writable by the mapped unprivileged worker UID."""
     for current, directories, files in os.walk(root, topdown=True, followlinks=False):
         current_path = Path(current)
-        current_path.chmod(0o755)
+        current_path.chmod(0o777)
         for name in directories:
             path = current_path / name
             if not path.is_symlink():
-                path.chmod(0o755)
+                path.chmod(0o777)
         for name in files:
             path = current_path / name
             if not path.is_symlink():
                 executable = bool(path.stat().st_mode & 0o111)
-                path.chmod(0o755 if executable else 0o644)
+                path.chmod(0o777 if executable else 0o666)
 
 
 def run_sandboxed_worker(
