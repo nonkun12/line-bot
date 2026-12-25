@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import time
 import sysconfig
 import tempfile
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import Callable, Mapping, Sequence
 
 from scripts.autonomous_test_sandbox import _parents, _runtime_directories
 
@@ -38,6 +40,7 @@ WORKER_ENV_ALLOWLIST = frozenset({
     "GITHUB_WORKFLOW_REF",
     "GITHUB_EVENT_NAME",
     "GITHUB_ACTOR",
+    "AUTONOMOUS_WORKER_SANDBOX",
 })
 
 
@@ -175,6 +178,7 @@ def run_sandboxed_worker(
     environment: Mapping[str, str] | None = None,
     timeout: int = 900,
     python: str = sys.executable,
+    stop_checker: Callable[[], bool] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     source = Path(repository).resolve(strict=True)
     if not source.is_dir() or not (source / ".git").is_dir():
@@ -206,10 +210,46 @@ def run_sandboxed_worker(
             sandbox_command = build_worker_sandbox_command(
                 checkout, command, environment=environment, python=python,
             )
-            return subprocess.run(
-                sandbox_command, cwd=checkout, text=True, capture_output=True,
-                timeout=timeout, env={"PATH": os.defpath, "LANG": "C"},
+            # The trusted coordinator remains outside the namespace and owns
+            # shared STOP credentials. It polls here and kills the entire worker
+            # process group; no STOP token or broker socket enters the sandbox.
+            process = subprocess.Popen(
+                sandbox_command, cwd=checkout, text=True,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                env={"PATH": os.defpath, "LANG": "C"},
+                start_new_session=True,
             )
+            deadline = time.monotonic() + timeout
+            while process.poll() is None:
+                if stop_checker is not None:
+                    try:
+                        stopped = bool(stop_checker())
+                    except Exception:
+                        os.killpg(process.pid, signal.SIGKILL)
+                        process.communicate()
+                        raise WorkerSandboxError("worker_stop_status_unverifiable") from None
+                    if stopped:
+                        os.killpg(process.pid, signal.SIGTERM)
+                        try:
+                            stdout, stderr = process.communicate(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            os.killpg(process.pid, signal.SIGKILL)
+                            stdout, stderr = process.communicate()
+                        return subprocess.CompletedProcess(
+                            sandbox_command, 82, stdout,
+                            stderr + "\\nworker_terminated_by_trusted_stop_supervisor",
+                        )
+                if time.monotonic() >= deadline:
+                    os.killpg(process.pid, signal.SIGTERM)
+                    try:
+                        process.communicate(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(process.pid, signal.SIGKILL)
+                        process.communicate()
+                    raise WorkerSandboxError("worker_execution_timeout")
+                time.sleep(0.25)
+            stdout, stderr = process.communicate()
+            return subprocess.CompletedProcess(sandbox_command, process.returncode, stdout, stderr)
     except WorkerSandboxError:
         raise
     except (OSError, shutil.Error, subprocess.SubprocessError) as exc:
