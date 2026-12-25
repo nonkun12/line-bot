@@ -90,3 +90,92 @@ def test_worker_sandbox_fails_closed_when_required_runtime_is_missing(tmp_path, 
     monkeypatch.setattr(sandbox.shutil, "which", lambda name: None)
     with pytest.raises(WorkerSandboxError, match="worker_sandbox_runtime_unavailable"):
         build_worker_sandbox_command(repo, ["-c", "pass"])
+
+
+def test_worker_supervisor_kills_process_group_when_trusted_stop_is_active(tmp_path, monkeypatch):
+    import subprocess
+    from scripts import autonomous_worker_sandbox as sandbox
+
+    repo = tmp_path / "source"
+    repo.mkdir()
+    (repo / ".git").mkdir()
+    calls = []
+
+    def fake_run(command, **kwargs):
+        if "rev-parse" in command:
+            return subprocess.CompletedProcess(command, 0, "a" * 40 + "\\n", "")
+        if "clone" in command:
+            checkout = Path(command[-1])
+            checkout.mkdir()
+            (checkout / ".git").mkdir()
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    class FakeProcess:
+        pid = 43210
+        returncode = None
+        def poll(self):
+            return self.returncode
+        def wait(self, timeout=None):
+            self.returncode = -15
+            return self.returncode
+
+    def fake_popen(command, **kwargs):
+        kwargs["stdout"].write(b"worker-started")
+        kwargs["stderr"].write(b"")
+        return FakeProcess()
+
+    monkeypatch.setattr(sandbox.subprocess, "run", fake_run)
+    monkeypatch.setattr(sandbox.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(sandbox, "build_worker_sandbox_command", lambda *args, **kwargs: ["sandbox"])
+    monkeypatch.setattr(sandbox.os, "killpg", lambda pid, sig: calls.append((pid, sig)))
+
+    result = sandbox.run_sandboxed_worker(
+        repo, ["-c", "pass"], environment={"DEV_INSTRUCTION": "probe"},
+        stop_checker=lambda: True,
+    )
+    assert result.returncode == 82
+    assert "worker_terminated_by_trusted_stop_supervisor" in result.stderr
+    assert calls == [(43210, sandbox.signal.SIGTERM)]
+
+
+def test_worker_supervisor_fails_closed_when_stop_status_is_unverifiable(tmp_path, monkeypatch):
+    import subprocess
+    from scripts import autonomous_worker_sandbox as sandbox
+
+    repo = tmp_path / "source"
+    repo.mkdir()
+    (repo / ".git").mkdir()
+    calls = []
+
+    def fake_run(command, **kwargs):
+        if "rev-parse" in command:
+            return subprocess.CompletedProcess(command, 0, "a" * 40 + "\\n", "")
+        if "clone" in command:
+            checkout = Path(command[-1])
+            checkout.mkdir()
+            (checkout / ".git").mkdir()
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    class FakeProcess:
+        pid = 43211
+        returncode = None
+        def poll(self):
+            return self.returncode
+        def wait(self, timeout=None):
+            self.returncode = -9
+            return self.returncode
+
+    def fake_popen(command, **kwargs):
+        return FakeProcess()
+
+    monkeypatch.setattr(sandbox.subprocess, "run", fake_run)
+    monkeypatch.setattr(sandbox.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(sandbox, "build_worker_sandbox_command", lambda *args, **kwargs: ["sandbox"])
+    monkeypatch.setattr(sandbox.os, "killpg", lambda pid, sig: calls.append((pid, sig)))
+
+    with pytest.raises(WorkerSandboxError, match="worker_stop_status_unverifiable"):
+        sandbox.run_sandboxed_worker(
+            repo, ["-c", "pass"], environment={"DEV_INSTRUCTION": "probe"},
+            stop_checker=lambda: (_ for _ in ()).throw(RuntimeError("unavailable")),
+        )
+    assert calls == [(43211, sandbox.signal.SIGKILL)]
