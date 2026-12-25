@@ -192,3 +192,30 @@ def test_repair_authorization_consumption_rejects_stale_queue_snapshot(signing_m
             store=store, authorization=approval, expected=bindings, public_keys=keys,
             now=now + timedelta(seconds=1),
         )
+
+
+def test_repair_authorization_consumption_requires_exact_cas_readback(signing_material, bindings):
+    from scripts.orca_repair_child_authorization import consume_repair_child_authorization
+
+    class IncorrectReadbackStore(FakeRepairAuthorizationStore):
+        def load(self):
+            ref_sha, state = super().load()
+            if state.get("repair_child_authorizations"):
+                state["revision"] -= 1
+            return ref_sha, state
+
+    private, keys = signing_material
+    now = datetime(2026, 12, 25, 12, tzinfo=timezone.utc)
+    approval = build_signed_repair_child_authorization(bindings, private, key_id="test-key", now=now)
+    store = IncorrectReadbackStore({
+        "revision": bindings["queue_revision"],
+        "emergency_stop": False,
+        "global_hold": False,
+        "repair_child_authorizations": [],
+    }, ref_sha=bindings["queue_ref_sha"])
+
+    with pytest.raises(RepairChildAuthorizationError, match="consumption_readback_failed"):
+        consume_repair_child_authorization(
+            store=store, authorization=approval, expected=bindings, public_keys=keys,
+            now=now + timedelta(seconds=1),
+        )
