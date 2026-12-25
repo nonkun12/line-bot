@@ -1535,3 +1535,130 @@ def test_goal_worker_blocks_model_task_until_isolated_broker_is_attested(monkeyp
 )
 def test_shared_stop_failure_reason_is_bounded_and_secret_free(exception, expected):
     assert guarded_runtime._shared_stop_failure_reason(exception) == expected
+
+
+
+def test_orca_signed_approval_accepts_owner_three_worker_issue_comment(tmp_path, monkeypatch):
+    import base64
+    from datetime import datetime, timedelta, timezone
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from scripts.orca_approval_verifier import canonical_payload
+
+    instruction = "append one bounded regression test"
+    base_sha = "a" * 40
+    paths = ["tests/test_autonomous_task_refill.py"]
+    task_id = "task-refill-read-json-test-20261102-r51835782305a1"
+    issued = datetime.now(timezone.utc)
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    approval = {
+        "schema_version": 1,
+        "approval_id": "owner-comment-approval-001",
+        "task_id": task_id,
+        "base_sha": base_sha,
+        "allowed_paths": paths,
+        "instruction_sha256": hashlib.sha256(instruction.encode("utf-8")).hexdigest(),
+        "issued_at": issued.isoformat(),
+        "expires_at": (issued + timedelta(minutes=10)).isoformat(),
+        "key_id": "test-key",
+        "signature": "",
+    }
+    approval["signature"] = base64.b64encode(
+        private_key.sign(canonical_payload(approval))
+    ).decode("ascii")
+    event_path = tmp_path / "event.json"
+    event_path.write_text(json.dumps({
+        "sender": {"login": "nonkun12"},
+        "repository": {"full_name": "nonkun12/line-bot"},
+        "issue": {"pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2445"}},
+        "comment": {
+            "body": "/orca-three-worker-goal-runtime",
+            "author_association": "OWNER",
+            "user": {"login": "nonkun12"},
+        },
+    }), encoding="utf-8")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "issue_comment")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_path))
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
+    monkeypatch.setenv("GITHUB_ACTOR", "nonkun12")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
+    monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps(paths))
+    monkeypatch.setenv("ORCA_SIGNED_TASK_APPROVAL_JSON", json.dumps(approval))
+    monkeypatch.setenv("ORCA_APPROVAL_PUBLIC_KEYS_JSON", json.dumps({
+        "test-key": base64.b64encode(public_key).decode("ascii")
+    }))
+
+    evidence = guarded_runtime._verify_execution_approval(base_sha, instruction)
+
+    assert evidence["gate"] == "PASS"
+    assert evidence["execution_authorized"] is True
+    assert evidence["scope"] == "execution"
+    assert evidence["reason_code"] == "owner_orca_three_worker_signed_task_approval_verified"
+    assert evidence["task_id"] == task_id
+    assert evidence["approval_id"] == "owner-comment-approval-001"
+
+
+@pytest.mark.parametrize(
+    ("association", "body"),
+    [("CONTRIBUTOR", "/orca-three-worker-goal-runtime"),
+     ("OWNER", "/orca-three-worker-goal-runtime extra")],
+)
+def test_orca_signed_approval_rejects_untrusted_three_worker_comment(
+    tmp_path, monkeypatch, association, body,
+):
+    import base64
+    from datetime import datetime, timedelta, timezone
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from scripts.orca_approval_verifier import canonical_payload
+
+    instruction = "append one bounded regression test"
+    base_sha = "b" * 40
+    paths = ["tests/test_autonomous_task_refill.py"]
+    task_id = "task-refill-read-json-test-20261102-r51835782305a1"
+    issued = datetime.now(timezone.utc)
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    approval = {
+        "schema_version": 1, "approval_id": "owner-comment-approval-002",
+        "task_id": task_id, "base_sha": base_sha, "allowed_paths": paths,
+        "instruction_sha256": hashlib.sha256(instruction.encode("utf-8")).hexdigest(),
+        "issued_at": issued.isoformat(),
+        "expires_at": (issued + timedelta(minutes=10)).isoformat(),
+        "key_id": "test-key", "signature": "",
+    }
+    approval["signature"] = base64.b64encode(
+        private_key.sign(canonical_payload(approval))
+    ).decode("ascii")
+    event_path = tmp_path / "event.json"
+    event_path.write_text(json.dumps({
+        "sender": {"login": "nonkun12"},
+        "repository": {"full_name": "nonkun12/line-bot"},
+        "issue": {"pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2445"}},
+        "comment": {"body": body, "author_association": association,
+                    "user": {"login": "nonkun12"}},
+    }), encoding="utf-8")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "issue_comment")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_path))
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
+    monkeypatch.setenv("GITHUB_ACTOR", "nonkun12")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
+    monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps(paths))
+    monkeypatch.setenv("ORCA_SIGNED_TASK_APPROVAL_JSON", json.dumps(approval))
+    monkeypatch.setenv("ORCA_APPROVAL_PUBLIC_KEYS_JSON", json.dumps({
+        "test-key": base64.b64encode(public_key).decode("ascii")
+    }))
+
+    evidence = guarded_runtime._verify_execution_approval(base_sha, instruction)
+
+    assert evidence["gate"] == "BLOCKED"
+    assert evidence["execution_authorized"] is False
