@@ -179,7 +179,11 @@ class _MemoryStore:
         return self.ref
 
 
-def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
+def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts(monkeypatch):
+    monkeypatch.setattr(
+        "scripts.orca_github_run_provenance.authenticate_parent_source_run",
+        lambda state, token, repository: _attestation(state),
+    )
     state = _state()
     original_parents = copy.deepcopy(state["tasks"])
     recovery_evidence, recovery_hold = build_recovery_readback(
@@ -235,6 +239,7 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
         tasks=tasks, approvals=approvals, catalog=catalog,
         expected_base_sha="c" * 40, public_keys=public_keys, store=store,
         expected_queue_ref_sha="1" * 40, expected_queue_revision=0,
+        github_token="test-token", repository="nonkun12/line-bot",
     )
     assert store.commits == 1
     assert store.state["tasks"][:3] == original_parents
