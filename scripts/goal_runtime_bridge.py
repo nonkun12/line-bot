@@ -583,8 +583,8 @@ def run(args: argparse.Namespace) -> int:
                 env["AUTONOMOUS_LOOP_TASK_CATALOG"] = str(Path(args.catalog).resolve())
                 if "recovery_parent_task_id" in selected:
                     env["ORCA_RECOVERY_CHILD_ADMISSION"] = "true"
-                    env["AUTONOMOUS_RUN_SOURCE"] = "distributed-loop"
                 if isinstance(selected.get("approval"), dict):
+                    env["AUTONOMOUS_RUN_SOURCE"] = "distributed-loop"
                     env["ORCA_SIGNED_TASK_APPROVAL_JSON"] = json.dumps(
                         selected["approval"], ensure_ascii=False, sort_keys=True,
                         separators=(",", ":"),
