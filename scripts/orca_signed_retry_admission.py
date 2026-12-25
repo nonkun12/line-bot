@@ -25,7 +25,7 @@ _RUN = re.compile(r"^[1-9][0-9]{0,19}$")
 _REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _TASK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
-_SOURCE_WORKFLOW = ".github/workflows/distributed-autonomous-loop.yml"
+_SOURCE_WORKFLOWS = {".github/workflows/distributed-autonomous-loop.yml", ".github/workflows/orca-three-worker-goal-runtime.yml"}
 
 def _canonical(value: dict[str, Any]) -> bytes:
     if not isinstance(value, dict) or set(value) != set(SIGNED_FIELDS) | {"signature"}:
@@ -48,7 +48,7 @@ def validate_bindings(value: dict[str, Any]) -> None:
         raise SignedRetryAdmissionError("signed_retry_binding_fields_invalid")
     if not isinstance(value["source_repository"], str) or not _REPO.fullmatch(value["source_repository"]):
         raise SignedRetryAdmissionError("source_repository_invalid")
-    if value["source_workflow"] != _SOURCE_WORKFLOW:
+    if value["source_workflow"] not in _SOURCE_WORKFLOWS:
         raise SignedRetryAdmissionError("source_workflow_untrusted")
     if not isinstance(value["source_run_id"], str) or not _RUN.fullmatch(value["source_run_id"]):
         raise SignedRetryAdmissionError("source_run_id_invalid")

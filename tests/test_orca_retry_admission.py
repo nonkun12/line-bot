@@ -91,6 +91,26 @@ def test_rejects_stale_future_and_timezone_less_recovery_readback(tmp_path, time
     assert result["retry_authorized"] is False
 
 
+def test_three_worker_workflow_is_an_explicitly_trusted_source(tmp_path):
+    path = tmp_path / "readback.json"
+    identity = {**IDENTITY, "source_workflow_path": ".github/workflows/orca-three-worker-goal-runtime.yml"}
+    binding = {
+        "schema_version": 1,
+        "repository": identity["repository"],
+        "source_workflow_path": identity["source_workflow_path"],
+        "source_run_id": identity["source_run_id"],
+        "source_run_attempt": identity["source_run_attempt"],
+        "source_run_sha": identity["source_run_sha"],
+        "task_id": identity["task_id"],
+        "worker_run_id": identity["worker_run_id"],
+        "lease_id": identity["lease_id"],
+        "queue_evidence_sha256": identity["queue_evidence_sha256"],
+    }
+    _write_readback(path, binding=binding)
+    result = preflight_retry_admission(path, identity=identity, verifier=_verifier, now=NOW)
+    assert result["status"] == "VERIFIED_FOR_REVIEW"
+
+
 def test_rejects_missing_verifier(tmp_path, monkeypatch):
     path = tmp_path / "readback.json"
     _write_readback(path)

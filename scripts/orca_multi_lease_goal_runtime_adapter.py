@@ -21,6 +21,7 @@ def build_receipt_evidence(
     *, repository: str, run_id: str, run_attempt: int, base_sha: str,
     queue_branch: str, queue_path: str, queue_ref_sha: str,
     queue_revision: int, receipts: list[dict],
+    source_workflow: str = ".github/workflows/distributed-autonomous-loop.yml",
 ) -> dict:
     """Build a minimal provenance envelope around immutable queue receipts.
 
@@ -36,6 +37,7 @@ def build_receipt_evidence(
             or not isinstance(queue_path, str) or not queue_path
             or not isinstance(queue_ref_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", queue_ref_sha)
             or type(queue_revision) is not int or queue_revision < 0
+            or source_workflow not in {".github/workflows/distributed-autonomous-loop.yml", ".github/workflows/orca-three-worker-goal-runtime.yml"}
             or not isinstance(receipts, list)
             or any(not isinstance(row, dict) for row in receipts)):
         raise MultiLeaseAdapterError("multi_lease_receipt_evidence_invalid")
@@ -61,7 +63,7 @@ def build_receipt_evidence(
             "repository": repository,
             "run_id": run_id,
             "run_attempt": run_attempt,
-            "workflow": ".github/workflows/distributed-autonomous-loop.yml",
+            "workflow": source_workflow,
             "base_sha": base_sha,
         },
         "queue": {
@@ -209,7 +211,7 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
             "run_id": f"{run_id}:{index}",
             "source_run_id": run_id,
             "source_run_attempt": int(source_run_attempt),
-            "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+            "source_workflow": values.get("ORCA_SOURCE_WORKFLOW_PATH", ".github/workflows/distributed-autonomous-loop.yml"),
             "source_repository": repository,
         }
         for index in range(1, 4)
@@ -246,6 +248,7 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
         queue_ref_sha=final_ref_sha,
         queue_revision=final_state.get("revision"),
         receipts=receipts,
+        source_workflow=values.get("ORCA_SOURCE_WORKFLOW_PATH", ".github/workflows/distributed-autonomous-loop.yml"),
     )
     evidence_path.parent.mkdir(parents=True, exist_ok=True)
     evidence_path.write_text(
