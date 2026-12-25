@@ -537,6 +537,16 @@ def test_validated_model_provider_block_is_not_turned_into_goal_hold():
     forged = dict(row, gate_evidence=dict(row["gate_evidence"], patch_authorized=True))
     assert bridge._valid_no_execution_block(forged, "task-provider", 83) is False
 
+    broker_block = dict(
+        row,
+        failure_reason="model_provider_gate:isolated_model_broker_unavailable",
+        gate_evidence=dict(
+            row["gate_evidence"],
+            reason_code="isolated_model_broker_unavailable",
+        ),
+    )
+    assert bridge._valid_no_execution_block(broker_block, "task-provider", 83) is True
+
 
 
 def test_inflight_goal_blocks_empty_authorized_queue_for_reconciliation(tmp_path, monkeypatch):
