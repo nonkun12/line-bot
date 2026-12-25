@@ -399,7 +399,8 @@ def _verify_execution_approval(start_sha: str, instruction: str) -> dict[str, ob
                 and isinstance(comment, dict)
                 and comment.get("body") == "/orca-three-worker-goal-runtime"
                 and comment.get("author_association") == "OWNER"
-                and comment.get("user", {}).get("login") == actor
+                and isinstance(comment.get("user"), dict)
+                and comment["user"].get("login") == actor
                 and os.environ.get("GITHUB_REF", "") == "refs/heads/main"
                 and os.environ.get("GITHUB_REPOSITORY", "") == "nonkun12/line-bot"
                 and os.environ.get("GITHUB_ACTOR", "") == actor
