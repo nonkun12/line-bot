@@ -33,6 +33,7 @@ def validate_environment(env: dict[str, str] | None = None) -> None:
         "ORCA_BUDGET_EVIDENCE_VERIFIED",
         "FREE_ONLY_BILLING_GUARD_CONFIRMED",
         "LOCAL_MODEL_INFERENCE_VERIFIED",
+        "ORCA_TRUSTED_RECEIPT_ATTESTATION_VERIFIED",
     ):
         _require_true(values, key)
     for key in ("AUTO_APPLY_PATCH", "AUTO_DEPLOY", "CONTROL_TOWER_KILL_SWITCH"):

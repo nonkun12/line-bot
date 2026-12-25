@@ -19,6 +19,7 @@ def valid_env():
         "ORCA_BUDGET_EVIDENCE_VERIFIED": "true",
         "FREE_ONLY_BILLING_GUARD_CONFIRMED": "true",
         "LOCAL_MODEL_INFERENCE_VERIFIED": "true",
+        "ORCA_TRUSTED_RECEIPT_ATTESTATION_VERIFIED": "true",
         "LOCAL_MODEL_PROVIDER": "ollama",
         "RSI_LOCAL_TASK_MODEL_NAME": "lfm3:1.7b-qad-q4_0",
         "MAX_TASKS": "3",
@@ -42,6 +43,7 @@ def test_three_worker_environment_accepts_only_complete_safe_attestations():
     "ORCA_BUDGET_EVIDENCE_VERIFIED",
     "FREE_ONLY_BILLING_GUARD_CONFIRMED",
     "LOCAL_MODEL_INFERENCE_VERIFIED",
+    "ORCA_TRUSTED_RECEIPT_ATTESTATION_VERIFIED",
 ])
 def test_missing_required_gate_fails_closed(key):
     env = valid_env()
