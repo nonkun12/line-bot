@@ -49,3 +49,29 @@ def test_main_preserves_bounded_github_write_failure_diagnostics(monkeypatch, tm
     assert output["diagnostic"]["documentation_url"] == "https://docs.github.com/rest"
     assert output["workers_started"] is False
     assert output["queue_write_authorized"] is False
+
+
+def test_main_identifies_malformed_tasks_json_without_leaking_input(monkeypatch, capsys):
+    monkeypatch.setenv("ORCA_MULTI_LEASE_ADMISSION_TASKS_JSON", '{"truncated":')
+    monkeypatch.setenv("ORCA_MULTI_LEASE_ADMISSION_APPROVALS_JSON", "[]")
+
+    assert admission.main() == 2
+    output = json.loads(capsys.readouterr().out)
+    assert output["status"] == "BLOCKED"
+    assert output["reason_code"] == "orca_multi_lease_admission_tasks_json_invalid_json"
+    assert output["exception_type"] == "AdmissionError"
+    assert output["workers_started"] is False
+    assert "truncated" not in json.dumps(output)
+
+
+def test_main_identifies_malformed_approvals_json_without_leaking_input(monkeypatch, capsys):
+    monkeypatch.setenv("ORCA_MULTI_LEASE_ADMISSION_TASKS_JSON", "[]")
+    monkeypatch.setenv("ORCA_MULTI_LEASE_ADMISSION_APPROVALS_JSON", '{"secret":"partial')
+
+    assert admission.main() == 2
+    output = json.loads(capsys.readouterr().out)
+    assert output["status"] == "BLOCKED"
+    assert output["reason_code"] == "orca_multi_lease_admission_approvals_json_invalid_json"
+    assert output["exception_type"] == "AdmissionError"
+    assert output["workers_started"] is False
+    assert "secret" not in json.dumps(output)
