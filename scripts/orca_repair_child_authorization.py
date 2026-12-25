@@ -163,6 +163,47 @@ def verify_signed_repair_child_authorization(
 
 
 
+
+def _validate_parent_recovery_evidence(
+    *, state: dict[str, Any], queue_ref_sha: str, expected: dict[str, Any],
+) -> None:
+    """Rebuild Recovery HOLD from the authoritative queue before permit consumption."""
+    try:
+        from scripts.orca_multi_lease_recovery import (
+            PARENT_TASK_IDS, _failed_parent_evidence, build_recovery_readback,
+        )
+        if expected["parent_task_id"] not in PARENT_TASK_IDS:
+            raise ValueError("parent_not_in_recovery_set")
+        receipt = _failed_parent_evidence(state, expected["parent_task_id"])
+        if receipt.get("evidence_sha256") != expected["source_evidence_sha256"]:
+            raise ValueError("source_evidence_mismatch")
+        evidence, hold = build_recovery_readback(
+            state=state, queue_ref_sha=queue_ref_sha,
+            repository=receipt["source_repository"],
+        )
+        if (hold.get("evidence_sha256") != expected["recovery_evidence_sha256"]
+                or hold.get("status") != "REVIEW_REQUIRED"
+                or hold.get("requires_human") is not True
+                or any(hold.get(key) is not False for key in (
+                    "retry_authorized", "hold_clear_authorized",
+                    "execution_authorized", "patch_authorized", "merge_deploy_authorized",
+                ))):
+            raise ValueError("recovery_hold_mismatch")
+        source_rows = evidence.get("results")
+        if not isinstance(source_rows, list) or not any(
+            isinstance(row, dict)
+            and row.get("task_id") == expected["parent_task_id"]
+            and row.get("evidence_sha256") == expected["source_evidence_sha256"]
+            for row in source_rows
+        ):
+            raise ValueError("source_receipt_not_in_rebuilt_evidence")
+    except Exception:
+        raise RepairChildAuthorizationError(
+            "repair_authorization_parent_hold_revalidation_failed"
+        ) from None
+
+
+
 def consume_repair_child_authorization(
     *,
     store: Any,
@@ -195,6 +236,9 @@ def consume_repair_child_authorization(
         raise RepairChildAuthorizationError("repair_authorization_queue_snapshot_stale")
     if state.get("emergency_stop") is not False or state.get("global_hold") is not False:
         raise RepairChildAuthorizationError("repair_authorization_stop_or_global_hold")
+    _validate_parent_recovery_evidence(
+        state=state, queue_ref_sha=ref_sha, expected=expected,
+    )
     consumed = state.get("repair_child_authorizations", [])
     if not isinstance(consumed, list) or any(not isinstance(row, dict) for row in consumed):
         raise RepairChildAuthorizationError("repair_authorization_consumption_state_invalid")
