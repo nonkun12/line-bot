@@ -365,17 +365,48 @@ def _verify_execution_approval(start_sha: str, instruction: str) -> dict[str, ob
     event_name = os.environ.get("GITHUB_EVENT_NAME", "")
     raw_orca_approval = os.environ.get("ORCA_SIGNED_TASK_APPROVAL_JSON", "").strip()
     if raw_orca_approval:
-        # Orca's protected workflow signs the exact task descriptor only after
-        # human approval and atomic Admission. Re-verify that same signature
-        # here instead of requiring a second, unrelated workflow_dispatch input.
-        if (
-            event_name != "workflow_dispatch"
-            or os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip() != "distributed-loop"
-            or os.environ.get("GITHUB_REF", "") != "refs/heads/main"
-            or os.environ.get("GITHUB_REPOSITORY", "") != "nonkun12/line-bot"
-            or os.environ.get("GITHUB_ACTOR", "").strip() == ""
-            or not allowed_paths_digest
-        ):
+        source_valid = False
+        reason_code = "orca_ed25519_task_approval_verified"
+        if event_name == "workflow_dispatch":
+            source_valid = (
+                os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip() == "distributed-loop"
+                and os.environ.get("GITHUB_REF", "") == "refs/heads/main"
+                and os.environ.get("GITHUB_REPOSITORY", "") == "nonkun12/line-bot"
+                and bool(os.environ.get("GITHUB_ACTOR", "").strip())
+                and bool(allowed_paths_digest)
+            )
+        elif event_name == "issue_comment":
+            # The three-worker Recovery workflow is started by one exact
+            # owner-only command on a PR. Its per-task Ed25519 signature still
+            # binds task ID, base SHA, instruction digest and allowed paths.
+            event_path = os.environ.get("GITHUB_EVENT_PATH", "").strip()
+            try:
+                event = json.loads(Path(event_path).read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, TypeError, ValueError):
+                event = None
+            sender = event.get("sender") if isinstance(event, dict) else None
+            repository = event.get("repository") if isinstance(event, dict) else None
+            issue = event.get("issue") if isinstance(event, dict) else None
+            comment = event.get("comment") if isinstance(event, dict) else None
+            actor = sender.get("login") if isinstance(sender, dict) else None
+            source_valid = (
+                isinstance(sender, dict)
+                and actor == "nonkun12"
+                and isinstance(repository, dict)
+                and repository.get("full_name") == "nonkun12/line-bot"
+                and isinstance(issue, dict)
+                and isinstance(issue.get("pull_request"), dict)
+                and isinstance(comment, dict)
+                and comment.get("body") == "/orca-three-worker-goal-runtime"
+                and comment.get("author_association") == "OWNER"
+                and comment.get("user", {}).get("login") == actor
+                and os.environ.get("GITHUB_REF", "") == "refs/heads/main"
+                and os.environ.get("GITHUB_REPOSITORY", "") == "nonkun12/line-bot"
+                and os.environ.get("GITHUB_ACTOR", "") == actor
+                and bool(allowed_paths_digest)
+            )
+            reason_code = "owner_orca_three_worker_signed_task_approval_verified"
+        if not source_valid:
             return blocked
         try:
             approval = json.loads(raw_orca_approval)
@@ -394,7 +425,7 @@ def _verify_execution_approval(start_sha: str, instruction: str) -> dict[str, ob
             return blocked
         return {
             "gate": "PASS",
-            "reason_code": "orca_ed25519_task_approval_verified",
+            "reason_code": reason_code,
             "execution_authorized": True,
             "scope": "execution",
             "actor": os.environ.get("GITHUB_ACTOR", "").strip(),
