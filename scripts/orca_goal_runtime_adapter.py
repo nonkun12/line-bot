@@ -50,7 +50,7 @@ def _read_runtime_output(path: Path) -> dict[str, str]:
     if not isinstance(value, dict):
         return {"stdout_tail": "", "stderr_tail": ""}
     return {
-        key: _bounded_runtime_output(value.get(key, ""))
+        key: _bounded_runtime_output(value.get(key, "")) if isinstance(value.get(key, ""), str) else ""
         for key in ("stdout_tail", "stderr_tail")
     }
 
