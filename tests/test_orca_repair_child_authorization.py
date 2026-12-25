@@ -104,3 +104,91 @@ def test_signed_repair_authorization_rejects_scope_escalation(signing_material, 
 
     with pytest.raises(RepairChildAuthorizationError):
         verify_signed_repair_child_authorization(approval, bindings, keys, now=now)
+
+
+
+class FakeRepairAuthorizationStore:
+    def __init__(self, state, ref_sha="f" * 40):
+        self.state = dict(state)
+        self.ref_sha = ref_sha
+
+    def load(self):
+        return self.ref_sha, dict(self.state)
+
+    def commit(self, *, expected_ref_sha, new_state):
+        from scripts.orca_repair_child_authorization import RepairChildAuthorizationError
+        if expected_ref_sha != self.ref_sha:
+            raise RepairChildAuthorizationError("fake_cas_conflict")
+        if new_state.get("revision") != self.state["revision"] + 1:
+            raise RepairChildAuthorizationError("fake_revision_conflict")
+        self.state = dict(new_state)
+        self.ref_sha = "a" * 40
+        return self.ref_sha
+
+
+def test_repair_authorization_is_consumed_durably_before_execution(signing_material, bindings):
+    from scripts.orca_repair_child_authorization import consume_repair_child_authorization
+
+    private, keys = signing_material
+    now = datetime(2026, 12, 25, 12, tzinfo=timezone.utc)
+    approval = build_signed_repair_child_authorization(bindings, private, key_id="test-key", now=now)
+    store = FakeRepairAuthorizationStore({
+        "revision": bindings["queue_revision"],
+        "emergency_stop": False,
+        "global_hold": False,
+        "repair_child_authorizations": [],
+    }, ref_sha=bindings["queue_ref_sha"])
+
+    result = consume_repair_child_authorization(
+        store=store, authorization=approval, expected=bindings, public_keys=keys,
+        now=now + timedelta(seconds=1),
+    )
+
+    assert result["status"] == "CONSUMED"
+    assert result["execution_authorized"] is True
+    assert result["patch_authorized"] is False
+    assert store.state["revision"] == bindings["queue_revision"] + 1
+    assert store.state["repair_child_authorizations"][0]["nonce"] == approval["nonce"]
+
+
+@pytest.mark.parametrize("flag", ["emergency_stop", "global_hold"])
+def test_repair_authorization_consumption_rejects_global_safety_holds(signing_material, bindings, flag):
+    from scripts.orca_repair_child_authorization import consume_repair_child_authorization
+
+    private, keys = signing_material
+    now = datetime(2026, 12, 25, 12, tzinfo=timezone.utc)
+    approval = build_signed_repair_child_authorization(bindings, private, key_id="test-key", now=now)
+    state = {
+        "revision": bindings["queue_revision"],
+        "emergency_stop": False,
+        "global_hold": False,
+        "repair_child_authorizations": [],
+    }
+    state[flag] = True
+    store = FakeRepairAuthorizationStore(state, ref_sha=bindings["queue_ref_sha"])
+
+    with pytest.raises(RepairChildAuthorizationError, match="stop_or_global_hold"):
+        consume_repair_child_authorization(
+            store=store, authorization=approval, expected=bindings, public_keys=keys,
+            now=now + timedelta(seconds=1),
+        )
+
+
+def test_repair_authorization_consumption_rejects_stale_queue_snapshot(signing_material, bindings):
+    from scripts.orca_repair_child_authorization import consume_repair_child_authorization
+
+    private, keys = signing_material
+    now = datetime(2026, 12, 25, 12, tzinfo=timezone.utc)
+    approval = build_signed_repair_child_authorization(bindings, private, key_id="test-key", now=now)
+    store = FakeRepairAuthorizationStore({
+        "revision": bindings["queue_revision"] + 1,
+        "emergency_stop": False,
+        "global_hold": False,
+        "repair_child_authorizations": [],
+    }, ref_sha="0" * 40)
+
+    with pytest.raises(RepairChildAuthorizationError, match="snapshot_stale"):
+        consume_repair_child_authorization(
+            store=store, authorization=approval, expected=bindings, public_keys=keys,
+            now=now + timedelta(seconds=1),
+        )
