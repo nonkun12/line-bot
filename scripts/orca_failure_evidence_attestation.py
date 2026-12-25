@@ -88,6 +88,7 @@ def verify_source_failure_attestation(
     queue_evidence_sha256: str,
     gh_token: str | None = None,
     source_workflow_path: str | None = None,
+    expected_run_attempt: int | None = None,
     request_json: Callable[[str, str], dict[str, Any]] = _request_json,
     request_bytes: Callable[[str, str], bytes] = _request_bytes,
 ) -> dict[str, Any]:
@@ -134,6 +135,7 @@ def verify_source_failure_attestation(
         }
         or (source_workflow_path is not None and actual_workflow != source_workflow_path)
         or type(actual_attempt) is not int or actual_attempt < 1
+        or (expected_run_attempt is not None and actual_attempt != expected_run_attempt)
         or actual_sha != base_sha
     ):
         raise SourceFailureAttestationError("attestation_source_identity_mismatch")
