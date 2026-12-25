@@ -1,5 +1,6 @@
 import hashlib
 import json
+from pathlib import Path
 
 import pytest
 
@@ -1347,7 +1348,7 @@ def test_local_model_unavailable_blocks_before_consuming_execution_approval(monk
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
     assert summary["status"] == "BLOCKED"
     assert summary["exit_code"] == 83
-    assert summary["failure_reason"] == "model_provider_gate:local_adapter_unavailable"
+    assert summary["failure_reason"] == "model_provider_gate:isolated_model_broker_unavailable"
     assert summary["gate_evidence"]["gate_name"] == "model_provider"
     assert summary["gate_evidence"]["execution_authorized"] is False
 
