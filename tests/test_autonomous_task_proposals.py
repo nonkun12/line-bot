@@ -387,13 +387,6 @@ def test_task_already_in_goal_autopilot_is_not_reproposed_or_requeued(tmp_path, 
     assert json.loads(qp.read_text(encoding="utf-8"))["tasks"] == []
 
 
-@pytest.mark.parametrize("goal", [
-    [],
-    {"goal_id": "wrong-goal", "tasks": []},
-    {"goal_id": "distributed-loop-main-goal-v1", "tasks": {}},
-    {"goal_id": "distributed-loop-main-goal-v1", "tasks": [{"task_id": "x"}]},
-    {"goal_id": "distributed-loop-main-goal-v1", "tasks": [{"task_id": "x", "status": "HELD"}, {"task_id": "x", "status": "PENDING"}]},
-])
 def test_paused_goal_autopilot_task_is_not_reproposed_or_requeued(tmp_path):
     task_id = "paused-goal-state-task"
     goal = {
@@ -413,6 +406,13 @@ def test_paused_goal_autopilot_task_is_not_reproposed_or_requeued(tmp_path):
     assert json.loads(queue_path.read_text(encoding="utf-8"))["tasks"] == []
 
 
+@pytest.mark.parametrize("goal", [
+    [],
+    {"goal_id": "wrong-goal", "tasks": []},
+    {"goal_id": "distributed-loop-main-goal-v1", "tasks": {}},
+    {"goal_id": "distributed-loop-main-goal-v1", "tasks": [{"task_id": "x"}]},
+    {"goal_id": "distributed-loop-main-goal-v1", "tasks": [{"task_id": "x", "status": "HELD"}, {"task_id": "x", "status": "PENDING"}]},
+])
 def test_fails_closed_on_invalid_goal_autopilot_state(tmp_path, goal):
     approved = issue("new-approved-task", labels=("autonomous-task-candidate", "autonomous-task-execution-approved"))
     with pytest.raises(ValueError, match="GoalAutopilot"):
