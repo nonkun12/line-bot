@@ -52,6 +52,19 @@ def _validate_patch_scope(patch: str, allowed_path: str) -> None:
     paths = _PATCH_PATH.findall(patch)
     if len(paths) != 2 or paths[0] != allowed_path or paths[1] != allowed_path:
         raise RepairChildExecutionError("repair_child_patch_scope_mismatch")
+    diff_headers = re.findall(
+        r"^diff --git a/([^\\n]+) b/([^\\n]+)$", patch, re.MULTILINE
+    )
+    if diff_headers and (
+        len(diff_headers) != 1 or diff_headers[0] != (allowed_path, allowed_path)
+    ):
+        raise RepairChildExecutionError("repair_child_patch_metadata_scope_mismatch")
+    if any(line.startswith((
+        "rename from ", "rename to ", "copy from ", "copy to ",
+        "new file mode ", "deleted file mode ", "GIT binary patch",
+        "Binary files ",
+    )) for line in patch.splitlines()):
+        raise RepairChildExecutionError("repair_child_patch_metadata_unsupported")
     if any(part in ("", ".", "..") for part in Path(allowed_path).parts):
         raise RepairChildExecutionError("repair_child_path_escape")
     if not allowed_path.startswith("tests/") or "\\" in allowed_path:
