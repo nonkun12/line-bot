@@ -522,7 +522,7 @@ def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
                    if isinstance(row, dict) and row.get("id") == parent_id]
         run_id = os.environ.get("GITHUB_RUN_ID", "")
         run_attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")
-        if (len(parents) != 1 or not isinstance(parent_id, str) or not parent_id
+        if (not isinstance(child, dict) or len(parents) != 1 or not isinstance(parent_id, str) or not parent_id
                 or not re.fullmatch(r"[1-9][0-9]{0,19}", run_id)
                 or not re.fullmatch(r"[1-9][0-9]{0,5}", run_attempt)
                 or child.get("id") != f"{parent_id}-r{run_id}a{run_attempt}"
@@ -556,7 +556,7 @@ def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
             + f"source_queue_ref_sha={lineage_values['source_queue_ref_sha']}"
         )
         if (not isinstance(parent.get("instruction"), str)
-                or child.get("instruction") != parent["instruction"].rstrip() + "\\n\\n" + expected_lineage
+                or child.get("instruction") != parent["instruction"].rstrip() + "\n\n" + expected_lineage
                 or child.get("allowed_paths") != parent.get("allowed_paths")
                 or child.get("execution_approved") is not True
                 or any(child.get(key) != parent.get(key) for key in (
