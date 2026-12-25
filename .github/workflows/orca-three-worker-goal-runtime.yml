@@ -457,22 +457,12 @@ jobs:
           path = Path("/tmp/orca-multi-lease-results.json")
           summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
           if not path.is_file():
-              if os.environ.get("ORCA_ADMISSION_ONLY", "").lower() == "true":
-                  admitted = (
-                      os.environ.get("ORCA_ADMISSION_OUTCOME") == "success"
-                      and os.environ.get("ORCA_RECOVERY_EVIDENCE_OUTCOME") == "success"
-                  )
-                  status = "ADMITTED" if admitted else "BLOCKED"
-                  summary.write_text(
-                      "# Orca Recovery AI child readmission\n\n"
-                      f"- Admission-only result: **{status}**\n"
-                      f"- Recovery evidence step: **{os.environ.get('ORCA_RECOVERY_EVIDENCE_OUTCOME')}**\n"
-                      f"- Admission step: **{os.environ.get('ORCA_ADMISSION_OUTCOME')}**\n"
-                      "- Worker execution: **not started**\n"
-                      "- Patch application / merge / deploy: **disabled**\n",
-                      encoding="utf-8")
-              else:
-                  summary.write_text("# Orca three-worker execution\n\n- Result: **BLOCKED before worker result artifact**\n", encoding="utf-8")
+              summary.write_text(
+                  "# Orca three-worker execution\n\n"
+                  "- Result: **BLOCKED before worker result artifact**\n"
+                  "- Protected candidate approval and exact manifest verification are required.\n"
+                  "- Patch application / merge / deploy: **disabled**\n",
+                  encoding="utf-8")
               raise SystemExit(0)
           data = json.loads(path.read_text())
           with summary.open("a", encoding="utf-8") as out:
