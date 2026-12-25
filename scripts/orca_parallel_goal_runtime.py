@@ -61,6 +61,7 @@ class _IsolatedGoalRuntimeWorker:
                 catalog_path = Path(temp) / "task-catalog.json"
                 catalog_path.write_text(self.catalog_snapshot, encoding="utf-8")
                 catalog_path.chmod(0o400)
+                state_path = Path(temp) / "runtime-state.json"
                 # The Goal Runtime bridge reads this state before it claims any
                 # task. Without an initialized file, read_json() converts the
                 # missing file into ValueError and every isolated worker fails
