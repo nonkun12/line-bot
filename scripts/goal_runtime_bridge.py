@@ -7,6 +7,7 @@ from typing import Any
 from scripts.autonomous_task_refill import read_json, _validate_task
 from scripts.goal_autopilot import evaluate_goal
 from scripts.goal_state_store import GoalStateStore
+from core.loop_failure_codes import extract_safe_failure_code, is_safe_failure_code
 
 ROOT = Path(__file__).resolve().parents[1]
 GOAL_ID = "distributed-loop-main-goal-v1"
@@ -280,9 +281,11 @@ def _valid_no_execution_block(row: dict[str, Any] | None, task_id: str, child_re
 
 
 def _select_task_result(rows: list[dict[str, Any]], task_id: str) -> dict[str, Any] | None:
-    """Select exactly one result for this task, ignoring unrelated run diagnostics."""
-    matching = [row for row in rows if isinstance(row, dict) and row.get("task_id") == task_id]
-    return matching[0] if len(matching) == 1 else None
+    """Accept exactly one well-formed row, bound to the claimed task identity."""
+    if len(rows) != 1:
+        return None
+    row = rows[0]
+    return row if isinstance(row, dict) and row.get("task_id") == task_id else None
 
 
 def _failure_evidence(child_returncode: int, row: dict[str, Any] | None) -> dict[str, Any]:
@@ -565,14 +568,18 @@ def run(args: argparse.Namespace) -> int:
                 child = subprocess.run(command, cwd=root, env=env, check=False)
             lines = results_path.read_text(encoding="utf-8").splitlines() if results_path.exists() else []
             rows = []
+            result_lines_valid = True
             for line in lines[before:]:
                 try:
                     value = json.loads(line)
-                    if isinstance(value, dict):
-                        rows.append(value)
-                except ValueError:
-                    continue
-            row = _select_task_result(rows, selected["task_id"])
+                except (TypeError, ValueError):
+                    result_lines_valid = False
+                    break
+                if not isinstance(value, dict):
+                    result_lines_valid = False
+                    break
+                rows.append(value)
+            row = _select_task_result(rows, selected["task_id"]) if result_lines_valid else None
             if (
                 row is not None
                 and child.returncode == 0
