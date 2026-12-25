@@ -564,6 +564,7 @@ def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
             "Recovery lineage (verified evidence; not execution permission): "
             + f"parent_task_id={parent_id}; source_lease_id={lineage_values['source_lease_id']}; "
             + f"source_failure_evidence_sha256={lineage_values['source_evidence_sha256']}; "
+            + f"recovery_decision_fingerprint={lineage_values['decision_fingerprint']}; "
             + f"recovery_hold_evidence_sha256={lineage_values['recovery_hold_evidence_sha256']}; "
             + f"source_queue_revision={lineage_values['source_queue_revision']}; "
             + f"source_queue_ref_sha={lineage_values['source_queue_ref_sha']}"
