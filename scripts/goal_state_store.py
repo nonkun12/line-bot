@@ -4,6 +4,7 @@ import json, sqlite3
 from pathlib import Path
 from typing import Any
 from scripts.goal_autopilot import _valid_completion_evidence, evaluate_goal
+from core.loop_failure_codes import is_safe_failure_code
 
 class GoalStateStore:
     """Durable CAS state. Claims work but deliberately never executes it."""
@@ -85,11 +86,13 @@ class GoalStateStore:
                         or failure_evidence.get("stage") not in allowed_stages
                         or not isinstance(failure_evidence.get("reason_code"), str)
                         or failure_evidence.get("reason_code") not in allowed_reasons
-                        or set(failure_evidence) - {"stage", "reason_code", "child_exit_code", "result_status", "result_exit_code"}):
+                        or set(failure_evidence) - {"stage", "reason_code", "child_exit_code", "result_status", "result_exit_code", "failure_code"}):
                     conn.rollback(); raise ValueError("failure evidence schema invalid")
                 for key in ("child_exit_code", "result_exit_code"):
                     if key in failure_evidence and (type(failure_evidence[key]) is not int or not -255 <= failure_evidence[key] <= 255):
                         conn.rollback(); raise ValueError("failure evidence exit code invalid")
+                if "failure_code" in failure_evidence and not is_safe_failure_code(failure_evidence["failure_code"]):
+                    conn.rollback(); raise ValueError("failure evidence failure code invalid")
                 if "result_status" in failure_evidence and (not isinstance(failure_evidence["result_status"], str) or failure_evidence["result_status"] not in {"PASS", "NO_CHANGE", "FAIL", "BLOCKED", "NOT_RUN", "INCOMPLETE"}):
                     conn.rollback(); raise ValueError("failure evidence result status invalid")
                 task["failure_evidence"] = dict(failure_evidence)
