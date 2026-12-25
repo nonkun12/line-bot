@@ -684,3 +684,13 @@ def test_malformed_result_line_never_completes_goal_task(tmp_path, monkeypatch):
     goal = json.loads(goal_output.read_text(encoding="utf-8"))
     assert goal["tasks"][0]["status"] == "HELD"
     assert "completion_evidence" not in goal["tasks"][0]
+
+
+def test_failure_evidence_extracts_canonical_safe_failure_code():
+    evidence = bridge._failure_evidence(1, {
+        "task_id": "approved-test-task",
+        "status": "FAIL",
+        "exit_code": 1,
+        "failure_reason": "invalid_change",
+    })
+    assert evidence["failure_code"] == "invalid_change"
