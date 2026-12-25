@@ -45,11 +45,15 @@ def _authorized_queue(queue_path: Path, catalog_path: Path, completed: set[str])
         if task_id in completed:
             continue
         kind = "TEST" if all(p.startswith(("tests/", "uhip/tests/")) for p in trusted["allowed_paths"]) else "CODE_CHANGE"
-        result.append({
+        selected = {
             "task_id": task_id, "instruction": trusted["instruction"], "status": "PENDING",
             "kind": kind, "execution_authorized": True, "allowed_paths": list(trusted["allowed_paths"]),
             "priority": 0,
-        })
+        }
+        if isinstance(trusted.get("recovery_parent_task_id"), str):
+            selected["recovery_parent_task_id"] = trusted["recovery_parent_task_id"]
+            selected["approval"] = raw.get("approval")
+        result.append(selected)
     return result
 
 def _load_goal(store: GoalStateStore, state: dict[str, Any], tasks: list[dict[str, Any]], completed: set[str], resume_task_id: str = ""):
@@ -544,10 +548,14 @@ def run(args: argparse.Namespace) -> int:
                 raise RuntimeError("goal_state_disappeared_after_claim")
             _, claimed_goal = loaded
             selected = next(t for t in authorized if t["task_id"] == claim["task_id"])
-            one_queue = {"version": 1, "max_tasks_per_run": 1, "tasks": [{
+            one_task = {
                 "id": selected["task_id"], "instruction": selected["instruction"],
-                "allowed_paths": selected["allowed_paths"],
-            }]}
+                "allowed_paths": selected["allowed_paths"], "execution_approved": True,
+            }
+            if "recovery_parent_task_id" in selected:
+                one_task["recovery_parent_task_id"] = selected["recovery_parent_task_id"]
+                one_task["approval"] = selected.get("approval")
+            one_queue = {"version": 1, "max_tasks_per_run": 1, "tasks": [one_task]}
             with tempfile.TemporaryDirectory(prefix="goal-runtime-queue-") as queue_tmp:
                 child_queue = Path(queue_tmp) / "queue.json"
                 child_queue.write_text(json.dumps(one_queue, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -561,6 +569,9 @@ def run(args: argparse.Namespace) -> int:
                 # Goal bridge tests and task selection.
                 env.pop("GOAL_RESUME_TASK_ID", None)
                 env["AUTONOMOUS_LOOP_TASK_QUEUE"] = str(child_queue)
+                env["AUTONOMOUS_LOOP_TASK_CATALOG"] = str(Path(args.catalog).resolve())
+                if "recovery_parent_task_id" in selected:
+                    env["ORCA_RECOVERY_CHILD_ADMISSION"] = "true"
                 before = len(results_path.read_text(encoding="utf-8").splitlines()) if results_path.exists() else 0
                 command = [sys.executable, "scripts/run_minimal_autonomous_loop.py",
                            "--max-tasks", "1", "--stop-file", str(stop_file),
