@@ -54,7 +54,8 @@ def _authorized_queue(queue_path: Path, catalog_path: Path, completed: set[str])
         }
         if isinstance(trusted.get("recovery_parent_task_id"), str):
             selected["recovery_parent_task_id"] = trusted["recovery_parent_task_id"]
-            selected["approval"] = raw.get("approval")
+        if isinstance(raw.get("approval"), dict):
+            selected["approval"] = raw["approval"]
         result.append(selected)
     return result
 
@@ -556,7 +557,8 @@ def run(args: argparse.Namespace) -> int:
             }
             if "recovery_parent_task_id" in selected:
                 one_task["recovery_parent_task_id"] = selected["recovery_parent_task_id"]
-                one_task["approval"] = selected.get("approval")
+            if "approval" in selected:
+                one_task["approval"] = selected["approval"]
             one_queue = {"version": 1, "max_tasks_per_run": 1, "tasks": [one_task]}
             with tempfile.TemporaryDirectory(prefix="goal-runtime-queue-") as queue_tmp:
                 child_queue = Path(queue_tmp) / "queue.json"
@@ -581,6 +583,12 @@ def run(args: argparse.Namespace) -> int:
                 env["AUTONOMOUS_LOOP_TASK_CATALOG"] = str(Path(args.catalog).resolve())
                 if "recovery_parent_task_id" in selected:
                     env["ORCA_RECOVERY_CHILD_ADMISSION"] = "true"
+                    env["AUTONOMOUS_RUN_SOURCE"] = "distributed-loop"
+                if isinstance(selected.get("approval"), dict):
+                    env["ORCA_SIGNED_TASK_APPROVAL_JSON"] = json.dumps(
+                        selected["approval"], ensure_ascii=False, sort_keys=True,
+                        separators=(",", ":"),
+                    )
                 before = len(results_path.read_text(encoding="utf-8").splitlines()) if results_path.exists() else 0
                 command = [sys.executable, "scripts/run_minimal_autonomous_loop.py",
                            "--max-tasks", "1", "--stop-file", str(stop_file),
