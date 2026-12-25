@@ -27,6 +27,14 @@ def _fixture(tmp_path):
     )
     authorization = {
         "scope": "repair_only",
+        "approval_id": "approval-test-123",
+        "nonce": "nonce-test-123",
+        "parent_task_id": "parent-task",
+        "base_sha": "a" * 40,
+        "queue_ref_sha": "b" * 40,
+        "queue_revision": 1,
+        "source_evidence_sha256": "c" * 64,
+        "recovery_evidence_sha256": "d" * 64,
         "child_task_id": "parent-task-r123",
         "allowed_paths": ["tests/test_example.py"],
         "repair_patch_sha256": hashlib.sha256(patch.encode()).hexdigest(),
