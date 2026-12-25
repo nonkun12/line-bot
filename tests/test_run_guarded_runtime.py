@@ -1404,6 +1404,7 @@ def test_goal_runtime_parent_launches_isolated_worker_and_rechecks_patch(monkeyp
     monkeypatch.setenv("GITHUB_TOKEN", "coordinator-secret")
     monkeypatch.setenv("GH_TOKEN", "duplicate-secret")
     monkeypatch.setenv("GITHUB_RUN_ID", "12345")
+    monkeypatch.setenv("AUTONOMOUS_WORKER_PATCH_DIR", str(tmp_path))
     monkeypatch.setattr("core.emergency_stop.local_stop_active", lambda root: False)
 
     observed = {}
@@ -1433,7 +1434,7 @@ def test_goal_runtime_parent_launches_isolated_worker_and_rechecks_patch(monkeyp
     })
 
     def fake_git(command, **kwargs):
-        if command[2] == "clone":
+        if "clone" in command:
             Path(command[-1]).mkdir()
             return guarded_runtime.subprocess.CompletedProcess(command, 0, "", "")
         if "rev-parse" in command:
@@ -1452,5 +1453,5 @@ def test_goal_runtime_parent_launches_isolated_worker_and_rechecks_patch(monkeyp
     assert "GITHUB_TOKEN" not in observed["environment"]
     assert "GH_TOKEN" not in observed["environment"]
     assert observed["stop_result"] is False
-    receipt_files = list(Path("/tmp").glob("goal-worker-*.patch.receipt.json"))
+    receipt_files = list(tmp_path.glob("goal-worker-*.patch.receipt.json"))
     assert receipt_files
