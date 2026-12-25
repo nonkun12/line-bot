@@ -30,8 +30,13 @@ def test_signed_recovery_child_uses_parent_only_for_deterministic_policy(
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", run_attempt)
 
     execution_id = development_runtime._autonomous_execution_task_id(child_id)
+    policy_task_id = development_runtime._autonomous_task_id_for_state(
+        type("State", (), {"autonomous_task_id": child_id, "chosen": target})()
+    )
 
     assert execution_id == parent_id
+    assert policy_task_id == parent_id
+    assert development_runtime._DETERMINISTIC_AUTONOMOUS_TASK_TARGETS[policy_task_id] == target
     assert development_runtime._is_provider_free_autonomous_task(execution_id) is True
     assert run_minimal_autonomous_loop._deterministic_target_for_task(
         {"id": child_id, "recovery_parent_task_id": parent_id, "allowed_paths": [target]}
