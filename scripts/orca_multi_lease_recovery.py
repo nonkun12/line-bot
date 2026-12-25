@@ -154,13 +154,16 @@ def verify_recovery_hold_readback(*, evidence: dict[str, Any], hold: dict[str, A
 def build_recovery_child_catalog(
     *, state: dict[str, Any], catalog: dict[str, Any], run_id: str, run_attempt: int,
     recovery_hold: dict[str, Any], evidence: dict[str, Any],
+    source_run_attestation: dict[str, str],
 ) -> tuple[dict[str, Any], list[dict[str, str]]]:
     """Create fresh child IDs only from read-back-verified Recovery AI HOLD evidence."""
     if not verify_recovery_hold_readback(evidence=evidence, hold=recovery_hold, state=state):
         raise RecoveryReadmissionError("recovery_hold_readback_not_verified")
     source = evidence.get("source") if isinstance(evidence, dict) else None
     github_run = source.get("github_run") if isinstance(source, dict) else None
-    if not isinstance(github_run, dict) or github_run.get("status") != "completed":
+    if (not isinstance(github_run, dict) or github_run.get("status") != "completed"
+            or not isinstance(source_run_attestation, dict)
+            or source_run_attestation != github_run):
         raise RecoveryReadmissionError("recovery_source_run_not_authenticated")
     if (not isinstance(recovery_hold, dict) or recovery_hold.get("mode") != "READ_ONLY"
             or recovery_hold.get("status") != "REVIEW_REQUIRED"
