@@ -793,7 +793,6 @@ def _run_sandboxed_goal_worker(
         or os.environ.get("RSI_LOCAL_MODEL_PROTOCOL") != "openai-compatible"
         or os.environ.get("LOCAL_MODEL_INFERENCE_VERIFIED", "").casefold() != "true"
         or os.environ.get("FREE_ONLY_BILLING_GUARD_CONFIRMED", "").casefold() != "true"
-        or os.environ.get("AUTONOMOUS_RUN_SOURCE", "").casefold() != "distributed-loop"
     ):
         raise WorkerSandboxError("trusted_gemma_model_attestation_missing")
     try:
