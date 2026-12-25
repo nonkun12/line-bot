@@ -11,6 +11,8 @@ import json
 import os
 import shutil
 import signal
+import socket
+import stat
 import subprocess
 import sys
 import time
@@ -57,6 +59,17 @@ WORKER_ENV_ALLOWLIST = frozenset({
     "AUTO_DEPLOY",
     "AUTO_APPLY_PATCH",
     "dispatch_allowed",
+    "RSI_MODEL_PROVIDER",
+    "LOCAL_MODEL_PROVIDER",
+    "RSI_LOCAL_TASK_MODEL_NAME",
+    "RSI_LOCAL_MODEL_NAME",
+    "RSI_LOCAL_MODEL_BASE_URL",
+    "RSI_LOCAL_MODEL_PROTOCOL",
+    "RSI_LOCAL_MODEL_TIMEOUT",
+    "RSI_LOCAL_MODEL_UNIX_SOCKET",
+    "AUTONOMOUS_RUN_SOURCE",
+    "LOCAL_MODEL_INFERENCE_VERIFIED",
+    "FREE_ONLY_BILLING_GUARD_CONFIRMED",
 })
 
 
@@ -85,11 +98,23 @@ def build_worker_sandbox_command(
     *,
     environment: Mapping[str, str] | None = None,
     python: str = sys.executable,
+    broker_socket_path: str | Path | None = None,
 ) -> list[str]:
     safe_environment = _worker_environment(environment)
     root = Path(staged_repository).resolve(strict=True)
     if not root.is_dir() or not (root / ".git").is_dir():
         raise WorkerSandboxError("worker_checkout_invalid")
+    broker_socket = None
+    if broker_socket_path is not None:
+        broker_socket = Path(broker_socket_path)
+        if not broker_socket.is_absolute() or broker_socket.is_symlink():
+            raise WorkerSandboxError("worker_model_broker_socket_invalid")
+        try:
+            socket_stat = broker_socket.stat(follow_symlinks=False)
+        except OSError:
+            raise WorkerSandboxError("worker_model_broker_socket_unavailable") from None
+        if not stat.S_ISSOCK(socket_stat.st_mode) or stat.S_IMODE(socket_stat.st_mode) != 0o600:
+            raise WorkerSandboxError("worker_model_broker_socket_invalid")
     if not command or any(not isinstance(part, str) or not part or "\x00" in part for part in command):
         raise WorkerSandboxError("worker_command_invalid")
 
@@ -154,6 +179,8 @@ def build_worker_sandbox_command(
     if Path("/usr/bin").is_dir():
         args.extend(["--symlink", "usr/bin", "/bin"])
 
+    if broker_socket is not None:
+        args.extend(["--bind", str(broker_socket), "/run/gemma-model-broker.sock"])
     args.extend([
         "--chdir", "/workspace/repo", "--clearenv",
     ])
@@ -196,6 +223,7 @@ def run_sandboxed_worker(
     python: str = sys.executable,
     stop_checker: Callable[[], bool] | None = None,
     patch_output: str | Path | None = None,
+    broker_socket_path: str | Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     source = Path(repository).resolve(strict=True)
     git_marker = source / ".git"
@@ -244,10 +272,11 @@ def run_sandboxed_worker(
             _make_worker_checkout_writable(checkout)
             sandbox_command = build_worker_sandbox_command(
                 checkout, command, environment=environment, python=python,
+                broker_socket_path=broker_socket_path,
             )
             # The trusted coordinator remains outside the namespace and owns
             # shared STOP credentials. It polls at a bounded rate and kills the
-            # entire worker process group; no token or broker socket enters sandbox.
+            # entire worker process group; only the fixed, permission-limited model broker socket is mounted.
             if stop_checker is not None:
                 try:
                     if stop_checker():

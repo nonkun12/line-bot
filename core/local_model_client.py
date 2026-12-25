@@ -6,8 +6,11 @@ remote hosts, retries, and cloud fallbacks are disabled.
 from __future__ import annotations
 
 import atexit
+import http.client
 import json
 import os
+import socket
+import stat
 from ipaddress import ip_address
 from types import SimpleNamespace
 from urllib import error, request
@@ -63,6 +66,29 @@ def _redirect_blocker():
         def redirect_request(self, req, fp, code, msg, headers, newurl):
             raise LocalModelError("local_model_redirect_blocked")
     return NoRedirect()
+
+
+class _UnixHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, host, *, socket_path, **kwargs):
+        super().__init__(host, **kwargs)
+        self.socket_path = socket_path
+
+    def connect(self):
+        if self.sock:
+            return
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        if self.timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+            self.sock.settimeout(self.timeout)
+        self.sock.connect(self.socket_path)
+
+
+class _UnixHTTPHandler(request.HTTPHandler):
+    def __init__(self, socket_path):
+        super().__init__()
+        self.socket_path = socket_path
+
+    def http_open(self, req):
+        return self.do_open(_UnixHTTPConnection, req, socket_path=self.socket_path)
 
 
 class _Completions:
@@ -188,7 +214,7 @@ class _Chat:
 
 
 class LocalModelClient:
-    def __init__(self, base_url: str, model: str, protocol: str, timeout: float = 60.0):
+    def __init__(self, base_url: str, model: str, protocol: str, timeout: float = 60.0, unix_socket_path: str | None = None):
         parsed = urlsplit(base_url)
         try:
             port = parsed.port
@@ -215,7 +241,26 @@ class LocalModelClient:
         self.model = model
         self.protocol = protocol
         self.timeout = float(timeout)
-        self.opener = request.build_opener(request.ProxyHandler({}), _redirect_blocker())
+        if unix_socket_path is not None:
+            if (
+                not isinstance(unix_socket_path, str)
+                or not unix_socket_path.startswith("/")
+                or model != "gemma4-e2b"
+                or protocol != "openai-compatible"
+                or base_url != "http://127.0.0.1:9379/v1"
+            ):
+                raise LocalModelError("local_model_unix_socket_configuration_invalid")
+            try:
+                mode = os.stat(unix_socket_path, follow_symlinks=False).st_mode
+            except OSError:
+                raise LocalModelError("local_model_unix_socket_unavailable") from None
+            if not stat.S_ISSOCK(mode):
+                raise LocalModelError("local_model_unix_socket_invalid")
+            self.opener = request.build_opener(
+                request.ProxyHandler({}), _redirect_blocker(), _UnixHTTPHandler(unix_socket_path)
+            )
+        else:
+            self.opener = request.build_opener(request.ProxyHandler({}), _redirect_blocker())
         self.chat = _Chat(self)
         self._unload_result: bool | None = None
         # Only the explicitly allowlisted Mac Qwen3:14B worker is unloaded.
@@ -262,4 +307,5 @@ def create_local_model_client_from_env():
         timeout = float(os.environ.get("RSI_LOCAL_MODEL_TIMEOUT", "60"))
     except ValueError:
         raise LocalModelError("local_model_timeout_invalid") from None
-    return LocalModelClient(base_url, model, protocol, timeout)
+    unix_socket_path = os.environ.get("RSI_LOCAL_MODEL_UNIX_SOCKET", "").strip() or None
+    return LocalModelClient(base_url, model, protocol, timeout, unix_socket_path=unix_socket_path)
