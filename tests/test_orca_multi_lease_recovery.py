@@ -47,9 +47,25 @@ def _state():
     return state
 
 
+def _attestation(state):
+    receipt = next(row for row in state["results"] if row.get("task_id") == PARENT_TASK_IDS[0])
+    return {"repository": receipt["source_repository"], "run_id": receipt["source_run_id"],
+            "run_attempt": str(receipt["source_run_attempt"]),
+            "workflow": receipt["source_workflow"], "head_sha": "d" * 40,
+            "status": "completed"}
+
+
+def _evidence(state):
+    evidence, _ = build_recovery_readback(
+        state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot",
+        source_run_attestation=_attestation(state))
+    return evidence
+
+
 def _hold(state):
     evidence, hold = build_recovery_readback(
-        state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot")
+        state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot",
+        source_run_attestation=_attestation(state))
     assert verify_recovery_hold_readback(evidence=evidence, hold=hold, state=state)
     return hold
 
@@ -68,7 +84,7 @@ def test_builds_three_fresh_child_ids_with_exact_immutable_hold_lineage():
     catalog = _catalog()
     updated, children = build_recovery_child_catalog(
         state=state, catalog=catalog, run_id="51699999999", run_attempt=1,
-        recovery_hold=_hold(state),
+        recovery_hold=_hold(state), evidence=_evidence(state),
     )
     assert len(children) == 3
     assert {row["parent_task_id"] for row in children} == set(PARENT_TASK_IDS)
@@ -100,13 +116,14 @@ def test_rejects_recovery_receipt_without_valid_human_hold(mutation):
     mutation(state["results"][0]["recovery_ai_hold"])
     with pytest.raises(RecoveryReadmissionError):
         build_recovery_child_catalog(state=state, catalog=_catalog(), run_id="51700000000",
-                                     run_attempt=1, recovery_hold=valid_hold)
+                                     run_attempt=1, recovery_hold=valid_hold, evidence=_evidence(_state()))
 
 
 def test_readback_rejects_tampered_recovery_hold_digest():
     state = _state()
     evidence, hold = build_recovery_readback(
-        state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot")
+        state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot",
+        source_run_attestation=_attestation(state))
     tampered = copy.deepcopy(hold)
     tampered["evidence_sha256"] = "0" * 64
     with pytest.raises(RecoveryReadmissionError, match="readback_digest_or_content_mismatch"):
@@ -159,7 +176,7 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
     assert verify_recovery_hold_readback(evidence=recovery_evidence, hold=recovery_hold, state=state)
     catalog, children = build_recovery_child_catalog(
         state=state, catalog=_catalog(), run_id="51700000003", run_attempt=1,
-        recovery_hold=recovery_hold,
+        recovery_hold=recovery_hold, evidence=recovery_evidence,
     )
     tasks, approvals, public_keys = [], [], {}
     now = datetime.now(timezone.utc)
