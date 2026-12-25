@@ -104,8 +104,17 @@ def persist_repair_child_result(*, store: Any, authorization: dict[str, Any],
     test_path = authorization.get("allowed_paths", [None])[0]
     if changed != [test_path] or execution.get("test_path") != test_path:
         raise RepairChildReceiptError("repair_child_receipt_scope_invalid")
-    if type(execution.get("returncode")) is not int:
+    returncode = execution.get("returncode")
+    elapsed = execution.get("elapsed_seconds")
+    timeout = execution.get("timeout_seconds")
+    if (type(returncode) is not int or returncode < 0
+            or (status == "SUCCEEDED") != (returncode == 0)):
         raise RepairChildReceiptError("repair_child_receipt_exit_code_invalid")
+    if (not isinstance(elapsed, (int, float)) or isinstance(elapsed, bool)
+            or elapsed < 0 or type(timeout) is not int or not 1 <= timeout <= 180
+            or execution.get("cpu_limit_seconds") != 180
+            or execution.get("memory_limit_bytes") != 4294967296):
+        raise RepairChildReceiptError("repair_child_receipt_resource_evidence_invalid")
     if execution.get("patch_sha256") != authorization.get("repair_patch_sha256"):
         raise RepairChildReceiptError("repair_child_receipt_patch_mismatch")
     if any(execution.get(key) is not False for key in (
