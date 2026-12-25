@@ -773,6 +773,10 @@ def _run_sandboxed_goal_worker(
         "AUTONOMOUS_TASK_ID": task_id,
         "AUTONOMOUS_ALLOWED_PATHS": json.dumps(allowed_paths, ensure_ascii=False),
         "AUTONOMOUS_WORKER_SANDBOX": "1",
+        "AUTONOMOUS_NO_PUBLISH_TRIAL": "true",
+        "AUTO_DEPLOY": "false",
+        "AUTO_APPLY_PATCH": "false",
+        "dispatch_allowed": "false",
         "GITHUB_SHA": expected_base_sha,
     }
     for key in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_REPOSITORY",
