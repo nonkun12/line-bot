@@ -183,6 +183,31 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
+      - name: Install and verify isolated worker sandbox runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v sudo >/dev/null 2>&1; then
+            echo "SANDBOX_RUNTIME_MISSING=sudo"
+            exit 1
+          fi
+          sudo -n apt-get update
+          sudo -n apt-get install --yes --no-install-recommends bubblewrap util-linux
+          missing=()
+          for executable in sudo bwrap prlimit; do
+            if ! command -v "$executable" >/dev/null 2>&1; then
+              missing+=("$executable")
+            fi
+          done
+          if [ "${#missing[@]}" -ne 0 ]; then
+            printf 'SANDBOX_RUNTIME_MISSING=%s\\n' "${missing[*]}"
+            exit 1
+          fi
+          sudo -n true
+          bwrap --version
+          prlimit --version
+          echo "SANDBOX_RUNTIME_PREFLIGHT=PASS"
+          
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
