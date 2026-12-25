@@ -186,6 +186,8 @@ def isolated_goal_runtime_worker_factory(
                 len(matches) != 1
                 or not isinstance(task.get("approval"), dict)
                 or task.get("recovery_parent_task_id") != matches[0].get("recovery_parent_task_id")
+                or task.get("instruction") != instruction
+                or task.get("allowed_paths") != allowed_paths
                 or matches[0].get("instruction") != instruction
                 or matches[0].get("allowed_paths") != allowed_paths
             ):
