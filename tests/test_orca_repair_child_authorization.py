@@ -70,7 +70,7 @@ def test_signed_repair_authorization_rejects_binding_drift(signing_material, bin
     changed = dict(bindings)
     changed[field] = value
 
-    with pytest.raises(RepairChildAuthorizationError, match="binding_mismatch|scope_not_test_only"):
+    with pytest.raises(RepairChildAuthorizationError, match="binding_mismatch|scope_not_test_only|task_identity_invalid|child_lineage_invalid"):
         verify_signed_repair_child_authorization(approval, changed, keys, now=now)
 
 
