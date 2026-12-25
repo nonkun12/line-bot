@@ -278,6 +278,13 @@ def _valid_no_execution_block(row: dict[str, Any] | None, task_id: str, child_re
     )
 
 
+
+def _select_task_result(rows: list[dict[str, Any]], task_id: str) -> dict[str, Any] | None:
+    """Select exactly one result for this task, ignoring unrelated run diagnostics."""
+    matching = [row for row in rows if isinstance(row, dict) and row.get("task_id") == task_id]
+    return matching[0] if len(matching) == 1 else None
+
+
 def _failure_evidence(child_returncode: int, row: dict[str, Any] | None) -> dict[str, Any]:
     """Persist only bounded, allowlisted failure metadata; never copy raw logs."""
     if row is None:
@@ -565,8 +572,7 @@ def run(args: argparse.Namespace) -> int:
                         rows.append(value)
                 except ValueError:
                     continue
-            matching = [r for r in rows if r.get("task_id") == selected["task_id"]]
-            row = matching[-1] if len(rows) == 1 and len(matching) == 1 else None
+            row = _select_task_result(rows, selected["task_id"])
             if (
                 row is not None
                 and child.returncode == 0
