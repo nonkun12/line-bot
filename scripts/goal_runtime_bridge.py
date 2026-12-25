@@ -599,6 +599,15 @@ def run(args: argparse.Namespace) -> int:
                         command, cwd=root, env=env, check=False,
                         stdout=stdout_file, stderr=stderr_file,
                     )
+                # Actions log consumers need an explicit, bounded HALT signal.
+                # Never echo arbitrary child output here: it may contain secrets
+                # or task-controlled text. Emit only a fixed reason code.
+                if child.returncode != 0:
+                    print(
+                        "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit "
+                        + "exit_code=" + str(child.returncode),
+                        flush=True,
+                    )
                 diagnostic_path = getattr(args, "runtime_diagnostic_output", None)
                 if diagnostic_path:
                     def _tail(path: Path) -> str:
