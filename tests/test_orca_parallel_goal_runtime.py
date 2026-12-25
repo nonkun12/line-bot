@@ -238,3 +238,43 @@ def test_isolated_recovery_worker_receives_only_its_own_signed_child_catalog(tmp
 
     assert result["task_id"] == child_one["id"]
     assert not seen["catalog_path"].exists()
+
+
+
+def test_parallel_workers_serialize_shared_git_worktree_metadata(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    import scripts.orca_goal_runtime_adapter as adapter
+
+    repo = tmp_path / "repo"
+    base = make_repo(repo)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    task_ids = ["parallel-one", "parallel-two", "parallel-three"]
+
+    class FakeGoalRuntimeWorker:
+        def __init__(self, **kwargs):
+            self.root = Path(kwargs["root"])
+
+        def run_claimed_task(self, *, task, instruction, allowed_paths):
+            (self.root / "tests" / (task["task_id"] + ".txt")).write_text("isolated")
+            return {"task_id": task["task_id"]}
+
+    monkeypatch.setattr(adapter, "GoalRuntimeWorker", FakeGoalRuntimeWorker)
+    factory = isolated_goal_runtime_worker_factory(
+        repo_root=repo, scratch_root=scratch, catalog={"tasks": []},
+    )
+
+    def run(task_id):
+        task = {"task_id": task_id, "base_sha": base}
+        worker = factory(task, {"lease_id": "1" * 64}, "instruction", ["tests/"])
+        return worker.run_claimed_task(
+            task=task, instruction="instruction", allowed_paths=["tests/"],
+        )
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(pool.map(run, task_ids))
+
+    assert {row["task_id"] for row in results} == set(task_ids)
+    assert all(row["changed_paths"] == [f"tests/{row['task_id']}.txt"] for row in results)
+    assert git(repo, "rev-parse", "HEAD") == base
+    assert git(repo, "worktree", "list", "--porcelain").count("worktree ") == 1
