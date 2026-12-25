@@ -85,6 +85,28 @@ def test_three_workers_claim_and_execute_concurrently_with_independent_results()
     assert result["patch_authorized"] is False and result["merge_deploy_authorized"] is False
 
 
+def test_explicit_task_ids_skip_older_queued_children():
+    store = MemoryStore()
+    store.state["tasks"] = [make_task("old-a"), *store.state["tasks"]]
+    barrier = Barrier(3)
+    started = []
+    def factory(task, lease, instruction, paths):
+        started.append(task["task_id"])
+        return Worker(task, barrier)
+    result = run_parallel(
+        store=store, workers=workers(), task_ids=TASK_IDS,
+        catalog={"tasks": [{"id": x, "instruction": INSTRUCTION, "allowed_paths": ["tests/"]} for x in TASK_IDS]},
+        expected_base_sha=BASE, approval_verifier=lambda *_: True,
+        worker_factory=factory, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        receipt_validator=lambda *_: {"status": "PASS", "produced_sha": BASE},
+    )
+    assert result["claimed"] == 3
+    assert set(started) == set(TASK_IDS)
+    assert store.state["tasks"][0]["task_id"] == "old-a"
+    assert store.state["tasks"][0]["status"] == "queued"
+    assert store.state["tasks"][0]["attempts"] == 0
+
+
 def test_one_worker_failure_isolated_and_not_retried():
     store = MemoryStore()
     barrier = Barrier(3)

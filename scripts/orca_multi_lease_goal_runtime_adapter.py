@@ -191,9 +191,18 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     _, state = store.load()
     if state.get("global_hold") is not False or state.get("emergency_stop") is not False:
         raise MultiLeaseAdapterError("multi_lease_safety_hold_active")
-    queued = [task for task in state.get("tasks", []) if task.get("status") == "queued"]
-    if len(queued) < 3:
-        raise MultiLeaseAdapterError("three_approved_queued_tasks_required")
+    try:
+        requested_task_ids = json.loads(values.get("ORCA_MULTI_LEASE_TASK_IDS_JSON", ""))
+    except (TypeError, ValueError):
+        raise MultiLeaseAdapterError("runtime_task_ids_invalid_json") from None
+    if (not isinstance(requested_task_ids, list) or len(requested_task_ids) != 3
+            or any(not isinstance(task_id, str) or not task_id.strip() for task_id in requested_task_ids)
+            or len(set(requested_task_ids)) != 3):
+        raise MultiLeaseAdapterError("runtime_exact_three_task_ids_required")
+    queued_ids = {task.get("task_id") for task in state.get("tasks", [])
+                  if task.get("status") == "queued"}
+    if any(task_id not in queued_ids for task_id in requested_task_ids):
+        raise MultiLeaseAdapterError("runtime_requested_task_not_queued")
 
     catalog_path = Path(values.get(
         "AUTONOMOUS_LOOP_TASK_CATALOG", ".github/autonomous-loop-task-catalog.json"
@@ -229,6 +238,7 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
         worker_factory=factory,
         max_workers=3,
         lease_seconds=900,
+        task_ids=requested_task_ids,
     )
     # Export only the canonical queue receipts needed by the independent
     # failure-evidence attestor. Never export approvals, task instructions, or

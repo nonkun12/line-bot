@@ -144,6 +144,7 @@ def run_parallel(
     worker_factory: Callable,
     max_workers: int = 3,
     lease_seconds: int = 900,
+    task_ids: list[str] | None = None,
     now=None,
     receipt_validator: Callable = validate_worker_receipt,
 ) -> dict[str, Any]:
@@ -177,6 +178,7 @@ def run_parallel(
             state, expected_revision=state["revision"], workers=workers,
             approval_verifier=approval_verifier, task_validator=validate_task,
             max_claims=max_workers, lease_seconds=lease_seconds, now=now,
+            task_ids=task_ids,
         )
         store.commit(expected_ref_sha=ref_sha, new_state=claimed_state)
     except MultiLeaseStateConflict:

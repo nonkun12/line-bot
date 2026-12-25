@@ -255,6 +255,8 @@ jobs:
                         json.dumps(tasks, separators=(",", ":")) + "\n")
               env.write("ORCA_MULTI_LEASE_ADMISSION_APPROVALS_JSON=" +
                         json.dumps(approvals, separators=(",", ":")) + "\n")
+              env.write("ORCA_MULTI_LEASE_TASK_IDS_JSON=" +
+                        json.dumps([row["task_id"] for row in recovery_children], separators=(",", ":")) + "\n")
           print(json.dumps({"signed_task_count": len(tasks),
               "fresh_child_task_ids": [row["task_id"] for row in recovery_children],
               "parent_task_ids": [row["parent_task_id"] for row in recovery_children],
