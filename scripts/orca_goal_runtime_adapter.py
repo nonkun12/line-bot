@@ -228,6 +228,9 @@ class GoalRuntimeWorker:
                     "instruction": instruction,
                     "allowed_paths": allowed_paths,
                     "execution_approved": True,
+                    **({"approval": task.get("approval")} if isinstance(task.get("approval"), dict) else {}),
+                    **({"recovery_parent_task_id": task.get("recovery_parent_task_id")}
+                       if isinstance(task.get("recovery_parent_task_id"), str) else {}),
                 }],
             }, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
             args = Namespace(
