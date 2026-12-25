@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -731,7 +732,175 @@ def _consume_execution_approval(approval_evidence: dict[str, object], start_sha:
     }
 
 
+def _sandbox_worker_main() -> int:
+    """Credential-free entry point used only inside the isolated worker namespace."""
+    instruction = os.environ.get("DEV_INSTRUCTION", "").strip()[: worker.MAX_INSTRUCTION_LENGTH]
+    task_id = os.environ.get("AUTONOMOUS_TASK_ID", "").strip()
+    if not instruction or not task_id:
+        return 81
+    original_ask, original_ask_text = worker.ask, worker.ask_text
+    worker.ask = guarded_ask
+    worker.ask_text = guarded_ask_text
+    try:
+        return runtime.execute(instruction, shared_stop_checker=lambda: False)
+    finally:
+        worker.ask, worker.ask_text = original_ask, original_ask_text
+
+
+def _run_sandboxed_goal_worker(
+    instruction: str, *, expected_base_sha: str, trusted_shared_stop_checker,
+) -> int:
+    """Run Goal Runtime in a private namespace, then independently re-scan its patch."""
+    from scripts.autonomous_worker_sandbox import WorkerSandboxError, run_sandboxed_worker
+    from scripts.rea_post_generation_gate import verify_generated_commit
+
+    task_id = os.environ.get("AUTONOMOUS_TASK_ID", "").strip()
+    if not task_id:
+        raise WorkerSandboxError("worker_task_identity_missing")
+    # Model/provider credentials are deliberately not forwarded. Until a
+    # separately reviewed model broker exists, only provider-free tasks run.
+    if not runtime._is_provider_free_autonomous_task(task_id):
+        raise WorkerSandboxError("worker_provider_credentials_not_forwarded")
+    try:
+        allowed_paths = json.loads(os.environ.get("AUTONOMOUS_ALLOWED_PATHS", ""))
+    except (TypeError, ValueError):
+        raise WorkerSandboxError("worker_allowed_paths_invalid") from None
+    if not isinstance(allowed_paths, list) or not allowed_paths:
+        raise WorkerSandboxError("worker_allowed_paths_invalid")
+
+    worker_env = {
+        "DEV_INSTRUCTION": instruction,
+        "AUTONOMOUS_TASK_ID": task_id,
+        "AUTONOMOUS_ALLOWED_PATHS": json.dumps(allowed_paths, ensure_ascii=False),
+        "AUTONOMOUS_WORKER_SANDBOX": "1",
+        "GITHUB_SHA": expected_base_sha,
+    }
+    for key in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_REPOSITORY",
+                "GITHUB_WORKFLOW", "GITHUB_WORKFLOW_REF", "GITHUB_EVENT_NAME",
+                "GITHUB_ACTOR", "AUTONOMOUS_RUN_SOURCE", "SELF_IMPROVEMENT_POLICY_ENFORCED"):
+        value = os.environ.get(key)
+        if value is not None:
+            worker_env[key] = value
+
+    patch_root = Path(os.environ.get("AUTONOMOUS_WORKER_PATCH_DIR", "/tmp"))
+    patch_root.mkdir(parents=True, exist_ok=True)
+    task_digest = hashlib.sha256(task_id.encode("utf-8")).hexdigest()[:16]
+    patch_path = patch_root / f"goal-worker-{task_digest}.patch"
+    patch_path.unlink(missing_ok=True)
+    patch_path.with_suffix(patch_path.suffix + ".json").unlink(missing_ok=True)
+
+    from core.emergency_stop import local_stop_active
+
+    def trusted_stop_supervisor() -> bool:
+        if local_stop_active(ROOT):
+            return True
+        return bool(trusted_shared_stop_checker())
+
+    result = run_sandboxed_worker(
+        ROOT, ["-m", "scripts.run_guarded_runtime"],
+        environment=worker_env, timeout=900,
+        stop_checker=trusted_stop_supervisor, patch_output=patch_path,
+    )
+    metadata_path = patch_path.with_suffix(patch_path.suffix + ".json")
+    if not metadata_path.is_file():
+        raise WorkerSandboxError("worker_patch_metadata_missing")
+    try:
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        patch_bytes = patch_path.read_bytes()
+    except (OSError, TypeError, ValueError):
+        raise WorkerSandboxError("worker_patch_evidence_unreadable") from None
+    if (
+        not isinstance(metadata, dict)
+        or metadata.get("schema") != "goal-worker-patch-v1"
+        or metadata.get("base_sha") != expected_base_sha
+        or metadata.get("worker_returncode") != result.returncode
+        or metadata.get("patch_size") != len(patch_bytes)
+        or metadata.get("patch_sha256") != hashlib.sha256(patch_bytes).hexdigest()
+        or len(patch_bytes) > 1_048_576
+    ):
+        raise WorkerSandboxError("worker_patch_evidence_invalid")
+    if result.returncode == 0 and not patch_bytes:
+        print("GOAL_WORKER_SANDBOX=NO_CHANGE", flush=True)
+        return 0
+    if result.returncode != 84 or not patch_bytes:
+        raise WorkerSandboxError("worker_execution_not_patch_ready")
+
+    changed_paths = metadata.get("changed_paths")
+    if (
+        not isinstance(changed_paths, list) or not changed_paths
+        or any(not isinstance(path, str) or not path or path.startswith("/")
+               or ".." in Path(path).parts for path in changed_paths)
+        or len(set(changed_paths)) != len(changed_paths)
+        or not set(changed_paths).issubset(set(allowed_paths))
+    ):
+        raise WorkerSandboxError("worker_patch_paths_outside_allowlist")
+
+    with tempfile.TemporaryDirectory(prefix="goal-worker-rea-") as temporary:
+        review_repo = Path(temporary) / "review"
+        clone = subprocess.run(
+            ["git", "clone", "--quiet", "--no-hardlinks", str(ROOT), str(review_repo)],
+            text=True, capture_output=True, timeout=120,
+            env={"PATH": os.defpath, "LANG": "C"},
+        )
+        if clone.returncode:
+            raise WorkerSandboxError("coordinator_review_checkout_failed")
+        apply = subprocess.run(
+            ["git", "-C", str(review_repo), "apply", "--index", str(patch_path)],
+            text=True, capture_output=True, timeout=30,
+            env={"PATH": os.defpath, "LANG": "C"},
+        )
+        if apply.returncode:
+            raise WorkerSandboxError("coordinator_patch_apply_check_failed")
+        commit = subprocess.run(
+            ["git", "-C", str(review_repo), "-c", "user.name=goal-runtime-coordinator",
+             "-c", "user.email=goal-runtime-coordinator@localhost", "commit", "-m",
+             "verify isolated Goal worker patch"],
+            text=True, capture_output=True, timeout=30,
+            env={"PATH": os.defpath, "LANG": "C"},
+        )
+        if commit.returncode:
+            raise WorkerSandboxError("coordinator_review_commit_failed")
+        target = subprocess.run(
+            ["git", "-C", str(review_repo), "rev-parse", "HEAD"],
+            text=True, capture_output=True, timeout=15,
+            env={"PATH": os.defpath, "LANG": "C"},
+        )
+        if target.returncode or not target.stdout.strip():
+            raise WorkerSandboxError("coordinator_review_target_missing")
+        report = verify_generated_commit(
+            review_repo, base_sha=expected_base_sha,
+            target_sha=target.stdout.strip(), allowed_paths=allowed_paths,
+        )
+    print(
+        "GOAL_WORKER_SANDBOX=REA_PASS "
+        f"base={expected_base_sha[:12]} target={target.stdout.strip()[:12]} "
+        f"patch_sha256={metadata['patch_sha256']} changed_paths={len(changed_paths)}",
+        flush=True,
+    )
+    # A patch is now independently scanned, but is intentionally not applied
+    # or published here. A separate approval/publisher must consume this receipt.
+    receipt = {
+        "schema": "goal-worker-coordinator-receipt-v1",
+        "task_id_sha256": task_digest,
+        "base_sha": expected_base_sha,
+        "target_sha": target.stdout.strip(),
+        "patch_sha256": metadata["patch_sha256"],
+        "changed_paths": changed_paths,
+        "rea_gate": report.get("status"),
+        "rea_diff_sha256": report.get("diff_sha256"),
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+    patch_path.with_suffix(patch_path.suffix + ".receipt.json").write_text(
+        json.dumps(receipt, sort_keys=True) + "\\n", encoding="utf-8",
+    )
+    return 84
+
+
 def main() -> int:
+    if os.environ.get("AUTONOMOUS_WORKER_SANDBOX") == "1":
+        return _sandbox_worker_main()
     # Each guarded task owns its own failure evidence; never inherit a stale code.
     os.environ.pop("AUTONOMOUS_FAILURE_CODE", None)
     start_sha = _git("rev-parse", "HEAD")
@@ -851,8 +1020,9 @@ def main() -> int:
     instruction = _augment_with_hermes_advice(instruction, history_path)
     exit_code = 1
     try:
-        exit_code = runtime.execute(
-            instruction, shared_stop_checker=trusted_shared_stop_checker,
+        exit_code = _run_sandboxed_goal_worker(
+            instruction, expected_base_sha=start_sha,
+            trusted_shared_stop_checker=trusted_shared_stop_checker,
         )
         return exit_code
     except Exception as exc:
