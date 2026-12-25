@@ -228,3 +228,48 @@ def test_receipt_evidence_rejects_current_run_receipt_with_wrong_base_sha():
             queue_path="state/multi-lease-queue.json", queue_ref_sha="c" * 40,
             queue_revision=20, receipts=[receipt],
         )
+
+
+@pytest.mark.parametrize("statuses", [
+    ["FAILED", "FAILED", "FAILED"],
+    ["REVIEW_PENDING", "FAILED", "REVIEW_PENDING"],
+    ["QUARANTINED", "REVIEW_PENDING", "REVIEW_PENDING"],
+    ["REVIEW_PENDING", "REVIEW_PENDING", "UNKNOWN"],
+])
+def test_worker_results_exit_nonzero_for_failed_or_unknown_worker_outcomes(statuses):
+    from scripts.orca_multi_lease_goal_runtime_adapter import worker_results_exit_code
+
+    result = {"workers": {
+        f"task-{index}": {"status": status}
+        for index, status in enumerate(statuses, start=1)
+    }}
+    assert worker_results_exit_code(result) == 81
+
+
+@pytest.mark.parametrize("status", [
+    "REVIEW_PENDING", "PATCH_PENDING_REA", "PROVISIONAL_PENDING_REA",
+])
+def test_worker_results_exit_zero_only_for_explicit_rea_handoff_states(status):
+    from scripts.orca_multi_lease_goal_runtime_adapter import worker_results_exit_code
+
+    result = {"workers": {
+        f"task-{index}": {"status": status}
+        for index in range(1, 4)
+    }}
+    assert worker_results_exit_code(result) == 0
+
+
+@pytest.mark.parametrize("result", [
+    {},
+    {"workers": {}},
+    {"workers": {"task-1": {"status": "REVIEW_PENDING"}}},
+    {"workers": {
+        "task-1": {"status": "REVIEW_PENDING"},
+        "task-2": {"status": "REVIEW_PENDING"},
+        "task-3": None,
+    }},
+])
+def test_worker_results_exit_nonzero_for_missing_or_malformed_worker_rows(result):
+    from scripts.orca_multi_lease_goal_runtime_adapter import worker_results_exit_code
+
+    assert worker_results_exit_code(result) == 81
