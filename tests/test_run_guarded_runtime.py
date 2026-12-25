@@ -1420,7 +1420,7 @@ def test_goal_runtime_parent_launches_isolated_worker_and_rechecks_patch(monkeyp
         patch_path.with_suffix(patch_path.suffix + ".json").write_text(json.dumps({
             "schema": "goal-worker-patch-v1",
             "base_sha": base_sha,
-            "worker_head_sha": "b" * 40,
+            "worker_head_sha": base_sha,
             "patch_sha256": hashlib.sha256(patch_bytes).hexdigest(),
             "changed_paths": allowed,
             "patch_size": len(patch_bytes),
@@ -1453,5 +1453,18 @@ def test_goal_runtime_parent_launches_isolated_worker_and_rechecks_patch(monkeyp
     assert "GITHUB_TOKEN" not in observed["environment"]
     assert "GH_TOKEN" not in observed["environment"]
     assert observed["stop_result"] is False
+    assert observed["environment"]["AUTONOMOUS_NO_PUBLISH_TRIAL"] == "true"
+    assert observed["environment"]["AUTO_DEPLOY"] == "false"
+    assert observed["environment"]["AUTO_APPLY_PATCH"] == "false"
+    assert observed["environment"]["dispatch_allowed"] == "false"
     receipt_files = list(tmp_path.glob("goal-worker-*.patch.receipt.json"))
     assert receipt_files
+    receipt = json.loads(receipt_files[0].read_text(encoding="utf-8"))
+    assert receipt["instruction_sha256"] == hashlib.sha256(
+        "Run the deterministic regression test".encode("utf-8")
+    ).hexdigest()
+    assert receipt["base_sha"] == base_sha
+    assert receipt["rea_gate"] == "PASS"
+    assert receipt["execution_authorized"] is False
+    assert receipt["patch_authorized"] is False
+    assert receipt["merge_deploy_authorized"] is False
