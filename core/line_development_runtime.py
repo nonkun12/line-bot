@@ -650,19 +650,21 @@ def _is_deterministic_autonomous_task(task_id: str, chosen: str | None) -> bool:
 
 
 def _autonomous_task_id_for_state(state: DevelopmentState) -> str:
-    """Use ambient task identity only when it matches the selected target.
-    
-    Unit/runtime callers may share AUTONOMOUS_TASK_ID across isolated executor
-    tests. Never turn an unrelated selected file into a deterministic-target
-    mismatch merely because that ambient variable is present.
+    """Resolve a signed Recovery child to its parent for deterministic task policy.
+
+    The child ID remains authoritative for approvals, receipts, and Recovery AI
+    state. Only deterministic policy/target lookup uses the parent ID, and only
+    after the existing run-bound Recovery child admission check succeeds.
     """
     task_id = state.autonomous_task_id.strip()
-    if task_id:
-        return task_id
-    ambient = os.environ.get("AUTONOMOUS_TASK_ID", "").strip()
-    if not ambient or not state.chosen:
-        return ""
-    return ambient if _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS.get(ambient) == state.chosen else ""
+    if not task_id:
+        ambient = os.environ.get("AUTONOMOUS_TASK_ID", "").strip()
+        if not ambient or not state.chosen:
+            return ""
+        if _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS.get(ambient) != state.chosen:
+            return ""
+        task_id = ambient
+    return _autonomous_execution_task_id(task_id)
 
 
 
