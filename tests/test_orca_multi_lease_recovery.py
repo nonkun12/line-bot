@@ -56,11 +56,11 @@ def test_builds_three_fresh_child_ids_with_exact_immutable_hold_lineage():
     before = copy.deepcopy(state)
     catalog = _catalog()
     updated, children = build_recovery_child_catalog(
-        state=state, catalog=catalog, run_id="51699999999",
+        state=state, catalog=catalog, run_id="51699999999", run_attempt=1,
     )
     assert len(children) == 3
     assert {row["parent_task_id"] for row in children} == set(PARENT_TASK_IDS)
-    assert all(row["task_id"] == row["parent_task_id"] + "-r51699999999"
+    assert all(row["task_id"] == row["parent_task_id"] + "-r51699999999a1"
                for row in children)
     assert len({row["source_lease_id"] for row in children}) == 3
     assert len({row["source_evidence_sha256"] for row in children}) == 3
@@ -82,23 +82,23 @@ def test_rejects_recovery_receipt_without_valid_human_hold(mutation):
     state = _state()
     mutation(state["results"][0]["recovery_ai_hold"])
     with pytest.raises(RecoveryReadmissionError):
-        build_recovery_child_catalog(state=state, catalog=_catalog(), run_id="51700000000")
+        build_recovery_child_catalog(state=state, catalog=_catalog(), run_id="51700000000", run_attempt=1)
 
 
 def test_rejects_nonfailed_parent_and_duplicate_child_id():
     state = _state()
     state["tasks"][1]["status"] = "queued"
     with pytest.raises(RecoveryReadmissionError, match="parent_not_terminal_failed"):
-        build_recovery_child_catalog(state=state, catalog=_catalog(), run_id="51700000001")
+        build_recovery_child_catalog(state=state, catalog=_catalog(), run_id="51700000001", run_attempt=1)
     state = _state()
     state["tasks"].append({
-        "task_id": PARENT_TASK_IDS[0] + "-r51700000002",
+        "task_id": PARENT_TASK_IDS[0] + "-r51700000002a1",
         "base_sha": "a" * 40, "allowed_paths": ["tests/child.py"],
         "instruction_sha256": "c" * 64, "status": "failed",
         "attempts": 1, "max_attempts": 1, "active_lease_id": None,
     })
     with pytest.raises(RecoveryReadmissionError, match="child_task_id_already_exists"):
-        build_recovery_child_catalog(state=state, catalog=_catalog(), run_id="51700000002")
+        build_recovery_child_catalog(state=state, catalog=_catalog(), run_id="51700000002", run_attempt=1)
 
 
 class _MemoryStore:
@@ -123,7 +123,7 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
     state = _state()
     original_parents = copy.deepcopy(state["tasks"])
     catalog, children = build_recovery_child_catalog(
-        state=state, catalog=_catalog(), run_id="51700000003",
+        state=state, catalog=_catalog(), run_id="51700000003", run_attempt=1,
     )
     tasks, approvals, public_keys = [], [], {}
     now = datetime.now(timezone.utc)
