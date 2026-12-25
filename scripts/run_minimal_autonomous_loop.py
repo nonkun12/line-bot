@@ -396,7 +396,13 @@ def artifact_stop_state(stop_file: Path) -> str:
         if repository != "nonkun12/line-bot" or not token:
             return "UNKNOWN"
         return "ACTIVE" if get_status(repository, token) else "INACTIVE"
-    except Exception:
+    except Exception as exc:
+        # Keep the fail-closed decision, but expose a bounded diagnostic code so
+        # isolated workers can distinguish missing identity, API denial, and
+        # transport failures without ever printing credentials or response bodies.
+        detail = str(exc).strip()
+        safe_detail = detail if detail and len(detail) <= 80 and re.fullmatch(r"[A-Za-z0-9_:-]+", detail) else type(exc).__name__
+        print(f"EMERGENCY_STOP=UNVERIFIABLE reason={safe_detail}", file=sys.stderr)
         return "UNKNOWN"
 
 
