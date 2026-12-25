@@ -155,7 +155,8 @@ def build_recovery_child_catalog(
             or not isinstance(queue_pointer, dict)
             or not isinstance(queue_pointer.get("ref_sha"), str)
             or not re.fullmatch(r"[0-9a-f]{40}", queue_pointer["ref_sha"])
-            or type(queue_pointer.get("revision")) is not int):
+            or type(queue_pointer.get("revision")) is not int
+            or queue_pointer.get("revision") != state.get("revision")):
         raise RecoveryReadmissionError("recovery_hold_provenance_invalid")
     if (not isinstance(run_id, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", run_id)
             or type(run_attempt) is not int or not 1 <= run_attempt <= 9999):

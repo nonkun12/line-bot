@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.orca_approval_verifier import canonical_payload
-from scripts.orca_multi_lease_admit import admit_batch
+from scripts.orca_multi_lease_admit import admit_batch, AdmissionError
 from scripts.orca_multi_lease_queue import validate_state, claim_batch, fail_lease
 
 from scripts.orca_multi_lease_recovery import (
@@ -99,6 +99,16 @@ def test_rejects_recovery_receipt_without_valid_human_hold(mutation):
                                      run_attempt=1, recovery_hold=valid_hold)
 
 
+def test_readback_rejects_tampered_recovery_hold_digest():
+    state = _state()
+    evidence, hold = build_recovery_readback(
+        state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot")
+    tampered = copy.deepcopy(hold)
+    tampered["evidence_sha256"] = "0" * 64
+    with pytest.raises(RecoveryReadmissionError, match="readback_digest_or_content_mismatch"):
+        verify_recovery_hold_readback(evidence=evidence, hold=tampered, state=state)
+
+
 def test_rejects_nonfailed_parent_and_duplicate_child_id():
     state = _state()
     state["tasks"][1]["status"] = "queued"
@@ -177,6 +187,15 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
         ).decode("ascii")
         tasks.append(task)
         approvals.append(approval)
+
+    stale_store = _MemoryStore(state)
+    with pytest.raises(AdmissionError, match="recovery_source_queue_snapshot_stale"):
+        admit_batch(
+            tasks=tasks, approvals=approvals, catalog=catalog,
+            expected_base_sha="c" * 40, public_keys=public_keys, store=stale_store,
+            expected_queue_ref_sha="0" * 40, expected_queue_revision=0,
+        )
+    assert stale_store.commits == 0
 
     store = _MemoryStore(state)
     admit_batch(
