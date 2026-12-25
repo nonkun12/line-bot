@@ -28,6 +28,8 @@ def _authorized_queue(queue_path: Path, catalog_path: Path, completed: set[str])
         task = _validate_task(raw)
         if task["id"] in by_id:
             raise ValueError("duplicate_registered_task_id")
+        if isinstance(raw.get("recovery_parent_task_id"), str):
+            task["recovery_parent_task_id"] = raw["recovery_parent_task_id"]
         by_id[task["id"]] = task
     result, seen = [], set()
     for raw in queued:
