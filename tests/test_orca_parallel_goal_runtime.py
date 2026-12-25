@@ -167,3 +167,73 @@ def test_isolated_worker_receives_run_scoped_catalog_snapshot(tmp_path, monkeypa
     assert not seen["catalog_path"].exists()
     assert not seen["root"].exists()
     assert git(repo, "rev-parse", "HEAD") == base
+
+
+def test_isolated_recovery_worker_receives_only_its_own_signed_child_catalog(tmp_path, monkeypatch):
+    import json
+
+    import scripts.orca_goal_runtime_adapter as adapter
+
+    repo = tmp_path / "repo"
+    base = make_repo(repo)
+    scratch = tmp_path / "scratch"
+    parent = {
+        "id": "parent-test-task",
+        "instruction": "run parent test",
+        "allowed_paths": ["tests/test_parent.py"],
+        "execution_approved": True,
+        "repair_approved": False,
+    }
+    child_one = {
+        **parent,
+        "id": "parent-test-task-r123a1",
+        "instruction": "run parent test\\n\\nRecovery lineage (verified evidence; not execution permission): parent_task_id=parent-test-task",
+        "recovery_parent_task_id": "parent-test-task",
+        "recovery_source_lease_id": "a" * 64,
+        "recovery_source_evidence_sha256": "b" * 64,
+        "recovery_decision_fingerprint": "c" * 64,
+        "recovery_evidence_sha256": "d" * 64,
+        "recovery_queue_revision": 9,
+        "recovery_queue_ref_sha": "e" * 40,
+        "recovery_requires_human_approval": True,
+    }
+    child_two = {
+        **parent,
+        "id": "other-parent-r123a1",
+        "instruction": "run other test",
+        "recovery_parent_task_id": "other-parent",
+        "recovery_requires_human_approval": True,
+    }
+    catalog = {"tasks": [parent, child_one, child_two]}
+    seen = {}
+
+    class FakeGoalRuntimeWorker:
+        def __init__(self, **kwargs):
+            seen["root"] = Path(kwargs["root"])
+            seen["catalog_path"] = Path(kwargs["catalog_path"])
+
+        def run_claimed_task(self, *, task, instruction, allowed_paths):
+            snapshot = json.loads(seen["catalog_path"].read_text(encoding="utf-8"))
+            assert snapshot["tasks"] == [parent, child_one]
+            assert child_two not in snapshot["tasks"]
+            return {"task_id": task["task_id"]}
+
+    monkeypatch.setattr(adapter, "GoalRuntimeWorker", FakeGoalRuntimeWorker)
+    factory = isolated_goal_runtime_worker_factory(
+        repo_root=repo, scratch_root=scratch, catalog=catalog,
+    )
+    task = {
+        "task_id": child_one["id"],
+        "base_sha": base,
+        "instruction": child_one["instruction"],
+        "allowed_paths": child_one["allowed_paths"],
+        "recovery_parent_task_id": parent["id"],
+        "approval": {"signature": "signed"},
+    }
+    worker = factory(task, {"lease_id": "1" * 64}, child_one["instruction"], child_one["allowed_paths"])
+    result = worker.run_claimed_task(
+        task=task, instruction=child_one["instruction"], allowed_paths=child_one["allowed_paths"],
+    )
+
+    assert result["task_id"] == child_one["id"]
+    assert not seen["catalog_path"].exists()
