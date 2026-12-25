@@ -842,6 +842,8 @@ def main() -> int:
     instruction = _augment_with_advisory_context(
         instruction, os.environ.get("DEV_ADVISORY_CONTEXT", "")
     )
+    original_worker_ask = worker.ask
+    original_worker_ask_text = worker.ask_text
     worker.ask = guarded_ask
     worker.ask_text = guarded_ask_text
     history_path = Path(os.environ.get("SELF_IMPROVEMENT_HISTORY_PATH", "/tmp/line-bot-self-improvement.jsonl"))
@@ -857,6 +859,8 @@ def main() -> int:
         os.environ["AUTONOMOUS_RUNTIME_ERROR"] = f"{type(exc).__name__}: {exc}"
         raise
     finally:
+        worker.ask = original_worker_ask
+        worker.ask_text = original_worker_ask_text
         summary_status = "PASS" if exit_code == 0 else ("BLOCKED" if exit_code == 83 else "FAIL")
         _write_summary(summary_status, exit_code, start_sha, summary_path, rea_evidence, approval_evidence)
 
