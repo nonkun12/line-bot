@@ -213,26 +213,31 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
         ["git", "-C", str(repo), "worktree", "add", "--detach", str(worktree), "HEAD"],
         check=True,
     )
-    assert (worktree / ".git").is_file()
-    patch_path = tmp_path / "worker.patch"
-    result = run_sandboxed_worker(
-        worktree,
-        ["-c", "from pathlib import Path; Path('allowed.py').write_text('value = 2')"],
-        environment={"DEV_INSTRUCTION": "change one allowed test fixture"},
-        patch_output=patch_path,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    patch = patch_path.read_bytes()
-    metadata = json.loads(patch_path.with_suffix(".patch.json").read_text(encoding="utf-8"))
-    assert patch
-    assert b"allowed.py" in patch
-    assert metadata["schema"] == "goal-worker-patch-v1"
-    assert metadata["changed_paths"] == ["allowed.py"]
-    assert metadata["patch_sha256"]
-    assert patch_path.stat().st_mode & 0o777 == 0o600
-    assert patch_path.with_suffix(".patch.json").stat().st_mode & 0o777 == 0o600
-    assert (worktree / "allowed.py").read_text(encoding="utf-8") == "value = 1\\n"
-    subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(worktree)], check=True)
+    try:
+        assert (worktree / ".git").is_file()
+        patch_path = tmp_path / "worker.patch"
+        result = run_sandboxed_worker(
+            worktree,
+            ["-c", "from pathlib import Path; Path('allowed.py').write_text('value = 2')"],
+            environment={"DEV_INSTRUCTION": "change one allowed test fixture"},
+            patch_output=patch_path,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        patch = patch_path.read_bytes()
+        metadata = json.loads(patch_path.with_suffix(".patch.json").read_text(encoding="utf-8"))
+        assert patch
+        assert b"allowed.py" in patch
+        assert metadata["schema"] == "goal-worker-patch-v1"
+        assert metadata["changed_paths"] == ["allowed.py"]
+        assert metadata["patch_sha256"]
+        assert patch_path.stat().st_mode & 0o777 == 0o600
+        assert patch_path.with_suffix(".patch.json").stat().st_mode & 0o777 == 0o600
+        assert (worktree / "allowed.py").read_text(encoding="utf-8") == "value = 1\\n"
+    finally:
+        subprocess.run(
+            ["git", "-C", str(repo), "worktree", "remove", "--force", str(worktree)],
+            check=False, capture_output=True,
+        )
 
 
 @pytest.mark.skipif(
