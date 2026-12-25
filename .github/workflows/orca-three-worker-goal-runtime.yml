@@ -96,7 +96,8 @@ jobs:
               state=queue_state, catalog=base_catalog,
               run_id=os.environ["GITHUB_RUN_ID"],
               run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]),
-              recovery_hold=hold, evidence=evidence)
+              recovery_hold=hold, evidence=evidence,
+              source_run_attestation=source_run_attestation)
           task_ids = [row["task_id"] for row in children]
           if len(task_ids) != 3 or len(set(task_ids)) != 3:
               raise SystemExit("recovery_candidate_exact_three_required")
@@ -381,7 +382,8 @@ jobs:
               state=queue_state, catalog=base_catalog,
               run_id=os.environ["GITHUB_RUN_ID"],
               run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]),
-              recovery_hold=hold, evidence=evidence)
+              recovery_hold=hold, evidence=evidence,
+              source_run_attestation=source_run_attestation)
           queue_ref_sha = os.environ["ORCA_RECOVERY_SOURCE_QUEUE_REF_SHA"]
           task_ids = [row["task_id"] for row in children]
           manifest = {
@@ -437,7 +439,8 @@ jobs:
               repository=os.environ["GITHUB_REPOSITORY"])
           catalog, recovery_children = build_recovery_child_catalog(
               state=queue_state, catalog=base_catalog, run_id=os.environ["GITHUB_RUN_ID"],
-              run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]), recovery_hold=hold, evidence=evidence)
+              run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]), recovery_hold=hold, evidence=evidence,
+              source_run_attestation=source_run_attestation)
           with open(".github/autonomous-loop-task-catalog.json", "w", encoding="utf-8") as handle:
               json.dump(catalog, handle, ensure_ascii=False, sort_keys=True, indent=2)
               handle.write("\n")
