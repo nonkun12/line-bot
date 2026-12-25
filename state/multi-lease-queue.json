@@ -2,19 +2,6 @@
   "emergency_stop": false,
   "global_hold": false,
   "leases": {
-    "28bcf01bc07a637dd1804f75fa3fe6466534a5daa0d48a76a4ae07e488504220": {
-      "attempt": 1,
-      "base_sha": "d7c487a57aa31a37dd280b7ac5e78d40434f7b2f",
-      "expires_at": "2026-12-25T01:00:44.823576Z",
-      "lease_id": "28bcf01bc07a637dd1804f75fa3fe6466534a5daa0d48a76a4ae07e488504220",
-      "owner": "github-actions:nonkun12:worker-2",
-      "run_id": "51696195918:2",
-      "source_repository": "nonkun12/line-bot",
-      "source_run_attempt": 1,
-      "source_run_id": "51696195918",
-      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
-      "task_id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125"
-    },
     "6508e7c2c386e5f940febccefde33b015ffa029dba443eee095485dcd8b3eba8": {
       "attempt": 1,
       "base_sha": "d7c487a57aa31a37dd280b7ac5e78d40434f7b2f",
@@ -197,9 +184,36 @@
       "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
       "status": "failed",
       "task_id": "task-refill-read-json-test-20261102"
+    },
+    {
+      "attempt": 1,
+      "base_sha": "d7c487a57aa31a37dd280b7ac5e78d40434f7b2f",
+      "evidence_sha256": "41209fb3c5c21cfbb4520a9cb9fae602cfc177a827a50204be3300e7fa6884df",
+      "lease_id": "28bcf01bc07a637dd1804f75fa3fe6466534a5daa0d48a76a4ae07e488504220",
+      "owner": "github-actions:nonkun12:worker-2",
+      "recorded_at": "2026-12-25T00:45:57.817250Z",
+      "recovery_ai_hold": {
+        "decision": "HOLD",
+        "execution_authorized": false,
+        "fingerprint": "41209fb3c5c21cfbb4520a9cb9fae602cfc177a827a50204be3300e7fa6884df",
+        "hold_clear_authorized": false,
+        "merge_deploy_authorized": false,
+        "patch_authorized": false,
+        "reason_code": "worker_failure_receipt",
+        "requires_human": true,
+        "resume_authorized": false,
+        "retry_authorized": false
+      },
+      "run_id": "51696195918:2",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "51696195918",
+      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+      "status": "failed",
+      "task_id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125"
     }
   ],
-  "revision": 22,
+  "revision": 23,
   "schema_version": 1,
   "tasks": [
     {
@@ -473,7 +487,7 @@
       "updated_at": "2026-12-25T00:45:55.899377Z"
     },
     {
-      "active_lease_id": "28bcf01bc07a637dd1804f75fa3fe6466534a5daa0d48a76a4ae07e488504220",
+      "active_lease_id": null,
       "allowed_paths": [
         "tests/test_autonomous_task_proposals.py"
       ],
@@ -495,8 +509,9 @@
       "base_sha": "d7c487a57aa31a37dd280b7ac5e78d40434f7b2f",
       "instruction_sha256": "a639d55fb6e258fa31bbf0c3a06018f158c9c19cec27635bc183deec552e6795",
       "max_attempts": 1,
-      "status": "leased",
-      "task_id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125"
+      "status": "failed",
+      "task_id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125",
+      "updated_at": "2026-12-25T00:45:57.817250Z"
     },
     {
       "active_lease_id": "6508e7c2c386e5f940febccefde33b015ffa029dba443eee095485dcd8b3eba8",
