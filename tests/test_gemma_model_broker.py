@@ -38,6 +38,7 @@ def test_broker_accepts_only_bounded_gemma_chat_contract():
     {"model": "other-model"},
     {"stream": True},
     {"temperature": 0.1},
+    {"temperature": False},
     {"max_tokens": 8193},
     {"tools": [{"type": "function"}]},
     {"response_format": {"type": "json_schema", "json_schema": {}}},
