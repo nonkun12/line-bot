@@ -27,19 +27,6 @@
       "source_run_id": "51696195918",
       "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
       "task_id": "queue-progress-rejects-whitespace-only-task-id-20261204"
-    },
-    "8b97ac4831caf991bb72be7b56231f795efbbd026976144b25dec64590fdf721": {
-      "attempt": 1,
-      "base_sha": "d7c487a57aa31a37dd280b7ac5e78d40434f7b2f",
-      "expires_at": "2026-12-25T01:00:44.823576Z",
-      "lease_id": "8b97ac4831caf991bb72be7b56231f795efbbd026976144b25dec64590fdf721",
-      "owner": "github-actions:nonkun12:worker-1",
-      "run_id": "51696195918:1",
-      "source_repository": "nonkun12/line-bot",
-      "source_run_attempt": 1,
-      "source_run_id": "51696195918",
-      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
-      "task_id": "task-refill-read-json-test-20261102"
     }
   },
   "results": [
@@ -183,9 +170,36 @@
       "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
       "status": "failed",
       "task_id": "task-refill-cli-test-20261225"
+    },
+    {
+      "attempt": 1,
+      "base_sha": "d7c487a57aa31a37dd280b7ac5e78d40434f7b2f",
+      "evidence_sha256": "6b4b309a2e56c6ce11b8bb61d5676e865868e2b256968c698a786b2fb17c08aa",
+      "lease_id": "8b97ac4831caf991bb72be7b56231f795efbbd026976144b25dec64590fdf721",
+      "owner": "github-actions:nonkun12:worker-1",
+      "recorded_at": "2026-12-25T00:45:55.899377Z",
+      "recovery_ai_hold": {
+        "decision": "HOLD",
+        "execution_authorized": false,
+        "fingerprint": "6b4b309a2e56c6ce11b8bb61d5676e865868e2b256968c698a786b2fb17c08aa",
+        "hold_clear_authorized": false,
+        "merge_deploy_authorized": false,
+        "patch_authorized": false,
+        "reason_code": "worker_failure_receipt",
+        "requires_human": true,
+        "resume_authorized": false,
+        "retry_authorized": false
+      },
+      "run_id": "51696195918:1",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "51696195918",
+      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+      "status": "failed",
+      "task_id": "task-refill-read-json-test-20261102"
     }
   ],
-  "revision": 21,
+  "revision": 22,
   "schema_version": 1,
   "tasks": [
     {
@@ -432,7 +446,7 @@
       "updated_at": "2026-12-24T23:09:05.284869Z"
     },
     {
-      "active_lease_id": "8b97ac4831caf991bb72be7b56231f795efbbd026976144b25dec64590fdf721",
+      "active_lease_id": null,
       "allowed_paths": [
         "tests/test_autonomous_task_refill.py"
       ],
@@ -454,8 +468,9 @@
       "base_sha": "d7c487a57aa31a37dd280b7ac5e78d40434f7b2f",
       "instruction_sha256": "747cb44ec52cae75b2bba32b0c195b622298fb05fe4ee81c27de82328bc13f47",
       "max_attempts": 1,
-      "status": "leased",
-      "task_id": "task-refill-read-json-test-20261102"
+      "status": "failed",
+      "task_id": "task-refill-read-json-test-20261102",
+      "updated_at": "2026-12-25T00:45:55.899377Z"
     },
     {
       "active_lease_id": "28bcf01bc07a637dd1804f75fa3fe6466534a5daa0d48a76a4ae07e488504220",
