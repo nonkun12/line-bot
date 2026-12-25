@@ -44,6 +44,10 @@ WORKER_ENV_ALLOWLIST = frozenset({
     "GITHUB_ACTOR",
     "AUTONOMOUS_WORKER_SANDBOX",
     "SELF_IMPROVEMENT_POLICY_ENFORCED",
+    "AUTONOMOUS_NO_PUBLISH_TRIAL",
+    "AUTO_DEPLOY",
+    "AUTO_APPLY_PATCH",
+    "dispatch_allowed",
 })
 
 
@@ -276,14 +280,14 @@ def run_sandboxed_worker(
             if patch_output is not None:
                 output = Path(patch_output).resolve()
                 diff = subprocess.run(
-                    ["git", "-C", str(checkout), "diff", "--binary", base_sha, "HEAD"],
+                    ["git", "-C", str(checkout), "diff", "--binary", base_sha],
                     text=False, capture_output=True, timeout=30,
                     env={"PATH": os.defpath, "LANG": "C"},
                 )
                 if diff.returncode:
                     raise WorkerSandboxError("worker_patch_collection_failed")
                 changed = subprocess.run(
-                    ["git", "-C", str(checkout), "diff", "--name-only", base_sha, "HEAD"],
+                    ["git", "-C", str(checkout), "diff", "--name-only", base_sha],
                     text=True, capture_output=True, timeout=15,
                     env={"PATH": os.defpath, "LANG": "C"},
                 )
