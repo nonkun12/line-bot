@@ -55,10 +55,10 @@ jobs:
         id: repair
         run: PYTHONPATH=. python -m scripts.run_orca_repair_child
       - name: Upload bounded execution evidence
-        if: always() && hashFiles('${{ runner.temp }}/orca-repair-child-result.json') != ''
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: orca-repair-child-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/orca-repair-child-result.json
-          if-no-files-found: error
+          if-no-files-found: ignore
           retention-days: 90
