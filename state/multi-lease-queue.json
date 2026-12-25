@@ -1,21 +1,7 @@
 {
   "emergency_stop": false,
   "global_hold": false,
-  "leases": {
-    "6508e7c2c386e5f940febccefde33b015ffa029dba443eee095485dcd8b3eba8": {
-      "attempt": 1,
-      "base_sha": "d7c487a57aa31a37dd280b7ac5e78d40434f7b2f",
-      "expires_at": "2026-12-25T01:00:44.823576Z",
-      "lease_id": "6508e7c2c386e5f940febccefde33b015ffa029dba443eee095485dcd8b3eba8",
-      "owner": "github-actions:nonkun12:worker-3",
-      "run_id": "51696195918:3",
-      "source_repository": "nonkun12/line-bot",
-      "source_run_attempt": 1,
-      "source_run_id": "51696195918",
-      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
-      "task_id": "queue-progress-rejects-whitespace-only-task-id-20261204"
-    }
-  },
+  "leases": {},
   "results": [
     {
       "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
@@ -211,9 +197,36 @@
       "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
       "status": "failed",
       "task_id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125"
+    },
+    {
+      "attempt": 1,
+      "base_sha": "d7c487a57aa31a37dd280b7ac5e78d40434f7b2f",
+      "evidence_sha256": "e1be86fd49af68e9bcadbf5d398515f9f81bb52de6d7270131c81065cf786520",
+      "lease_id": "6508e7c2c386e5f940febccefde33b015ffa029dba443eee095485dcd8b3eba8",
+      "owner": "github-actions:nonkun12:worker-3",
+      "recorded_at": "2026-12-25T00:45:59.730015Z",
+      "recovery_ai_hold": {
+        "decision": "HOLD",
+        "execution_authorized": false,
+        "fingerprint": "e1be86fd49af68e9bcadbf5d398515f9f81bb52de6d7270131c81065cf786520",
+        "hold_clear_authorized": false,
+        "merge_deploy_authorized": false,
+        "patch_authorized": false,
+        "reason_code": "worker_failure_receipt",
+        "requires_human": true,
+        "resume_authorized": false,
+        "retry_authorized": false
+      },
+      "run_id": "51696195918:3",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "51696195918",
+      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+      "status": "failed",
+      "task_id": "queue-progress-rejects-whitespace-only-task-id-20261204"
     }
   ],
-  "revision": 23,
+  "revision": 24,
   "schema_version": 1,
   "tasks": [
     {
@@ -514,7 +527,7 @@
       "updated_at": "2026-12-25T00:45:57.817250Z"
     },
     {
-      "active_lease_id": "6508e7c2c386e5f940febccefde33b015ffa029dba443eee095485dcd8b3eba8",
+      "active_lease_id": null,
       "allowed_paths": [
         "tests/test_distributed_loop_queue_progress.py"
       ],
@@ -536,8 +549,9 @@
       "base_sha": "d7c487a57aa31a37dd280b7ac5e78d40434f7b2f",
       "instruction_sha256": "1ab425daf0253e8e1c3666b4553e6c849b90fa3dfd287d029e71b8fd56def558",
       "max_attempts": 1,
-      "status": "leased",
-      "task_id": "queue-progress-rejects-whitespace-only-task-id-20261204"
+      "status": "failed",
+      "task_id": "queue-progress-rejects-whitespace-only-task-id-20261204",
+      "updated_at": "2026-12-25T00:45:59.730015Z"
     }
   ]
 }
