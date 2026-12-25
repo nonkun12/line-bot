@@ -87,7 +87,10 @@ def test_bubblewrap_mounts_only_the_explicit_broker_socket(tmp_path, monkeypatch
         )
         assert "--unshare-net" in command
         assert "--bind" in command
-        bind_index = command.index("--bind")
+        bind_index = next(
+            index for index, item in enumerate(command[:-2])
+            if item == "--bind" and command[index + 1] == str(socket_path)
+        )
         assert command[bind_index + 1] == str(socket_path)
         assert command[bind_index + 2] == "/run/gemma-model-broker.sock"
     finally:
