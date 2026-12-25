@@ -51,7 +51,7 @@ def _attestation(state):
     receipt = next(row for row in state["results"] if row.get("task_id") == PARENT_TASK_IDS[0])
     return {"repository": receipt["source_repository"], "run_id": receipt["source_run_id"],
             "run_attempt": str(receipt["source_run_attempt"]),
-            "workflow": receipt["source_workflow"], "head_sha": "d" * 40,
+            "workflow": receipt["source_workflow"], "head_sha": state["results"][0]["base_sha"],
             "status": "completed"}
 
 
