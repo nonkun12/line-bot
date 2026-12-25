@@ -246,6 +246,11 @@ def test_real_goal_runtime_entrypoint_is_invoked_inside_sandbox_and_fails_closed
     monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
     monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps(["uhip/tests/test_schema_contracts.py"]))
     monkeypatch.setenv("AUTONOMOUS_WORKER_PATCH_DIR", str(tmp_path))
+    monkeypatch.setenv("GITHUB_TOKEN", "coordinator-token-canary")
+    monkeypatch.setenv("GH_TOKEN", "duplicate-token-canary")
+    monkeypatch.setenv("ORCA_APPROVAL_PRIVATE_KEY_PEM", "private-key-canary")
+    monkeypatch.setenv("ORCA_SIGNED_TASK_APPROVAL_JSON", "signed-approval-canary")
+    monkeypatch.setenv("ORCA_APPROVAL_PUBLIC_KEYS_JSON", "public-keys-canary")
     monkeypatch.setattr("core.emergency_stop.local_stop_active", lambda root: False)
 
     with pytest.raises(WorkerSandboxError, match="worker_execution_not_patch_ready"):
