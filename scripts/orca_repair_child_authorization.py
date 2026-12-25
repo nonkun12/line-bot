@@ -160,3 +160,79 @@ def verify_signed_repair_child_authorization(
     except (TypeError, ValueError, binascii.Error, InvalidSignature):
         raise RepairChildAuthorizationError("repair_authorization_signature_invalid") from None
     return True
+
+
+
+def consume_repair_child_authorization(
+    *,
+    store: Any,
+    authorization: dict[str, Any],
+    expected: dict[str, Any],
+    public_keys: dict[str, str],
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Verify and durably consume one permit before a repair child is launched.
+
+    The permit is bound to the exact queue snapshot used for consumption.
+    A GitHub-backed store must provide load() and commit() with ref-SHA CAS.
+    The marker is appended to the same queue document and read back before
+    returning. Any STOP/HOLD, stale snapshot, conflict, or replay fails closed.
+    """
+    verify_signed_repair_child_authorization(
+        authorization, expected, public_keys, now=now,
+    )
+    if not callable(getattr(store, "load", None)) or not callable(getattr(store, "commit", None)):
+        raise RepairChildAuthorizationError("repair_authorization_durable_store_required")
+    try:
+        ref_sha, state = store.load()
+    except Exception:
+        raise RepairChildAuthorizationError("repair_authorization_queue_read_failed") from None
+    if (
+        ref_sha != expected["queue_ref_sha"]
+        or not isinstance(state, dict)
+        or state.get("revision") != expected["queue_revision"]
+    ):
+        raise RepairChildAuthorizationError("repair_authorization_queue_snapshot_stale")
+    if state.get("emergency_stop") is not False or state.get("global_hold") is not False:
+        raise RepairChildAuthorizationError("repair_authorization_stop_or_global_hold")
+    consumed = state.get("repair_child_authorizations", [])
+    if not isinstance(consumed, list) or any(not isinstance(row, dict) for row in consumed):
+        raise RepairChildAuthorizationError("repair_authorization_consumption_state_invalid")
+    approval_id = authorization["approval_id"]
+    nonce = authorization["nonce"]
+    if any(row.get("approval_id") == approval_id or row.get("nonce") == nonce for row in consumed):
+        raise RepairChildAuthorizationError("repair_authorization_replay")
+    marker = {
+        "approval_id": approval_id,
+        "nonce": nonce,
+        "parent_task_id": authorization["parent_task_id"],
+        "child_task_id": authorization["child_task_id"],
+        "repair_patch_sha256": authorization["repair_patch_sha256"],
+        "source_evidence_sha256": authorization["source_evidence_sha256"],
+        "recovery_evidence_sha256": authorization["recovery_evidence_sha256"],
+        "consumed_at": (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+    }
+    updated = dict(state)
+    updated["repair_child_authorizations"] = [*consumed, marker]
+    updated["revision"] = state["revision"] + 1
+    try:
+        store.commit(expected_ref_sha=ref_sha, new_state=updated)
+        _, readback = store.load()
+    except Exception:
+        raise RepairChildAuthorizationError("repair_authorization_consumption_cas_failed") from None
+    records = readback.get("repair_child_authorizations") if isinstance(readback, dict) else None
+    if not isinstance(records, list) or marker not in records:
+        raise RepairChildAuthorizationError("repair_authorization_consumption_readback_failed")
+    return {
+        "status": "CONSUMED",
+        "approval_id": approval_id,
+        "nonce": nonce,
+        "child_task_id": authorization["child_task_id"],
+        "repair_patch_sha256": authorization["repair_patch_sha256"],
+        "execution_authorized": True,
+        "patch_authorized": False,
+        "retry_authorized": False,
+        "resume_authorized": False,
+        "hold_clear_authorized": False,
+        "merge_deploy_authorized": False,
+    }
