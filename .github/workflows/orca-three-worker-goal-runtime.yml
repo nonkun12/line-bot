@@ -533,6 +533,26 @@ jobs:
                   reason = result.get("failure_reason_code")
                   suffix = f" (reason: {reason})" if reason else ""
                   out.write(f"- {task_id}: **{result.get('status')}**{suffix}\n")
+              # Preserve only bounded, machine-readable gate reasons from each
+              # child summary. Never publish instruction text, stdout, stderr,
+              # tokens, or approval signatures in the Actions summary.
+              for child_summary in sorted(Path("/tmp").glob("minimal-autonomous-*.json")):
+                  try:
+                      child = json.loads(child_summary.read_text(encoding="utf-8"))
+                  except (OSError, UnicodeError, ValueError):
+                      continue
+                  task_id = child.get("task_id")
+                  gate = child.get("gate_evidence")
+                  approval = child.get("execution_approval")
+                  reason = (
+                      gate.get("reason_code") if isinstance(gate, dict) else None
+                  ) or (
+                      approval.get("reason_code") if isinstance(approval, dict) else None
+                  ) or child.get("failure_reason")
+                  if isinstance(task_id, str) and isinstance(reason, str):
+                      safe_task = task_id[:120]
+                      safe_reason = reason[:120]
+                      out.write(f"- Child gate diagnostic ({safe_task}): **{safe_reason}**\\n")
           PY
 
       - name: Stop LiteRT-LM inference server
@@ -554,6 +574,7 @@ jobs:
             /tmp/goal-worker-*.patch
             /tmp/goal-worker-*.patch.json
             /tmp/goal-worker-*.patch.receipt.json
+            /tmp/minimal-autonomous-*.json
             ${{ runner.temp }}/orca-recovery-source-evidence.json
             ${{ runner.temp }}/orca-recovery-hold-evidence.json
           if-no-files-found: ignore
