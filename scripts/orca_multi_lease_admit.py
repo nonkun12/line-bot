@@ -106,8 +106,10 @@ def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, st
     if not isinstance(approvals, list) or len(approvals) != 3:
         raise AdmissionError("admission_batch_must_contain_exactly_three_approvals")
     task_ids = [item.get("task_id") if isinstance(item, dict) else None for item in tasks]
-    if len(set(task_ids)) != 3 or any(not isinstance(value, str) for value in task_ids):
+    if any(not isinstance(value, str) for value in task_ids) or len(set(task_ids)) != 3:
         raise AdmissionError("admission_batch_task_set_mismatch")
+    if not isinstance(catalog, dict) or not isinstance(catalog.get("tasks"), list):
+        raise AdmissionError("admission_catalog_invalid")
     is_recovery_batch = set(task_ids) != _ALLOWED_TRIAL_TASK_IDS
     if is_recovery_batch:
         catalog_rows = [row for row in catalog.get("tasks", []) if isinstance(row, dict)]
