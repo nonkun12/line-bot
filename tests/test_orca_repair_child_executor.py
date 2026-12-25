@@ -17,7 +17,6 @@ def _fixture(tmp_path):
     original = "def test_example():\n    assert True\n"
     target = root / "tests" / "test_example.py"
     target.write_text(original, encoding="utf-8")
-    changed = "def test_example():\n    assert 1 + 1 == 2\n"
     patch = (
         "--- a/tests/test_example.py\n"
         "+++ b/tests/test_example.py\n"
@@ -77,27 +76,26 @@ def test_executor_runs_only_exact_allowlisted_test_in_throwaway_copy(tmp_path, m
 
 
 def test_executor_rejects_patch_digest_mismatch_before_sandbox(tmp_path, monkeypatch):
-    root, _, _, patch, authorization, consumption = _fixture(tmp_path)
+    root, _, _, patch, authorization, _ = _fixture(tmp_path)
     monkeypatch.setattr(
         "scripts.orca_repair_child_executor.run_sandboxed_pytest",
         lambda *args, **kwargs: pytest.fail("sandbox must not run"),
     )
     with pytest.raises(RepairChildExecutionError, match="patch_digest_mismatch"):
         execute_repair_child(
-            authorization=authorization, consumption=consumption,
-            repo_root=root, patch_text=patch + "# tampered\n",
+            store=object(), authorization=authorization, expected={},
+            public_keys={}, repo_root=root, patch_text=patch + "# tampered\n",
             test_path="tests/test_example.py",
         )
 
 
 def test_executor_rejects_patch_outside_allowed_path(tmp_path, monkeypatch):
-    root, _, _, _, authorization, consumption = _fixture(tmp_path)
+    root, _, _, _, authorization, _ = _fixture(tmp_path)
     patch = (
         "--- a/scripts/unsafe.py\n+++ b/scripts/unsafe.py\n"
         "@@ -0,0 +1 @@\n+unsafe = True\n"
     )
     authorization["repair_patch_sha256"] = hashlib.sha256(patch.encode()).hexdigest()
-    consumption["repair_patch_sha256"] = authorization["repair_patch_sha256"]
     monkeypatch.setattr(
         "scripts.orca_repair_child_executor.run_sandboxed_pytest",
         lambda *args, **kwargs: pytest.fail("sandbox must not run"),
@@ -124,3 +122,17 @@ def test_executor_rejects_invalid_consumption_result(tmp_path, monkeypatch):
         )
 
 
+def test_executor_rejects_path_and_resource_escape(tmp_path):
+    root, _, _, patch, authorization, _ = _fixture(tmp_path)
+    with pytest.raises(RepairChildExecutionError, match="test_path_mismatch"):
+        execute_repair_child(
+            store=object(), authorization=authorization, expected={},
+            public_keys={}, repo_root=root, patch_text=patch,
+            test_path="tests/../scripts/x.py",
+        )
+    with pytest.raises(RepairChildExecutionError, match="timeout_invalid"):
+        execute_repair_child(
+            store=object(), authorization=authorization, expected={},
+            public_keys={}, repo_root=root, patch_text=patch,
+            test_path="tests/test_example.py", timeout_seconds=181,
+        )
