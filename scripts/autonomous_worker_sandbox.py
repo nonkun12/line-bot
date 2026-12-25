@@ -1,0 +1,197 @@
+"""Fail-closed process boundary for untrusted Goal Runtime workers.
+
+The coordinator keeps credentials and authoritative state outside this boundary.
+A worker receives a private local clone, a deliberately small environment, and
+no host PID, mount, IPC, or network namespace.
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import sysconfig
+import tempfile
+from pathlib import Path
+from typing import Mapping, Sequence
+
+from scripts.autonomous_test_sandbox import _parents, _runtime_directories
+
+
+class WorkerSandboxError(RuntimeError):
+    """A worker cannot be launched with the required isolation."""
+
+
+WORKER_ENV_ALLOWLIST = frozenset({
+    "DEV_INSTRUCTION",
+    "AUTONOMOUS_TASK_ID",
+    "AUTONOMOUS_ALLOWED_PATHS",
+    "AUTONOMOUS_LOOP_TASK_QUEUE",
+    "AUTONOMOUS_LOOP_TASK_CATALOG",
+    "AUTONOMOUS_SUMMARY_PATH",
+    "AUTONOMOUS_RUN_SOURCE",
+    "GITHUB_SHA",
+    "GITHUB_RUN_ID",
+    "GITHUB_RUN_ATTEMPT",
+    "GITHUB_REPOSITORY",
+    "GITHUB_WORKFLOW",
+    "GITHUB_WORKFLOW_REF",
+    "GITHUB_EVENT_NAME",
+    "GITHUB_ACTOR",
+})
+
+
+def _worker_environment(values: Mapping[str, str] | None) -> dict[str, str]:
+    result = {
+        "HOME": "/tmp",
+        "TMPDIR": "/tmp",
+        "TMP": "/tmp",
+        "PATH": os.defpath,
+        "LANG": "C.UTF-8",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONPATH": "/workspace/repo",
+    }
+    for key, value in (values or {}).items():
+        if key not in WORKER_ENV_ALLOWLIST:
+            raise WorkerSandboxError("worker_environment_key_not_allowlisted")
+        if not isinstance(value, str) or "\x00" in value:
+            raise WorkerSandboxError("worker_environment_value_invalid")
+        result[key] = value
+    return result
+
+
+def build_worker_sandbox_command(
+    staged_repository: str | Path,
+    command: Sequence[str],
+    *,
+    environment: Mapping[str, str] | None = None,
+    python: str = sys.executable,
+) -> list[str]:
+    root = Path(staged_repository).resolve(strict=True)
+    if not root.is_dir() or not (root / ".git").is_dir():
+        raise WorkerSandboxError("worker_checkout_invalid")
+    if not command or any(not isinstance(part, str) or not part or "\x00" in part for part in command):
+        raise WorkerSandboxError("worker_command_invalid")
+
+    sudo, bwrap, prlimit = (shutil.which(name) for name in ("sudo", "bwrap", "prlimit"))
+    if not sudo or not bwrap or not prlimit:
+        raise WorkerSandboxError("worker_sandbox_runtime_unavailable")
+
+    runtime_dirs = _runtime_directories(python)
+    interpreter = Path(python).resolve(strict=True)
+    prefix = Path(sys.prefix).resolve()
+    use_prefix = prefix in runtime_dirs and interpreter.is_relative_to(prefix)
+    mounts: dict[str, Path] = {}
+    for directory in runtime_dirs:
+        if use_prefix and directory == prefix:
+            mounts["/python-runtime"] = prefix
+        else:
+            resolved = directory.resolve()
+            mounts[str(resolved)] = resolved
+    if Path("/usr/bin").is_dir():
+        mounts["/usr/bin"] = Path("/usr/bin").resolve()
+    git_core = Path("/usr/lib/git-core")
+    if git_core.is_dir():
+        mounts[str(git_core)] = git_core.resolve()
+    git_templates = Path("/usr/share/git-core")
+    if git_templates.is_dir():
+        mounts[str(git_templates)] = git_templates.resolve()
+
+    interpreter_command = (
+        str(Path("/python-runtime") / interpreter.relative_to(prefix))
+        if use_prefix else str(interpreter)
+    )
+    args = [
+        sudo, "-n", prlimit, "--nproc=64", "--cpu=180", "--fsize=1048576",
+        "--as=4294967296", "--", bwrap, "--die-with-parent", "--new-session",
+        "--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc",
+        "--unshare-uts", "--unshare-cgroup",
+        "--uid", str(os.getuid()), "--gid", str(os.getgid()),
+        "--tmpfs", "/", "--dir", "/proc", "--proc", "/proc",
+        "--dev", "/dev", "--dir", "/tmp", "--tmpfs", "/tmp",
+        "--chmod", "1777", "/tmp", "--dir", "/run", "--tmpfs", "/run",
+        "--dir", "/var", "--dir", "/var/run", "--tmpfs", "/var/run",
+        "--dir", "/home", "--tmpfs", "/home", "--dir", "/workspace",
+        "--bind", str(root), "/workspace/repo",
+    ]
+    destinations = sorted(mounts, key=lambda value: (len(Path(value).parts), value))
+    created = {"/", "/proc", "/dev", "/tmp", "/run", "/var", "/var/run", "/home", "/workspace", "/workspace/repo"}
+    for destination in destinations:
+        for parent in _parents(destination):
+            if parent not in created:
+                args.extend(["--dir", parent])
+                created.add(parent)
+        if destination not in created:
+            args.extend(["--dir", destination])
+            created.add(destination)
+    for destination in destinations:
+        args.extend(["--ro-bind", str(mounts[destination]), destination])
+    if Path("/usr/lib").is_dir():
+        args.extend(["--symlink", "usr/lib", "/lib"])
+    if Path("/usr/lib64").is_dir():
+        args.extend(["--symlink", "usr/lib64", "/lib64"])
+    if Path("/usr/bin").is_dir():
+        args.extend(["--symlink", "usr/bin", "/bin"])
+
+    args.extend([
+        "--chdir", "/workspace/repo", "--clearenv",
+    ])
+    for key, value in _worker_environment(environment).items():
+        args.extend(["--setenv", key, value])
+    library_dir_raw = sysconfig.get_config_var("LIBDIR")
+    library_dir = Path(library_dir_raw).resolve() if library_dir_raw else None
+    if library_dir and library_dir.is_dir():
+        if use_prefix and library_dir.is_relative_to(prefix):
+            library_value = str(Path("/python-runtime") / library_dir.relative_to(prefix))
+        else:
+            library_value = str(library_dir)
+        args.extend(["--setenv", "LD_LIBRARY_PATH", library_value])
+    args.extend(["--", interpreter_command, *command])
+    return args
+
+
+def run_sandboxed_worker(
+    repository: str | Path,
+    command: Sequence[str],
+    *,
+    environment: Mapping[str, str] | None = None,
+    timeout: int = 900,
+    python: str = sys.executable,
+) -> subprocess.CompletedProcess[str]:
+    source = Path(repository).resolve(strict=True)
+    if not source.is_dir() or not (source / ".git").is_dir():
+        raise WorkerSandboxError("worker_source_checkout_invalid")
+    if type(timeout) is not int or timeout < 1 or timeout > 3600:
+        raise WorkerSandboxError("worker_timeout_invalid")
+    safe_environment = _worker_environment(environment)
+    try:
+        with tempfile.TemporaryDirectory(prefix="goal-worker-sandbox-", dir="/tmp") as temporary:
+            staging = Path(temporary)
+            staging.chmod(0o755)
+            checkout = staging / "repo"
+            clone = subprocess.run(
+                ["git", "clone", "--quiet", "--no-hardlinks", str(source), str(checkout)],
+                text=True, capture_output=True, timeout=120,
+                env={"PATH": os.defpath, "LANG": "C"},
+            )
+            if clone.returncode:
+                raise WorkerSandboxError("worker_private_checkout_failed")
+            # Remove the local origin so the worker has no configured remote.
+            remote = subprocess.run(
+                ["git", "-C", str(checkout), "remote", "remove", "origin"],
+                text=True, capture_output=True, timeout=15,
+                env={"PATH": os.defpath, "LANG": "C"},
+            )
+            if remote.returncode:
+                raise WorkerSandboxError("worker_remote_removal_failed")
+            sandbox_command = build_worker_sandbox_command(
+                checkout, command, environment=safe_environment, python=python,
+            )
+            return subprocess.run(
+                sandbox_command, cwd=checkout, text=True, capture_output=True,
+                timeout=timeout, env={"PATH": os.defpath, "LANG": "C"},
+            )
+    except WorkerSandboxError:
+        raise
+    except (OSError, shutil.Error, subprocess.SubprocessError) as exc:
+        raise WorkerSandboxError("worker_sandbox_launch_failed:" + type(exc).__name__) from None
