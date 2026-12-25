@@ -222,3 +222,28 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
     assert metadata["changed_paths"] == ["allowed.py"]
     assert metadata["patch_sha256"]
     assert (repo / "allowed.py").read_text(encoding="utf-8") == "value = 1\\n"
+
+
+@pytest.mark.skipif(
+    not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit"),
+    reason="required Goal worker sandbox runtime unavailable",
+)
+def test_real_goal_runtime_entrypoint_is_invoked_inside_sandbox_and_fails_closed(tmp_path):
+    import subprocess
+
+    repo = tmp_path / "source"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "fixture.py").write_text("value = 1\\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "fixture.py"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+         "commit", "-qm", "fixture"],
+        check=True,
+    )
+    result = run_sandboxed_worker(
+        repo, ["-m", "scripts.run_guarded_runtime"],
+        environment={"AUTONOMOUS_WORKER_SANDBOX": "1"},
+    )
+    assert result.returncode == 81
+    assert "GITHUB_TOKEN" not in result.stdout + result.stderr
