@@ -107,9 +107,8 @@ def build_worker_sandbox_command(
         "--as=4294967296", "--", bwrap, "--die-with-parent", "--new-session",
         "--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc",
         "--unshare-uts", "--unshare-cgroup",
-        # In the user namespace the mapped host owner is namespace root.
-        # Run as that unprivileged namespace root so the private checkout is writable.
-        "--uid", "0", "--gid", "0",
+        # Keep the worker mapped to the invoking unprivileged host UID/GID.
+        "--uid", str(os.getuid()), "--gid", str(os.getgid()),
         "--tmpfs", "/", "--dir", "/proc", "--proc", "/proc",
         "--dev", "/dev", "--dir", "/tmp", "--tmpfs", "/tmp",
         "--chmod", "1777", "/tmp", "--dir", "/run", "--tmpfs", "/run",
