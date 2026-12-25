@@ -500,15 +500,26 @@ jobs:
                   encoding="utf-8")
               raise SystemExit(0)
           data = json.loads(path.read_text())
+          workers = data.get("workers")
+          accepted = {"REVIEW_PENDING", "PATCH_PENDING_REA", "PROVISIONAL_PENDING_REA"}
+          worker_outcomes_ok = (
+              isinstance(workers, dict) and len(workers) == 3
+              and all(isinstance(row, dict) and row.get("status") in accepted
+                      for row in workers.values())
+          )
           with summary.open("a", encoding="utf-8") as out:
               out.write("# Orca three-worker execution\n\n")
               out.write(f"- Runtime status: **{data.get('status')}**\n")
               out.write(f"- Claimed workers: **{data.get('claimed')}**\n")
               out.write("- Patch application / merge / deploy: **disabled**\n")
-              for task_id, result in sorted(data.get("workers", {}).items()):
-                  reason = result.get("failure_reason_code")
+              for task_id, result in sorted(workers.items() if isinstance(workers, dict) else []):
+                  reason = result.get("failure_reason_code") if isinstance(result, dict) else "malformed_worker_result"
+                  status = result.get("status") if isinstance(result, dict) else "MALFORMED"
                   suffix = f" (reason: {reason})" if reason else ""
-                  out.write(f"- {task_id}: **{result.get('status')}**{suffix}\n")
+                  out.write(f"- {task_id}: **{status}**{suffix}\n")
+              out.write(f"- Worker outcome aggregation: **{'ACCEPTED_FOR_REA' if worker_outcomes_ok else 'FAIL'}**\n")
+          if not worker_outcomes_ok:
+              raise SystemExit(81)
           PY
 
       - name: Stop LiteRT-LM inference server
