@@ -209,6 +209,8 @@ def test_bridge_runs_one_guarded_task_and_persists_verified_goal(tmp_path,monkey
     produced="b"*40
     def fake_run(command, *, cwd, env, check, **kwargs):
         assert env["AUTONOMOUS_LOOP_TASK_QUEUE"] != str(queue)
+        assert "GITHUB_TOKEN" not in env and "GH_TOKEN" not in env
+        assert "ORCA_APPROVAL_PRIVATE_KEY_PEM" not in env
         assert "GOAL_RESUME_TASK_ID" not in env
         assert command[command.index("--max-tasks")+1] == "1"
         with results.open("a") as stream:
