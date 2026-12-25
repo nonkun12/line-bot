@@ -143,6 +143,7 @@ def preflight_retry_admission(
             lease_id=bound["lease_id"],
             queue_evidence_sha256=bound["queue_evidence_sha256"],
             gh_token=gh_token,
+            source_workflow_path=bound["source_workflow_path"],
         )
         if not isinstance(manifest, dict):
             raise RetryAdmissionError("attestation_manifest_invalid")
@@ -152,6 +153,9 @@ def preflight_retry_admission(
             or manifest.get("source_run_id") != int(bound["source_run_id"])
             or manifest.get("source_run_attempt") != bound["source_run_attempt"]
             or manifest.get("source_run_sha") != bound["source_run_sha"]
+            or manifest.get("source_workflow_path") != bound["source_workflow_path"]
+            or manifest.get("lease_id") != bound["lease_id"]
+            or manifest.get("queue_evidence_sha256") != bound["queue_evidence_sha256"]
             or bound["task_id"] not in manifest_tasks
         ):
             raise RetryAdmissionError("attestation_source_identity_mismatch")
