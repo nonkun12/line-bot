@@ -207,7 +207,7 @@ def test_bridge_runs_one_guarded_task_and_persists_verified_goal(tmp_path,monkey
     monkeypatch.setattr(bridge,"ROOT",tmp_path)
     monkeypatch.setattr(bridge,"_valid_success",lambda row,task_id: row.get("task_id")==task_id)
     produced="b"*40
-    def fake_run(command,*,cwd,env,check):
+    def fake_run(command, *, cwd, env, check, **kwargs):
         assert env["AUTONOMOUS_LOOP_TASK_QUEUE"] != str(queue)
         assert "GOAL_RESUME_TASK_ID" not in env
         assert command[command.index("--max-tasks")+1] == "1"
@@ -233,7 +233,7 @@ def test_failed_guarded_task_is_held_and_not_retried(tmp_path,monkeypatch):
     monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_QUEUE",str(queue))
     monkeypatch.setattr(bridge,"ROOT",tmp_path)
     monkeypatch.setattr(bridge,"_valid_success",lambda row,task_id: False)
-    def fake_run(command,*,cwd,env,check):
+    def fake_run(command, *, cwd, env, check, **kwargs):
         results.write_text(json.dumps({"task_id":"approved-test-task","status":"FAIL","exit_code":1})+"\n")
         return SimpleNamespace(returncode=1)
     monkeypatch.setattr(bridge.subprocess,"run",fake_run)
@@ -306,7 +306,7 @@ def test_partial_workflow_failure_does_not_durably_complete_unpublished_prior_ta
     monkeypatch.setattr(bridge, "_valid_success", lambda row, task_id: row.get("status") == "PASS")
     calls = {"count": 0}
 
-    def fake_run(command, *, cwd, env, check):
+    def fake_run(command, *, cwd, env, check, **kwargs):
         calls["count"] += 1
         selected = json.loads(Path(env["AUTONOMOUS_LOOP_TASK_QUEUE"]).read_text())["tasks"][0]
         if calls["count"] == 1:
@@ -339,7 +339,7 @@ def test_guarded_runner_sentinel_preserves_upstream_gate_without_creating_goal_h
     monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_QUEUE", str(queue))
     monkeypatch.setattr(bridge, "ROOT", tmp_path)
 
-    def fake_run(command, *, cwd, env, check):
+    def fake_run(command, *, cwd, env, check, **kwargs):
         return SimpleNamespace(returncode=sentinel)
 
     monkeypatch.setattr(bridge.subprocess, "run", fake_run)
@@ -383,7 +383,7 @@ def test_sentinel_after_prior_success_rolls_back_unpublished_goal(
     monkeypatch.setattr(bridge, "_valid_success", lambda row, task_id: row.get("status") == "PASS")
     calls = {"count": 0}
 
-    def fake_run(command, *, cwd, env, check):
+    def fake_run(command, *, cwd, env, check, **kwargs):
         calls["count"] += 1
         selected = json.loads(Path(env["AUTONOMOUS_LOOP_TASK_QUEUE"]).read_text())["tasks"][0]
         if calls["count"] == 1:
@@ -599,7 +599,7 @@ def test_verified_no_change_is_terminal_and_does_not_complete_goal_task(tmp_path
         lambda row, task_id: row.get("task_id") == task_id and row.get("status") == "NO_CHANGE",
     )
 
-    def fake_run(command, *, cwd, env, check):
+    def fake_run(command, *, cwd, env, check, **kwargs):
         row = {
             "task_id": "approved-test-task", "status": "NO_CHANGE", "exit_code": 0,
             "base_sha": "a" * 40, "produced_sha": "a" * 40, "run_nonce": "d" * 32,
