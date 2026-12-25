@@ -179,3 +179,39 @@ def test_worker_supervisor_fails_closed_when_stop_status_is_unverifiable(tmp_pat
             stop_checker=lambda: (_ for _ in ()).throw(RuntimeError("unavailable")),
         )
     assert calls == [(43211, sandbox.signal.SIGKILL)]
+
+
+@pytest.mark.skipif(
+    not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit"),
+    reason="required Goal worker sandbox runtime unavailable",
+)
+def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
+    import json
+    import subprocess
+
+    repo = tmp_path / "source"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "allowed.py").write_text("value = 1\\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "allowed.py"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+         "commit", "-qm", "fixture"],
+        check=True,
+    )
+    patch_path = tmp_path / "worker.patch"
+    result = run_sandboxed_worker(
+        repo,
+        ["-c", "from pathlib import Path; Path('allowed.py').write_text('value = 2\\\\n')"],
+        environment={"DEV_INSTRUCTION": "change one allowed test fixture"},
+        patch_output=patch_path,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    patch = patch_path.read_bytes()
+    metadata = json.loads(patch_path.with_suffix(".patch.json").read_text(encoding="utf-8"))
+    assert patch
+    assert b"allowed.py" in patch
+    assert metadata["schema"] == "goal-worker-patch-v1"
+    assert metadata["changed_paths"] == ["allowed.py"]
+    assert metadata["patch_sha256"]
+    assert (repo / "allowed.py").read_text(encoding="utf-8") == "value = 1\\n"
