@@ -167,6 +167,7 @@ jobs:
       AUTO_APPLY_PATCH: 'false'
       AUTO_DEPLOY: 'false'
       LOCAL_MODEL_PROVIDER: litert-lm
+      RSI_MODEL_PROVIDER: litert-lm
       RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b
       RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
       RSI_LOCAL_MODEL_NAME: gemma4-e2b
