@@ -3597,6 +3597,17 @@ def execute(instruction: str, *, shared_stop_checker=None) -> int:
         flush=True,
     )
 
+    # In the isolated Goal worker, the trusted coordinator must independently
+    # import and re-scan the patch before any publication. Never push from this
+    # namespace: it has no network, credentials, or configured remote.
+    if os.environ.get("AUTONOMOUS_WORKER_SANDBOX") == "1":
+        print(
+            f"GOAL_WORKER_SANDBOX=PATCH_READY base={baseline_sha} "
+            f"target={produced_sha} diff_sha256={postgen_report['diff_sha256']}",
+            flush=True,
+        )
+        return 84
+
     # Mac-local runs require a distinct Ollama reviewer before any branch publication.
     try:
         review_status = _run_mac_local_independent_review(baseline_sha, produced_sha)
