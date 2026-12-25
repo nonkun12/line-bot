@@ -121,7 +121,7 @@ def _cas(state, expected_revision):
 
 
 def claim_batch(state, *, expected_revision, workers, approval_verifier,
-                task_validator, max_claims=3, lease_seconds=900, now=None):
+                task_validator, max_claims=3, lease_seconds=900, now=None, task_ids=None):
     """Atomically claim up to three distinct tasks for distinct worker/run pairs."""
     current = _time(now)
     result = _cas(state, expected_revision)
@@ -142,10 +142,20 @@ def claim_batch(state, *, expected_revision, workers, approval_verifier,
         # Existing leases may coexist; only tasks without an active lease are eligible.
         pass
     available = [t for t in result["tasks"] if t["status"] == "queued"]
-    count = min(len(workers), len(available))
-    if count == 0:
-        raise MultiLeaseError("queue_empty")
-    selected = available[:count]
+    if task_ids is None:
+        count = min(len(workers), len(available))
+        if count == 0:
+            raise MultiLeaseError("queue_empty")
+        selected = available[:count]
+    else:
+        if (not isinstance(task_ids, list) or len(task_ids) != len(workers)
+                or any(not isinstance(task_id, str) or not task_id.strip() for task_id in task_ids)
+                or len(set(task_ids)) != len(task_ids)):
+            raise MultiLeaseError("claim_task_id_set_invalid")
+        available_by_id = {task["task_id"]: task for task in available}
+        if any(task_id not in available_by_id for task_id in task_ids):
+            raise MultiLeaseError("claim_requested_task_not_queued")
+        selected = [available_by_id[task_id] for task_id in task_ids]
     # All preflight and approval checks happen before any mutation.
     for task in selected:
         try:
