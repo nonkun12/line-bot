@@ -189,7 +189,12 @@ def run_sandboxed_worker(
     patch_output: str | Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     source = Path(repository).resolve(strict=True)
-    if not source.is_dir() or not (source / ".git").is_dir():
+    git_marker = source / ".git"
+    if (
+        not source.is_dir()
+        or git_marker.is_symlink()
+        or not (git_marker.is_dir() or git_marker.is_file())
+    ):
         raise WorkerSandboxError("worker_source_checkout_invalid")
     if type(timeout) is not int or timeout < 1 or timeout > 3600:
         raise WorkerSandboxError("worker_timeout_invalid")
