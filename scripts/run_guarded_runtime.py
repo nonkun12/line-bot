@@ -825,7 +825,7 @@ def _run_sandboxed_goal_worker(
     }
     for key in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_REPOSITORY",
                 "GITHUB_WORKFLOW", "GITHUB_WORKFLOW_REF", "GITHUB_EVENT_NAME",
-                "GITHUB_ACTOR", "AUTONOMOUS_RUN_SOURCE", "SELF_IMPROVEMENT_POLICY_ENFORCED"):
+                "GITHUB_ACTOR", "SELF_IMPROVEMENT_POLICY_ENFORCED"):
         value = os.environ.get(key)
         if value is not None:
             worker_env[key] = value
