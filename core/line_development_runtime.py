@@ -3535,6 +3535,13 @@ def execute(instruction: str, *, shared_stop_checker=None) -> int:
         return 1
     trial_result = _run_no_publish_trial(baseline_sha, touched)
     if trial_result >= 0:
+        if os.environ.get("AUTONOMOUS_WORKER_SANDBOX") == "1" and trial_result == 0:
+            print(
+                f"GOAL_WORKER_SANDBOX=PATCH_READY base={baseline_sha} "
+                f"changed={len(touched)}",
+                flush=True,
+            )
+            return 84
         _write_development_audit_to_google_sheets(
             instruction=instruction,
             status="TRIAL_PASS" if trial_result == 0 else "TRIAL_BLOCKED",
