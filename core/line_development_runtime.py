@@ -222,8 +222,19 @@ def _provider_block_reason(task_id: str) -> str | None:
     """Allow deterministic tasks, hosted free routing, or explicitly confirmed Groq."""
     if _is_provider_free_autonomous_task(task_id):
         return None
-    provider = os.environ.get("RSI_MODEL_PROVIDER", "").strip().lower()
+    provider = (os.environ.get("RSI_MODEL_PROVIDER") or os.environ.get("LOCAL_MODEL_PROVIDER", "")).strip().lower()
     source = os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower()
+    if provider == "litert-lm" and source == "distributed-loop":
+        if (
+            os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "").strip() == "gemma4-e2b"
+            and os.environ.get("RSI_LOCAL_MODEL_NAME", "").strip() == "gemma4-e2b"
+            and os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "").strip() == "http://127.0.0.1:9379/v1"
+            and os.environ.get("RSI_LOCAL_MODEL_PROTOCOL", "").strip().lower() == "openai-compatible"
+            and os.environ.get("LOCAL_MODEL_INFERENCE_VERIFIED", "").strip().lower() == "true"
+            and os.environ.get("FREE_ONLY_BILLING_GUARD_CONFIRMED", "").strip().lower() == "true"
+        ):
+            return None
+        return "litert_local_model_configuration_not_allowed"
     if provider in {"ollama", "opencode-ollama"} and source in {"mac-local", "distributed-loop"}:
         local_model = os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "").strip()
         base_url = os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "").strip()
