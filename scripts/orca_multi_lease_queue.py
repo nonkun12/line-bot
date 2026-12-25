@@ -339,7 +339,12 @@ def expire_leases(state, *, expected_revision, now=None):
                 "merge_deploy_authorized": False,
             },
         }
-        for key in ("source_run_id", "source_run_attempt", "source_workflow", "source_repository"):
+        for key in (
+            "source_run_id", "source_run_attempt", "source_workflow", "source_repository",
+            "recovery_parent_task_id", "recovery_source_lease_id",
+            "recovery_source_evidence_sha256", "recovery_decision_fingerprint",
+            "recovery_human_approved_readmission",
+        ):
             if key in lease:
                 receipt[key] = lease[key]
         result["results"].append(receipt)
