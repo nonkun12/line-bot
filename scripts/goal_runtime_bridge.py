@@ -287,6 +287,15 @@ def _valid_no_execution_block(row: dict[str, Any] | None, task_id: str, child_re
 
 
 
+def _child_halt_marker(returncode: int) -> str | None:
+    """Return a fixed, secret-free Actions log marker for abnormal child exits."""
+    if type(returncode) is not int:
+        raise TypeError("child_returncode_must_be_int")
+    if returncode == 0:
+        return None
+    return "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=" + str(returncode)
+
+
 def _select_task_result(rows: list[dict[str, Any]], task_id: str) -> dict[str, Any] | None:
     """Accept exactly one well-formed row, bound to the claimed task identity."""
     if len(rows) != 1:
@@ -602,12 +611,9 @@ def run(args: argparse.Namespace) -> int:
                 # Actions log consumers need an explicit, bounded HALT signal.
                 # Never echo arbitrary child output here: it may contain secrets
                 # or task-controlled text. Emit only a fixed reason code.
-                if child.returncode != 0:
-                    print(
-                        "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit "
-                        + "exit_code=" + str(child.returncode),
-                        flush=True,
-                    )
+                halt_marker = _child_halt_marker(child.returncode)
+                if halt_marker is not None:
+                    print(halt_marker, flush=True)
                 diagnostic_path = getattr(args, "runtime_diagnostic_output", None)
                 if diagnostic_path:
                     def _tail(path: Path) -> str:
