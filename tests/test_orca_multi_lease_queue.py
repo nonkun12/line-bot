@@ -40,6 +40,29 @@ class MultiLeaseQueueTests(unittest.TestCase):
         self.assertEqual({x["owner"] for x in leases}, {f"worker-{i}" for i in range(3)})
         validate_state(state)
 
+    def test_explicit_task_ids_claim_only_requested_tasks_in_requested_order(self):
+        initial = new_state(tasks=[task("old-0"), task("wanted-0"), task("old-1"), task("wanted-1"), task("wanted-2")])
+        claimed, leases = claim_batch(
+            initial, expected_revision=0, workers=workers(),
+            approval_verifier=lambda *_: True, task_validator=lambda *_: True,
+            task_ids=["wanted-2", "wanted-0", "wanted-1"], now=NOW,
+        )
+        self.assertEqual([lease["task_id"] for lease in leases], ["wanted-2", "wanted-0", "wanted-1"])
+        self.assertEqual([row["status"] for row in claimed["tasks"] if row["task_id"].startswith("old-")], ["queued", "queued"])
+        self.assertEqual([row["attempts"] for row in claimed["tasks"] if row["task_id"].startswith("old-")], [0, 0])
+
+    def test_explicit_task_ids_reject_missing_or_duplicate_targets_atomically(self):
+        initial = new_state(tasks=[task("wanted-0"), task("wanted-1"), task("wanted-2")])
+        for ids, reason in ((["wanted-0", "wanted-1", "missing"], "claim_requested_task_not_queued"),
+                            (["wanted-0", "wanted-0", "wanted-2"], "claim_task_id_set_invalid")):
+            with self.subTest(ids=ids):
+                with self.assertRaisesRegex(MultiLeaseError, reason):
+                    claim_batch(initial, expected_revision=0, workers=workers(),
+                                approval_verifier=lambda *_: True, task_validator=lambda *_: True,
+                                task_ids=ids, now=NOW)
+                self.assertEqual(initial["revision"], 0)
+                self.assertTrue(all(row["status"] == "queued" for row in initial["tasks"]))
+
     def test_atomic_claim_and_cas_reject_stale_revision(self):
         initial = new_state(tasks=[task(i) for i in range(3)])
         claimed, _ = claim(initial)
