@@ -219,6 +219,32 @@ def run_parallel(
                     }
                 }, receipt)
                 patch = _patch_envelope(receipt, resolved[task_id][1])
+                # A no-publish trial may leave HEAD unchanged while still
+                # producing a real uncommitted patch in its isolated worktree.
+                # Never complete that lease or collapse the patch into NO_CHANGE:
+                # retain the digest-bound patch for a separate REA handoff.
+                if (
+                    provisional is None
+                    and isinstance(result, dict)
+                    and result.get("status") == "NO_CHANGE"
+                    and patch is not None
+                    and bool(patch.get("changed_paths"))
+                ):
+                    output[task_id] = {
+                        "status": "PATCH_PENDING_REA",
+                        "lease_id": lease["lease_id"],
+                        "base_sha": task_by_id[task_id].get("base_sha"),
+                        "produced_sha": result.get("produced_sha"),
+                        "run_nonce": result.get("run_nonce"),
+                        "result_status": "NO_CHANGE",
+                        **patch,
+                        "rea_verification_required": True,
+                        "task_completion_authorized": False,
+                        "execution_authorized": False,
+                        "patch_authorized": False,
+                        "merge_deploy_authorized": False,
+                    }
+                    continue
                 if provisional is not None:
                     if patch is None:
                         raise MultiLeaseRuntimeError("provisional_patch_missing")
