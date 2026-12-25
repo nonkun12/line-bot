@@ -8,8 +8,6 @@ adapter never manufactures execution approval or REA/Recovery evidence.
 """
 from __future__ import annotations
 
-import contextlib
-import io
 import json
 import os
 import re
@@ -43,6 +41,18 @@ def _bounded_runtime_output(value: str, limit: int = 4000) -> str:
     for pattern, replacement in patterns:
         text = re.sub(pattern, replacement, text)
     return text
+
+def _read_runtime_output(path: Path) -> dict[str, str]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        return {"stdout_tail": "", "stderr_tail": ""}
+    if not isinstance(value, dict):
+        return {"stdout_tail": "", "stderr_tail": ""}
+    return {
+        key: _bounded_runtime_output(value.get(key, ""))
+        for key in ("stdout_tail", "stderr_tail")
+    }
 
 
 _REQUIRED_TRUE = (
@@ -242,23 +252,24 @@ class GoalRuntimeWorker:
                 max_tasks=1,
                 root=self.root,
                 task_queue=queue_path,
+                runtime_diagnostic_output=Path(temp_dir) / "runtime-diagnostic.json",
             )
             if self.runner is None:
                 from scripts.goal_runtime_bridge import run as goal_runtime_run
                 runner = goal_runtime_run
             else:
                 runner = self.runner
-            stdout_buffer, stderr_buffer = io.StringIO(), io.StringIO()
             try:
-                with contextlib.redirect_stdout(stdout_buffer), contextlib.redirect_stderr(stderr_buffer):
-                    exit_code = runner(args)
+                exit_code = runner(args)
+                runtime_output = _read_runtime_output(args.runtime_diagnostic_output)
             except Exception as exc:
+                runtime_output = _read_runtime_output(args.runtime_diagnostic_output)
                 diagnostic = {
                     "stage": "goal_runtime_runner_exception",
                     "exception_class": type(exc).__name__,
                     "exception_message": _bounded_runtime_output(str(exc), 1000),
-                    "stdout_tail": _bounded_runtime_output(stdout_buffer.getvalue()),
-                    "stderr_tail": _bounded_runtime_output(stderr_buffer.getvalue()),
+                    "stdout_tail": runtime_output["stdout_tail"],
+                    "stderr_tail": runtime_output["stderr_tail"],
                     "results_file_exists": self.results_path.is_file(),
                     "goal_state_file_exists": self.goal_state_output.is_file(),
                     "goal_state_task_diagnostic": _goal_state_task_diagnostic(self.goal_state_output, task_id),
@@ -271,8 +282,8 @@ class GoalRuntimeWorker:
                 "stage": "goal_runtime_nonzero_exit",
                 "exit_code": exit_code if type(exit_code) is int else None,
                 "exit_code_type": type(exit_code).__name__,
-                "stdout_tail": _bounded_runtime_output(stdout_buffer.getvalue()),
-                "stderr_tail": _bounded_runtime_output(stderr_buffer.getvalue()),
+                "stdout_tail": runtime_output["stdout_tail"],
+                "stderr_tail": runtime_output["stderr_tail"],
                 "results_file_exists": self.results_path.is_file(),
                 "results_file_size": self.results_path.stat().st_size if self.results_path.is_file() else 0,
                 "goal_state_file_exists": self.goal_state_output.is_file(),
