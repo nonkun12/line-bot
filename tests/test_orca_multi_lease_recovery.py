@@ -74,6 +74,9 @@ def test_builds_three_fresh_child_ids_with_exact_immutable_hold_lineage():
     lambda hold: hold.update(retry_authorized=True),
     lambda hold: hold.update(requires_human=False),
     lambda hold: hold.update(fingerprint="0" * 64),
+    lambda hold: hold.update(execution_authorized=True),
+    lambda hold: hold.update(patch_authorized=True),
+    lambda hold: hold.update(merge_deploy_authorized=True),
 ])
 def test_rejects_recovery_receipt_without_valid_human_hold(mutation):
     state = _state()
