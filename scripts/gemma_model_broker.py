@@ -92,6 +92,7 @@ def _proxy(raw: bytes) -> tuple[int, bytes]:
 
 class _Handler(socketserver.StreamRequestHandler):
     def handle(self):
+        self.request.settimeout(10)
         try:
             request_line = self.rfile.readline(4097)
             if len(request_line) > 4096 or not request_line.endswith(b"\r\n"):
@@ -190,7 +191,8 @@ class GemmaModelBroker:
 
     def close(self):
         if self.server is not None:
-            self.server.shutdown()
+            if self.thread is not None and self.thread.is_alive():
+                self.server.shutdown()
             self.server.server_close()
             self.server = None
         if self.thread is not None:
