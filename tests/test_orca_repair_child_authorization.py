@@ -126,9 +126,13 @@ class FakeRepairAuthorizationStore:
         return self.ref_sha
 
 
-def test_repair_authorization_is_consumed_durably_before_execution(signing_material, bindings):
+def test_repair_authorization_is_consumed_durably_before_execution(signing_material, bindings, monkeypatch):
     from scripts.orca_repair_child_authorization import consume_repair_child_authorization
 
+    monkeypatch.setattr(
+        "scripts.orca_repair_child_authorization._validate_parent_recovery_evidence",
+        lambda **kwargs: None,
+    )
     private, keys = signing_material
     now = datetime(2026, 12, 25, 12, tzinfo=timezone.utc)
     approval = build_signed_repair_child_authorization(bindings, private, key_id="test-key", now=now)
@@ -194,9 +198,13 @@ def test_repair_authorization_consumption_rejects_stale_queue_snapshot(signing_m
         )
 
 
-def test_repair_authorization_consumption_requires_exact_cas_readback(signing_material, bindings):
+def test_repair_authorization_consumption_requires_exact_cas_readback(signing_material, bindings, monkeypatch):
     from scripts.orca_repair_child_authorization import consume_repair_child_authorization
 
+    monkeypatch.setattr(
+        "scripts.orca_repair_child_authorization._validate_parent_recovery_evidence",
+        lambda **kwargs: None,
+    )
     class IncorrectReadbackStore(FakeRepairAuthorizationStore):
         def load(self):
             ref_sha, state = super().load()
@@ -219,3 +227,28 @@ def test_repair_authorization_consumption_requires_exact_cas_readback(signing_ma
             store=store, authorization=approval, expected=bindings, public_keys=keys,
             now=now + timedelta(seconds=1),
         )
+
+
+
+def test_repair_authorization_rejects_missing_parent_hold_before_consumption(signing_material, bindings):
+    from scripts.orca_repair_child_authorization import consume_repair_child_authorization
+
+    private, keys = signing_material
+    now = datetime(2026, 12, 25, 12, tzinfo=timezone.utc)
+    approval = build_signed_repair_child_authorization(bindings, private, key_id="test-key", now=now)
+    store = FakeRepairAuthorizationStore({
+        "revision": bindings["queue_revision"],
+        "emergency_stop": False,
+        "global_hold": False,
+        "tasks": [],
+        "results": [],
+        "repair_child_authorizations": [],
+    }, ref_sha=bindings["queue_ref_sha"])
+
+    with pytest.raises(RepairChildAuthorizationError, match="parent_hold_revalidation_failed"):
+        consume_repair_child_authorization(
+            store=store, authorization=approval, expected=bindings, public_keys=keys,
+            now=now + timedelta(seconds=1),
+        )
+    assert store.state["revision"] == bindings["queue_revision"]
+    assert store.state["repair_child_authorizations"] == []
