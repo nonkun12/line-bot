@@ -347,6 +347,7 @@ def test_registered_human_approved_macos_readiness_main_task_is_admitted_with_ex
     assert "overall='FAIL'" in prompt
     assert "main() returns integer 1" in prompt
     assert "not patch, merge or deploy authorization" in prompt
+    assert "need not be repeated verbatim in the instruction" in prompt
 
 
 def test_registered_human_approved_macos_task_rejects_any_instruction_change():
