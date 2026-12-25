@@ -112,6 +112,14 @@ def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, st
         raise AdmissionError("admission_catalog_invalid")
     is_recovery_batch = set(task_ids) != _ALLOWED_TRIAL_TASK_IDS
     if is_recovery_batch:
+        child_pattern = (
+            r"(?:task-refill-read-json-test-20261102|"
+            r"proposal-generator-unknown-goal-status-exclusion-regression-20261125|"
+            r"queue-progress-rejects-whitespace-only-task-id-20261204)"
+            r"-r[1-9][0-9]{0,19}a[1-9][0-9]{0,3}"
+        )
+        if any(not re.fullmatch(child_pattern, task_id) for task_id in task_ids):
+            raise AdmissionError("admission_batch_task_set_mismatch")
         catalog_rows = [row for row in catalog.get("tasks", []) if isinstance(row, dict)]
         parent_by_child = {
             row.get("id"): row.get("recovery_parent_task_id")
