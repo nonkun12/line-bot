@@ -8,6 +8,8 @@ adapter never manufactures execution approval or REA/Recovery evidence.
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -24,6 +26,23 @@ from scripts.orca_queue_engine import QueueTransitionError
 
 class GoalRuntimeAdapterError(RuntimeError):
     """The claimed task cannot safely enter or complete the Goal Runtime."""
+
+    def __init__(self, message: str, *, diagnostic: dict[str, Any] | None = None):
+        super().__init__(message)
+        self.diagnostic = diagnostic or {}
+
+
+def _bounded_runtime_output(value: str, limit: int = 4000) -> str:
+    """Keep useful tail diagnostics while redacting common credential formats."""
+    text = value[-limit:]
+    patterns = (
+        (r"(?i)(authorization\s*[:=]\s*bearer\s+)\S+", r"\1[REDACTED]"),
+        (r"(?i)(gh[pousr]_[A-Za-z0-9_]{12,})", "[REDACTED_GITHUB_TOKEN]"),
+        (r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----", "[REDACTED_PRIVATE_KEY]"),
+    )
+    for pattern, replacement in patterns:
+        text = re.sub(pattern, replacement, text)
+    return text
 
 
 _REQUIRED_TRUE = (
@@ -191,9 +210,38 @@ class GoalRuntimeWorker:
                 runner = goal_runtime_run
             else:
                 runner = self.runner
-            exit_code = runner(args)
+            stdout_buffer, stderr_buffer = io.StringIO(), io.StringIO()
+            try:
+                with contextlib.redirect_stdout(stdout_buffer), contextlib.redirect_stderr(stderr_buffer):
+                    exit_code = runner(args)
+            except Exception as exc:
+                diagnostic = {
+                    "stage": "goal_runtime_runner_exception",
+                    "exception_class": type(exc).__name__,
+                    "exception_message": _bounded_runtime_output(str(exc), 1000),
+                    "stdout_tail": _bounded_runtime_output(stdout_buffer.getvalue()),
+                    "stderr_tail": _bounded_runtime_output(stderr_buffer.getvalue()),
+                    "results_file_exists": self.results_path.is_file(),
+                    "goal_state_file_exists": self.goal_state_output.is_file(),
+                }
+                raise GoalRuntimeAdapterError(
+                    "goal_runtime_runner_exception", diagnostic=diagnostic
+                ) from None
         if type(exit_code) is not int or exit_code != 0:
-            raise GoalRuntimeAdapterError("goal_runtime_exit_not_success")
+            diagnostic = {
+                "stage": "goal_runtime_nonzero_exit",
+                "exit_code": exit_code if type(exit_code) is int else None,
+                "exit_code_type": type(exit_code).__name__,
+                "stdout_tail": _bounded_runtime_output(stdout_buffer.getvalue()),
+                "stderr_tail": _bounded_runtime_output(stderr_buffer.getvalue()),
+                "results_file_exists": self.results_path.is_file(),
+                "results_file_size": self.results_path.stat().st_size if self.results_path.is_file() else 0,
+                "goal_state_file_exists": self.goal_state_output.is_file(),
+                "goal_state_file_size": self.goal_state_output.stat().st_size if self.goal_state_output.is_file() else 0,
+            }
+            raise GoalRuntimeAdapterError(
+                "goal_runtime_exit_not_success", diagnostic=diagnostic
+            )
         rows = _read_result_rows(self.results_path)
         matching = [row for row in rows if row.get("task_id") == task_id]
         if len(rows) != 1 or len(matching) != 1:

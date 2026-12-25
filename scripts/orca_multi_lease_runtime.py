@@ -255,6 +255,10 @@ def run_parallel(
                         "status": "FAILED", "lease_id": lease["lease_id"],
                         "failure_type": type(exc).__name__,
                         "failure_reason_code": _safe_failure_reason_code(exc),
+                        **({
+                            "worker_diagnostic": getattr(exc, "diagnostic")
+                        } if isinstance(getattr(exc, "diagnostic", None), dict)
+                             and getattr(exc, "diagnostic", None) else {}),
                     }
                 except Exception as finalize_exc:
                     output[task_id] = {

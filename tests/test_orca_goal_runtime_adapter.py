@@ -208,3 +208,52 @@ def test_unknown_exception_is_fail_closed_without_message_leakage():
     assert classify_adapter_exception(RuntimeError("token=do-not-leak")) == (
         "orca_goal_runtime_adapter_failed", "BLOCKED", 80,
     )
+
+
+
+def test_worker_preserves_nonzero_exit_diagnostics_without_authorizing_followup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    env = _safe_environment(tmp_path)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(adapter, "_validate_budget_attestation", lambda values: None)
+
+    task_id = "diagnostic-task"
+    instruction = "run bounded test"
+    allowed_paths = ["tests/"]
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps({"tasks": [{
+        "id": task_id, "instruction": instruction,
+        "allowed_paths": allowed_paths, "execution_approved": True,
+    }]}), encoding="utf-8")
+    goal_state = tmp_path / "goal-state.json"
+
+    def runner(args):
+        print("runtime stdout: stage=planner")
+        import sys
+        print("runtime stderr: model invocation failed", file=sys.stderr)
+        goal_state.write_text('{"stage":"planner","error":"model_unavailable"}', encoding="utf-8")
+        return 17
+
+    worker = adapter.GoalRuntimeWorker(
+        catalog_path=catalog_path, state_path=tmp_path / "state.json",
+        stop_file=tmp_path / "stop", goal_state_output=goal_state,
+        results_path=tmp_path / "results.jsonl", runner=runner,
+        current_sha=lambda: "a" * 40, root=tmp_path,
+    )
+    with pytest.raises(adapter.GoalRuntimeAdapterError, match="goal_runtime_exit_not_success") as caught:
+        worker.run_claimed_task(
+            task={"task_id": task_id, "base_sha": "a" * 40,
+                  "orca_lease": {"lease_id": "lease-1"}},
+            instruction=instruction, allowed_paths=allowed_paths,
+        )
+
+    diagnostic = caught.value.diagnostic
+    assert diagnostic["stage"] == "goal_runtime_nonzero_exit"
+    assert diagnostic["exit_code"] == 17
+    assert "stage=planner" in diagnostic["stdout_tail"]
+    assert "model invocation failed" in diagnostic["stderr_tail"]
+    assert diagnostic["goal_state_file_exists"] is True
+    assert diagnostic["results_file_exists"] is False
+    assert "execution_authorized" not in diagnostic
