@@ -141,6 +141,14 @@ def _shared_stop_active() -> bool:
     return get_status(repository, token)
 
 
+def _shared_stop_failure_reason(exc: BaseException) -> str:
+    """Expose only a bounded reason code; never print exception messages or secrets."""
+    detail = str(exc).strip()
+    if re.fullmatch(r"[a-z0-9_]{1,80}", detail):
+        return detail
+    return type(exc).__name__.casefold()
+
+
 def _verify_catalog_execution_approval(start_sha: str, instruction: str) -> dict[str, object]:
     """Authorize a scheduled task only from the exact reviewed catalog at this HEAD.
 
@@ -1052,9 +1060,18 @@ def main() -> int:
 
     try:
         shared_stop_active = _shared_stop_active()
-    except Exception:
-        _write_summary("BLOCKED", 82, start_sha, summary_path, rea_evidence, {"gate": "BLOCKED", "reason_code": "shared_stop_status_unconfirmed", "execution_authorized": False})
-        print("EMERGENCY_STOP=UNVERIFIABLE; runtime not started", flush=True)
+    except Exception as exc:
+        diagnostic_reason = _shared_stop_failure_reason(exc)
+        _write_summary("BLOCKED", 82, start_sha, summary_path, rea_evidence, {
+            "gate": "BLOCKED",
+            "reason_code": "shared_stop_status_unconfirmed",
+            "diagnostic_reason_code": diagnostic_reason,
+            "execution_authorized": False,
+        })
+        print(
+            "EMERGENCY_STOP=UNVERIFIABLE reason=" + diagnostic_reason + "; runtime not started",
+            flush=True,
+        )
         return 82
     if shared_stop_active:
         _write_summary("BLOCKED", 82, start_sha, summary_path, rea_evidence, {"gate": "BLOCKED", "reason_code": "emergency_stop_active", "execution_authorized": False})

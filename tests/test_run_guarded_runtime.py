@@ -1520,3 +1520,18 @@ def test_goal_worker_blocks_model_task_until_isolated_broker_is_attested(monkeyp
             "model task", expected_base_sha="a" * 40,
             trusted_shared_stop_checker=lambda: False,
         )
+
+
+
+@pytest.mark.parametrize(
+    ("exception", "expected"),
+    [
+        (RuntimeError("shared_stop_credentials_missing"), "shared_stop_credentials_missing"),
+        (RuntimeError("github_http_403"), "github_http_403"),
+        (RuntimeError("github_request_TimeoutError"), "runtimeerror"),
+        (RuntimeError("Authorization Bearer secret-token-value"), "runtimeerror"),
+        (RuntimeError(""), "runtimeerror"),
+    ],
+)
+def test_shared_stop_failure_reason_is_bounded_and_secret_free(exception, expected):
+    assert guarded_runtime._shared_stop_failure_reason(exception) == expected
