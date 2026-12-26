@@ -189,6 +189,9 @@ def test_namespace_root_does_not_require_or_invoke_sudo(tmp_path, monkeypatch):
     assert command[0] == "/usr/bin/prlimit"
     assert "sudo" not in command
     assert "--unshare-user" not in command
+    assert "--unshare-pid" in command
+    for flag in ("--unshare-net", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup"):
+        assert flag not in command
     assert "--uid" not in command
     assert "--gid" not in command
 
