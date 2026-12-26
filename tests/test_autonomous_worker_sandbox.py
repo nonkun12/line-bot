@@ -23,8 +23,8 @@ def test_worker_launch_failure_reason_includes_fixed_operation_label():
 
 @pytest.mark.skipif(
     not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
-    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
-    reason="sudo/bubblewrap/prlimit unavailable outside the required worker sandbox CI job",
+    and (not shutil.which("bwrap") or not shutil.which("prlimit")),
+    reason="bubblewrap/prlimit unavailable outside the required worker sandbox CI job",
 )
 def test_real_goal_worker_sandbox_denies_host_pid_credentials_sockets_and_network(tmp_path, monkeypatch):
     import subprocess
@@ -222,7 +222,7 @@ def test_worker_supervisor_fails_closed_when_stop_status_is_unverifiable(tmp_pat
 
 @pytest.mark.skipif(
     not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
-    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
+    and (not shutil.which("bwrap") or not shutil.which("prlimit")),
     reason="required Goal worker sandbox runtime unavailable",
 )
 def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
@@ -284,7 +284,7 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
 
 @pytest.mark.skipif(
     not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
-    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
+    and (not shutil.which("bwrap") or not shutil.which("prlimit")),
     reason="required Goal worker sandbox runtime unavailable",
 )
 def test_real_goal_runtime_entrypoint_is_invoked_inside_sandbox_and_fails_closed(tmp_path, monkeypatch):
@@ -356,7 +356,7 @@ def test_worker_launch_failure_diagnostic_is_bounded_and_redacts_paths():
 
 @pytest.mark.skipif(
     not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
-    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
+    and (not shutil.which("bwrap") or not shutil.which("prlimit")),
     reason="required Goal worker sandbox runtime unavailable",
 )
 def test_real_goal_worker_launch_with_private_model_broker_socket(tmp_path):
@@ -384,13 +384,10 @@ def test_real_goal_worker_launch_with_private_model_broker_socket(tmp_path):
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         server.bind(str(socket_path))
         socket_path.chmod(0o600)
-        # The CI sandbox is launched through sudo, so namespace UID 0 maps to
-        # host root. Verify that a root-owned 0600 socket is reachable while
-        # an unprivileged-owned 0600 socket is not.
-        subprocess.run(
-            ["sudo", "-n", "chown", "0:0", str(socket_path)],
-            check=True, capture_output=True, text=True,
-        )
+        # Keep the sandbox mapped to the unprivileged coordinator identity,
+        # so a 0600 broker socket is accessible without host-root ownership.
+        assert socket_path.stat().st_uid == os.getuid()
+        assert socket_path.stat().st_gid == os.getgid()
         host_socket_stat = socket_path.stat()
         host_broker_diag = {
             "host_uid": os.getuid(),
@@ -457,11 +454,11 @@ def test_real_goal_worker_launch_with_private_model_broker_socket(tmp_path):
 
 @pytest.mark.skipif(
     not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
-    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
+    and (not shutil.which("bwrap") or not shutil.which("prlimit")),
     reason="required Goal worker sandbox runtime unavailable",
 )
-def test_real_goal_worker_sandbox_trusted_stop_can_signal_sudo_worker_group(tmp_path):
-    """The unprivileged coordinator must be able to stop the complete sudo-launched worker."""
+def test_real_goal_worker_sandbox_trusted_stop_can_signal_worker_group(tmp_path):
+    """The unprivileged coordinator must be able to stop the complete worker group."""
     import subprocess
 
     repo = tmp_path / "source"
@@ -489,7 +486,7 @@ def test_real_goal_worker_sandbox_trusted_stop_can_signal_sudo_worker_group(tmp_
 
 @pytest.mark.skipif(
     not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
-    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
+    and (not shutil.which("bwrap") or not shutil.which("prlimit")),
     reason="required Goal worker sandbox runtime unavailable",
 )
 def test_real_goal_worker_sandbox_stop_does_not_orphan_nested_child(tmp_path):
@@ -531,7 +528,7 @@ def test_real_goal_worker_sandbox_stop_does_not_orphan_nested_child(tmp_path):
 
 @pytest.mark.skipif(
     not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
-    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
+    and (not shutil.which("bwrap") or not shutil.which("prlimit")),
     reason="required Goal worker sandbox runtime unavailable",
 )
 def test_real_goal_worker_sandbox_stop_still_exports_patch_and_cleans_up(tmp_path):
