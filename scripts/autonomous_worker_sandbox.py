@@ -188,6 +188,14 @@ def build_worker_sandbox_command(
     ])
     for key, value in safe_environment.items():
         args.extend(["--setenv", key, value])
+    # The user-namespace view can report a different owner for the bind-mounted
+    # checkout. Trust only this fixed in-sandbox repository path, not arbitrary
+    # host paths or caller-provided Git safe.directory entries.
+    args.extend([
+        "--setenv", "GIT_CONFIG_COUNT", "1",
+        "--setenv", "GIT_CONFIG_KEY_0", "safe.directory",
+        "--setenv", "GIT_CONFIG_VALUE_0", "/workspace/repo",
+    ])
     library_dir_raw = sysconfig.get_config_var("LIBDIR")
     library_dir = Path(library_dir_raw).resolve() if library_dir_raw else None
     if library_dir and library_dir.is_dir():
