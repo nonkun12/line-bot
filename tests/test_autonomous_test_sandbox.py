@@ -33,6 +33,10 @@ def test_command_uses_empty_root_and_never_mounts_host_root_or_target_writable(t
     for namespace_flag in ("--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup"):
         assert namespace_flag in command
     assert "--unshare-all" not in command
+    bwrap_index = command.index(shutil.which("bwrap"))
+    assert "--nproc=64" not in command[:bwrap_index]
+    nested_command = command[command.index("--", bwrap_index) + 1:]
+    assert nested_command[:3] == [shutil.which("prlimit"), "--nproc=64", "--"]
     if os.geteuid() == 0:
         assert command[:1] == [shutil.which("prlimit")]
     else:
