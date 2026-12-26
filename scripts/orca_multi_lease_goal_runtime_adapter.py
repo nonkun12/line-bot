@@ -38,7 +38,7 @@ def build_receipt_evidence(
             or not isinstance(queue_path, str) or not queue_path
             or not isinstance(queue_ref_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", queue_ref_sha)
             or type(queue_revision) is not int or queue_revision < 0
-            or source_workflow not in {".github/workflows/distributed-autonomous-loop.yml", ".github/workflows/orca-three-worker-goal-runtime.yml"}
+            or source_workflow not in {".github/workflows/distributed-autonomous-loop.yml", ".github/workflows/orca-three-worker-goal-runtime.yml", ".github/workflows/orca-one-worker-canary.yml"}
             or not isinstance(receipts, list)
             or any(not isinstance(row, dict) for row in receipts)):
         raise MultiLeaseAdapterError("multi_lease_receipt_evidence_invalid")
@@ -51,12 +51,12 @@ def build_receipt_evidence(
         and row.get("source_run_attempt") == run_attempt
     ]
     if expected_task_ids is not None:
-        if (not isinstance(expected_task_ids, list) or len(expected_task_ids) != 3
+        if (not isinstance(expected_task_ids, list) or not 1 <= len(expected_task_ids) <= 3
                 or any(not isinstance(item, str) or not item.strip() for item in expected_task_ids)
-                or len(set(expected_task_ids)) != 3):
-            raise MultiLeaseAdapterError("multi_lease_expected_exact_three_task_ids_invalid")
+                or len(set(expected_task_ids)) != len(expected_task_ids)):
+            raise MultiLeaseAdapterError("multi_lease_expected_task_ids_invalid")
         matched_ids = [row.get("task_id") for row in matching_receipts]
-        if len(matched_ids) != 3 or set(matched_ids) != set(expected_task_ids):
+        if len(matched_ids) != len(expected_task_ids) or set(matched_ids) != set(expected_task_ids):
             raise MultiLeaseAdapterError("multi_lease_current_run_receipts_incomplete")
     for row in matching_receipts:
         if (
@@ -115,8 +115,8 @@ def validate_environment(env: dict[str, str] | None = None) -> None:
         raise MultiLeaseAdapterError("local_model_provider_not_litert_lm")
     if values.get("RSI_LOCAL_TASK_MODEL_NAME") != "gemma4-e2b":
         raise MultiLeaseAdapterError("required_gemma4_e2b_model_not_verified")
-    if values.get("MAX_TASKS") != "3":
-        raise MultiLeaseAdapterError("three_worker_dispatch_requires_max_tasks_3")
+    if values.get("MAX_TASKS") not in {"1", "3"}:
+        raise MultiLeaseAdapterError("worker_dispatch_requires_max_tasks_1_or_3")
 
 
 def validate_budget_attestation_runtime(
@@ -204,10 +204,11 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
         requested_task_ids = json.loads(values.get("ORCA_MULTI_LEASE_TASK_IDS_JSON", ""))
     except (TypeError, ValueError):
         raise MultiLeaseAdapterError("runtime_task_ids_invalid_json") from None
-    if (not isinstance(requested_task_ids, list) or len(requested_task_ids) != 3
+    worker_count = int(values.get("MAX_TASKS", "3"))
+    if (not isinstance(requested_task_ids, list) or len(requested_task_ids) != worker_count
             or any(not isinstance(task_id, str) or not task_id.strip() for task_id in requested_task_ids)
-            or len(set(requested_task_ids)) != 3):
-        raise MultiLeaseAdapterError("runtime_exact_three_task_ids_required")
+            or len(set(requested_task_ids)) != worker_count):
+        raise MultiLeaseAdapterError("runtime_exact_worker_count_task_ids_required")
     queued_ids = {task.get("task_id") for task in state.get("tasks", [])
                   if task.get("status") == "queued"}
     if any(task_id not in queued_ids for task_id in requested_task_ids):
@@ -232,11 +233,11 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
             "source_workflow": values.get("ORCA_SOURCE_WORKFLOW_PATH", ".github/workflows/distributed-autonomous-loop.yml"),
             "source_repository": repository,
         }
-        for index in range(1, 4)
+        for index in range(1, worker_count + 1)
     ]
     factory = isolated_goal_runtime_worker_factory(
         repo_root=Path(values.get("GITHUB_WORKSPACE", ".")).resolve(),
-        scratch_root=Path(values.get("RUNNER_TEMP", "/tmp")) / "orca-three-worker",
+        scratch_root=Path(values.get("RUNNER_TEMP", "/tmp")) / f"orca-{worker_count}-worker",
         catalog=catalog,
     )
     result = run_parallel(
@@ -246,7 +247,7 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
         expected_base_sha=base_sha,
         approval_verifier=build_ed25519_verifier(public_keys),
         worker_factory=factory,
-        max_workers=3,
+        max_workers=worker_count,
         lease_seconds=900,
         task_ids=requested_task_ids,
     )
