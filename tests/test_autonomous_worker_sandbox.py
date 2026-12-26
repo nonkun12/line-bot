@@ -269,14 +269,30 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
     try:
         assert (worktree / ".git").is_file()
         patch_path = tmp_path / "worker.patch"
+        observed_staging = []
+
+        def observe_staging():
+            for candidate in Path("/tmp").glob("goal-worker-sandbox-*/repo/allowed.py"):
+                try:
+                    cache_file = candidate.parent / "tests/__pycache__/allowed.pyc"
+                    if cache_file.is_file():
+                        owner = cache_file.stat()
+                        observed_staging.append((candidate.parent.parent, owner.st_uid, owner.st_gid))
+                except OSError:
+                    continue
+            return False
+
         result = run_sandboxed_worker(
             worktree,
             ["-c", "from pathlib import Path; config=Path('.git/config').read_text(); "
              "assert 'host-secret-canary' not in config; "
              "Path('.git/config').write_text('[http]\\\\nextraheader = worker-secret-canary\\\\n'); "
-             "Path('allowed.py').write_text('value = 2')"],
+             "Path('allowed.py').write_text('value = 2'); "
+             "Path('tests/__pycache__').mkdir(parents=True, exist_ok=True); "
+             "import py_compile; py_compile.compile('allowed.py', cfile='tests/__pycache__/allowed.pyc')"],
             environment={"DEV_INSTRUCTION": "change one allowed test fixture"},
             patch_output=patch_path,
+            stop_checker=observe_staging,
         )
         assert result.returncode == 0, result.stdout + result.stderr
         patch = patch_path.read_bytes()
@@ -292,6 +308,11 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
         assert patch_path.stat().st_mode & 0o777 == 0o600
         assert patch_path.with_suffix(".patch.json").stat().st_mode & 0o777 == 0o600
         assert (worktree / "allowed.py").read_text(encoding="utf-8") == "value = 1\\n"
+        assert observed_staging
+        staging_path, worker_uid, worker_gid = observed_staging[0]
+        assert worker_uid == os.getuid()
+        assert worker_gid == os.getgid()
+        assert not staging_path.exists()
     finally:
         subprocess.run(
             ["git", "-C", str(repo), "worktree", "remove", "--force", str(worktree)],
