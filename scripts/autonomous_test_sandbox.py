@@ -210,6 +210,13 @@ def build_sandbox_command(
         or library_dir == Path.home()
     ):
         library_dir = None
+    # The outer Goal Worker already runs as namespace-root. In that case,
+    # reuse its existing user namespace and create only the inner mount/process
+    # namespaces. Direct unprivileged CI callers still use sudo + a fresh userns.
+    user_namespace_args = (
+        ["--unshare-user", "--uid", str(os.getuid()), "--gid", str(os.getgid())]
+        if os.geteuid() != 0 else []
+    )
     # Empty root first: only explicitly selected runtime and repository paths
     # are mounted into the namespace.
     args = [
@@ -219,12 +226,11 @@ def build_sandbox_command(
         *privilege_prefix, prlimit, "--cpu=180", "--fsize=1048576",
         "--as=4294967296", "--", bwrap,
         "--die-with-parent", "--new-session",
-        # A user namespace is required by bubblewrap before --uid/--gid can
-        # switch to the original runner identity. Keep the other namespaces
-        # explicit rather than using --unshare-all (which may include userns
-        # defaults that hosted runners restrict).
-        "--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup",
-        "--uid", str(os.getuid()), "--gid", str(os.getgid()),
+        # Keep isolation namespaces explicit. Userns/UID switching is
+        # conditional above because a nested user namespace is denied on some
+        # hosted runners even though the outer Goal Worker namespace is valid.
+        *user_namespace_args,
+        "--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup",
         "--tmpfs", "/",
         "--dir", "/proc", "--proc", "/proc",
         "--dev", "/dev",
