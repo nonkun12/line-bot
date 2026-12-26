@@ -49,8 +49,8 @@ jobs:
           sudo -n apparmor_parser -r "$profile_target"
           apparmor_profiles=/sys/kernel/security/apparmor/profiles
           test -r "$apparmor_profiles"
-          grep -Eq '^bwrap \(' "$apparmor_profiles"
-          grep -Eq '^unpriv_bwrap \(' "$apparmor_profiles"
+          awk '$1 == "bwrap" { found=1 } END { exit !found }' "$apparmor_profiles"
+          awk '$1 == "unpriv_bwrap" { found=1 } END { exit !found }' "$apparmor_profiles"
           echo "APPARMOR_PROFILE_LOAD=PASS"
 
       - name: Verify exact worker namespace and loopback setup
@@ -261,12 +261,12 @@ jobs:
           sudo -n apparmor_parser -r "$profile_target"
           apparmor_profiles=/sys/kernel/security/apparmor/profiles
           if [ ! -r "$apparmor_profiles" ] \
-            || ! grep -Eq '^bwrap \(' "$apparmor_profiles" \
-            || ! grep -Eq '^unpriv_bwrap \(' "$apparmor_profiles"; then
+            || ! awk '$1 == "bwrap" { found=1 } END { exit !found }' "$apparmor_profiles" \
+            || ! awk '$1 == "unpriv_bwrap" { found=1 } END { exit !found }' "$apparmor_profiles"; then
             echo "SANDBOX_APPARMOR_PROFILE_NOT_LOADED=bwrap-userns-restrict"
             echo "Loaded bwrap profiles:"
             if [ -r "$apparmor_profiles" ]; then
-              grep -E '^(bwrap|unpriv_bwrap) \(' "$apparmor_profiles" || true
+              awk '$1 == "bwrap" || $1 == "unpriv_bwrap" { print }' "$apparmor_profiles" || true
             fi
             exit 1
           fi
