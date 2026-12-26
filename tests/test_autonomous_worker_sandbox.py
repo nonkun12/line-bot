@@ -377,6 +377,13 @@ def test_real_goal_worker_launch_with_private_model_broker_socket(tmp_path):
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         server.bind(str(socket_path))
         socket_path.chmod(0o600)
+        # The CI sandbox is launched through sudo, so namespace UID 0 maps to
+        # host root. Verify that a root-owned 0600 socket is reachable while
+        # an unprivileged-owned 0600 socket is not.
+        subprocess.run(
+            ["sudo", "-n", "chown", "0:0", str(socket_path)],
+            check=True, capture_output=True, text=True,
+        )
         host_socket_stat = socket_path.stat()
         host_broker_diag = {
             "host_uid": os.getuid(),
