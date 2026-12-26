@@ -101,35 +101,6 @@ def test_worker_sandbox_rejects_credentials_and_unapproved_environment_keys(tmp_
         build_worker_sandbox_command(repo, ["-c", "pass"], environment={"GITHUB_TOKEN": "secret"})
 
 
-def test_worker_nproc_limit_counts_real_uid_threads_and_adds_bounded_headroom(tmp_path, monkeypatch):
-    from scripts import autonomous_worker_sandbox as sandbox
-
-    monkeypatch.setattr(sandbox.os, "getuid", lambda: 1000)
-    for pid, uid, threads in (("101", 1000, 3), ("102", 1000, 2), ("103", 2000, 9)):
-        process = tmp_path / pid
-        (process / "task").mkdir(parents=True)
-        (process / "status").write_text(
-            f"Name:\tprobe\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n",
-            encoding="ascii",
-        )
-        for thread_id in range(threads):
-            (process / "task" / str(thread_id + 1)).mkdir()
-    monkeypatch.setattr(sandbox.resource, "getrlimit", lambda _: (100, 1000))
-    assert sandbox._worker_nproc_limit(tmp_path, headroom=64) == 69
-
-
-def test_worker_nproc_limit_fails_closed_when_hard_limit_has_no_headroom(tmp_path, monkeypatch):
-    from scripts import autonomous_worker_sandbox as sandbox
-
-    monkeypatch.setattr(sandbox.os, "getuid", lambda: 1000)
-    process = tmp_path / "101"
-    (process / "task" / "1").mkdir(parents=True)
-    (process / "status").write_text("Uid:\t1000\t1000\t1000\t1000\n", encoding="ascii")
-    monkeypatch.setattr(sandbox.resource, "getrlimit", lambda _: (1, 1))
-    with pytest.raises(WorkerSandboxError, match="worker_nproc_headroom_unavailable"):
-        sandbox._worker_nproc_limit(tmp_path, headroom=64)
-
-
 def test_worker_sandbox_command_does_not_elevate_coordinator(tmp_path, monkeypatch):
     from scripts import autonomous_worker_sandbox as sandbox
 
@@ -140,10 +111,12 @@ def test_worker_sandbox_command_does_not_elevate_coordinator(tmp_path, monkeypat
         sandbox.shutil, "which",
         lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit" }.get(name),
     )
-    monkeypatch.setattr(sandbox, "_worker_nproc_limit", lambda: 192)
     command = build_worker_sandbox_command(repo, ["-c", "pass"])
     assert command[0] == "/usr/bin/prlimit"
-    assert "--nproc=192" in command
+    bwrap_index = command.index("/usr/bin/bwrap")
+    assert "--nproc=64" not in command[:bwrap_index]
+    inner = command[command.index("--", bwrap_index) + 1:]
+    assert inner[:3] == ["/usr/bin/prlimit", "--nproc=64", "--"]
     assert "sudo" not in command
     assert command[command.index("--uid") + 1] == "0"
     assert command[command.index("--gid") + 1] == "0"
