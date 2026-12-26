@@ -1696,7 +1696,7 @@
       "task_id": "task-refill-read-json-test-20261102-r51937582792a1"
     }
   ],
-  "revision": 102,
+  "revision": 103,
   "schema_version": 1,
   "tasks": [
     {
@@ -3900,6 +3900,40 @@
       "status": "failed",
       "task_id": "task-refill-read-json-test-20261102-r51937582792a1",
       "updated_at": "2026-12-26T10:58:00.232699Z"
+    },
+    {
+      "active_lease_id": null,
+      "allowed_paths": [
+        "tests/test_autonomous_task_refill.py"
+      ],
+      "approval": {
+        "allowed_paths": [
+          "tests/test_autonomous_task_refill.py"
+        ],
+        "approval_id": "535ed7c4-746e-4a8a-9b2b-71ac59a78aa5",
+        "base_sha": "a5778d14e6dab698dc5ec4d6986e7d454ae41045",
+        "expires_at": "2026-12-26T12:11:17.964133Z",
+        "instruction_sha256": "576046ce78ed39ada584e2fc5699b5fddf089b83d861d799d01e0c327c183b2a",
+        "issued_at": "2026-12-26T11:56:17.964133Z",
+        "key_id": "iphone-ed25519-01",
+        "schema_version": 1,
+        "signature": "fqnpGbJEfcAsOF87Yeq2n6LPuinFumiu+bEm9f1u7i3dGN78qII8DtQnQK6l4e0avXhemJOy1w6tqF5Y1PgkAA==",
+        "task_id": "task-refill-read-json-test-20261102-r51943963632a1"
+      },
+      "attempts": 0,
+      "base_sha": "a5778d14e6dab698dc5ec4d6986e7d454ae41045",
+      "instruction_sha256": "576046ce78ed39ada584e2fc5699b5fddf089b83d861d799d01e0c327c183b2a",
+      "max_attempts": 1,
+      "recovery_decision_fingerprint": "6b4b309a2e56c6ce11b8bb61d5676e865868e2b256968c698a786b2fb17c08aa",
+      "recovery_evidence_sha256": "5b37b2ab0d1deecb9693cf35e9e2e7fb9eccfc5657f5293117a18545cd7b6196",
+      "recovery_human_approved_readmission": true,
+      "recovery_parent_task_id": "task-refill-read-json-test-20261102",
+      "recovery_queue_ref_sha": "842a1ead8735a05e51762de7cf05f2554cfd2296",
+      "recovery_queue_revision": 102,
+      "recovery_source_evidence_sha256": "6b4b309a2e56c6ce11b8bb61d5676e865868e2b256968c698a786b2fb17c08aa",
+      "recovery_source_lease_id": "8b97ac4831caf991bb72be7b56231f795efbbd026976144b25dec64590fdf721",
+      "status": "queued",
+      "task_id": "task-refill-read-json-test-20261102-r51943963632a1"
     }
   ]
 }
