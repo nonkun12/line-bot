@@ -197,8 +197,7 @@ def test_run_local_policy_catalog_rejects_non_owner_or_unbounded_issue_comment(
     catalog_path = tmp_path / "policy-catalog.json"
     event_path = tmp_path / "event.json"
     report_path.write_text(json.dumps({
-        "status": "POLICY_ADMITTED",
-        "admitted_task_id": task_id,
+        "status": "POLICY_ADMITTED",        "admitted_task_id": task_id,
         "admitted_allowed_path": test_path,
         "base_sha": base_sha,
     }), encoding="utf-8")
@@ -397,8 +396,7 @@ class _Client:
 
 def test_guarded_ask_escalates_token_budget_only_after_length_truncation():
     client = _Client([
-        ('{"partial":', "length"),
-        ('{"still_partial":', "length"),
+        ('{"partial":', "length"),        ('{"still_partial":', "length"),
         ('{"file":null}', "stop"),
     ])
 
@@ -597,8 +595,7 @@ def test_common_runtime_records_rea_evidence_on_success(monkeypatch, tmp_path):
         "blocking_count": 0,
         "execution_authorized": False,
         "patch_authorized": False,
-        "hold_clear_authorized": False,
-        "merge_deploy_authorized": False,
+        "hold_clear_authorized": False,        "merge_deploy_authorized": False,
     }
     monkeypatch.setattr(
         guarded_runtime,
@@ -797,8 +794,7 @@ def test_execution_approval_rejects_mismatched_binding(tmp_path, monkeypatch, fi
     assert evidence["execution_authorized"] is False
 
 
-@pytest.mark.parametrize(
-    ("comment_body", "is_pull_request"),
+@pytest.mark.parametrize(    ("comment_body", "is_pull_request"),
     [
         (
             "/distributed-loop resume_task_id=bound-task confirm_cause_fixed=true reviewed=true",
@@ -997,8 +993,7 @@ def test_write_summary_marks_post_generation_rea_as_pre_publish_gate(tmp_path, m
 
     postgen = json.loads(path.read_text(encoding="utf-8"))["post_generation_rea"]
     assert postgen["diagnostic_only"] is False
-    assert postgen["gate_stage"] == "pre_publish"
-    assert postgen["publish_gate_passed"] is True
+    assert postgen["gate_stage"] == "pre_publish"    assert postgen["publish_gate_passed"] is True
 
 
 def test_write_summary_never_reports_publish_gate_pass_after_runtime_failure(tmp_path, monkeypatch):
@@ -1198,7 +1193,6 @@ def test_schedule_execution_approval_rejects_unapproved_catalog_task(monkeypatch
     assert evidence["gate"] == "BLOCKED"
     assert evidence["execution_authorized"] is False
 
-
 @pytest.mark.parametrize(
     ("field", "value"),
     [
@@ -1397,8 +1391,7 @@ def test_goal_runtime_parent_launches_isolated_worker_and_rechecks_patch(monkeyp
     import scripts.autonomous_worker_sandbox as sandbox
     import scripts.rea_post_generation_gate as rea_gate
 
-    base_sha = "a" * 40
-    task_id = "uhip-confidence-out-of-range-rejection"
+    base_sha = "a" * 40    task_id = "uhip-confidence-out-of-range-rejection"
     allowed = ["uhip/tests/test_schema_contracts.py"]
     monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
     monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps(allowed))
@@ -1597,8 +1590,7 @@ def test_orca_signed_approval_accepts_owner_three_worker_issue_comment(tmp_path,
 
     assert evidence["gate"] == "PASS"
     assert evidence["execution_authorized"] is True
-    assert evidence["scope"] == "execution"
-    assert evidence["reason_code"] == "owner_orca_three_worker_signed_task_approval_verified"
+    assert evidence["scope"] == "execution"    assert evidence["reason_code"] == "owner_orca_three_worker_signed_task_approval_verified"
     assert evidence["task_id"] == task_id
     assert evidence["approval_id"] == "owner-comment-approval-001"
 
@@ -1713,4 +1705,9 @@ def test_safe_worker_output_tail_is_bounded_and_redacts_api_keys():
     secret = "sk-" + "A" * 32
     result = guarded_runtime._safe_worker_output_tail("prefix " + secret + " suffix", limit=100)
     assert len(result) <= 100
-    assert secret not in result
+    assert secret not in result\n\n\ndef test_safe_worker_output_tail_redacts_pem_before_truncating():
+    pem = "-----BEGIN PRIVATE KEY-----\\n" + ("PRIVATE-KEY-MATERIAL-" * 80) + "\\n-----END PRIVATE KEY-----"
+    result = guarded_runtime._safe_worker_output_tail("prefix " + pem, limit=100)
+    assert len(result) <= 100
+    assert "PRIVATE-KEY-MATERIAL" not in result
+    assert "[REDACTED_PRIVATE_KEY]" in result
