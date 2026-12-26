@@ -3,6 +3,11 @@ run-name: Orca one-worker canary (run_id=${{ github.run_id }})
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - ".github/workflows/orca-one-worker-canary.yml"
 
 permissions:
   contents: read
@@ -12,6 +17,52 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  bwrap-apparmor-pr-preflight:
+    if: >-
+      github.repository == 'nonkun12/line-bot' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.number == 2469 &&
+      github.event.pull_request.head.repo.full_name == 'nonkun12/line-bot' &&
+      github.event.pull_request.head.ref == 'fix/canary-bwrap-apparmor-profile'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout exact PR head
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Install and verify Ubuntu bwrap AppArmor profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo -n apt-get update
+          sudo -n apt-get install --yes --no-install-recommends bubblewrap util-linux apparmor-profiles apparmor-utils
+          profile_source=/usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+          profile_target=/etc/apparmor.d/bwrap-userns-restrict
+          test -f "$profile_source"
+          sudo -n install -m 0644 "$profile_source" "$profile_target"
+          sudo -n apparmor_parser -r "$profile_target"
+          apparmor_profiles=/sys/kernel/security/apparmor/profiles
+          test -r "$apparmor_profiles"
+          grep -Eq '^bwrap \(' "$apparmor_profiles"
+          grep -Eq '^unpriv_bwrap \(' "$apparmor_profiles"
+          echo "APPARMOR_PROFILE_LOAD=PASS"
+
+      - name: Verify exact worker namespace and loopback setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          bwrap --die-with-parent --new-session \
+            --unshare-user --unshare-net --unshare-pid --unshare-ipc \
+            --unshare-uts --unshare-cgroup --uid 0 --gid 0 \
+            --ro-bind / / --dev /dev --proc /proc -- /usr/bin/true
+          echo "SANDBOX_BWRAP_NAMESPACE_PREFLIGHT=PASS"
+
   prepare-recovery-candidates:
     if: >-
       github.repository == 'nonkun12/line-bot' &&
