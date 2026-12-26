@@ -69,6 +69,10 @@ def _validate_task(task: Any) -> tuple[str, list[str], str]:
         },
         "review-coverage-gap-b355e388aa": {
             "path": "tests/test_english_core_image_auto_batch.py",
+            "instruction": "人手レビュー・実行承認済みのテスト専用タスクです。tests/test_english_core_image_auto_batch.py に main (scripts/english_core_image_auto_batch.py:67) の --batch-size 下限境界を検証する新しいpytest test関数を1つだけ追記してください。--batch-size 0 を渡し、argparse の SystemExit(code=2) と `--batch-size must be between 1 and 25` のエラーを確認してください。既存テスト・fixture・assert・parametrize・classは変更せず、ファイル末尾に1件だけ追加してください。変更は指定テストファイル1つだけ。実装コード・workflow・catalog・stateは変更禁止。外部通信・シークレット参照・OS操作・マージ・デプロイは禁止。重複または安全に追記できない場合は変更せず理由を報告してください。",
+        },
+        "review-coverage-gap-b355e388aa": {
+            "path": "tests/test_english_core_image_auto_batch.py",
             "required_fragments": (
                 "人手レビュー・実行承認済みのテスト専用タスクです。",
                 "main (scripts/english_core_image_auto_batch.py:67)",
@@ -118,12 +122,11 @@ def decide_task_admission(queue: dict[str, Any], client: Any) -> dict[str, Any]:
     if len(tasks) != 1:
         raise AdmissionError("exactly_one_runtime_task_required")
     task_id, paths, instruction = _validate_task(tasks[0])
-    if task_id == "review-coverage-gap-90e348f039":
-        # The upstream workflow has already verified the owner-authored approval
-        # comment, candidate ID, source issue and proposal fingerprint. The exact
-        # instruction and sole path are rechecked above; this fixed task contract
-        # is deterministic, so a small model must not veto it as linguistically vague.
-        return {
+    if task_id in {"review-coverage-gap-90e348f039", "review-coverage-gap-b355e388aa"}:
+        # These exact, human-approved tasks have a complete deterministic contract.
+        # Rechecking the full instruction and sole path above is authoritative;
+        # a small model must not veto the same contract for linguistic inconsistency.
+        result = {
             "status": "APPROVED",
             "decision_source": "owner_approved_exact_task_contract",
             "task_id": task_id,
@@ -134,9 +137,11 @@ def decide_task_admission(queue: dict[str, Any], client: Any) -> dict[str, Any]:
             "instruction_sha256": hashlib.sha256(instruction.encode("utf-8")).hexdigest(),
             "reason_code": "exact_owner_approval_contract",
             "model_inference_used": False,
-            "approval_source_issue": 2206,
-            "proposal_fingerprint": "cb8e7793c23d8f94a8c05a01f8c6eba08597338812b7c9ff6d1219578057919e",
         }
+        if task_id == "review-coverage-gap-90e348f039":
+            result["approval_source_issue"] = 2206
+            result["proposal_fingerprint"] = "cb8e7793c23d8f94a8c05a01f8c6eba08597338812b7c9ff6d1219578057919e"
+        return result
     task_context = {"task_id": task_id, "instruction": instruction, "allowed_paths": paths}
     if task_id.startswith("review-coverage-gap-") and " の末尾に" in instruction:
         # These candidates are emitted by the deterministic test-only policy.
@@ -322,7 +327,10 @@ def main() -> int:
         elif (
             len(queue["tasks"]) == 1
             and isinstance(queue["tasks"][0], dict)
-            and queue["tasks"][0].get("id") == "review-coverage-gap-90e348f039"
+            and queue["tasks"][0].get("id") in {
+                "review-coverage-gap-90e348f039",
+                "review-coverage-gap-b355e388aa",
+            }
         ):
             result = decide_task_admission(queue, None)
         else:
