@@ -86,6 +86,30 @@ def test_builds_three_fresh_child_ids_with_exact_immutable_hold_lineage():
     )
 
 
+def test_builds_exactly_one_fresh_child_for_one_worker_canary():
+    state = _state()
+    before = copy.deepcopy(state)
+    catalog, children = build_recovery_child_catalog(
+        state=state, catalog=_catalog(), run_id="51700000009", run_attempt=1,
+        recovery_hold=_hold(state), max_children=1,
+    )
+    assert len(children) == 1
+    assert children[0]["parent_task_id"] == PARENT_TASK_IDS[0]
+    assert children[0]["task_id"] == PARENT_TASK_IDS[0] + "-r51700000009a1"
+    assert len(catalog["tasks"]) == 4
+    assert catalog["tasks"][-1]["recovery_requires_human_approval"] is True
+    assert state == before
+
+
+@pytest.mark.parametrize("invalid_count", [0, -1, 4, True, 1.0])
+def test_rejects_invalid_recovery_child_count(invalid_count):
+    state = _state()
+    with pytest.raises(RecoveryReadmissionError, match="recovery_child_count_invalid"):
+        build_recovery_child_catalog(
+            state=state, catalog=_catalog(), run_id="51700000010", run_attempt=1,
+            recovery_hold=_hold(state), max_children=invalid_count,
+        )
+
 @pytest.mark.parametrize("mutation", [
     lambda hold: hold.update(retry_authorized=True),
     lambda hold: hold.update(requires_human=False),
