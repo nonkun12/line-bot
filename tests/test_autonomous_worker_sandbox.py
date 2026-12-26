@@ -520,11 +520,10 @@ def test_real_goal_worker_sandbox_stop_does_not_orphan_nested_child(tmp_path):
          "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture"],
         check=True,
     )
-    marker = repo / "orphan-child-survived"
-    child_code = (
-        "import pathlib,time; time.sleep(8); "
-        f"pathlib.Path({str(marker)!r}).write_text('survived', encoding='utf-8')"
-    )
+    # This token is visible in the nested child's host /proc cmdline but
+    # is not a path mounted into the worker namespace.
+    token = f"goal-worker-orphan-probe-{os.getpid()}-{time.time_ns()}"
+    child_code = f"import time; print({token!r}, flush=True); time.sleep(30)"
     parent_code = (
         "import subprocess,sys,time; "
         f"subprocess.Popen([sys.executable, '-c', {child_code!r}]); "
@@ -540,8 +539,15 @@ def test_real_goal_worker_sandbox_stop_does_not_orphan_nested_child(tmp_path):
     )
     assert result.returncode == 82
     assert "worker_terminated_by_trusted_stop_supervisor" in result.stderr
-    time.sleep(9)
-    assert not marker.exists(), "nested worker child survived trusted STOP"
+
+    surviving = []
+    for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            if token.encode() in cmdline.read_bytes():
+                surviving.append(str(cmdline))
+        except (FileNotFoundError, PermissionError, ProcessLookupError):
+            continue
+    assert not surviving, f"nested worker child survived trusted STOP: {surviving}"
 
 @pytest.mark.skipif(
     not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
