@@ -93,6 +93,8 @@ def test_worker_git_preflight_checks_repository_root_and_tracked_index():
     assert "nested bwrap namespace" in command[1]
     assert "'prlimit'" in command[1]
     assert "'sudo'" not in command[1]
+    assert "'--nproc=64'" not in command[1].split("'bwrap'")[0]
+    assert "'--nproc=64'" in command[1].split("'bwrap'")[1]
 
 
 
