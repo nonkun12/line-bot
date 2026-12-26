@@ -188,7 +188,7 @@ def build_sandbox_command(
     # Inside a Goal Worker, the outer bwrap is the namespace boundary. The
     # hosted kernel denies further namespace creation, so run scoped tests
     # directly inside that boundary, with inherited rlimits and no capabilities.
-    if os.environ.get("AUTONOMOUS_WORKER_SANDBOX", "").strip().lower() == "true":
+    if os.environ.get("AUTONOMOUS_WORKER_SANDBOX", "").strip() == "1":
         interpreter = Path(python).resolve(strict=True)
         drop_caps_and_exec = """import ctypes
 import os
@@ -431,7 +431,7 @@ def run_sandboxed_pytest(
                 staged_repository, test_path, python=python
             )
             worker_mode = (
-                os.environ.get("AUTONOMOUS_WORKER_SANDBOX", "").strip().lower() == "true"
+                os.environ.get("AUTONOMOUS_WORKER_SANDBOX", "").strip() == "1"
             )
             run_environment = (
                 {
