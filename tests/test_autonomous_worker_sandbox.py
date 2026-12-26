@@ -564,7 +564,7 @@ def test_real_goal_worker_sandbox_stop_still_exports_patch_and_cleans_up(tmp_pat
     def stop_when_ready():
         for candidate in Path("/tmp").glob("goal-worker-sandbox-*/repo/allowed.py"):
             try:
-                if candidate.read_text(encoding="utf-8") == "value = 2\\n":
+                if candidate.read_text(encoding="utf-8") == "value = 2\n":
                     observed_staging.append(candidate.parent.parent)
                     return True
             except OSError:
@@ -589,4 +589,5 @@ def test_real_goal_worker_sandbox_stop_still_exports_patch_and_cleans_up(tmp_pat
     assert metadata["changed_paths"] == ["allowed.py"]
     assert metadata["worker_returncode"] == 82
     assert patch_path.stat().st_mode & 0o777 == 0o600
-    assert metadata_path.stat().st_mode & 0o777 == 0o600\n    assert observed_staging and not observed_staging[0].exists()
+    assert metadata_path.stat().st_mode & 0o777 == 0o600
+    assert observed_staging and not observed_staging[0].exists()
