@@ -188,8 +188,9 @@ def test_namespace_root_does_not_require_or_invoke_sudo(tmp_path, monkeypatch):
     command = build_sandbox_command(root, "tests/test_x.py")
     assert command[0] == "/usr/bin/prlimit"
     assert "sudo" not in command
-    assert "--uid" in command and command[command.index("--uid") + 1] == "0"
-    assert "--gid" in command and command[command.index("--gid") + 1] == "0"
+    assert "--unshare-user" not in command
+    assert "--uid" not in command
+    assert "--gid" not in command
 
 
 def test_missing_sandbox_runtime_fails_closed(tmp_path, monkeypatch):
