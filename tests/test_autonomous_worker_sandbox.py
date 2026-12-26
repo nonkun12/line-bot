@@ -109,7 +109,7 @@ def test_worker_nproc_limit_counts_real_uid_threads_and_adds_bounded_headroom(tm
         process = tmp_path / pid
         (process / "task").mkdir(parents=True)
         (process / "status").write_text(
-            f"Name:\\tprobe\\nUid:\\t{uid}\\t{uid}\\t{uid}\\t{uid}\\n",
+            f"Name:\tprobe\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n",
             encoding="ascii",
         )
         for thread_id in range(threads):
@@ -124,7 +124,7 @@ def test_worker_nproc_limit_fails_closed_when_hard_limit_has_no_headroom(tmp_pat
     monkeypatch.setattr(sandbox.os, "getuid", lambda: 1000)
     process = tmp_path / "101"
     (process / "task" / "1").mkdir(parents=True)
-    (process / "status").write_text("Uid:\\t1000\\t1000\\t1000\\t1000\\n", encoding="ascii")
+    (process / "status").write_text("Uid:\t1000\t1000\t1000\t1000\n", encoding="ascii")
     monkeypatch.setattr(sandbox.resource, "getrlimit", lambda _: (1, 1))
     with pytest.raises(WorkerSandboxError, match="worker_nproc_headroom_unavailable"):
         sandbox._worker_nproc_limit(tmp_path, headroom=64)
@@ -173,13 +173,13 @@ def test_worker_supervisor_kills_process_group_when_trusted_stop_is_active(tmp_p
         if command == ["sandbox"]:
             return subprocess.CompletedProcess(command, 0, "WORKER_GIT_PREFLIGHT_OK tracked=1", "")
         if "rev-parse" in command:
-            return subprocess.CompletedProcess(command, 0, "a" * 40 + "\\n", "")
+            return subprocess.CompletedProcess(command, 0, "a" * 40 + "\n", "")
         if "clone" in command:
             checkout = Path(command[-1])
             checkout.mkdir()
             (checkout / ".git").mkdir()
             (checkout / ".git" / "config").write_text(
-                "[core]\\nrepositoryformatversion = 0\\nfilemode = true\\nbare = false\\n",
+                "[core]\nrepositoryformatversion = 0\nfilemode = true\nbare = false\n",
                 encoding="utf-8",
             )
         return subprocess.CompletedProcess(command, 0, "", "")
@@ -226,13 +226,13 @@ def test_worker_supervisor_fails_closed_when_stop_status_is_unverifiable(tmp_pat
         if command == ["sandbox"]:
             return subprocess.CompletedProcess(command, 0, "WORKER_GIT_PREFLIGHT_OK tracked=1", "")
         if "rev-parse" in command:
-            return subprocess.CompletedProcess(command, 0, "a" * 40 + "\\n", "")
+            return subprocess.CompletedProcess(command, 0, "a" * 40 + "\n", "")
         if "clone" in command:
             checkout = Path(command[-1])
             checkout.mkdir()
             (checkout / ".git").mkdir()
             (checkout / ".git" / "config").write_text(
-                "[core]\\nrepositoryformatversion = 0\\nfilemode = true\\nbare = false\\n",
+                "[core]\nrepositoryformatversion = 0\nfilemode = true\nbare = false\n",
                 encoding="utf-8",
             )
         return subprocess.CompletedProcess(command, 0, "", "")
@@ -281,7 +281,7 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
     repo.mkdir()
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     (repo / ".gitignore").write_text("__pycache__/\n", encoding="utf-8")
-    (repo / "allowed.py").write_text("value = 1\\n", encoding="utf-8")
+    (repo / "allowed.py").write_text("value = 1\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(repo), "add", ".gitignore", "allowed.py"], check=True)
     subprocess.run(
         ["git", "-C", str(repo), "-c", "user.name=test", "-c", "user.email=test@example.invalid",
@@ -318,7 +318,7 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
             worktree,
             ["-c", "from pathlib import Path; config=Path('.git/config').read_text(); "
              "assert 'host-secret-canary' not in config; "
-             "Path('.git/config').write_text('[http]\\\\nextraheader = worker-secret-canary\\\\n'); "
+             "Path('.git/config').write_text('[http]\\\nextraheader = worker-secret-canary\\\n'); "
              "Path('allowed.py').write_text('value = 2'); "
              "Path('tests/__pycache__').mkdir(parents=True, exist_ok=True); "
              "import py_compile; py_compile.compile('allowed.py', cfile='tests/__pycache__/allowed.pyc')"],
@@ -339,7 +339,7 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
         assert metadata["patch_sha256"]
         assert patch_path.stat().st_mode & 0o777 == 0o600
         assert patch_path.with_suffix(".patch.json").stat().st_mode & 0o777 == 0o600
-        assert (worktree / "allowed.py").read_text(encoding="utf-8") == "value = 1\\n"
+        assert (worktree / "allowed.py").read_text(encoding="utf-8") == "value = 1\n"
         assert observed_staging
         staging_path, worker_uid, worker_gid = observed_staging[0]
         assert worker_uid == os.getuid()
@@ -627,7 +627,7 @@ def test_real_goal_worker_sandbox_stop_still_exports_patch_and_cleans_up(tmp_pat
     patch_path = tmp_path / "worker.patch"
     worker_code = (
         "from pathlib import Path; import py_compile, time; "
-        "Path('allowed.py').write_text('value = 2\\n', encoding='utf-8'); "
+        "Path('allowed.py').write_text('value = 2\n', encoding='utf-8'); "
         "Path('tests/__pycache__').mkdir(parents=True, exist_ok=True); "
         "py_compile.compile('allowed.py', cfile='tests/__pycache__/allowed.pyc'); "
         "time.sleep(30)"
