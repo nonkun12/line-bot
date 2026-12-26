@@ -72,6 +72,7 @@ def test_refill_admits_model_required_task_only_with_exact_runner_local_lfm3(mon
     monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
     monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
     monkeypatch.setenv("LOCAL_MODEL_INFERENCE_VERIFIED", "true")
+    monkeypatch.setenv("FREE_ONLY_BILLING_GUARD_CONFIRMED", "true")
     output = tmp_path / "runtime.json"
 
     report = build_queue(queue, catalog, completed, output)
@@ -1358,3 +1359,66 @@ def test_refill_enforces_workflow_run_limit_before_adding_new_work(tmp_path: Pat
     assert report["skipped_limit_ids"] == ["task-new-approved"]
     assert result["max_tasks_per_run"] == 1
     assert [task["id"] for task in result["tasks"]] == ["task-existing-approved"]
+
+
+@pytest.mark.parametrize(
+    ("env_name", "env_value"),
+    [
+        ("RSI_LOCAL_MODEL_BASE_URL", "https://example.invalid/v1"),
+        ("RSI_LOCAL_MODEL_NAME", "another-model"),
+        ("LOCAL_MODEL_INFERENCE_VERIFIED", "false"),
+        ("FREE_ONLY_BILLING_GUARD_CONFIRMED", "false"),
+        ("LOCAL_MODEL_PROVIDER", "ollama"),
+        ("AUTONOMOUS_RUN_SOURCE", "external"),
+    ],
+)
+def test_refill_blocks_litert_lm_task_when_any_local_model_guard_fails(
+    monkeypatch, tmp_path: Path, env_name: str, env_value: str
+):
+    task = _task("model-required-litert-blocked")
+    queue, catalog, completed = _inputs(tmp_path, candidates=[task])
+    monkeypatch.setattr(refill, "_deterministic_targets", lambda: {})
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "litert-lm")
+    monkeypatch.setenv("LOCAL_MODEL_PROVIDER", "litert-lm")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "gemma4-e2b")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4-e2b")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:9379/v1")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "openai-compatible")
+    monkeypatch.setenv("LOCAL_MODEL_INFERENCE_VERIFIED", "true")
+    monkeypatch.setenv("FREE_ONLY_BILLING_GUARD_CONFIRMED", "true")
+    monkeypatch.setenv("LOCAL_MODEL_PROVIDER", "litert-lm")
+    monkeypatch.setenv(env_name, env_value)
+    output = tmp_path / "runtime.json"
+
+    report = build_queue(queue, catalog, completed, output)
+
+    assert report["added_ids"] == []
+    assert report["skipped_catalog_model_required_ids"] == ["model-required-litert-blocked"]
+    assert json.loads(output.read_text(encoding="utf-8"))["tasks"] == []
+
+
+def test_refill_admits_model_required_task_only_with_exact_runner_local_gemma4_litert(
+    monkeypatch, tmp_path: Path
+):
+    task = _task("model-required-litert-ready")
+    queue, catalog, completed = _inputs(tmp_path, candidates=[task])
+    monkeypatch.setattr(refill, "_deterministic_targets", lambda: {})
+    monkeypatch.setenv("RSI_MODEL_PROVIDER", "litert-lm")
+    monkeypatch.setenv("LOCAL_MODEL_PROVIDER", "litert-lm")
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("RSI_LOCAL_TASK_MODEL_NAME", "gemma4-e2b")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_NAME", "gemma4-e2b")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:9379/v1")
+    monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "openai-compatible")
+    monkeypatch.setenv("LOCAL_MODEL_INFERENCE_VERIFIED", "true")
+    monkeypatch.setenv("FREE_ONLY_BILLING_GUARD_CONFIRMED", "true")
+    monkeypatch.setenv("LOCAL_MODEL_PROVIDER", "litert-lm")
+    output = tmp_path / "runtime.json"
+
+    report = build_queue(queue, catalog, completed, output)
+    result = json.loads(output.read_text(encoding="utf-8"))
+
+    assert report["added_ids"] == ["model-required-litert-ready"]
+    assert report["skipped_catalog_model_required_ids"] == []
+    assert [item["id"] for item in result["tasks"]] == ["model-required-litert-ready"]
