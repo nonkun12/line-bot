@@ -216,7 +216,40 @@ jobs:
             exit 1
           fi
           sudo -n apt-get update
-          sudo -n apt-get install --yes --no-install-recommends bubblewrap util-linux
+          sudo -n apt-get install --yes --no-install-recommends bubblewrap util-linux apparmor-profiles apparmor-utils
+          # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor.
+          # Load Ubuntu's narrow bwrap profile; do not disable host-wide restrictions
+          # or weaken the worker's private network namespace.
+          profile_source=/usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+          profile_target=/etc/apparmor.d/bwrap-userns-restrict
+          if [ ! -f "$profile_source" ]; then
+            echo "SANDBOX_APPARMOR_PROFILE_MISSING=$profile_source"
+            exit 1
+          fi
+          sudo -n install -m 0644 "$profile_source" "$profile_target"
+          sudo -n apparmor_parser -r "$profile_target"
+          apparmor_profiles=/sys/kernel/security/apparmor/profiles
+          apparmor_profiles_snapshot="$RUNNER_TEMP/apparmor-profiles"
+          if ! sudo -n cat "$apparmor_profiles" > "$apparmor_profiles_snapshot"; then
+            echo "SANDBOX_APPARMOR_PROFILE_LIST_UNREADABLE=$apparmor_profiles"
+            exit 1
+          fi
+          if ! awk '$1 == "bwrap" { found=1 } END { exit !found }' "$apparmor_profiles_snapshot" \
+            || ! awk '$1 == "unpriv_bwrap" { found=1 } END { exit !found }' "$apparmor_profiles_snapshot"; then
+            echo "SANDBOX_APPARMOR_PROFILE_NOT_LOADED=bwrap-userns-restrict"
+            awk '$1 == "bwrap" || $1 == "unpriv_bwrap" { print }' "$apparmor_profiles_snapshot" || true
+            exit 1
+          fi
+          # Exercise the exact namespace combination used by the worker,
+          # including loopback setup (RTM_NEWADDR), before any task is claimed.
+          if ! bwrap --die-with-parent --new-session \
+            --unshare-user --unshare-net --unshare-pid --unshare-ipc \
+            --unshare-uts --unshare-cgroup --uid 0 --gid 0 \
+            --ro-bind / / --dev /dev --proc /proc -- /usr/bin/true; then
+            echo "SANDBOX_BWRAP_NAMESPACE_PREFLIGHT=FAIL"
+            exit 1
+          fi
+          echo "SANDBOX_BWRAP_NAMESPACE_PREFLIGHT=PASS"
           missing=()
           for executable in sudo bwrap prlimit; do
             if ! command -v "$executable" >/dev/null 2>&1; then
