@@ -175,7 +175,8 @@ class _MemoryStore:
         return self.ref
 
 
-def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
+@pytest.mark.parametrize("max_children", [1, 3])
+def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts(max_children):
     state = _state()
     original_parents = copy.deepcopy(state["tasks"])
     recovery_evidence, recovery_hold = build_recovery_readback(
@@ -183,7 +184,7 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
     assert verify_recovery_hold_readback(evidence=recovery_evidence, hold=recovery_hold, state=state)
     catalog, children = build_recovery_child_catalog(
         state=state, catalog=_catalog(), run_id="51700000003", run_attempt=1,
-        recovery_hold=recovery_hold,
+        recovery_hold=recovery_hold, max_children=max_children,
     )
     tasks, approvals, public_keys = [], [], {}
     now = datetime.now(timezone.utc)
@@ -250,11 +251,11 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
         "source_run_attempt": 1,
         "source_workflow": ".github/workflows/orca-three-worker-goal-runtime.yml",
         "source_repository": "nonkun12/line-bot",
-    } for index in range(1, 4)]
+    } for index in range(1, len(children) + 1)]
     claimed_state, leases = claim_batch(
         store.state, expected_revision=store.state["revision"], workers=workers,
         approval_verifier=lambda approval, task: True,
-        task_validator=lambda task: True, max_claims=3, lease_seconds=900, now=now,
+        task_validator=lambda task: True, max_claims=len(children), lease_seconds=900, now=now,
     )
     for index, lease in enumerate(leases, start=1):
         claimed_state = fail_lease(
@@ -264,7 +265,7 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
         )
     child_receipts = [row for row in claimed_state["results"]
                       if row.get("recovery_parent_task_id") in PARENT_TASK_IDS]
-    assert len(child_receipts) == 3
+    assert len(child_receipts) == len(children)
     assert all(row["recovery_human_approved_readmission"] is True
                for row in child_receipts)
     assert all(row["recovery_source_lease_id"] for row in child_receipts)

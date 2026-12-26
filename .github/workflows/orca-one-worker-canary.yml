@@ -466,7 +466,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: python -c "from scripts.orca_multi_lease_admit import main; raise SystemExit(main())"
 
-      - name: Claim and execute exactly one signed task in isolated workers
+      - name: Claim and execute exactly one signed task in an isolated worker
         id: execute
         env:
           GITHUB_TOKEN: ${{ github.token }}

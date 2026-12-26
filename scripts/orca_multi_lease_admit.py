@@ -111,7 +111,7 @@ def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
 def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, store,
                 expected_queue_ref_sha: str | None = None,
                 expected_queue_revision: int | None = None) -> str:
-    """Validate exactly three task-bound approvals, then CAS-commit once."""
+    """Validate one- or three-task-bound approvals, then CAS-commit once."""
     if not isinstance(tasks, list) or len(tasks) not in {1, 3}:
         raise AdmissionError("admission_batch_must_contain_one_or_three_tasks")
     if not isinstance(approvals, list) or len(approvals) != len(tasks):
