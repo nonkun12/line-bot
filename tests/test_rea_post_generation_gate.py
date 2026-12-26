@@ -8,6 +8,7 @@ from scripts.rea_post_generation_gate import (
     PostGenerationREABlocked,
     verify_generated_commit,
 )
+from scripts.rea_readonly_scanner import ScanBlocked
 
 
 class PostGenerationREAGateTests(unittest.TestCase):
@@ -77,6 +78,35 @@ class PostGenerationREAGateTests(unittest.TestCase):
                 ".", base_sha="a" * 40, target_sha="b" * 40,
                 allowed_paths=["scripts/generated.py"],
             )
+
+    @patch("scripts.rea_post_generation_gate.scan_commit_diff")
+    def test_preserves_safe_scan_blocked_reason_and_exception_chain(self, scanner):
+        scanner.side_effect = ScanBlocked("git_evidence_unavailable")
+        with self.assertRaises(PostGenerationREABlocked) as caught:
+            verify_generated_commit(
+                ".", base_sha="a" * 40, target_sha="b" * 40,
+                allowed_paths=["scripts/generated.py"],
+            )
+        self.assertEqual(
+            str(caught.exception),
+            "post_generation_scan_unavailable:ScanBlocked:git_evidence_unavailable",
+        )
+        self.assertIsInstance(caught.exception.__cause__, ScanBlocked)
+
+    @patch("scripts.rea_post_generation_gate.scan_commit_diff")
+    def test_does_not_expose_arbitrary_os_error_details(self, scanner):
+        scanner.side_effect = OSError("private/path/with-sensitive-details")
+        with self.assertRaises(PostGenerationREABlocked) as caught:
+            verify_generated_commit(
+                ".", base_sha="a" * 40, target_sha="b" * 40,
+                allowed_paths=["scripts/generated.py"],
+            )
+        self.assertEqual(
+            str(caught.exception),
+            "post_generation_scan_unavailable:OSError:OSError",
+        )
+        self.assertNotIn("private/path", str(caught.exception))
+        self.assertIsInstance(caught.exception.__cause__, OSError)
 
 
 if __name__ == "__main__":
