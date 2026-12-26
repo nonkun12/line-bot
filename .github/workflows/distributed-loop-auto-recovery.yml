@@ -28,9 +28,9 @@ concurrency:
 
 permissions:
   actions: read
-  contents: write
+  contents: read
   issues: read
-  pull-requests: write
+  pull-requests: read
 
 jobs:
   bounded-auto-recovery:
@@ -144,7 +144,9 @@ jobs:
         with:
           ref: ${{ steps.source_identity.outputs.source_sha }}
           fetch-depth: 0
-          persist-credentials: true
+          # Recovery is currently diagnosis-only; never persist a write-capable
+          # checkout credential while signed Retry Admission is fail-closed.
+          persist-credentials: false
 
       - name: Download source Loop evidence
         id: evidence
