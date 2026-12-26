@@ -287,4 +287,3 @@ def test_repair_authorization_parent_revalidation_accepts_real_three_parent_hold
 
     _validate_parent_recovery_evidence(
         state=state, queue_ref_sha=queue_ref_sha, expected=expected)
-
