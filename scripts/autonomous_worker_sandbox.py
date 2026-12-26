@@ -239,11 +239,12 @@ def _worker_git_preflight_command() -> list[str]:
         "import subprocess,sys; "
         "checks=[(['git','rev-parse','--show-toplevel'],'repository root'),"
         "(['git','ls-files'],'tracked file index'),"
-        "(['prlimit','--nproc=64','--cpu=180','--fsize=1048576',"
+        "(['prlimit','--cpu=180','--fsize=1048576',
         "'--as=4294967296','--','bwrap','--die-with-parent','--new-session',"
         "'--unshare-user','--unshare-net','--unshare-pid','--unshare-ipc',"
         "'--unshare-uts','--unshare-cgroup','--uid','0','--gid','0',"
-        "'--ro-bind','/','/','--dev','/dev','--proc','/proc','--','/usr/bin/true'],"
+        "'--ro-bind','/','/','--dev','/dev','--proc','/proc','--',"
+        "'prlimit','--nproc=64','--','/usr/bin/true'],
         "'nested bwrap namespace')]; "
         "results=[]; "
         "[(results.append((label,subprocess.run(cmd,text=True,capture_output=True,"
