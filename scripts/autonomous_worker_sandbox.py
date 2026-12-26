@@ -360,6 +360,8 @@ def run_sandboxed_worker(
                         )
                 except Exception:
                     raise WorkerSandboxError("worker_stop_status_unverifiable") from None
+            worker_stopped = False
+            worker_stderr_suffix = ""
             operation = "open_worker_output_files"
             with tempfile.TemporaryFile(mode="w+b") as stdout_file, tempfile.TemporaryFile(mode="w+b") as stderr_file:
                 operation = "Popen"
@@ -400,10 +402,9 @@ def run_sandboxed_worker(
                             except subprocess.TimeoutExpired:
                                 signal_worker(signal.SIGKILL)
                                 process.wait()
-                            return subprocess.CompletedProcess(
-                                sandbox_command, 82, read_output(stdout_file),
-                                read_output(stderr_file) + "\nworker_terminated_by_trusted_stop_supervisor",
-                            )
+                            worker_stopped = True
+                            worker_stderr_suffix = "\nworker_terminated_by_trusted_stop_supervisor"
+                            break
                     if time.monotonic() >= deadline:
                         signal_worker(signal.SIGTERM)
                         try:
@@ -418,12 +419,12 @@ def run_sandboxed_worker(
                 if stop_checker is not None:
                     try:
                         if stop_checker():
-                            return subprocess.CompletedProcess(
-                                sandbox_command, 82, stdout,
-                                stderr + "\nworker_terminated_by_trusted_stop_supervisor",
-                            )
+                            worker_stopped = True
+                            worker_stderr_suffix = "\nworker_terminated_by_trusted_stop_supervisor"
                     except Exception:
                         raise WorkerSandboxError("worker_stop_status_unverifiable") from None
+            worker_returncode = 82 if worker_stopped else process.returncode
+            stderr += worker_stderr_suffix
             operation = "validate_worker_git_metadata"
             git_dir = checkout / ".git"
             private_git_config = git_dir / "config"
@@ -492,7 +493,7 @@ def run_sandboxed_worker(
                     "patch_sha256": hashlib.sha256(patch_bytes).hexdigest(),
                     "changed_paths": [line for line in changed.stdout.splitlines() if line],
                     "patch_size": len(patch_bytes),
-                    "worker_returncode": process.returncode,
+                    "worker_returncode": worker_returncode,
                 }
                 operation = "write_patch_metadata"
                 output.with_suffix(output.suffix + ".json").write_text(
@@ -504,7 +505,7 @@ def run_sandboxed_worker(
                 operation = "chmod_patch_metadata"
                 output.with_suffix(output.suffix + ".json").chmod(0o600)
             operation = "temporary_directory_cleanup"
-            return subprocess.CompletedProcess(sandbox_command, process.returncode, stdout, stderr)
+            return subprocess.CompletedProcess(sandbox_command, worker_returncode, stdout, stderr)
     except WorkerSandboxError:
         raise
     except (OSError, shutil.Error, subprocess.SubprocessError) as exc:
