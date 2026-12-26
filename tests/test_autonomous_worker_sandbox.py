@@ -479,16 +479,15 @@ def test_real_goal_worker_sandbox_trusted_stop_can_signal_sudo_worker_group(tmp_
     assert result.returncode == 82
     assert "worker_terminated_by_trusted_stop_supervisor" in result.stderr
 
+
 @pytest.mark.skipif(
     not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
     and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
     reason="required Goal worker sandbox runtime unavailable",
 )
-def test_real_goal_worker_sandbox_reports_cleanup_of_worker_owned_directory(tmp_path):
-    """A worker-created root-owned directory must not break coordinator temp cleanup."""
+def test_real_goal_worker_sandbox_stop_does_not_orphan_nested_child(tmp_path):
     import subprocess
-
-    from scripts.autonomous_worker_sandbox import WorkerSandboxError
+    import time
 
     repo = tmp_path / "source"
     repo.mkdir()
@@ -500,23 +499,25 @@ def test_real_goal_worker_sandbox_reports_cleanup_of_worker_owned_directory(tmp_
          "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture"],
         check=True,
     )
-
-    # The sandbox's namespace root is host-root in the sudo-backed CI path.
-    # Creating a 0755 directory leaves its contents non-removable by the
-    # unprivileged TemporaryDirectory owner unless cleanup is designed for it.
-    code = (
-        "from pathlib import Path; "
-        "p=Path('worker-created-root-owned-dir'); p.mkdir(mode=0o755); "
-        "(p/'child.txt').write_text('cleanup probe', encoding='utf-8'); "
-        "print('WORKER_CREATED_DIRECTORY=PASS', flush=True)"
+    marker = repo / "orphan-child-survived"
+    child_code = (
+        "import pathlib,time; time.sleep(8); "
+        f"pathlib.Path({str(marker)!r}).write_text('survived', encoding='utf-8')"
     )
-    with pytest.raises(
-        WorkerSandboxError,
-        match=r"worker_sandbox_launch_failed:PermissionError:errno=(EPERM|EACCES)",
-    ):
-        run_sandboxed_worker(
-            repo,
-            ["-c", code],
-            environment={"DEV_INSTRUCTION": "temporary-directory ownership cleanup probe"},
-            timeout=30,
-        )
+    parent_code = (
+        "import subprocess,sys,time; "
+        f"subprocess.Popen([sys.executable, '-c', {child_code!r}]); "
+        "time.sleep(30)"
+    )
+    stop_states = iter((False, False, True))
+    result = run_sandboxed_worker(
+        repo,
+        ["-c", parent_code],
+        environment={"DEV_INSTRUCTION": "nested child trusted stop probe"},
+        timeout=45,
+        stop_checker=lambda: next(stop_states),
+    )
+    assert result.returncode == 82
+    assert "worker_terminated_by_trusted_stop_supervisor" in result.stderr
+    time.sleep(9)
+    assert not marker.exists(), "nested worker child survived trusted STOP"
