@@ -252,6 +252,7 @@ def test_run_sandboxed_pytest_stages_repository_under_traversable_tmp_path(
             command, 0, stdout="1 passed", stderr=""
         )
 
+    monkeypatch.setenv("AUTONOMOUS_WORKER_SANDBOX", "1")
     monkeypatch.setattr(sandbox, "build_sandbox_command", fake_build)
     monkeypatch.setattr(sandbox.subprocess, "run", fake_run)
 
