@@ -138,12 +138,6 @@ def build_worker_sandbox_command(
             mounts[str(resolved)] = resolved
     if Path("/usr/bin").is_dir():
         mounts["/usr/bin"] = Path("/usr/bin").resolve()
-    # The nested test sandbox invokes sudo only to create its own namespaces.
-    # Keep the helper library directory read-only and narrowly scoped; without
-    # it sudo can be present but fail before exec with libsudo_util.so.0 missing.
-    sudo_library_dir = Path("/usr/lib/sudo")
-    if sudo_library_dir.is_dir() and not sudo_library_dir.is_symlink():
-        mounts[str(sudo_library_dir)] = sudo_library_dir.resolve()
     git_core = Path("/usr/lib/git-core")
     if git_core.is_dir():
         mounts[str(git_core)] = git_core.resolve()
@@ -240,13 +234,12 @@ def _make_worker_checkout_writable(root: Path) -> None:
 
 
 def _worker_git_preflight_command() -> list[str]:
-    """Probe Git and the exact nested sudo+bwrap boundary before worker execution."""
+    """Probe Git and the exact nested bwrap boundary before worker execution."""
     code = (
         "import subprocess,sys; "
         "checks=[(['git','rev-parse','--show-toplevel'],'repository root'),"
         "(['git','ls-files'],'tracked file index'),"
-        "(['sudo','-n','true'],'nested sudo runtime'),"
-        "(['sudo','-n','prlimit','--nproc=64','--cpu=180','--fsize=1048576',"
+        "(['prlimit','--nproc=64','--cpu=180','--fsize=1048576',"
         "'--as=4294967296','--','bwrap','--die-with-parent','--new-session',"
         "'--unshare-user','--unshare-net','--unshare-pid','--unshare-ipc',"
         "'--unshare-uts','--unshare-cgroup','--uid','0','--gid','0',"
@@ -262,10 +255,9 @@ def _worker_git_preflight_command() -> list[str]:
         "status=1 if failed else (0 if results[0][1].stdout.strip()=='/workspace/repo' "
         "and results[1][1].stdout.strip() else 2); "
         "print('WORKER_GIT_PREFLIGHT_OK tracked='+str(len(results[1][1].stdout.splitlines())) "
-        "+' nested_sudo=PASS nested_bwrap=PASS') if status==0 else None; sys.exit(status)"
+        "+' nested_bwrap=PASS') if status==0 else None; sys.exit(status)"
     )
     return ["-c", code]
-
 
 def _worker_launch_failure_reason(exc: BaseException, operation: str = "unknown") -> str:
     """Return a bounded, path-redacted OS launch diagnostic."""
