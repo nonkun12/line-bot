@@ -294,19 +294,30 @@ def test_registered_human_approved_batch_size_task_is_admitted_with_exact_contra
         item for item in catalog["tasks"]
         if item["id"] == "review-coverage-gap-b355e388aa"
     )
-    client = FakeClient('{"decision":"APPROVE","reason_code":"exact_batch_size_boundary"}')
-
-    result = decide_task_admission({"tasks": [task]}, client)
+    result = decide_task_admission({"tasks": [task]}, None)
 
     assert result["status"] == "APPROVED"
     assert result["task_id"] == task["id"]
+    assert result["decision_source"] == "exact_human_approved_catalog_contract"
+    assert result["reason_code"] == "exact_human_approved_batch_size_boundary"
     assert result["allowed_paths"] == ["tests/test_english_core_image_auto_batch.py"]
-    prompt = client.kwargs["messages"][1]["content"]
-    assert "--batch-size 0" in prompt
-    assert "SystemExit(code=2)" in prompt
-    assert "--batch-size must be between 1 and 25" in prompt
-    assert "not execution authorization" in prompt
-    assert "No implementation, workflow, catalog, state" in prompt
+    assert result["model_inference_used"] is False
+    assert len(result["instruction_sha256"]) == 64
+
+
+def test_batch_size_candidate_with_changed_allowed_path_fails_closed():
+    from pathlib import Path
+
+    catalog = json.loads(
+        Path(".github/autonomous-loop-task-catalog.json").read_text(encoding="utf-8")
+    )
+    task = dict(next(
+        item for item in catalog["tasks"]
+        if item["id"] == "review-coverage-gap-b355e388aa"
+    ))
+    task["allowed_paths"] = ["tests/test_other.py"]
+    with pytest.raises(AdmissionError):
+        decide_task_admission({"tasks": [task]}, None)
 
 
 def test_batch_size_candidate_with_modified_or_broadened_instruction_fails_closed():
