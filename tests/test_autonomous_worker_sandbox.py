@@ -74,6 +74,18 @@ Path("private-worker-file").write_text("isolated")
     assert (repo / "worker_marker").read_text(encoding="utf-8") == "source"
 
 
+
+def test_worker_git_preflight_checks_repository_root_and_tracked_index():
+    from scripts.autonomous_worker_sandbox import _worker_git_preflight_command
+
+    command = _worker_git_preflight_command()
+    assert command[0] == "-c"
+    assert "rev-parse" in command[1] and "'--show-toplevel'" in command[1]
+    assert "'ls-files'" in command[1]
+    assert "WORKER_GIT_PREFLIGHT_OK" in command[1]
+
+
+
 def test_worker_sandbox_rejects_credentials_and_unapproved_environment_keys(tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -103,6 +115,8 @@ def test_worker_supervisor_kills_process_group_when_trusted_stop_is_active(tmp_p
     calls = []
 
     def fake_run(command, **kwargs):
+        if command == ["sandbox"]:
+            return subprocess.CompletedProcess(command, 0, "WORKER_GIT_PREFLIGHT_OK tracked=1", "")
         if "rev-parse" in command:
             return subprocess.CompletedProcess(command, 0, "a" * 40 + "\\n", "")
         if "clone" in command:
@@ -154,6 +168,8 @@ def test_worker_supervisor_fails_closed_when_stop_status_is_unverifiable(tmp_pat
     calls = []
 
     def fake_run(command, **kwargs):
+        if command == ["sandbox"]:
+            return subprocess.CompletedProcess(command, 0, "WORKER_GIT_PREFLIGHT_OK tracked=1", "")
         if "rev-parse" in command:
             return subprocess.CompletedProcess(command, 0, "a" * 40 + "\\n", "")
         if "clone" in command:

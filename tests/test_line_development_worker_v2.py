@@ -1927,6 +1927,25 @@ def test_every_deterministic_task_mapping_has_an_executable_plan():
     assert missing == []
 
 
+def test_repo_files_preserves_bounded_git_stderr_on_failure(monkeypatch):
+    def failed_git(command):
+        assert command == ["git", "ls-files"]
+        return subprocess.CompletedProcess(
+            command, 128, "", "fatal: index file corrupt"
+        )
+
+    monkeypatch.setattr(worker, "run", failed_git)
+
+    try:
+        worker.repo_files()
+    except RuntimeError as exc:
+        assert str(exc) == (
+            "git ls-files failed (exit=128): fatal: index file corrupt"
+        )
+    else:
+        raise AssertionError("repo_files should fail closed")
+
+
 def test_repo_files_enforces_exact_autonomous_allowed_path_manifest(monkeypatch):
     import pytest
 
