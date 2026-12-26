@@ -349,28 +349,40 @@ process.stdin.on("end", () => {
             ).strip(),
             base,
         )
+        review_root = self.root.parent / "coordinator-review"
+        subprocess.run(
+            ["git", "clone", "--no-hardlinks", str(shallow_root), str(review_root)],
+            check=True, capture_output=True, text=True,
+        )
+        self.assertEqual(
+            subprocess.check_output(
+                ["git", "rev-parse", "--is-shallow-repository"],
+                cwd=review_root, text=True,
+            ).strip(),
+            "true",
+        )
         subprocess.run(
             ["git", "config", "user.email", "rea-tests@example.invalid"],
-            cwd=shallow_root, check=True,
+            cwd=review_root, check=True,
         )
         subprocess.run(
             ["git", "config", "user.name", "REA tests"],
-            cwd=shallow_root, check=True,
+            cwd=review_root, check=True,
         )
-        generated = shallow_root / "scripts" / "generated.py"
+        generated = review_root / "scripts" / "generated.py"
         generated.write_text("VALUE = 2\\n", encoding="utf-8")
         subprocess.run(
-            ["git", "add", "scripts/generated.py"], cwd=shallow_root, check=True
+            ["git", "add", "scripts/generated.py"], cwd=review_root, check=True
         )
         subprocess.run(
             ["git", "commit", "-qm", "generated patch"],
-            cwd=shallow_root, check=True,
+            cwd=review_root, check=True,
         )
         target = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=shallow_root, text=True
+            ["git", "rev-parse", "HEAD"], cwd=review_root, text=True
         ).strip()
         report = scan_commit_diff(
-            shallow_root, base_sha=base, target_sha=target
+            review_root, base_sha=base, target_sha=target
         )
         self.assertEqual(report["status"], "PASS")
         self.assertEqual(report["changed_paths"], ["scripts/generated.py"])
