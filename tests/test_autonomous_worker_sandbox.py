@@ -377,13 +377,29 @@ def test_real_goal_worker_launch_with_private_model_broker_socket(tmp_path):
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         server.bind(str(socket_path))
         socket_path.chmod(0o600)
+        host_socket_stat = socket_path.stat()
+        host_broker_diag = {
+            "host_uid": os.getuid(),
+            "host_gid": os.getgid(),
+            "socket_uid": host_socket_stat.st_uid,
+            "socket_gid": host_socket_stat.st_gid,
+            "socket_mode": oct(host_socket_stat.st_mode & 0o777),
+            "parent_mode": oct(Path(broker_directory).stat().st_mode & 0o777),
+        }
+        print(f"PRIVATE_MODEL_BROKER_HOST_DIAG={host_broker_diag}")
         server.listen(1)
         received = []
+        peer_credentials = []
         server.settimeout(15)
 
         def accept_probe():
             connection, _ = server.accept()
             with connection:
+                if hasattr(socket, "SO_PEERCRED"):
+                    import struct
+                    peer_credentials.append(
+                        struct.unpack("3i", connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+                    )
                 received.append(connection.recv(64))
                 connection.sendall(b"ok")
         thread = threading.Thread(target=accept_probe, daemon=True)
@@ -391,6 +407,13 @@ def test_real_goal_worker_launch_with_private_model_broker_socket(tmp_path):
         try:
             code = (
                 "import os,socket; "
+                "st=os.stat('/run/gemma-model-broker.sock'); "
+                "print('BROKER_NAMESPACE_DIAG=' + repr({"
+                "'uid':os.getuid(),'gid':os.getgid(),"
+                "'uid_map':open('/proc/self/uid_map').read().strip(),"
+                "'gid_map':open('/proc/self/gid_map').read().strip(),"
+                "'socket_uid':st.st_uid,'socket_gid':st.st_gid,"
+                "'socket_mode':oct(st.st_mode & 0o777)}), flush=True); "
                 "assert os.getuid()==0 and os.getgid()==0; "
                 "s=socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); "
                 "s.settimeout(5); "
@@ -411,6 +434,9 @@ def test_real_goal_worker_launch_with_private_model_broker_socket(tmp_path):
             assert "PRIVATE_MODEL_BROKER_SOCKET=PASS" in result.stdout
             assert received == [b"worker-probe"]
             thread.join(timeout=5)
+            if peer_credentials:
+                assert len(peer_credentials) == 1
+                print(f"PRIVATE_MODEL_BROKER_PEER_CREDENTIALS={peer_credentials[0]}")
             assert not thread.is_alive()
         finally:
             server.close()
