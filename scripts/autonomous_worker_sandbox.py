@@ -154,8 +154,10 @@ def build_worker_sandbox_command(
         "--as=4294967296", "--", bwrap, "--die-with-parent", "--new-session",
         "--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc",
         "--unshare-uts", "--unshare-cgroup",
-        # Keep the worker mapped to the invoking unprivileged host UID/GID.
-        "--uid", str(os.getuid()), "--gid", str(os.getgid()),
+        # Bubblewrap maps the invoking unprivileged host UID/GID to namespace
+        # root by default. Keep that mapped identity so host-owned private
+        # broker sockets with mode 0600 remain accessible without host privilege.
+        "--uid", "0", "--gid", "0",
         "--tmpfs", "/", "--dir", "/proc", "--proc", "/proc",
         "--dev", "/dev", "--dir", "/tmp", "--tmpfs", "/tmp",
         "--chmod", "1777", "/tmp", "--dir", "/run", "--tmpfs", "/run",
