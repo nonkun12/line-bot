@@ -92,6 +92,8 @@ def _worker_environment(values: Mapping[str, str] | None) -> dict[str, str]:
         if not isinstance(value, str) or "\x00" in value:
             raise WorkerSandboxError("worker_environment_value_invalid")
         result[key] = value
+    # This marker is set by the trusted outer sandbox builder, not caller input.
+    result["AUTONOMOUS_WORKER_SANDBOX"] = "true"
     return result
 
 
@@ -234,9 +236,9 @@ def _make_worker_checkout_writable(root: Path) -> None:
 
 
 def _worker_git_preflight_command() -> list[str]:
-    """Probe repository discovery inside the exact worker namespace before execution."""
+    """Verify Git, pytest, and inherited outer-worker limits without nested namespaces."""
     code = (
-        "import subprocess,sys; "
+        "import resource,subprocess,sys,pytest; "
         "checks=[(['git','rev-parse','--show-toplevel'],'repository root'),"
         "(['git','ls-files'],'tracked file index')]; "
         "results=[]; "
@@ -246,14 +248,19 @@ def _worker_git_preflight_command() -> list[str]:
         "[(sys.stderr.write(label+' failed (exit='+str(result.returncode)+'): '+"
         "(result.stderr or result.stdout or 'no diagnostic')[-800:]+'\\n')) "
         "for label,result in failed]; "
-        "status=1 if failed else (0 if results[0][1].stdout.strip()=='/workspace/repo' "
+        "limits={resource.RLIMIT_CPU:180,resource.RLIMIT_FSIZE:1048576,"
+        "resource.RLIMIT_AS:4294967296,resource.RLIMIT_NPROC:64}; "
+        "bad=[(key,resource.getrlimit(key)[0],limit) for key,limit in limits.items() "
+        "if resource.getrlimit(key)[0]==resource.RLIM_INFINITY "
+        "or resource.getrlimit(key)[0]>limit]; "
+        "[(sys.stderr.write('outer resource limit missing: '+str(row)+'\\n')) for row in bad]; "
+        "status=1 if failed or bad else "
+        "(0 if results[0][1].stdout.strip()=='/workspace/repo' "
         "and results[1][1].stdout.strip() else 2); "
-        "print('WORKER_GIT_PREFLIGHT_OK tracked='+str(len(results[1][1].stdout.splitlines()))) "
-        "if status==0 else None; sys.exit(status)"
+        "print('WORKER_GIT_PREFLIGHT_OK tracked='+str(len(results[1][1].stdout.splitlines())) "
+        "+' pytest_runtime=PASS inherited_limits=PASS') if status==0 else None; sys.exit(status)"
     )
     return ["-c", code]
-
-
 def _worker_launch_failure_reason(exc: BaseException, operation: str = "unknown") -> str:
     """Return a bounded, path-redacted OS launch diagnostic."""
     error_number = getattr(exc, "errno", None)

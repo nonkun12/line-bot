@@ -33,7 +33,14 @@ def test_command_uses_empty_root_and_never_mounts_host_root_or_target_writable(t
     for namespace_flag in ("--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup"):
         assert namespace_flag in command
     assert "--unshare-all" not in command
-    assert command[:2] == [shutil.which("sudo"), "-n"]
+    bwrap_index = command.index(shutil.which("bwrap"))
+    assert "--nproc=64" not in command[:bwrap_index]
+    nested_command = command[command.index("--", bwrap_index) + 1:]
+    assert nested_command[:3] == [shutil.which("prlimit"), "--nproc=64", "--"]
+    if os.geteuid() == 0:
+        assert command[:1] == [shutil.which("prlimit")]
+    else:
+        assert command[:2] == [shutil.which("sudo"), "-n"]
     assert "--uid" in command and str(os.getuid()) in command
     assert "--gid" in command and str(os.getgid()) in command
     assert command[command.index("--chmod"):command.index("--chmod") + 3] == ["--chmod", "1777", "/tmp"]
@@ -163,6 +170,43 @@ def test_real_sandbox_denies_host_writes_credentials_sockets_and_network(monkeyp
     )
     assert not host_marker.exists()
     assert "must-not-cross-boundary" not in result.stdout + result.stderr
+
+
+def test_namespace_root_does_not_require_or_invoke_sudo(tmp_path, monkeypatch):
+    root = tmp_path / "repo"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "test_x.py").write_text("def test_x(): pass\n", encoding="utf-8")
+    monkeypatch.setenv("AUTONOMOUS_WORKER_SANDBOX", "true")
+    command = build_sandbox_command(root, "tests/test_x.py")
+    assert command[0] == str(Path(sys.executable).resolve())
+    assert command[1] == "-c"
+    assert "PR_SET_NO_NEW_PRIVS" in command[2]
+    assert "capset" in command[2]
+    assert "bwrap" not in command
+    assert "sudo" not in command
+    assert command[3] == str(Path(sys.executable).resolve())
+    assert command[4:7] == ["-m", "pytest", "-q"]
+
+
+def test_worker_mode_runs_pytest_on_readonly_staged_copy(tmp_path, monkeypatch):
+    root = tmp_path / "repo"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "test_readonly.py").write_text(
+        """from pathlib import Path
+def test_source_is_readonly():
+    target = Path(__file__).with_name('must-not-write')
+    try:
+        target.write_text('x')
+    except PermissionError:
+        return
+    raise AssertionError('staged source unexpectedly writable')
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("AUTONOMOUS_WORKER_SANDBOX", "true")
+    result = run_sandboxed_pytest(root, "tests/test_readonly.py", timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "1 passed" in result.stdout
 
 
 def test_missing_sandbox_runtime_fails_closed(tmp_path, monkeypatch):

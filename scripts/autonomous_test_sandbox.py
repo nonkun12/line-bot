@@ -185,10 +185,55 @@ def build_sandbox_command(
     if not target.is_file() or not target.resolve().is_relative_to(root):
         raise SandboxError("test_path_missing_or_outside_repository")
 
+    # Inside a Goal Worker, the outer bwrap is the namespace boundary. The
+    # hosted kernel denies further namespace creation, so run scoped tests
+    # directly inside that boundary, with inherited rlimits and no capabilities.
+    if os.environ.get("AUTONOMOUS_WORKER_SANDBOX", "").strip().lower() == "true":
+        interpreter = Path(python).resolve(strict=True)
+        drop_caps_and_exec = """import ctypes
+import os
+import sys
+
+libc = ctypes.CDLL(None, use_errno=True)
+
+class CapHeader(ctypes.Structure):
+    _fields_ = [("version", ctypes.c_uint32), ("pid", ctypes.c_int)]
+
+class CapData(ctypes.Structure):
+    _fields_ = [
+        ("effective", ctypes.c_uint32),
+        ("permitted", ctypes.c_uint32),
+        ("inheritable", ctypes.c_uint32),
+    ]
+
+header = CapHeader(0x20080522, 0)
+data = (CapData * 2)()
+if libc.prctl(38, 1, 0, 0, 0) != 0:  # PR_SET_NO_NEW_PRIVS
+    raise OSError(ctypes.get_errno(), "PR_SET_NO_NEW_PRIVS")
+libc.capset.argtypes = [ctypes.POINTER(CapHeader), ctypes.POINTER(CapData)]
+libc.capset.restype = ctypes.c_int
+if libc.capset(ctypes.byref(header), data) != 0:
+    raise OSError(ctypes.get_errno(), "capset")
+os.execv(sys.argv[1], sys.argv[1:])
+"""
+        return [
+            str(interpreter), "-c", drop_caps_and_exec, str(interpreter),
+            "-m", "pytest", "-q", "--tb=native",
+            "-p", "no:cacheprovider", test_path,
+        ]
+
     sudo = shutil.which("sudo")
     bwrap = shutil.which("bwrap")
     prlimit = shutil.which("prlimit")
-    if not sudo or not bwrap or not prlimit:
+    # Goal workers already run as namespace-root inside the outer bwrap
+    # boundary. A second sudo adds no privilege and leaks a host dependency
+    # into that empty root. Keep sudo only for direct, unprivileged CI callers.
+    privilege_prefix = []
+    if os.geteuid() != 0:
+        if not sudo:
+            raise SandboxError("sandbox_runtime_unavailable")
+        privilege_prefix = [sudo, "-n"]
+    if not bwrap or not prlimit:
         raise SandboxError("sandbox_runtime_unavailable")
 
     runtime_dirs = _runtime_directories(python)
@@ -202,23 +247,33 @@ def build_sandbox_command(
         or library_dir == Path.home()
     ):
         library_dir = None
+    # The outer Goal Worker already isolates user, network, PID, IPC, UTS,
+    # and cgroup namespaces. In that case, create only the nested mount
+    # namespace; do not expose /proc or attempt another namespace operation.
+    # Direct unprivileged CI callers retain the full sudo + namespace path.
+    namespace_args = (
+        ["--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc",
+         "--unshare-uts", "--unshare-cgroup", "--uid", str(os.getuid()), "--gid", str(os.getgid())]
+        if os.geteuid() != 0 else []
+    )
+    proc_mount_args = ["--dir", "/proc"] if os.geteuid() == 0 else [
+        "--dir", "/proc", "--proc", "/proc"
+    ]
     # Empty root first: only explicitly selected runtime and repository paths
     # are mounted into the namespace.
     args = [
         # GitHub-hosted runners may deny namespace creation to the unprivileged
         # runner account. Use sudo only to create the namespaces and mounts;
         # bubblewrap drops back to the original runner UID/GID before exec.
-        sudo, "-n", prlimit, "--nproc=64", "--cpu=180", "--fsize=1048576",
+        *privilege_prefix, prlimit, "--cpu=180", "--fsize=1048576",
         "--as=4294967296", "--", bwrap,
         "--die-with-parent", "--new-session",
-        # A user namespace is required by bubblewrap before --uid/--gid can
-        # switch to the original runner identity. Keep the other namespaces
-        # explicit rather than using --unshare-all (which may include userns
-        # defaults that hosted runners restrict).
-        "--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup",
-        "--uid", str(os.getuid()), "--gid", str(os.getgid()),
+        # Keep isolation namespaces explicit. Userns/UID switching is
+        # conditional above because a nested user namespace is denied on some
+        # hosted runners even though the outer Goal Worker namespace is valid.
+        *namespace_args,
         "--tmpfs", "/",
-        "--dir", "/proc", "--proc", "/proc",
+        *proc_mount_args,
         "--dev", "/dev",
         "--dir", "/tmp", "--tmpfs", "/tmp", "--chmod", "1777", "/tmp",
         "--dir", "/run", "--tmpfs", "/run",
@@ -313,7 +368,10 @@ def build_sandbox_command(
         ),
         "--setenv", "PYTHONDONTWRITEBYTECODE", "1",
         "--",
-        python_command, "-m", "pytest", "-q",
+        # RLIMIT_NPROC is scoped to the mapped UID. Apply it only after bwrap
+        # creates the nested user namespace, so it cannot block clone(CLONE_NEWUSER)
+        # or count unrelated host runner processes.
+        prlimit, "--nproc=64", "--", python_command, "-m", "pytest", "-q",
         "--tb=native", "-p", "no:cacheprovider", test_path,
     ])
     return args
@@ -336,15 +394,15 @@ def _make_staged_repository_readable(root: Path) -> None:
     # read-only source snapshot under /tmp with traversable directory modes.
     for current, directories, files in os.walk(root, topdown=True, followlinks=False):
         current_path = Path(current)
-        current_path.chmod(current_path.stat().st_mode | 0o555)
+        current_path.chmod((current_path.stat().st_mode & ~0o222) | 0o555)
         for name in directories:
             path = current_path / name
             if not path.is_symlink():
-                path.chmod(path.stat().st_mode | 0o555)
+                path.chmod((path.stat().st_mode & ~0o222) | 0o555)
         for name in files:
             path = current_path / name
             if not path.is_symlink():
-                path.chmod(path.stat().st_mode | 0o444)
+                path.chmod((path.stat().st_mode & ~0o222) | 0o444)
 
 
 def run_sandboxed_pytest(
@@ -372,9 +430,22 @@ def run_sandboxed_pytest(
             command = build_sandbox_command(
                 staged_repository, test_path, python=python
             )
+            worker_mode = (
+                os.environ.get("AUTONOMOUS_WORKER_SANDBOX", "").strip().lower() == "true"
+            )
+            run_environment = (
+                {
+                    "HOME": "/tmp", "TMPDIR": "/tmp", "TMP": "/tmp",
+                    "PATH": os.defpath, "LANG": "C.UTF-8",
+                    "PYTHONDONTWRITEBYTECODE": "1",
+                    **({"LD_LIBRARY_PATH": os.environ["LD_LIBRARY_PATH"]}
+                       if os.environ.get("LD_LIBRARY_PATH") else {}),
+                }
+                if worker_mode else {"PATH": os.defpath, "LANG": "C"}
+            )
             return subprocess.run(
                 command, cwd=staged_repository, text=True, capture_output=True,
-                timeout=timeout, env={"PATH": os.defpath, "LANG": "C"},
+                timeout=timeout, env=run_environment,
             )
     except SandboxError:
         raise
