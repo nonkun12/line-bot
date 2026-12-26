@@ -90,17 +90,11 @@ def test_worker_git_preflight_checks_repository_root_and_tracked_index():
     assert "rev-parse" in command[1] and "'--show-toplevel'" in command[1]
     assert "'ls-files'" in command[1]
     assert "WORKER_GIT_PREFLIGHT_OK" in command[1]
-    assert "nested bwrap namespace" in command[1]
-    assert "'prlimit'" in command[1]
+    assert "pytest_runtime=PASS" in command[1]
+    assert "inherited_limits=PASS" in command[1]
+    assert "RLIMIT_NPROC" in command[1]
+    assert "'bwrap'" not in command[1]
     assert "'sudo'" not in command[1]
-    assert "'--nproc=64'" not in command[1].split("'bwrap'")[0]
-    assert "'--nproc=64'" in command[1].split("'bwrap'")[1]
-    for flag in ("'--unshare-user'", "'--unshare-pid'", "'--unshare-net'",
-                 "'--unshare-ipc'", "'--unshare-uts'", "'--unshare-cgroup'"):
-        assert flag not in command[1]
-    assert "'--proc'" not in command[1]
-    assert "'--uid'" not in command[1]
-    assert "'--gid'" not in command[1]
 
 
 
