@@ -295,14 +295,24 @@ def test_registered_human_approved_batch_size_task_uses_exact_owner_contract_wit
         if item["id"] == "review-coverage-gap-b355e388aa"
     )
 
-    result = decide_task_admission({"tasks": [task]}, None)
+    catalog_bytes = Path(".github/autonomous-loop-task-catalog.json").read_bytes()
+    catalog_sha256 = hashlib.sha256(catalog_bytes).hexdigest()
+    result = decide_task_admission(
+        {"tasks": [task]}, None, catalog, catalog_sha256
+    )
 
     assert result["status"] == "APPROVED"
     assert result["task_id"] == task["id"]
-    assert result["decision_source"] == "owner_approved_exact_task_contract"
+    assert result["decision_source"] == "catalog_exact_execution_approval"
     assert result["allowed_paths"] == ["tests/test_english_core_image_auto_batch.py"]
     assert result["model_inference_used"] is False
-    assert result["reason_code"] == "exact_owner_approval_contract"
+    assert result["reason_code"] == "exact_catalog_execution_approval"
+    assert result["catalog_sha256"] == catalog_sha256
+    assert result["task_id_sha256"] == hashlib.sha256(task["id"].encode()).hexdigest()
+    assert result["instruction_sha256"] == hashlib.sha256(task["instruction"].encode()).hexdigest()
+    assert result["allowed_paths_sha256"] == hashlib.sha256(
+        json.dumps(task["allowed_paths"], separators=(",", ":"), ensure_ascii=False).encode()
+    ).hexdigest()
 
 
 def test_main_skips_model_for_exact_owner_approved_batch_size_candidate(monkeypatch, tmp_path):
@@ -320,12 +330,12 @@ def test_main_skips_model_for_exact_owner_approved_batch_size_candidate(monkeypa
     queue_path = tmp_path / "queue.json"
     output_path = tmp_path / "admission.json"
     queue_path.write_text(json.dumps({"tasks": [task]}), encoding="utf-8")
-    monkeypatch.setattr(sys, "argv", ["opencode_task_admission", "--queue", str(queue_path), "--output", str(output_path)])
+    monkeypatch.setattr(sys, "argv", ["opencode_task_admission", "--queue", str(queue_path), "--catalog", ".github/autonomous-loop-task-catalog.json", "--output", str(output_path)])
     monkeypatch.setattr(admission, "create_local_model_client_from_env", lambda: pytest.fail("model must not be created"))
 
     assert admission.main() == 0
     result = json.loads(output_path.read_text(encoding="utf-8"))
-    assert result["decision_source"] == "owner_approved_exact_task_contract"
+    assert result["decision_source"] == "catalog_exact_execution_approval"
     assert result["model_inference_used"] is False
 
 
@@ -374,14 +384,14 @@ def test_registered_human_approved_macos_readiness_task_uses_exact_owner_contrac
         "proposal_fingerprint": "cb8e7793c23d8f94a8c05a01f8c6eba08597338812b7c9ff6d1219578057919e",
     }
 
-    result = decide_task_admission({"tasks": [task]}, None)
+    client = FakeClient('{"decision":"APPROVE","reason_code":"narrow_test"}')
+    result = decide_task_admission({"tasks": [task]}, client)
 
     assert result["status"] == "APPROVED"
-    assert result["decision_source"] == "owner_approved_exact_task_contract"
+    assert result["decision_source"] == "litert_lm_local_gemma4_e2b"
     assert result["task_id"] == task["id"]
     assert result["allowed_paths"] == ["tests/test_macos_kanban_obsidian_readiness.py"]
-    assert result["model_inference_used"] is False
-    assert result["approval_source_issue"] == 2206
+    assert result["model_inference_used"] is True
 
 
 def test_registered_human_approved_macos_task_requires_exact_approval_evidence():
@@ -412,12 +422,12 @@ def test_main_skips_model_for_exact_owner_approved_manual_candidate(monkeypatch,
     output_path = tmp_path / "admission.json"
     queue_path.write_text(json.dumps({"tasks": [task]}), encoding="utf-8")
     monkeypatch.setattr(sys, "argv", ["opencode_task_admission", "--queue", str(queue_path), "--output", str(output_path)])
-    monkeypatch.setattr(admission, "create_local_model_client_from_env", lambda: pytest.fail("model must not be created"))
+    monkeypatch.setattr(admission, "create_local_model_client_from_env", lambda: FakeClient('{"decision":"APPROVE","reason_code":"narrow_test"}'))
 
     assert admission.main() == 0
     result = json.loads(output_path.read_text(encoding="utf-8"))
-    assert result["decision_source"] == "owner_approved_exact_task_contract"
-    assert result["model_inference_used"] is False
+    assert result["decision_source"] == "litert_lm_local_gemma4_e2b"
+    assert result["model_inference_used"] is True
 
 def test_registered_human_approved_macos_task_rejects_any_instruction_change():
     task = {
@@ -433,3 +443,44 @@ def test_registered_human_approved_macos_task_rejects_any_instruction_change():
         decide_task_admission({"tasks": [task]}, client)
 
     assert not hasattr(client, "kwargs")
+
+
+
+def test_catalog_rejects_duplicate_task_ids():
+    catalog = {"tasks": [dict(TASK), dict(TASK)]}
+    with pytest.raises(AdmissionError, match="task_catalog_duplicate_id"):
+        decide_task_admission({"tasks": [TASK]}, FakeClient('{"decision":"APPROVE","reason_code":"ok"}'), catalog)
+
+
+@pytest.mark.parametrize("value", ["true", 1, None, "false"])
+def test_catalog_rejects_non_boolean_execution_approval(value):
+    catalog = {"tasks": [{**TASK, "execution_approved": value}]}
+    with pytest.raises(AdmissionError, match="task_catalog_execution_approval_not_boolean"):
+        decide_task_admission({"tasks": [TASK]}, FakeClient('{"decision":"APPROVE","reason_code":"ok"}'), catalog)
+
+
+def test_batch_size_task_without_exact_catalog_approval_uses_model():
+    from pathlib import Path
+
+    catalog = json.loads(Path(".github/autonomous-loop-task-catalog.json").read_text(encoding="utf-8"))
+    task = dict(next(item for item in catalog["tasks"] if item["id"] == "review-coverage-gap-b355e388aa"))
+    catalog["tasks"] = [{**item, "execution_approved": False} if item["id"] == task["id"] else item for item in catalog["tasks"]]
+    client = FakeClient('{"decision":"APPROVE","reason_code":"model_reviewed"}')
+
+    result = decide_task_admission({"tasks": [task]}, client, catalog)
+
+    assert result["decision_source"] == "litert_lm_local_gemma4_e2b"
+    assert result["model_inference_used"] is True
+    assert "人手レビュー・実行承認済み" in client.kwargs["messages"][1]["content"]
+
+
+def test_workflow_passes_run_local_catalog_to_admission():
+    from pathlib import Path
+
+    workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    gate = workflow.index("- name: Admit exact owner-approved task or consult local Gemma 4 E2B")
+    runner = workflow.index("- name: Run one bounded autonomous task")
+    segment = workflow[gate:runner]
+    assert "APPROVAL_CATALOG_PATH" in segment
+    assert 'env.AUTONOMOUS_LOOP_TASK_CATALOG' in segment
+    assert '--catalog "$APPROVAL_CATALOG_PATH"' in segment
