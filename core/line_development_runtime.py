@@ -687,6 +687,10 @@ def _is_review_coverage_gap_task(state: DevelopmentState, task_id: str) -> bool:
         task_id == "review-coverage-gap-ebd1f95c95"
         and state.chosen == "tests/test_line_development_worker_v2.py"
     )
+    batch_size_review_gap = (
+        task_id == "review-coverage-gap-b355e388aa"
+        and state.chosen == "tests/test_english_core_image_auto_batch.py"
+    )
     catalog_review_gap = (
         "新しい回帰テストを1件追加" in state.instruction
         and "変更は指定テストファイル1つだけ" in state.instruction
@@ -697,7 +701,7 @@ def _is_review_coverage_gap_task(state: DevelopmentState, task_id: str) -> bool:
         or os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower() not in {"minimal-mvp-loop", "distributed-loop"}
         or not state.chosen
         or not worker.is_test_path(state.chosen)
-        or not (legacy_review_gap or catalog_review_gap or policy_admitted_review_gap)
+        or not (legacy_review_gap or batch_size_review_gap or catalog_review_gap or policy_admitted_review_gap)
     ):
         return False
     try:
