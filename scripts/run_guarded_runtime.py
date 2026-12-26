@@ -812,6 +812,22 @@ def _sandbox_worker_main() -> int:
         worker.ask, worker.ask_text = original_ask, original_ask_text
 
 
+def _safe_worker_output_tail(value: object, *, limit: int = 2000) -> str:
+    """Bound and redact child output before it reaches the trusted runner log."""
+    if not isinstance(value, str) or limit <= 0:
+        return ""
+    text = value[-limit:]
+    patterns = (
+        (r"(?i)(authorization\s*[:=]\s*bearer\s+)\S+", r"\1[REDACTED]"),
+        (r"(?i)\bgh[pousr]_[A-Za-z0-9_]{12,}\b", "[REDACTED_GITHUB_TOKEN]"),
+        (r"(?i)\bsk-[A-Za-z0-9_-]{12,}\b", "[REDACTED_API_KEY]"),
+        (r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----", "[REDACTED_PRIVATE_KEY]"),
+    )
+    for pattern, replacement in patterns:
+        text = re.sub(pattern, replacement, text)
+    return text
+
+
 def _run_sandboxed_goal_worker(
     instruction: str, *, expected_base_sha: str, trusted_shared_stop_checker,
 ) -> int:
@@ -916,6 +932,22 @@ def _run_sandboxed_goal_worker(
             ROOT, ["-m", "scripts.run_guarded_runtime"],
             environment=worker_env, timeout=900,
             stop_checker=trusted_stop_supervisor, patch_output=patch_path,
+        )
+    if result.returncode not in {0, 82, 84}:
+        # The inner worker runs in a separate namespace. Preserve its bounded,
+        # redacted diagnostics so a nonzero exit is not collapsed into the
+        # generic coordinator error below.
+        for label, output in (("STDOUT", result.stdout), ("STDERR", result.stderr)):
+            tail = _safe_worker_output_tail(output)
+            if tail:
+                print(
+                    f"GOAL_WORKER_SANDBOX=CHILD_{label} "
+                    + json.dumps(tail, ensure_ascii=False),
+                    flush=True,
+                )
+        print(
+            f"GOAL_WORKER_SANDBOX=CHILD_EXIT returncode={result.returncode}",
+            flush=True,
         )
     if result.returncode == 82:
         raise WorkerSandboxError("worker_stopped_by_trusted_supervisor")
