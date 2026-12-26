@@ -349,6 +349,8 @@ jobs:
           echo "RSI_LOCAL_MODEL_BASE_URL=http://127.0.0.1:9379/v1" >> "$GITHUB_ENV"
           echo "RSI_LOCAL_MODEL_PROTOCOL=openai-compatible" >> "$GITHUB_ENV"
           echo "AUTONOMOUS_RUN_SOURCE=distributed-loop" >> "$GITHUB_ENV"
+          # Preserve the repository owner's explicit free-only confirmation for refill admission.
+          echo "FREE_ONLY_BILLING_GUARD_CONFIRMED=${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED || 'false' }}" >> "$GITHUB_ENV"
           echo "Verified free local Gemma 4 E2B LiteRT-LM inference."
 
       - name: Verify verified Gemma lane reaches queue refill
