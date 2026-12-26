@@ -503,7 +503,13 @@ def test_batch_size_manual_contract_stays_in_sync_with_runtime_catalog():
         if isinstance(node, ast.Assign)
         and any(isinstance(target, ast.Name) and target.id == "manual_contract" for target in node.targets)
     )
-    manual_contract = ast.literal_eval(manual_contract_node)
+    assert isinstance(manual_contract_node, ast.Dict)
+    code_contract_node = next(
+        value
+        for key, value in zip(manual_contract_node.keys, manual_contract_node.values)
+        if isinstance(key, ast.Constant) and key.value == "review-coverage-gap-b355e388aa"
+    )
+    code_contract = ast.literal_eval(code_contract_node)
     catalog = json.loads(
         Path(".github/autonomous-loop-task-catalog.json").read_text(encoding="utf-8")
     )
@@ -511,7 +517,5 @@ def test_batch_size_manual_contract_stays_in_sync_with_runtime_catalog():
         task for task in catalog["tasks"]
         if task["id"] == "review-coverage-gap-b355e388aa"
     )
-    code_contract = manual_contract["review-coverage-gap-b355e388aa"]
-
     assert code_contract["instruction"] == catalog_task["instruction"]
     assert [code_contract["path"]] == catalog_task["allowed_paths"]
