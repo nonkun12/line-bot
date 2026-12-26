@@ -3436,7 +3436,10 @@ def execute(instruction: str, *, shared_stop_checker=None) -> int:
     state = DevelopmentState(
         client=client,
         instruction=instruction,
-        autonomous_task_id=execution_task_id,
+        # Keep the signed child identity in state; policy helpers resolve it
+        # to the parent when needed. Storing the parent here causes a second
+        # child/run identity check to reject the already-validated parent ID.
+        autonomous_task_id=autonomous_task_id,
     )
     state.iphone_auxiliary_context = (
         _load_verified_iphone_advisory_context(state.autonomous_task_id)
