@@ -66,7 +66,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install --disable-pip-version-check pytest groq==0.37.1
+          python -m pip install --disable-pip-version-check -r requirements.txt
 
       - name: Run isolated recovery identity regression suite
         id: tests
