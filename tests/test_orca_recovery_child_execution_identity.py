@@ -132,3 +132,35 @@ def test_invalid_recovery_parent_identity_fails_closed():
         run_minimal_autonomous_loop.recovery_identity_for_catalog_task({
             "id": "child-task", "recovery_parent_task_id": "../untrusted"
         })
+
+@pytest.mark.parametrize(("parent_id", "target"), PARENT_TARGETS.items())
+def test_recovery_child_manager_uses_parent_deterministic_target(monkeypatch, parent_id, target):
+    run_id = "51759591999"
+    run_attempt = "1"
+    child_id = f"{parent_id}-r{run_id}a{run_attempt}"
+    monkeypatch.setenv("ORCA_RECOVERY_CHILD_ADMISSION", "true")
+    monkeypatch.setenv("AUTONOMOUS_RECOVERY_PARENT_TASK_ID", parent_id)
+    monkeypatch.setenv("GITHUB_RUN_ID", run_id)
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", run_attempt)
+    monkeypatch.setattr(development_runtime.worker, "repo_files", lambda: [target])
+
+    def forbidden_model_selection(*args, **kwargs):
+        raise AssertionError("admitted Recovery child must use its parent's deterministic target")
+
+    monkeypatch.setattr(development_runtime.worker, "choose_file", forbidden_model_selection)
+    state = development_runtime.DevelopmentState(
+        client=None, instruction="signed Recovery child deterministic task",
+        autonomous_task_id=child_id,
+    )
+    result = development_runtime.DevelopmentExecutor(state).execute(
+        development_runtime.AgentTask(
+            "manager", development_runtime.AgentRole.MANAGER,
+            "Select one safe implementation target.",
+            resources=frozenset({"target-selection"}),
+        )
+    )
+
+    assert result.success is True
+    assert result.summary == f"selected {target}"
+    assert state.autonomous_task_id == child_id
+
