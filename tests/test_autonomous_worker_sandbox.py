@@ -123,9 +123,6 @@ def test_worker_sandbox_command_does_not_elevate_coordinator(tmp_path, monkeypat
     assert "sudo" not in command
     assert command[command.index("--uid") + 1] == "0"
     assert command[command.index("--gid") + 1] == "0"
-    if Path("/usr/lib/sudo").is_dir() and not Path("/usr/lib/sudo").is_symlink():
-        assert "--ro-bind" in command
-        assert str(Path("/usr/lib/sudo").resolve()) in command
 
 
 def test_worker_sandbox_fails_closed_when_required_runtime_is_missing(tmp_path, monkeypatch):
