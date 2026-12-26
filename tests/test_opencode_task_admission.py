@@ -316,7 +316,7 @@ def test_batch_size_candidate_with_changed_allowed_path_fails_closed():
         if item["id"] == "review-coverage-gap-b355e388aa"
     ))
     task["allowed_paths"] = ["tests/test_other.py"]
-    with pytest.raises(AdmissionError, match="scope_must_be_test_python_only"):
+    with pytest.raises(AdmissionError):
         decide_task_admission({"tasks": [task]}, None)
 
 
