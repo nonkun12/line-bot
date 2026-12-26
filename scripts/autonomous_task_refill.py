@@ -125,8 +125,30 @@ def _runner_local_lfm3_available() -> bool:
     )
 
 
+def _runner_local_litert_lm_available() -> bool:
+    """Permit model-required tasks only on the exact verified free local Gemma 4 E2B lane."""
+    provider = (
+        os.environ.get("RSI_MODEL_PROVIDER")
+        or os.environ.get("LOCAL_MODEL_PROVIDER", "")
+    ).strip().lower()
+    return (
+        provider == "litert-lm"
+        and os.environ.get("AUTONOMOUS_RUN_SOURCE", "").strip().lower() == "distributed-loop"
+        and os.environ.get("RSI_LOCAL_TASK_MODEL_NAME", "").strip() == "gemma4-e2b"
+        and os.environ.get("RSI_LOCAL_MODEL_NAME", "").strip() == "gemma4-e2b"
+        and os.environ.get("RSI_LOCAL_MODEL_BASE_URL", "").strip() == "http://127.0.0.1:9379/v1"
+        and os.environ.get("RSI_LOCAL_MODEL_PROTOCOL", "").strip().lower() == "openai-compatible"
+        and os.environ.get("LOCAL_MODEL_INFERENCE_VERIFIED", "").strip().lower() == "true"
+        and os.environ.get("FREE_ONLY_BILLING_GUARD_CONFIRMED", "").strip().lower() == "true"
+    )
+
+
 def _is_executable_task(task: dict, deterministic_targets: dict[str, str] | None) -> bool:
-    return _is_model_free_task(task, deterministic_targets) or _runner_local_lfm3_available()
+    return (
+        _is_model_free_task(task, deterministic_targets)
+        or _runner_local_lfm3_available()
+        or _runner_local_litert_lm_available()
+    )
 
 
 
