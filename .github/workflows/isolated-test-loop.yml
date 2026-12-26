@@ -1,0 +1,135 @@
+name: Isolated Test Loop (manual evidence)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_sha:
+        description: "Exact 40-character commit SHA in this repository to validate"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: isolated-test-loop-${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  isolated-regression:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TARGET_SHA: ${{ inputs.target_sha }}
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED }}
+    steps:
+      - name: Validate immutable target identity and free-only guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]] || {
+            echo "::error::target_sha must be a lowercase 40-character commit SHA."
+            exit 1
+          }
+          visibility="$(gh api "repos/$REPOSITORY" --jq '.visibility')"
+          [[ "$visibility" == "public" ]] || {
+            echo "::error::Test Loop refuses non-public repositories under the free-only policy."
+            exit 1
+          }
+          [[ "${FREE_ONLY_BILLING_GUARD_CONFIRMED,,}" == "true" ]] || {
+            echo "::error::Free-only billing guard is not explicitly confirmed."
+            exit 1
+          }
+
+      - name: Checkout trusted dependency manifest
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: main
+          path: trusted
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Checkout exact test target
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ inputs.target_sha }}
+          path: target
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Verify checked out commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git -C target rev-parse HEAD)"
+          [[ "$actual" == "$TARGET_SHA" ]] || {
+            echo "::error::Checked out SHA does not match requested immutable target."
+            exit 1
+          }
+
+      - name: Set up isolated Python runtime
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install trusted test dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install -r trusted/requirements.txt
+
+      - name: Run fixed allowlisted regression suite
+        id: regression
+        shell: bash
+        run: |
+          set +e
+          PYTHONPATH="$GITHUB_WORKSPACE/target" python -m pytest -q \
+            target/tests/test_orca_recovery_child_execution_identity.py \
+            --junitxml=test-results.xml > test-output.txt 2>&1
+          result=$?
+          set -e
+          printf '%s\n' "$result" > test-exit-code.txt
+          TARGET_SHA="$TARGET_SHA" TEST_EXIT_CODE="$result" python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          manifest = {
+              "schema_version": 1,
+              "loop": "isolated-test-loop",
+              "repository": os.environ["GITHUB_REPOSITORY"],
+              "target_sha": os.environ["TARGET_SHA"],
+              "workflow_run_id": os.environ["GITHUB_RUN_ID"],
+              "workflow_run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "workflow_ref": os.environ["GITHUB_WORKFLOW_REF"],
+              "test_suite": "tests/test_orca_recovery_child_execution_identity.py",
+              "test_exit_code": int(os.environ["TEST_EXIT_CODE"]),
+              "execution_authorized": False,
+              "patch_authorized": False,
+              "retry_authorized": False,
+              "hold_clear_authorized": False,
+              "merge_deploy_authorized": False,
+          }
+          Path("test-evidence.json").write_text(
+              json.dumps(manifest, sort_keys=True, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
+          cat test-output.txt
+          exit "$result"
+
+      - name: Upload immutable test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: isolated-test-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            test-evidence.json
+            test-results.xml
+            test-output.txt
+            test-exit-code.txt
+          if-no-files-found: warn
+          retention-days: 7
