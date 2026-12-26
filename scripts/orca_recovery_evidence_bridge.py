@@ -35,7 +35,7 @@ def build_recovery_hold(
         or source.get("run_id") != run_id
         or source.get("run_attempt") != run_attempt
         or source.get("base_sha") != source_sha
-        or source.get("workflow") not in {".github/workflows/distributed-autonomous-loop.yml", ".github/workflows/orca-three-worker-goal-runtime.yml"}
+        or source.get("workflow") not in {".github/workflows/distributed-autonomous-loop.yml", ".github/workflows/orca-three-worker-goal-runtime.yml", ".github/workflows/orca-one-worker-canary.yml"}
     ):
         raise RecoveryEvidenceBridgeError("multi_lease_source_provenance_mismatch")
     if (

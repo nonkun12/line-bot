@@ -76,6 +76,18 @@ def test_bridge_accepts_exact_three_worker_workflow_provenance():
     assert result["status"] == "REVIEW_REQUIRED"
 
 
+
+
+def test_bridge_accepts_exact_one_worker_canary_workflow_provenance():
+    evidence = _evidence()
+    evidence["source"]["workflow"] = ".github/workflows/orca-one-worker-canary.yml"
+    result = build_recovery_hold(
+        evidence, repository="nonkun12/line-bot", run_id="700001",
+        run_attempt=2, source_sha="a" * 40,
+    )
+    assert result["status"] == "REVIEW_REQUIRED"
+
+
 def test_bridge_rejects_failed_receipt_without_conservative_hold():
     evidence = _evidence()
     evidence["results"][0]["recovery_ai_hold"]["retry_authorized"] = True
