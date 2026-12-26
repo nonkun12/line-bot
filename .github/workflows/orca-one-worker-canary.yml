@@ -13,7 +13,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: orca-one-worker-canary
+  # Keep PR preflight independent from a workflow_dispatch run waiting for
+  # the protected orca-admission environment. Neither path cancels the other.
+  group: ${{ github.event_name == 'pull_request' && format('orca-one-worker-canary-pr-{0}', github.event.pull_request.number) || 'orca-one-worker-canary' }}
   cancel-in-progress: false
 
 jobs:
