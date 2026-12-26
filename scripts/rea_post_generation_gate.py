@@ -33,9 +33,14 @@ def verify_generated_commit(
             repo_root, base_sha=base_sha, target_sha=target_sha
         )
     except (ScanBlocked, OSError, ValueError, RuntimeError) as exc:
+        # ScanBlocked messages are stable internal reason codes. Preserve only
+        # bounded machine-readable codes; never expose arbitrary OS/Git stderr.
+        reason = str(exc)
+        if not reason or len(reason) > 80 or not reason.replace("_", "").isalnum():
+            reason = type(exc).__name__
         raise PostGenerationREABlocked(
-            f"post_generation_scan_unavailable:{type(exc).__name__}"
-        ) from None
+            f"post_generation_scan_unavailable:{type(exc).__name__}:{reason}"
+        ) from exc
 
     if (
         report.get("base_sha") != base_sha

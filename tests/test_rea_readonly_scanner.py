@@ -329,9 +329,76 @@ process.stdin.on("end", () => {
             with self.assertRaisesRegex(ScanBlocked, "javascript_parser_unavailable"):
                 scan_commit_diff(self.root, base_sha=base, target_sha=target)
 
+    def test_commit_diff_works_from_fetch_depth_one_local_clone(self) -> None:
+        base = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
+        ).strip()
+        shallow_root = self.root.parent / "shallow-review"
+        subprocess.run(
+            ["git", "clone", "--depth=1", f"file://{self.root}", str(shallow_root)],
+            check=True, capture_output=True, text=True,
+        )
+        shallow = subprocess.check_output(
+            ["git", "rev-parse", "--is-shallow-repository"],
+            cwd=shallow_root, text=True,
+        ).strip()
+        self.assertEqual(shallow, "true")
+        self.assertEqual(
+            subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=shallow_root, text=True
+            ).strip(),
+            base,
+        )
+        review_root = self.root.parent / "coordinator-review"
+        subprocess.run(
+            ["git", "clone", "--no-hardlinks", str(shallow_root), str(review_root)],
+            check=True, capture_output=True, text=True,
+        )
+        self.assertEqual(
+            subprocess.check_output(
+                ["git", "rev-parse", "--is-shallow-repository"],
+                cwd=review_root, text=True,
+            ).strip(),
+            "true",
+        )
+        subprocess.run(
+            ["git", "config", "user.email", "rea-tests@example.invalid"],
+            cwd=review_root, check=True,
+        )
+        subprocess.run(
+            ["git", "config", "user.name", "REA tests"],
+            cwd=review_root, check=True,
+        )
+        generated = review_root / "scripts" / "generated.py"
+        generated.write_text("VALUE = 2\n", encoding="utf-8")
+        subprocess.run(
+            ["git", "add", "scripts/generated.py"], cwd=review_root, check=True
+        )
+        subprocess.run(
+            ["git", "commit", "-qm", "generated patch"],
+            cwd=review_root, check=True,
+        )
+        target = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=review_root, text=True
+        ).strip()
+        report = scan_commit_diff(
+            review_root, base_sha=base, target_sha=target
+        )
+        self.assertEqual(report["status"], "PASS")
+        self.assertEqual(report["changed_paths"], ["scripts/generated.py"])
+
     def test_commit_diff_blocks_invalid_sha(self) -> None:
         with self.assertRaises(ScanBlocked):
             scan_commit_diff(self.root, base_sha="not-a-sha", target_sha="0" * 40)
+
+    def test_commit_diff_reports_missing_base_commit(self) -> None:
+        target = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
+        ).strip()
+        with self.assertRaisesRegex(ScanBlocked, "base_commit_unavailable"):
+            scan_commit_diff(
+                self.root, base_sha="0" * 40, target_sha=target
+            )
 
     def test_commit_diff_blocks_unrelated_base_history(self) -> None:
         target = subprocess.check_output(

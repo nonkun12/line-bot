@@ -280,10 +280,14 @@ def scan_commit_diff(
     root = Path(repo_root).resolve()
     if not root.is_dir():
         raise ScanBlocked("repository_root_unavailable")
-    for value in (base_sha, target_sha):
+    for label, value in (("base", base_sha), ("target", target_sha)):
         if not re.fullmatch(r"[0-9a-f]{40}", value):
             raise ScanBlocked("commit_sha_invalid")
-        _git(root, "cat-file", "-e", f"{value}^{{commit}}")
+        try:
+            _git(root, "cat-file", "-e", f"{value}^{{commit}}")
+        except ScanBlocked as exc:
+            # Keep the failure stage explicit without exposing Git stderr or SHAs.
+            raise ScanBlocked(f"{label}_commit_unavailable") from exc
 
     # Evidence must describe a forward change from the approved base. Reject
     # unrelated histories and reversed ranges before computing any diff.
@@ -306,8 +310,14 @@ def scan_commit_diff(
         raise ScanBlocked("commit_diff_unavailable")
     diff_sha256 = hashlib.sha256(patch.stdout).hexdigest()
 
-    changed_raw = _git(root, "diff", "--name-only", "-z", base_sha, target_sha)
-    deleted_raw = _git(root, "diff", "--diff-filter=D", "--name-only", "-z", base_sha, target_sha)
+    try:
+        changed_raw = _git(root, "diff", "--name-only", "-z", base_sha, target_sha)
+    except ScanBlocked as exc:
+        raise ScanBlocked("changed_path_list_unavailable") from exc
+    try:
+        deleted_raw = _git(root, "diff", "--diff-filter=D", "--name-only", "-z", base_sha, target_sha)
+    except ScanBlocked as exc:
+        raise ScanBlocked("deleted_path_list_unavailable") from exc
     changed = [item for item in changed_raw.split("\0") if item]
     deleted = set(item for item in deleted_raw.split("\0") if item)
     if len(changed) > MAX_FILES:
