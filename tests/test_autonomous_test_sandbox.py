@@ -176,7 +176,7 @@ def test_namespace_root_does_not_require_or_invoke_sudo(tmp_path, monkeypatch):
     root = tmp_path / "repo"
     (root / "tests").mkdir(parents=True)
     (root / "tests" / "test_x.py").write_text("def test_x(): pass\n", encoding="utf-8")
-    monkeypatch.setenv("AUTONOMOUS_WORKER_SANDBOX", "true")
+    monkeypatch.setenv("AUTONOMOUS_WORKER_SANDBOX", "1")
     command = build_sandbox_command(root, "tests/test_x.py")
     assert command[0] == str(Path(sys.executable).resolve())
     assert command[1] == "-c"
@@ -203,7 +203,7 @@ def test_source_is_readonly():
 """,
         encoding="utf-8",
     )
-    monkeypatch.setenv("AUTONOMOUS_WORKER_SANDBOX", "true")
+    monkeypatch.setenv("AUTONOMOUS_WORKER_SANDBOX", "1")
     result = run_sandboxed_pytest(root, "tests/test_readonly.py", timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "1 passed" in result.stdout
@@ -247,10 +247,12 @@ def test_run_sandboxed_pytest_stages_repository_under_traversable_tmp_path(
 
     def fake_run(command, **kwargs):
         observed["cwd"] = Path(kwargs["cwd"])
+        observed["env"] = kwargs["env"]
         return subprocess.CompletedProcess(
             command, 0, stdout="1 passed", stderr=""
         )
 
+    monkeypatch.setenv("AUTONOMOUS_WORKER_SANDBOX", "1")
     monkeypatch.setattr(sandbox, "build_sandbox_command", fake_build)
     monkeypatch.setattr(sandbox.subprocess, "run", fake_run)
 
@@ -258,4 +260,8 @@ def test_run_sandboxed_pytest_stages_repository_under_traversable_tmp_path(
 
     assert result.returncode == 0
     assert observed["cwd"] == observed["staged"]
+    assert observed["env"]["HOME"] == "/tmp"
+    assert observed["env"]["TMPDIR"] == "/tmp"
+    assert observed["env"]["PYTHONDONTWRITEBYTECODE"] == "1"
+    assert "AUTONOMOUS_WORKER_SANDBOX" not in observed["env"]
     assert not observed["staged"].exists()
