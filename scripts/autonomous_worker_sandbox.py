@@ -400,16 +400,19 @@ def run_sandboxed_worker(
                             try:
                                 process.wait(timeout=5)
                             except subprocess.TimeoutExpired:
+                                operation = "killpg_STOP_SIGKILL"
                                 signal_worker(signal.SIGKILL)
                                 process.wait()
                             worker_stopped = True
                             worker_stderr_suffix = "\nworker_terminated_by_trusted_stop_supervisor"
                             break
                     if time.monotonic() >= deadline:
+                        operation = "killpg_timeout_SIGTERM"
                         signal_worker(signal.SIGTERM)
                         try:
                             process.wait(timeout=5)
                         except subprocess.TimeoutExpired:
+                            operation = "killpg_timeout_SIGKILL"
                             signal_worker(signal.SIGKILL)
                             process.wait()
                         raise WorkerSandboxError("worker_execution_timeout")
