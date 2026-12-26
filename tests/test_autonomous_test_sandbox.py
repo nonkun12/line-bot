@@ -188,6 +188,26 @@ def test_namespace_root_does_not_require_or_invoke_sudo(tmp_path, monkeypatch):
     assert command[4:7] == ["-m", "pytest", "-q"]
 
 
+def test_worker_mode_runs_pytest_on_readonly_staged_copy(tmp_path, monkeypatch):
+    root = tmp_path / "repo"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "test_readonly.py").write_text(
+        "from pathlib import Path\\n"
+        "def test_source_is_readonly():\\n"
+        "    target = Path(__file__).with_name('must-not-write')\\n"
+        "    try:\\n"
+        "        target.write_text('x')\\n"
+        "    except PermissionError:\\n"
+        "        return\\n"
+        "    raise AssertionError('staged source unexpectedly writable')\\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("AUTONOMOUS_WORKER_SANDBOX", "true")
+    result = run_sandboxed_pytest(root, "tests/test_readonly.py", timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "1 passed" in result.stdout
+
+
 def test_missing_sandbox_runtime_fails_closed(tmp_path, monkeypatch):
     from scripts import autonomous_test_sandbox as sandbox
 
