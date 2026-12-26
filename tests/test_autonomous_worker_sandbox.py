@@ -113,6 +113,10 @@ def test_worker_sandbox_command_does_not_elevate_coordinator(tmp_path, monkeypat
     )
     command = build_worker_sandbox_command(repo, ["-c", "pass"])
     assert command[0] == "/usr/bin/prlimit"
+    bwrap_index = command.index("/usr/bin/bwrap")
+    assert "--nproc=64" not in command[:bwrap_index]
+    inner = command[command.index("--", bwrap_index) + 1:]
+    assert inner[:3] == ["/usr/bin/prlimit", "--nproc=64", "--"]
     assert "sudo" not in command
     assert command[command.index("--uid") + 1] == "0"
     assert command[command.index("--gid") + 1] == "0"

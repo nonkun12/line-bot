@@ -153,7 +153,7 @@ def build_worker_sandbox_command(
     # UID/GID to namespace root. Elevating via sudo maps host root instead,
     # leaving worker-created files owned by root and unremovable at cleanup.
     args = [
-        prlimit, "--nproc=64", "--cpu=180", "--fsize=1048576",
+        prlimit, "--cpu=180", "--fsize=1048576",
         "--as=4294967296", "--", bwrap, "--die-with-parent", "--new-session",
         "--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc",
         "--unshare-uts", "--unshare-cgroup",
@@ -210,7 +210,10 @@ def build_worker_sandbox_command(
         else:
             library_value = str(library_dir)
         args.extend(["--setenv", "LD_LIBRARY_PATH", library_value])
-    args.extend(["--", interpreter_command, *command])
+    # RLIMIT_NPROC is UID-scoped. Apply it after bubblewrap has created the
+    # user namespace so the worker limit cannot block clone(CLONE_NEWUSER)
+    # against the coordinator UID and does not count unrelated host tasks.
+    args.extend(["--", prlimit, "--nproc=64", "--", interpreter_command, *command])
     return args
 
 
