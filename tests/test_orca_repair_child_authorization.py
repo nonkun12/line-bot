@@ -153,6 +153,10 @@ def test_repair_authorization_is_consumed_durably_before_execution(signing_mater
     assert result["patch_authorized"] is False
     assert store.state["revision"] == bindings["queue_revision"] + 1
     assert store.state["repair_child_authorizations"][0]["nonce"] == approval["nonce"]
+    assert store.state["repair_child_receipts"][0]["event"] == "AUTHORIZED"
+    assert store.state["repair_child_receipts"][0]["approval_id"] == approval["approval_id"]
+    assert store.state["repair_child_receipts"][0]["child_task_id"] == approval["child_task_id"]
+    assert store.state["repair_child_receipts"][0]["retry_authorized"] is False
 
 
 @pytest.mark.parametrize("flag", ["emergency_stop", "global_hold"])
@@ -252,3 +256,35 @@ def test_repair_authorization_rejects_missing_parent_hold_before_consumption(sig
         )
     assert store.state["revision"] == bindings["queue_revision"]
     assert store.state["repair_child_authorizations"] == []
+
+
+
+def test_repair_authorization_rejects_malformed_existing_consumption_marker(
+    signing_material, bindings, monkeypatch,
+):
+    from scripts.orca_repair_child_authorization import consume_repair_child_authorization
+
+    monkeypatch.setattr(
+        "scripts.orca_repair_child_authorization._validate_parent_recovery_evidence",
+        lambda **kwargs: None,
+    )
+    private, keys = signing_material
+    now = datetime(2026, 12, 25, 12, tzinfo=timezone.utc)
+    approval = build_signed_repair_child_authorization(
+        bindings, private, key_id="test-key", now=now,
+    )
+    malformed = {"approval_id": "incomplete-marker"}
+    store = FakeRepairAuthorizationStore({
+        "revision": bindings["queue_revision"],
+        "emergency_stop": False,
+        "global_hold": False,
+        "repair_child_authorizations": [malformed],
+    }, ref_sha=bindings["queue_ref_sha"])
+
+    with pytest.raises(RepairChildAuthorizationError, match="consumption_marker_invalid"):
+        consume_repair_child_authorization(
+            store=store, authorization=approval, expected=bindings,
+            public_keys=keys, now=now + timedelta(seconds=1),
+        )
+    assert store.state["revision"] == bindings["queue_revision"]
+    assert store.state["repair_child_authorizations"] == [malformed]

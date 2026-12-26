@@ -242,6 +242,17 @@ def consume_repair_child_authorization(
     consumed = state.get("repair_child_authorizations", [])
     if not isinstance(consumed, list) or any(not isinstance(row, dict) for row in consumed):
         raise RepairChildAuthorizationError("repair_authorization_consumption_state_invalid")
+    marker_fields = {
+        "approval_id", "nonce", "parent_task_id", "child_task_id",
+        "repair_patch_sha256", "source_evidence_sha256",
+        "recovery_evidence_sha256", "consumed_at",
+    }
+    if any(
+        not marker_fields.issubset(row)
+        or any(not isinstance(row.get(key), str) or not row[key] for key in marker_fields)
+        for row in consumed
+    ):
+        raise RepairChildAuthorizationError("repair_authorization_consumption_marker_invalid")
     approval_id = authorization["approval_id"]
     nonce = authorization["nonce"]
     if any(row.get("approval_id") == approval_id or row.get("nonce") == nonce for row in consumed):
@@ -256,7 +267,15 @@ def consume_repair_child_authorization(
         "recovery_evidence_sha256": authorization["recovery_evidence_sha256"],
         "consumed_at": (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
     }
-    updated = dict(state)
+    from scripts.orca_repair_child_receipts import (
+        RepairChildReceiptError, append_authorized_receipt,
+    )
+    try:
+        updated = append_authorized_receipt(state, authorization, now=now)
+    except RepairChildReceiptError:
+        raise RepairChildAuthorizationError(
+            "repair_authorization_durable_receipt_failed"
+        ) from None
     updated["repair_child_authorizations"] = [*consumed, marker]
     updated["revision"] = state["revision"] + 1
     try:
@@ -275,6 +294,11 @@ def consume_repair_child_authorization(
         or readback.get("global_hold") is not False
         or not isinstance(records, list)
         or records.count(marker) != 1
+        or not isinstance(readback.get("repair_child_receipts"), list)
+        or sum(1 for row in readback["repair_child_receipts"]
+               if isinstance(row, dict) and row.get("event") == "AUTHORIZED"
+               and row.get("approval_id") == approval_id
+               and row.get("nonce") == nonce) != 1
         or sum(
             1 for row in records
             if isinstance(row, dict) and (

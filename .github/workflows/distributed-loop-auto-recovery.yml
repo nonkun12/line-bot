@@ -19,6 +19,11 @@ on:
         description: "Exact source Loop run attempt"
         required: true
         type: string
+      repair_child_requested:
+        description: "Request one separately signed, repair-only child after Recovery HOLD evidence is verified"
+        required: false
+        default: false
+        type: boolean
 
 # Serialize recovery with the 30-minute scheduler so a task cannot be picked
 # again while its verified repair is being recorded for human review.
@@ -27,7 +32,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  actions: read
+  actions: write
   contents: write
   issues: read
   pull-requests: write
@@ -285,6 +290,22 @@ jobs:
             echo "RETRY_ADMISSION=HOLD reason=signed_failure_evidence_gate_not_integrated"
           fi
           echo "authorized=false" >> "$GITHUB_OUTPUT"
+
+      - name: Dispatch protected repair-only child workflow
+        id: repair_child_dispatch
+        if: inputs.repair_child_requested == true && steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.multi_lease_recovery_bridge.outputs.status == 'REVIEW_REQUIRED' && steps.retry_admission.outputs.authorized == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # This dispatch is a separate repair-only path. The child workflow
+          # re-verifies the Ed25519 permit and consumes it with durable CAS.
+          # It cannot promote this read-only Recovery HOLD into normal retry.
+          gh api --method POST "repos/$REPOSITORY/actions/workflows/orca-repair-child-executor.yml/dispatches" \
+            -f ref=main \
+            -f inputs[base_sha]="$SOURCE_SHA"
+          echo "dispatched=true" >> "$GITHUB_OUTPUT"
+          echo "REPAIR_CHILD=DISPATCHED_FOR_PROTECTED_ENVIRONMENT_APPROVAL" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Start and verify provider-free local LFM3 repair runtime
         if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.authorized == 'true'
