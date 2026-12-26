@@ -249,7 +249,7 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
     repo = tmp_path / "source"
     repo.mkdir()
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    (repo / ".gitignore").write_text("__pycache__/\\n", encoding="utf-8")
+    (repo / ".gitignore").write_text("__pycache__/\n", encoding="utf-8")
     (repo / "allowed.py").write_text("value = 1\\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(repo), "add", ".gitignore", "allowed.py"], check=True)
     subprocess.run(
@@ -584,7 +584,7 @@ def test_real_goal_worker_sandbox_stop_still_exports_patch_and_cleans_up(tmp_pat
     repo = tmp_path / "source"
     repo.mkdir()
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    (repo / ".gitignore").write_text("__pycache__/\\n", encoding="utf-8")
+    (repo / ".gitignore").write_text("__pycache__/\n", encoding="utf-8")
     (repo / "allowed.py").write_text("value = 1\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(repo), "add", ".gitignore", "allowed.py"], check=True)
     subprocess.run(
