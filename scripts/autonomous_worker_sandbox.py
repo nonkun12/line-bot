@@ -309,10 +309,9 @@ def run_sandboxed_worker(
             )
             if preflight.returncode != 0 or "WORKER_GIT_PREFLIGHT_OK" not in preflight.stdout:
                 detail = (preflight.stderr or preflight.stdout or "no diagnostic")
-                detail = detail.replace("\\x00", "").strip()[-1000:]
+                detail = " ".join(detail.split())[-1000:]
                 raise WorkerSandboxError(
-                    "worker_git_preflight_failed:"
-                    + detail.replace("\\n", " ")
+                    "worker_git_preflight_failed:" + detail
                 )
             # The trusted coordinator remains outside the namespace and owns
             # shared STOP credentials. It polls at a bounded rate and kills the
