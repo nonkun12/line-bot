@@ -486,6 +486,8 @@ def test_real_goal_worker_sandbox_trusted_stop_can_signal_sudo_worker_group(tmp_
 )
 def test_real_goal_worker_sandbox_reports_cleanup_of_worker_owned_directory(tmp_path):
     """A worker-created root-owned directory must not break coordinator temp cleanup."""
+    import subprocess
+
     from scripts.autonomous_worker_sandbox import WorkerSandboxError
 
     repo = tmp_path / "source"
