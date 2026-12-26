@@ -361,6 +361,7 @@ jobs:
 
           required = {
               "LOCAL_MODEL_INFERENCE_VERIFIED": "true",
+              "FREE_ONLY_BILLING_GUARD_CONFIRMED": "true",
               "LOCAL_MODEL_PROVIDER": "litert-lm",
               "RSI_MODEL_PROVIDER": "litert-lm",
               "RSI_LOCAL_TASK_MODEL_NAME": "gemma4-e2b",
