@@ -329,6 +329,52 @@ process.stdin.on("end", () => {
             with self.assertRaisesRegex(ScanBlocked, "javascript_parser_unavailable"):
                 scan_commit_diff(self.root, base_sha=base, target_sha=target)
 
+    def test_commit_diff_works_from_fetch_depth_one_local_clone(self) -> None:
+        base = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
+        ).strip()
+        shallow_root = self.root.parent / "shallow-review"
+        subprocess.run(
+            ["git", "clone", "--depth=1", f"file://{self.root}", str(shallow_root)],
+            check=True, capture_output=True, text=True,
+        )
+        shallow = subprocess.check_output(
+            ["git", "rev-parse", "--is-shallow-repository"],
+            cwd=shallow_root, text=True,
+        ).strip()
+        self.assertEqual(shallow, "true")
+        self.assertEqual(
+            subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=shallow_root, text=True
+            ).strip(),
+            base,
+        )
+        subprocess.run(
+            ["git", "config", "user.email", "rea-tests@example.invalid"],
+            cwd=shallow_root, check=True,
+        )
+        subprocess.run(
+            ["git", "config", "user.name", "REA tests"],
+            cwd=shallow_root, check=True,
+        )
+        generated = shallow_root / "scripts" / "generated.py"
+        generated.write_text("VALUE = 2\\n", encoding="utf-8")
+        subprocess.run(
+            ["git", "add", "scripts/generated.py"], cwd=shallow_root, check=True
+        )
+        subprocess.run(
+            ["git", "commit", "-qm", "generated patch"],
+            cwd=shallow_root, check=True,
+        )
+        target = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=shallow_root, text=True
+        ).strip()
+        report = scan_commit_diff(
+            shallow_root, base_sha=base, target_sha=target
+        )
+        self.assertEqual(report["status"], "PASS")
+        self.assertEqual(report["changed_paths"], ["scripts/generated.py"])
+
     def test_commit_diff_blocks_invalid_sha(self) -> None:
         with self.assertRaises(ScanBlocked):
             scan_commit_diff(self.root, base_sha="not-a-sha", target_sha="0" * 40)
