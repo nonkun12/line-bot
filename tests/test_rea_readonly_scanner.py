@@ -370,7 +370,7 @@ process.stdin.on("end", () => {
             cwd=review_root, check=True,
         )
         generated = review_root / "scripts" / "generated.py"
-        generated.write_text("VALUE = 2\\n", encoding="utf-8")
+        generated.write_text("VALUE = 2\n", encoding="utf-8")
         subprocess.run(
             ["git", "add", "scripts/generated.py"], cwd=review_root, check=True
         )
@@ -390,6 +390,15 @@ process.stdin.on("end", () => {
     def test_commit_diff_blocks_invalid_sha(self) -> None:
         with self.assertRaises(ScanBlocked):
             scan_commit_diff(self.root, base_sha="not-a-sha", target_sha="0" * 40)
+
+    def test_commit_diff_reports_missing_base_commit(self) -> None:
+        target = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
+        ).strip()
+        with self.assertRaisesRegex(ScanBlocked, "base_commit_unavailable"):
+            scan_commit_diff(
+                self.root, base_sha="0" * 40, target_sha=target
+            )
 
     def test_commit_diff_blocks_unrelated_base_history(self) -> None:
         target = subprocess.check_output(
