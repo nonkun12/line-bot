@@ -178,6 +178,8 @@ def test_namespace_root_does_not_require_or_invoke_sudo(tmp_path, monkeypatch):
     (root / "tests" / "test_x.py").write_text("def test_x(): pass\\n", encoding="utf-8")
     real_which = shutil.which
     monkeypatch.setattr(sandbox.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(sandbox.os, "getuid", lambda: 0)
+    monkeypatch.setattr(sandbox.os, "getgid", lambda: 0)
     monkeypatch.setattr(
         sandbox.shutil, "which",
         lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit" }.get(name)
