@@ -175,7 +175,7 @@ def test_real_sandbox_denies_host_writes_credentials_sockets_and_network(monkeyp
 def test_namespace_root_does_not_require_or_invoke_sudo(tmp_path, monkeypatch):
     root = tmp_path / "repo"
     (root / "tests").mkdir(parents=True)
-    (root / "tests" / "test_x.py").write_text("def test_x(): pass\\n", encoding="utf-8")
+    (root / "tests" / "test_x.py").write_text("def test_x(): pass\n", encoding="utf-8")
     monkeypatch.setenv("AUTONOMOUS_WORKER_SANDBOX", "true")
     command = build_sandbox_command(root, "tests/test_x.py")
     assert command[0] == str(Path(sys.executable).resolve())
