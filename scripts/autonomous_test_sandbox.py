@@ -185,6 +185,43 @@ def build_sandbox_command(
     if not target.is_file() or not target.resolve().is_relative_to(root):
         raise SandboxError("test_path_missing_or_outside_repository")
 
+    # Inside a Goal Worker, the outer bwrap is the namespace boundary. The
+    # hosted kernel denies further namespace creation, so run scoped tests
+    # directly inside that boundary, with inherited rlimits and no capabilities.
+    if os.environ.get("AUTONOMOUS_WORKER_SANDBOX", "").strip().lower() == "true":
+        interpreter = Path(python).resolve(strict=True)
+        drop_caps_and_exec = """import ctypes
+import os
+import sys
+
+libc = ctypes.CDLL(None, use_errno=True)
+
+class CapHeader(ctypes.Structure):
+    _fields_ = [("version", ctypes.c_uint32), ("pid", ctypes.c_int)]
+
+class CapData(ctypes.Structure):
+    _fields_ = [
+        ("effective", ctypes.c_uint32),
+        ("permitted", ctypes.c_uint32),
+        ("inheritable", ctypes.c_uint32),
+    ]
+
+header = CapHeader(0x20080522, 0)
+data = (CapData * 2)()
+if libc.prctl(38, 1, 0, 0, 0) != 0:  # PR_SET_NO_NEW_PRIVS
+    raise OSError(ctypes.get_errno(), "PR_SET_NO_NEW_PRIVS")
+libc.capset.argtypes = [ctypes.POINTER(CapHeader), ctypes.POINTER(CapData)]
+libc.capset.restype = ctypes.c_int
+if libc.capset(ctypes.byref(header), data) != 0:
+    raise OSError(ctypes.get_errno(), "capset")
+os.execv(sys.argv[0], sys.argv)
+"""
+        return [
+            str(interpreter), "-c", drop_caps_and_exec, str(interpreter),
+            "-m", "pytest", "-q", "--tb=native",
+            "-p", "no:cacheprovider", test_path,
+        ]
+
     sudo = shutil.which("sudo")
     bwrap = shutil.which("bwrap")
     prlimit = shutil.which("prlimit")
@@ -357,15 +394,15 @@ def _make_staged_repository_readable(root: Path) -> None:
     # read-only source snapshot under /tmp with traversable directory modes.
     for current, directories, files in os.walk(root, topdown=True, followlinks=False):
         current_path = Path(current)
-        current_path.chmod(current_path.stat().st_mode | 0o555)
+        current_path.chmod((current_path.stat().st_mode & ~0o222) | 0o555)
         for name in directories:
             path = current_path / name
             if not path.is_symlink():
-                path.chmod(path.stat().st_mode | 0o555)
+                path.chmod((path.stat().st_mode & ~0o222) | 0o555)
         for name in files:
             path = current_path / name
             if not path.is_symlink():
-                path.chmod(path.stat().st_mode | 0o444)
+                path.chmod((path.stat().st_mode & ~0o222) | 0o444)
 
 
 def run_sandboxed_pytest(
@@ -393,9 +430,22 @@ def run_sandboxed_pytest(
             command = build_sandbox_command(
                 staged_repository, test_path, python=python
             )
+            worker_mode = (
+                os.environ.get("AUTONOMOUS_WORKER_SANDBOX", "").strip().lower() == "true"
+            )
+            run_environment = (
+                {
+                    "HOME": "/tmp", "TMPDIR": "/tmp", "TMP": "/tmp",
+                    "PATH": os.defpath, "LANG": "C.UTF-8",
+                    "PYTHONDONTWRITEBYTECODE": "1",
+                    **({"LD_LIBRARY_PATH": os.environ["LD_LIBRARY_PATH"]}
+                       if os.environ.get("LD_LIBRARY_PATH") else {}),
+                }
+                if worker_mode else {"PATH": os.defpath, "LANG": "C"}
+            )
             return subprocess.run(
                 command, cwd=staged_repository, text=True, capture_output=True,
-                timeout=timeout, env={"PATH": os.defpath, "LANG": "C"},
+                timeout=timeout, env=run_environment,
             )
     except SandboxError:
         raise
