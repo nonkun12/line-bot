@@ -8,19 +8,17 @@ from pathlib import Path
 import pytest
 
 from scripts.autonomous_worker_sandbox import (
-
-
-def test_worker_launch_failure_reason_includes_fixed_operation_label():
-    from scripts.autonomous_worker_sandbox import _worker_launch_failure_reason
-
-    reason = _worker_launch_failure_reason(PermissionError(1, "denied"), "Popen")
-    assert "operation=Popen" in reason
-    assert "PermissionError" in reason
-
     WorkerSandboxError,
+    _worker_launch_failure_reason,
     build_worker_sandbox_command,
     run_sandboxed_worker,
 )
+
+
+def test_worker_launch_failure_reason_includes_fixed_operation_label():
+    reason = _worker_launch_failure_reason(PermissionError(1, "denied"), "Popen")
+    assert "operation=Popen" in reason
+    assert "PermissionError" in reason
 
 
 @pytest.mark.skipif(
