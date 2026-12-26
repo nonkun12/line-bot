@@ -1,29 +1,7 @@
 {
   "emergency_stop": false,
   "global_hold": false,
-  "leases": {
-    "4c01c88c55b1a76f4902e108c9fb1b628c60701a81f9996a73dec2737344872b": {
-      "attempt": 1,
-      "base_sha": "0deee4407d1d9457bba897ddcdcde0392544f0ce",
-      "expires_at": "2026-12-26T22:12:05.055434Z",
-      "lease_id": "4c01c88c55b1a76f4902e108c9fb1b628c60701a81f9996a73dec2737344872b",
-      "owner": "github-actions:nonkun12:worker-1",
-      "recovery_decision_fingerprint": "6b4b309a2e56c6ce11b8bb61d5676e865868e2b256968c698a786b2fb17c08aa",
-      "recovery_evidence_sha256": "c0f030d3e0e346927b97610735cca12d292d8ab98f0002ec28dc23ef36e2d61a",
-      "recovery_human_approved_readmission": true,
-      "recovery_parent_task_id": "task-refill-read-json-test-20261102",
-      "recovery_queue_ref_sha": "7717d7569d180a53da13cb70d9d072cfe95b8886",
-      "recovery_queue_revision": 123,
-      "recovery_source_evidence_sha256": "6b4b309a2e56c6ce11b8bb61d5676e865868e2b256968c698a786b2fb17c08aa",
-      "recovery_source_lease_id": "8b97ac4831caf991bb72be7b56231f795efbbd026976144b25dec64590fdf721",
-      "run_id": "51970400162:1",
-      "source_repository": "nonkun12/line-bot",
-      "source_run_attempt": 1,
-      "source_run_id": "51970400162",
-      "source_workflow": ".github/workflows/orca-one-worker-canary.yml",
-      "task_id": "task-refill-read-json-test-20261102-r51970400162a1"
-    }
-  },
+  "leases": {},
   "results": [
     {
       "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
@@ -1961,9 +1939,44 @@
       "source_workflow": ".github/workflows/orca-one-worker-canary.yml",
       "status": "failed",
       "task_id": "task-refill-read-json-test-20261102-r51962688456a1"
+    },
+    {
+      "attempt": 1,
+      "base_sha": "0deee4407d1d9457bba897ddcdcde0392544f0ce",
+      "evidence_sha256": "4fb618d55f8ae1f083ec1b9e5436ca0ec099e99f732f74b13287f9c7ef1f8963",
+      "lease_id": "4c01c88c55b1a76f4902e108c9fb1b628c60701a81f9996a73dec2737344872b",
+      "owner": "github-actions:nonkun12:worker-1",
+      "recorded_at": "2026-12-26T21:58:14.136646Z",
+      "recovery_ai_hold": {
+        "decision": "HOLD",
+        "execution_authorized": false,
+        "fingerprint": "4fb618d55f8ae1f083ec1b9e5436ca0ec099e99f732f74b13287f9c7ef1f8963",
+        "hold_clear_authorized": false,
+        "merge_deploy_authorized": false,
+        "patch_authorized": false,
+        "reason_code": "worker_failure_receipt",
+        "requires_human": true,
+        "resume_authorized": false,
+        "retry_authorized": false
+      },
+      "recovery_decision_fingerprint": "6b4b309a2e56c6ce11b8bb61d5676e865868e2b256968c698a786b2fb17c08aa",
+      "recovery_evidence_sha256": "c0f030d3e0e346927b97610735cca12d292d8ab98f0002ec28dc23ef36e2d61a",
+      "recovery_human_approved_readmission": true,
+      "recovery_parent_task_id": "task-refill-read-json-test-20261102",
+      "recovery_queue_ref_sha": "7717d7569d180a53da13cb70d9d072cfe95b8886",
+      "recovery_queue_revision": 123,
+      "recovery_source_evidence_sha256": "6b4b309a2e56c6ce11b8bb61d5676e865868e2b256968c698a786b2fb17c08aa",
+      "recovery_source_lease_id": "8b97ac4831caf991bb72be7b56231f795efbbd026976144b25dec64590fdf721",
+      "run_id": "51970400162:1",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "51970400162",
+      "source_workflow": ".github/workflows/orca-one-worker-canary.yml",
+      "status": "failed",
+      "task_id": "task-refill-read-json-test-20261102-r51970400162a1"
     }
   ],
-  "revision": 125,
+  "revision": 126,
   "schema_version": 1,
   "tasks": [
     {
@@ -4414,7 +4427,7 @@
       "updated_at": "2026-12-26T14:55:44.802652Z"
     },
     {
-      "active_lease_id": "4c01c88c55b1a76f4902e108c9fb1b628c60701a81f9996a73dec2737344872b",
+      "active_lease_id": null,
       "allowed_paths": [
         "tests/test_autonomous_task_refill.py"
       ],
@@ -4444,8 +4457,9 @@
       "recovery_queue_revision": 123,
       "recovery_source_evidence_sha256": "6b4b309a2e56c6ce11b8bb61d5676e865868e2b256968c698a786b2fb17c08aa",
       "recovery_source_lease_id": "8b97ac4831caf991bb72be7b56231f795efbbd026976144b25dec64590fdf721",
-      "status": "leased",
-      "task_id": "task-refill-read-json-test-20261102-r51970400162a1"
+      "status": "failed",
+      "task_id": "task-refill-read-json-test-20261102-r51970400162a1",
+      "updated_at": "2026-12-26T21:58:14.136646Z"
     }
   ]
 }
