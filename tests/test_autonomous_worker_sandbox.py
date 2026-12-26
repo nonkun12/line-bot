@@ -390,7 +390,8 @@ def test_real_goal_worker_launch_with_private_model_broker_socket(tmp_path):
         thread.start()
         try:
             code = (
-                "import socket; "
+                "import os,socket; "
+                "assert os.getuid()==0 and os.getgid()==0; "
                 "s=socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); "
                 "s.settimeout(5); "
                 "s.connect('/run/gemma-model-broker.sock'); "
