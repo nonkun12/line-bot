@@ -503,10 +503,14 @@ def test_batch_size_manual_contract_stays_in_sync_with_runtime_catalog():
         if isinstance(node, ast.Assign)
         and any(isinstance(target, ast.Name) and target.id == "manual_contract" for target in node.targets)
     )
-    assert isinstance(manual_contract_node, ast.Dict)
+    assert isinstance(manual_contract_node, ast.Call)
+    assert isinstance(manual_contract_node.func, ast.Attribute)
+    assert manual_contract_node.func.attr == "get"
+    manual_contract_dict = manual_contract_node.func.value
+    assert isinstance(manual_contract_dict, ast.Dict)
     code_contract_node = next(
         value
-        for key, value in zip(manual_contract_node.keys, manual_contract_node.values)
+        for key, value in zip(manual_contract_dict.keys, manual_contract_dict.values)
         if isinstance(key, ast.Constant) and key.value == "review-coverage-gap-b355e388aa"
     )
     code_contract = ast.literal_eval(code_contract_node)
