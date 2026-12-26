@@ -837,7 +837,7 @@ def _safe_worker_output_tail(value: object, *, limit: int = 2000) -> str:
 def _prepare_private_model_broker_socket(
     socket_path: Path, *, runner=subprocess.run, lstat=os.lstat,
 ) -> None:
-    """Restrict the broker socket to host root for the UID-0 worker namespace."""
+    """Keep the broker socket owned by the invoking host identity mapped to namespace UID 0."""
     before = lstat(socket_path)
     if (
         not stat.S_ISSOCK(before.st_mode)
@@ -847,20 +847,16 @@ def _prepare_private_model_broker_socket(
     ):
         raise RuntimeError("broker_socket_initial_permissions_invalid")
 
-    # The worker's namespace UID 0 maps to host root. A host-user-owned 0600
-    # socket appears as overflow UID 65534 in that namespace and rejects connect.
-    # Keep mode 0600; transfer ownership only to host root rather than opening
-    # the socket to other host users.
-    runner(
-        ["sudo", "-n", "chown", "0:0", str(socket_path)],
-        check=True, capture_output=True, text=True, timeout=10,
-    )
+    # bwrap --unshare-user --uid 0 maps the invoking unprivileged host UID/GID
+    # to namespace root. The host-user-owned 0600 socket is therefore accessible
+    # inside the worker. Never chown it to host root: that owner is unmapped in
+    # this namespace and would turn into overflow UID, denying the broker.
     after = lstat(socket_path)
     if (
         not stat.S_ISSOCK(after.st_mode)
         or stat.S_IMODE(after.st_mode) != 0o600
-        or after.st_uid != 0
-        or after.st_gid != 0
+        or after.st_uid != os.geteuid()
+        or after.st_gid != os.getegid()
     ):
         raise RuntimeError("broker_socket_final_permissions_invalid")
 
