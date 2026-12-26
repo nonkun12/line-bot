@@ -210,12 +210,12 @@ jobs:
           sudo -n apparmor_parser -r "$profile_target"
           apparmor_profiles=/sys/kernel/security/apparmor/profiles
           if [ ! -r "$apparmor_profiles" ] \
-            || ! grep -Eq '^bwrap \\(' "$apparmor_profiles" \
-            || ! grep -Eq '^unpriv_bwrap \\(' "$apparmor_profiles"; then
+            || ! grep -Eq '^bwrap \(' "$apparmor_profiles" \
+            || ! grep -Eq '^unpriv_bwrap \(' "$apparmor_profiles"; then
             echo "SANDBOX_APPARMOR_PROFILE_NOT_LOADED=bwrap-userns-restrict"
             echo "Loaded bwrap profiles:"
             if [ -r "$apparmor_profiles" ]; then
-              grep -E '^(bwrap|unpriv_bwrap) \\(' "$apparmor_profiles" || true
+              grep -E '^(bwrap|unpriv_bwrap) \(' "$apparmor_profiles" || true
             fi
             exit 1
           fi
