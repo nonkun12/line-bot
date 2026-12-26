@@ -1722,3 +1722,50 @@ def test_safe_worker_output_tail_redacts_pem_before_truncating():
     assert len(result) <= 100
     assert "PRIVATE-KEY-MATERIAL" not in result
     assert "[REDACTED_PRIVATE_KEY]" in result
+
+
+def test_private_model_broker_socket_keeps_mapped_host_uid_owner(monkeypatch, tmp_path):
+    import stat
+    from types import SimpleNamespace
+    import scripts.run_guarded_runtime as guarded_runtime
+
+    socket_path = tmp_path / "gemma.sock"
+    socket_path.touch()
+    expected = SimpleNamespace(
+        st_mode=stat.S_IFSOCK | 0o600,
+        st_uid=1234,
+        st_gid=1234,
+    )
+    monkeypatch.setattr(guarded_runtime.os, "geteuid", lambda: 1234)
+    monkeypatch.setattr(guarded_runtime.os, "getegid", lambda: 1234)
+    calls = []
+
+    def forbidden_runner(*args, **kwargs):
+        calls.append((args, kwargs))
+        raise AssertionError("broker socket ownership must not be changed")
+
+    guarded_runtime._prepare_private_model_broker_socket(
+        socket_path, runner=forbidden_runner, lstat=lambda _path: expected,
+    )
+    assert calls == []
+
+
+def test_private_model_broker_socket_rejects_unmapped_root_owner(monkeypatch, tmp_path):
+    import stat
+    from types import SimpleNamespace
+    import scripts.run_guarded_runtime as guarded_runtime
+
+    socket_path = tmp_path / "gemma.sock"
+    socket_path.touch()
+    root_owned = SimpleNamespace(
+        st_mode=stat.S_IFSOCK | 0o600,
+        st_uid=0,
+        st_gid=0,
+    )
+    monkeypatch.setattr(guarded_runtime.os, "geteuid", lambda: 1234)
+    monkeypatch.setattr(guarded_runtime.os, "getegid", lambda: 1234)
+    with pytest.raises(RuntimeError, match="broker_socket_initial_permissions_invalid"):
+        guarded_runtime._prepare_private_model_broker_socket(
+            socket_path, runner=lambda *_args, **_kwargs: None,
+            lstat=lambda _path: root_owned,
+        )
