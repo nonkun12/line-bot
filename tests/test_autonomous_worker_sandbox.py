@@ -95,12 +95,10 @@ def test_worker_git_preflight_checks_repository_root_and_tracked_index():
     assert "'sudo'" not in command[1]
     assert "'--nproc=64'" not in command[1].split("'bwrap'")[0]
     assert "'--nproc=64'" in command[1].split("'bwrap'")[1]
-    assert "'--unshare-user'" not in command[1]
-    assert "'--unshare-pid'" in command[1]
-    assert "'--unshare-net'" not in command[1]
-    assert "'--unshare-ipc'" not in command[1]
-    assert "'--unshare-uts'" not in command[1]
-    assert "'--unshare-cgroup'" not in command[1]
+    for flag in ("'--unshare-user'", "'--unshare-pid'", "'--unshare-net'",
+                 "'--unshare-ipc'", "'--unshare-uts'", "'--unshare-cgroup'"):
+        assert flag not in command[1]
+    assert "'--proc'" not in command[1]
     assert "'--uid'" not in command[1]
     assert "'--gid'" not in command[1]
 
