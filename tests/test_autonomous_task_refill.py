@@ -72,6 +72,7 @@ def test_refill_admits_model_required_task_only_with_exact_runner_local_lfm3(mon
     monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:11434")
     monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "ollama")
     monkeypatch.setenv("LOCAL_MODEL_INFERENCE_VERIFIED", "true")
+    monkeypatch.setenv("FREE_ONLY_BILLING_GUARD_CONFIRMED", "true")
     output = tmp_path / "runtime.json"
 
     report = build_queue(queue, catalog, completed, output)
@@ -1366,6 +1367,7 @@ def test_refill_enforces_workflow_run_limit_before_adding_new_work(tmp_path: Pat
         ("RSI_LOCAL_MODEL_BASE_URL", "https://example.invalid/v1"),
         ("RSI_LOCAL_MODEL_NAME", "another-model"),
         ("LOCAL_MODEL_INFERENCE_VERIFIED", "false"),
+        ("FREE_ONLY_BILLING_GUARD_CONFIRMED", "false"),
         ("LOCAL_MODEL_PROVIDER", "ollama"),
         ("AUTONOMOUS_RUN_SOURCE", "external"),
     ],
@@ -1384,6 +1386,7 @@ def test_refill_blocks_litert_lm_task_when_any_local_model_guard_fails(
     monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:9379/v1")
     monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "openai-compatible")
     monkeypatch.setenv("LOCAL_MODEL_INFERENCE_VERIFIED", "true")
+    monkeypatch.setenv("FREE_ONLY_BILLING_GUARD_CONFIRMED", "true")
     monkeypatch.setenv("LOCAL_MODEL_PROVIDER", "litert-lm")
     monkeypatch.setenv(env_name, env_value)
     output = tmp_path / "runtime.json"
@@ -1409,6 +1412,7 @@ def test_refill_admits_model_required_task_only_with_exact_runner_local_gemma4_l
     monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:9379/v1")
     monkeypatch.setenv("RSI_LOCAL_MODEL_PROTOCOL", "openai-compatible")
     monkeypatch.setenv("LOCAL_MODEL_INFERENCE_VERIFIED", "true")
+    monkeypatch.setenv("FREE_ONLY_BILLING_GUARD_CONFIRMED", "true")
     monkeypatch.setenv("LOCAL_MODEL_PROVIDER", "litert-lm")
     output = tmp_path / "runtime.json"
 
