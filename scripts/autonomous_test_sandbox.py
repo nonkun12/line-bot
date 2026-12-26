@@ -216,7 +216,7 @@ def build_sandbox_command(
         # GitHub-hosted runners may deny namespace creation to the unprivileged
         # runner account. Use sudo only to create the namespaces and mounts;
         # bubblewrap drops back to the original runner UID/GID before exec.
-        *privilege_prefix, prlimit, "--nproc=64", "--cpu=180", "--fsize=1048576",
+        *privilege_prefix, prlimit, "--cpu=180", "--fsize=1048576",
         "--as=4294967296", "--", bwrap,
         "--die-with-parent", "--new-session",
         # A user namespace is required by bubblewrap before --uid/--gid can
@@ -321,7 +321,10 @@ def build_sandbox_command(
         ),
         "--setenv", "PYTHONDONTWRITEBYTECODE", "1",
         "--",
-        python_command, "-m", "pytest", "-q",
+        # RLIMIT_NPROC is scoped to the mapped UID. Apply it only after bwrap
+        # creates the nested user namespace, so it cannot block clone(CLONE_NEWUSER)
+        # or count unrelated host runner processes.
+        prlimit, "--nproc=64", "--", python_command, "-m", "pytest", "-q",
         "--tb=native", "-p", "no:cacheprovider", test_path,
     ])
     return args
