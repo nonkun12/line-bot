@@ -214,7 +214,7 @@ libc.capset.argtypes = [ctypes.POINTER(CapHeader), ctypes.POINTER(CapData)]
 libc.capset.restype = ctypes.c_int
 if libc.capset(ctypes.byref(header), data) != 0:
     raise OSError(ctypes.get_errno(), "capset")
-os.execv(sys.argv[0], sys.argv)
+os.execv(sys.argv[1], sys.argv[1:])
 """
         return [
             str(interpreter), "-c", drop_caps_and_exec, str(interpreter),
