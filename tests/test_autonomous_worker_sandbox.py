@@ -350,7 +350,7 @@ def test_worker_launch_failure_diagnostic_is_bounded_and_redacts_paths():
 
     error = PermissionError(errno.EACCES, "Permission denied", "/tmp/private-run/repo")
     reason = _worker_launch_failure_reason(error)
-    assert reason == "worker_sandbox_launch_failed:PermissionError:errno=EACCES:file=repo:file2=unknown"
+    assert reason == "worker_sandbox_launch_failed:operation=unknown:PermissionError:errno=EACCES:file=repo:file2=unknown"
     assert "/tmp/private-run" not in reason
 
 
