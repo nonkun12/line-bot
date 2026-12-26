@@ -188,7 +188,15 @@ def build_sandbox_command(
     sudo = shutil.which("sudo")
     bwrap = shutil.which("bwrap")
     prlimit = shutil.which("prlimit")
-    if not sudo or not bwrap or not prlimit:
+    # Goal workers already run as namespace-root inside the outer bwrap
+    # boundary. A second sudo adds no privilege and leaks a host dependency
+    # into that empty root. Keep sudo only for direct, unprivileged CI callers.
+    privilege_prefix = []
+    if os.geteuid() != 0:
+        if not sudo:
+            raise SandboxError("sandbox_runtime_unavailable")
+        privilege_prefix = [sudo, "-n"]
+    if not bwrap or not prlimit:
         raise SandboxError("sandbox_runtime_unavailable")
 
     runtime_dirs = _runtime_directories(python)
@@ -208,7 +216,7 @@ def build_sandbox_command(
         # GitHub-hosted runners may deny namespace creation to the unprivileged
         # runner account. Use sudo only to create the namespaces and mounts;
         # bubblewrap drops back to the original runner UID/GID before exec.
-        sudo, "-n", prlimit, "--nproc=64", "--cpu=180", "--fsize=1048576",
+        *privilege_prefix, prlimit, "--nproc=64", "--cpu=180", "--fsize=1048576",
         "--as=4294967296", "--", bwrap,
         "--die-with-parent", "--new-session",
         # A user namespace is required by bubblewrap before --uid/--gid can
