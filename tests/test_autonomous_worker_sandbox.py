@@ -556,17 +556,7 @@ def test_real_goal_worker_sandbox_stop_still_exports_patch_and_cleans_up(tmp_pat
         "Path('allowed.py').write_text('value = 2\\n', encoding='utf-8'); "
         "time.sleep(30)"
     )
-    # The initial pre-launch check is false. Once the worker has written its
-    # tracked change, the supervisor requests STOP; this avoids a startup race.
-    stop_checks = 0
-
-    def stop_after_worker_write():
-        nonlocal stop_checks
-        stop_checks += 1
-        return stop_checks > 1 and (repo / "allowed.py").read_text(encoding="utf-8") == "value = 1\n"
-
-    # The sandbox uses a private checkout, so observe readiness through the
-    # trusted STOP callback only after the worker has had time to start.
+    # Give the worker time to write its tracked change before requesting STOP.
     import time
     started = time.monotonic()
 
