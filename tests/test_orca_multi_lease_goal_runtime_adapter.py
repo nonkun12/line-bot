@@ -256,3 +256,62 @@ def test_one_worker_receipt_evidence_binds_exactly_one_requested_task():
     assert evidence["execution_authorized"] is False
     assert evidence["patch_authorized"] is False
     assert evidence["merge_deploy_authorized"] is False
+
+
+@pytest.mark.parametrize(
+    ("worker_status", "expected_exit"),
+    [("REVIEW_PENDING", 0), ("FAILED", 81), ("QUARANTINED", 81),
+     ("PATCH_PENDING_REA", 81), ("PROVISIONAL_PENDING_REA", 81)],
+)
+def test_adapter_main_returns_nonzero_unless_every_worker_is_review_pending(
+    monkeypatch, tmp_path, worker_status, expected_exit,
+):
+    import json
+    import scripts.orca_multi_lease_goal_runtime_adapter as adapter
+
+    monkeypatch.setenv("MAX_TASKS", "1")
+    monkeypatch.setenv("ORCA_MULTI_LEASE_RESULTS_PATH", str(tmp_path / "results.json"))
+    monkeypatch.setattr(adapter, "run_three_workers", lambda: {
+        "status": "FINISHED_WITH_ISOLATED_RESULTS",
+        "claimed": 1,
+        "workers": {"task-one": {"status": worker_status}},
+    })
+
+    assert adapter.main() == expected_exit
+    saved = json.loads((tmp_path / "results.json").read_text(encoding="utf-8"))
+    assert saved["workers"]["task-one"]["status"] == worker_status
+
+
+def test_adapter_main_rejects_missing_worker_result(monkeypatch, tmp_path):
+    import scripts.orca_multi_lease_goal_runtime_adapter as adapter
+
+    monkeypatch.setenv("MAX_TASKS", "1")
+    monkeypatch.setenv("ORCA_MULTI_LEASE_RESULTS_PATH", str(tmp_path / "results.json"))
+    monkeypatch.setattr(adapter, "run_three_workers", lambda: {
+        "status": "FINISHED_WITH_ISOLATED_RESULTS",
+        "claimed": 1,
+        "workers": {},
+    })
+
+    assert adapter.main() == 81
+
+
+def test_one_worker_signing_secret_is_not_exposed_to_non_main_dispatch_refs():
+    from pathlib import Path
+
+    workflow = Path(".github/workflows/orca-one-worker-canary.yml").read_text(encoding="utf-8")
+    assert "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'" in workflow
+    assert "refs/heads/fix/canary-bwrap-apparmor-profile')" not in workflow
+
+
+def test_three_worker_workflow_requires_same_sha_real_one_worker_success_and_apparmor():
+    from pathlib import Path
+
+    workflow = Path(".github/workflows/orca-three-worker-goal-runtime.yml").read_text(encoding="utf-8")
+    assert "Require a real successful one-worker canary on this exact main SHA" in workflow
+    assert "single_worker_success_proof_missing_for_exact_main_sha" in workflow
+    assert "single_worker_task_execution_not_proven" in workflow
+    assert 'row.get("status") != "REVIEW_PENDING"' in workflow
+    assert "actions: read" in workflow
+    assert "apparmor-profiles apparmor-utils iproute2" in workflow
+    assert "ip link set lo up" in workflow

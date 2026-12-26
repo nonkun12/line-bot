@@ -93,7 +93,7 @@ def _worker_environment(values: Mapping[str, str] | None) -> dict[str, str]:
             raise WorkerSandboxError("worker_environment_value_invalid")
         result[key] = value
     # This marker is set by the trusted outer sandbox builder, not caller input.
-    result["AUTONOMOUS_WORKER_SANDBOX"] = "true"
+    result["AUTONOMOUS_WORKER_SANDBOX"] = "1"
     return result
 
 
