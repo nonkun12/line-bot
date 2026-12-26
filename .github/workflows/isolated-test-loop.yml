@@ -1,0 +1,31 @@
+name: Isolated Test Loop (manual evidence)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_sha:
+        description: "Exact 40-character commit SHA in this repository to validate"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: isolated-test-loop-${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  isolated-regression:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TARGET_SHA: ${{ inputs.target_sha }}
+      REPOSITORY: ${{ github.repository }}
+      FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED }}
+    steps:
+      - name: Validate immutable target identity and free-only guard
+        shell: bash
+        run: |
+          set -euo pipefail
