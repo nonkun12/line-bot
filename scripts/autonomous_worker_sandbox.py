@@ -419,7 +419,10 @@ def run_sandboxed_worker(
                     time.sleep(5.0)
                 operation = "read_worker_output"
                 stdout, stderr = read_output(stdout_file), read_output(stderr_file)
-                if stop_checker is not None:
+                # A trusted STOP already terminated and reaped the worker in
+                # the supervision loop. Do not call the one-shot checker again:
+                # continue directly to evidence collection instead.
+                if stop_checker is not None and not worker_stopped:
                     try:
                         if stop_checker():
                             worker_stopped = True
