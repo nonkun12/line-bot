@@ -33,7 +33,10 @@ def test_command_uses_empty_root_and_never_mounts_host_root_or_target_writable(t
     for namespace_flag in ("--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup"):
         assert namespace_flag in command
     assert "--unshare-all" not in command
-    assert command[:2] == [shutil.which("sudo"), "-n"]
+    if os.geteuid() == 0:
+        assert command[:1] == [shutil.which("prlimit")]
+    else:
+        assert command[:2] == [shutil.which("sudo"), "-n"]
     assert "--uid" in command and str(os.getuid()) in command
     assert "--gid" in command and str(os.getgid()) in command
     assert command[command.index("--chmod"):command.index("--chmod") + 3] == ["--chmod", "1777", "/tmp"]
@@ -163,6 +166,24 @@ def test_real_sandbox_denies_host_writes_credentials_sockets_and_network(monkeyp
     )
     assert not host_marker.exists()
     assert "must-not-cross-boundary" not in result.stdout + result.stderr
+
+
+def test_namespace_root_does_not_require_or_invoke_sudo(tmp_path, monkeypatch):
+    root = tmp_path / "repo"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "test_x.py").write_text("def test_x(): pass\\n", encoding="utf-8")
+    real_which = shutil.which
+    monkeypatch.setattr(sandbox.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(
+        sandbox.shutil, "which",
+        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit" }.get(name)
+        if name in {"bwrap", "prlimit", "sudo"} else real_which(name),
+    )
+    command = build_sandbox_command(root, "tests/test_x.py")
+    assert command[0] == "/usr/bin/prlimit"
+    assert "sudo" not in command
+    assert "--uid" in command and command[command.index("--uid") + 1] == "0"
+    assert "--gid" in command and command[command.index("--gid") + 1] == "0"
 
 
 def test_missing_sandbox_runtime_fails_closed(tmp_path, monkeypatch):
