@@ -1018,6 +1018,7 @@ jobs:
         if: success() && env.TRIGGER_MODE == 'normal' && env.ENABLE_THREE_WORKER_TRIAL != 'true'
         env:
           APPROVAL_QUEUE_PATH: ${{ env.AUTONOMOUS_LOOP_TASK_QUEUE || '/tmp/autonomous-loop-policy-runtime-queue.json' }}
+          APPROVAL_CATALOG_PATH: ${{ env.AUTONOMOUS_LOOP_TASK_CATALOG || '.github/autonomous-loop-task-catalog.json' }}
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
           RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b
           RSI_LOCAL_MODEL_NAME: gemma4-e2b
@@ -1053,6 +1054,7 @@ jobs:
           set +e
           PYTHONPATH=. python -m scripts.opencode_task_admission \
             --queue "$APPROVAL_QUEUE_PATH" \
+            --catalog "$APPROVAL_CATALOG_PATH" \
             --output /tmp/opencode-task-admission.json \
             2>&1 | tee /tmp/opencode-task-admission.log
           admission_rc=${PIPESTATUS[0]}
