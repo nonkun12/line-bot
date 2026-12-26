@@ -196,7 +196,22 @@ jobs:
             exit 1
           fi
           sudo -n apt-get update
-          sudo -n apt-get install --yes --no-install-recommends bubblewrap util-linux
+          sudo -n apt-get install --yes --no-install-recommends bubblewrap util-linux apparmor-profiles apparmor-utils
+          # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor.
+          # Load Ubuntu's narrow bwrap profile instead of disabling the host-wide
+          # restriction or weakening the worker's private network namespace.
+          profile_source=/usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+          profile_target=/etc/apparmor.d/bwrap-userns-restrict
+          if [ ! -f "$profile_source" ]; then
+            echo "SANDBOX_APPARMOR_PROFILE_MISSING=$profile_source"
+            exit 1
+          fi
+          sudo -n install -m 0644 "$profile_source" "$profile_target"
+          sudo -n apparmor_parser -r "$profile_target"
+          if [ ! -r /sys/kernel/security/apparmor/profiles ] || ! grep -Fq 'bwrap-userns-restrict' /sys/kernel/security/apparmor/profiles; then
+            echo "SANDBOX_APPARMOR_PROFILE_NOT_LOADED=bwrap-userns-restrict"
+            exit 1
+          fi
           missing=()
           for executable in sudo bwrap prlimit; do
             if ! command -v "$executable" >/dev/null 2>&1; then
