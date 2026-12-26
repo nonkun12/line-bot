@@ -90,6 +90,9 @@ def test_worker_git_preflight_checks_repository_root_and_tracked_index():
     assert "rev-parse" in command[1] and "'--show-toplevel'" in command[1]
     assert "'ls-files'" in command[1]
     assert "WORKER_GIT_PREFLIGHT_OK" in command[1]
+    assert "nested sudo runtime" in command[1]
+    assert "nested bwrap namespace" in command[1]
+    assert "libsudo_util" not in command[1]
 
 
 
@@ -120,6 +123,9 @@ def test_worker_sandbox_command_does_not_elevate_coordinator(tmp_path, monkeypat
     assert "sudo" not in command
     assert command[command.index("--uid") + 1] == "0"
     assert command[command.index("--gid") + 1] == "0"
+    if Path("/usr/lib/sudo").is_dir() and not Path("/usr/lib/sudo").is_symlink():
+        assert "--ro-bind" in command
+        assert str(Path("/usr/lib/sudo").resolve()) in command
 
 
 def test_worker_sandbox_fails_closed_when_required_runtime_is_missing(tmp_path, monkeypatch):
