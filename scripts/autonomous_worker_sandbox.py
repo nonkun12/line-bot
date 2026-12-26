@@ -6,6 +6,7 @@ no host PID, mount, IPC, or network namespace.
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -153,8 +154,10 @@ def build_worker_sandbox_command(
         "--as=4294967296", "--", bwrap, "--die-with-parent", "--new-session",
         "--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc",
         "--unshare-uts", "--unshare-cgroup",
-        # Keep the worker mapped to the invoking unprivileged host UID/GID.
-        "--uid", str(os.getuid()), "--gid", str(os.getgid()),
+        # Bubblewrap maps the invoking unprivileged host UID/GID to namespace
+        # root by default. Keep that mapped identity so host-owned private
+        # broker sockets with mode 0600 remain accessible without host privilege.
+        "--uid", "0", "--gid", "0",
         "--tmpfs", "/", "--dir", "/proc", "--proc", "/proc",
         "--dev", "/dev", "--dir", "/tmp", "--tmpfs", "/tmp",
         "--chmod", "1777", "/tmp", "--dir", "/run", "--tmpfs", "/run",
@@ -243,6 +246,22 @@ def _worker_git_preflight_command() -> list[str]:
         "if status==0 else None; sys.exit(status)"
     )
     return ["-c", code]
+
+
+def _worker_launch_failure_reason(exc: BaseException) -> str:
+    """Return a bounded, path-redacted OS launch diagnostic."""
+    error_number = getattr(exc, "errno", None)
+    error_name = errno.errorcode.get(error_number, "UNKNOWN")
+    filename = getattr(exc, "filename", None)
+    filename2 = getattr(exc, "filename2", None)
+    def safe_name(value: object) -> str:
+        return Path(value).name[:80] if isinstance(value, (str, os.PathLike)) else "unknown"
+    return (
+        "worker_sandbox_launch_failed:" + type(exc).__name__
+        + ":errno=" + error_name
+        + ":file=" + safe_name(filename)
+        + ":file2=" + safe_name(filename2)
+    )
 
 
 def run_sandboxed_worker(
@@ -457,4 +476,4 @@ def run_sandboxed_worker(
     except WorkerSandboxError:
         raise
     except (OSError, shutil.Error, subprocess.SubprocessError) as exc:
-        raise WorkerSandboxError("worker_sandbox_launch_failed:" + type(exc).__name__) from None
+        raise WorkerSandboxError(_worker_launch_failure_reason(exc)) from None

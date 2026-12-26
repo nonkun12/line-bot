@@ -920,6 +920,10 @@ def _run_sandboxed_goal_worker(
         from scripts.gemma_model_broker import GemmaModelBroker
 
         with tempfile.TemporaryDirectory(prefix="gemma-model-broker-") as broker_directory:
+            # Bubblewrap resolves bind sources after entering the mapped worker
+            # identity. Permit path traversal without directory listing; the
+            # socket itself remains mode 0600 and its random name is not exposed.
+            os.chmod(broker_directory, 0o711)
             broker_socket = Path(broker_directory) / "gemma-model-broker.sock"
             broker = GemmaModelBroker(broker_socket).start()
             try:

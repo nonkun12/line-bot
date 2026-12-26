@@ -335,3 +335,115 @@ def test_real_goal_runtime_entrypoint_is_invoked_inside_sandbox_and_fails_closed
             ["git", "-C", str(repo), "worktree", "remove", "--force", str(worktree)],
             check=False, capture_output=True,
         )
+
+
+def test_worker_launch_failure_diagnostic_is_bounded_and_redacts_paths():
+    import errno
+    from scripts.autonomous_worker_sandbox import _worker_launch_failure_reason
+
+    error = PermissionError(errno.EACCES, "Permission denied", "/tmp/private-run/repo")
+    reason = _worker_launch_failure_reason(error)
+    assert reason == "worker_sandbox_launch_failed:PermissionError:errno=EACCES:file=repo:file2=unknown"
+    assert "/tmp/private-run" not in reason
+
+
+@pytest.mark.skipif(
+    not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
+    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
+    reason="required Goal worker sandbox runtime unavailable",
+)
+def test_real_goal_worker_launch_with_private_model_broker_socket(tmp_path):
+    import socket
+    import subprocess
+    import tempfile
+    import threading
+
+    repo = tmp_path / "source"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "worker_marker").write_text("source", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "worker_marker"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+         "commit", "-qm", "fixture"],
+        check=True,
+    )
+
+    # Match the production TemporaryDirectory directly under /tmp. The
+    # directory is traverse-only (not listable); the socket remains mode 0600.
+    with tempfile.TemporaryDirectory(prefix="gemma-model-broker-test-", dir="/tmp") as broker_directory:
+        os.chmod(broker_directory, 0o711)
+        socket_path = Path(broker_directory) / "gemma-model-broker.sock"
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(str(socket_path))
+        socket_path.chmod(0o600)
+        # The CI sandbox is launched through sudo, so namespace UID 0 maps to
+        # host root. Verify that a root-owned 0600 socket is reachable while
+        # an unprivileged-owned 0600 socket is not.
+        subprocess.run(
+            ["sudo", "-n", "chown", "0:0", str(socket_path)],
+            check=True, capture_output=True, text=True,
+        )
+        host_socket_stat = socket_path.stat()
+        host_broker_diag = {
+            "host_uid": os.getuid(),
+            "host_gid": os.getgid(),
+            "socket_uid": host_socket_stat.st_uid,
+            "socket_gid": host_socket_stat.st_gid,
+            "socket_mode": oct(host_socket_stat.st_mode & 0o777),
+            "parent_mode": oct(Path(broker_directory).stat().st_mode & 0o777),
+        }
+        print(f"PRIVATE_MODEL_BROKER_HOST_DIAG={host_broker_diag}")
+        server.listen(1)
+        received = []
+        peer_credentials = []
+        server.settimeout(15)
+
+        def accept_probe():
+            connection, _ = server.accept()
+            with connection:
+                if hasattr(socket, "SO_PEERCRED"):
+                    import struct
+                    peer_credentials.append(
+                        struct.unpack("3i", connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+                    )
+                received.append(connection.recv(64))
+                connection.sendall(b"ok")
+        thread = threading.Thread(target=accept_probe, daemon=True)
+        thread.start()
+        try:
+            code = (
+                "import os,socket; "
+                "st=os.stat('/run/gemma-model-broker.sock'); "
+                "print('BROKER_NAMESPACE_DIAG=' + repr({"
+                "'uid':os.getuid(),'gid':os.getgid(),"
+                "'uid_map':open('/proc/self/uid_map').read().strip(),"
+                "'gid_map':open('/proc/self/gid_map').read().strip(),"
+                "'socket_uid':st.st_uid,'socket_gid':st.st_gid,"
+                "'socket_mode':oct(st.st_mode & 0o777)}), flush=True); "
+                "assert os.getuid()==0 and os.getgid()==0; "
+                "s=socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); "
+                "s.settimeout(5); "
+                "s.connect('/run/gemma-model-broker.sock'); "
+                "s.sendall(b'worker-probe'); "
+                "assert s.recv(16)==b'ok'; "
+                "s.close(); "
+                "print('PRIVATE_MODEL_BROKER_SOCKET=PASS')"
+            )
+            result = run_sandboxed_worker(
+                repo,
+                ["-c", code],
+                environment={"DEV_INSTRUCTION": "private model broker socket integration probe"},
+                stop_checker=lambda: False,
+                broker_socket_path=socket_path,
+            )
+            assert result.returncode == 0, result.stdout + result.stderr
+            assert "PRIVATE_MODEL_BROKER_SOCKET=PASS" in result.stdout
+            assert received == [b"worker-probe"]
+            thread.join(timeout=5)
+            if peer_credentials:
+                assert len(peer_credentials) == 1
+                print(f"PRIVATE_MODEL_BROKER_PEER_CREDENTIALS={peer_credentials[0]}")
+            assert not thread.is_alive()
+        finally:
+            server.close()
