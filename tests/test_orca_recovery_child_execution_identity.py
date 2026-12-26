@@ -163,4 +163,3 @@ def test_recovery_child_manager_uses_parent_deterministic_target(monkeypatch, pa
     assert result.success is True
     assert result.summary == f"selected {target}"
     assert state.autonomous_task_id == child_id
-
