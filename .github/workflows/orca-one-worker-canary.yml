@@ -208,8 +208,15 @@ jobs:
           fi
           sudo -n install -m 0644 "$profile_source" "$profile_target"
           sudo -n apparmor_parser -r "$profile_target"
-          if [ ! -r /sys/kernel/security/apparmor/profiles ] || ! grep -Fq 'bwrap-userns-restrict' /sys/kernel/security/apparmor/profiles; then
+          apparmor_profiles=/sys/kernel/security/apparmor/profiles
+          if [ ! -r "$apparmor_profiles" ] \
+            || ! grep -Eq '^bwrap \\(' "$apparmor_profiles" \
+            || ! grep -Eq '^unpriv_bwrap \\(' "$apparmor_profiles"; then
             echo "SANDBOX_APPARMOR_PROFILE_NOT_LOADED=bwrap-userns-restrict"
+            echo "Loaded bwrap profiles:"
+            if [ -r "$apparmor_profiles" ]; then
+              grep -E '^(bwrap|unpriv_bwrap) \\(' "$apparmor_profiles" || true
+            fi
             exit 1
           fi
           # Verify the exact namespace combination used by the worker, including
