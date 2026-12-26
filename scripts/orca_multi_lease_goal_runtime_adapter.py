@@ -305,6 +305,20 @@ def main() -> int:
             "patch_authorized": False,
             "merge_deploy_authorized": False,
         }, ensure_ascii=False, sort_keys=True))
+        # A workflow is green only when every requested worker reached the
+        # independently reviewable completion state. Evidence is written first;
+        # HOLD/REA-pending/failed/quarantined work must not look successful.
+        workers = result.get("workers")
+        if (
+            result.get("status") != "FINISHED_WITH_ISOLATED_RESULTS"
+            or not isinstance(workers, dict)
+            or len(workers) != int(os.environ.get("MAX_TASKS", "3"))
+            or any(
+                not isinstance(row, dict) or row.get("status") != "REVIEW_PENDING"
+                for row in workers.values()
+            )
+        ):
+            return 81
         return 0
     except Exception as exc:
         reason = str(exc) if isinstance(exc, MultiLeaseAdapterError) else "multi_lease_adapter_failed"
