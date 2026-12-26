@@ -3546,6 +3546,10 @@ def execute(instruction: str, *, shared_stop_checker=None) -> int:
             f"AUTONOMOUS_TEST_ADMISSION_POLICY=ENABLED target={state.chosen}",
             flush=True,
         )
+    else:
+        # Do not let a runner/parent-process setting leak into ordinary tasks.
+        os.environ.pop("AUTONOMOUS_TEST_ADMISSION_POLICY", None)
+        print("AUTONOMOUS_TEST_ADMISSION_POLICY=DISABLED reason=not_exact_catalog_test", flush=True)
     try:
         report = runtime.run(tasks[1:])
     except Exception as exc:
