@@ -65,9 +65,10 @@ jobs:
           sudo -n install -m 0644 "$profile_source" "$profile_target"
           sudo -n apparmor_parser -r "$profile_target"
           apparmor_profiles=/sys/kernel/security/apparmor/profiles
-          test -r "$apparmor_profiles"
-          awk '$1 == "bwrap" { found=1 } END { exit !found }' "$apparmor_profiles"
-          awk '$1 == "unpriv_bwrap" { found=1 } END { exit !found }' "$apparmor_profiles"
+          apparmor_profiles_snapshot="$RUNNER_TEMP/apparmor-profiles"
+          sudo -n cat "$apparmor_profiles" > "$apparmor_profiles_snapshot"
+          awk '$1 == "bwrap" { found=1 } END { exit !found }' "$apparmor_profiles_snapshot"
+          awk '$1 == "unpriv_bwrap" { found=1 } END { exit !found }' "$apparmor_profiles_snapshot"
           echo "APPARMOR_PROFILE_LOAD=PASS"
           bwrap --die-with-parent --new-session --unshare-user --unshare-net --unshare-pid --unshare-ipc --unshare-uts --unshare-cgroup --uid 0 --gid 0 --ro-bind / / --dev /dev --proc /proc -- /usr/bin/true
           echo "SANDBOX_BWRAP_NAMESPACE_PREFLIGHT=PASS"
