@@ -556,12 +556,20 @@ def test_real_goal_worker_sandbox_stop_still_exports_patch_and_cleans_up(tmp_pat
         "Path('allowed.py').write_text('value = 2\\n', encoding='utf-8'); "
         "time.sleep(30)"
     )
-    # Give the worker time to write its tracked change before requesting STOP.
-    import time
-    started = time.monotonic()
+    # Observe the private checkout from the trusted host test process. The
+    # pre-launch callback returns false; after the worker's tracked write is
+    # visible, STOP is requested and the staging directory must be cleaned up.
+    observed_staging = []
 
     def stop_when_ready():
-        return time.monotonic() - started > 2
+        for candidate in Path("/tmp").glob("goal-worker-sandbox-*/repo/allowed.py"):
+            try:
+                if candidate.read_text(encoding="utf-8") == "value = 2\\n":
+                    observed_staging.append(candidate.parent.parent)
+                    return True
+            except OSError:
+                continue
+        return False
 
     result = run_sandboxed_worker(
         repo,
@@ -581,4 +589,4 @@ def test_real_goal_worker_sandbox_stop_still_exports_patch_and_cleans_up(tmp_pat
     assert metadata["changed_paths"] == ["allowed.py"]
     assert metadata["worker_returncode"] == 82
     assert patch_path.stat().st_mode & 0o777 == 0o600
-    assert metadata_path.stat().st_mode & 0o777 == 0o600
+    assert metadata_path.stat().st_mode & 0o777 == 0o600\n    assert observed_staging and not observed_staging[0].exists()
