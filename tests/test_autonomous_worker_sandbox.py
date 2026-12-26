@@ -657,3 +657,9 @@ def test_real_goal_worker_sandbox_stop_still_exports_patch_and_cleans_up(tmp_pat
     assert worker_uid == os.getuid()
     assert worker_gid == os.getgid()
     assert not staging_path.exists()
+
+def test_worker_environment_uses_exact_guarded_runtime_entrypoint_marker():
+    from scripts.autonomous_worker_sandbox import _worker_environment
+
+    environment = _worker_environment({"AUTONOMOUS_WORKER_SANDBOX": "true"})
+    assert environment["AUTONOMOUS_WORKER_SANDBOX"] == "1"
