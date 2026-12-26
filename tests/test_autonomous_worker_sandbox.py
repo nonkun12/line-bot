@@ -355,6 +355,7 @@ def test_worker_launch_failure_diagnostic_is_bounded_and_redacts_paths():
 def test_real_goal_worker_launch_with_private_model_broker_socket(tmp_path):
     import socket
     import subprocess
+    import tempfile
     import threading
 
     repo = tmp_path / "source"
@@ -368,46 +369,47 @@ def test_real_goal_worker_launch_with_private_model_broker_socket(tmp_path):
         check=True,
     )
 
-    # Match GemmaModelBroker's private TemporaryDirectory + mode-0600 Unix socket.
-    broker_dir = tmp_path / "private-gemma-broker"
-    broker_dir.mkdir(mode=0o700)
-    socket_path = broker_dir / "gemma-model-broker.sock"
-    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    server.bind(str(socket_path))
-    socket_path.chmod(0o600)
-    server.listen(1)
-    received = []
-    server.settimeout(15)
+    # Match the production TemporaryDirectory directly under /tmp. The
+    # directory is traverse-only (not listable); the socket remains mode 0600.
+    with tempfile.TemporaryDirectory(prefix="gemma-model-broker-test-", dir="/tmp") as broker_directory:
+        os.chmod(broker_directory, 0o711)
+        socket_path = Path(broker_directory) / "gemma-model-broker.sock"
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(str(socket_path))
+        socket_path.chmod(0o600)
+        server.listen(1)
+        received = []
+        server.settimeout(15)
 
-    def accept_probe():
-        connection, _ = server.accept()
-        with connection:
-            received.append(connection.recv(64))
-            connection.sendall(b"ok")
-    thread = threading.Thread(target=accept_probe, daemon=True)
-    thread.start()
-    try:
-        code = (
-            "import socket; "
-            "s=socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); "
-            "s.settimeout(5); "
-            "s.connect('/run/gemma-model-broker.sock'); "
-            "s.sendall(b'worker-probe'); "
-            "assert s.recv(16)==b'ok'; "
-            "s.close(); "
-            "print('PRIVATE_MODEL_BROKER_SOCKET=PASS')"
-        )
-        result = run_sandboxed_worker(
-            repo,
-            ["-c", code],
-            environment={"DEV_INSTRUCTION": "private model broker socket integration probe"},
-            stop_checker=lambda: False,
-            broker_socket_path=socket_path,
-        )
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "PRIVATE_MODEL_BROKER_SOCKET=PASS" in result.stdout
-        assert received == [b"worker-probe"]
-        thread.join(timeout=5)
-        assert not thread.is_alive()
-    finally:
-        server.close()
+        def accept_probe():
+            connection, _ = server.accept()
+            with connection:
+                received.append(connection.recv(64))
+                connection.sendall(b"ok")
+        thread = threading.Thread(target=accept_probe, daemon=True)
+        thread.start()
+        try:
+            code = (
+                "import socket; "
+                "s=socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); "
+                "s.settimeout(5); "
+                "s.connect('/run/gemma-model-broker.sock'); "
+                "s.sendall(b'worker-probe'); "
+                "assert s.recv(16)==b'ok'; "
+                "s.close(); "
+                "print('PRIVATE_MODEL_BROKER_SOCKET=PASS')"
+            )
+            result = run_sandboxed_worker(
+                repo,
+                ["-c", code],
+                environment={"DEV_INSTRUCTION": "private model broker socket integration probe"},
+                stop_checker=lambda: False,
+                broker_socket_path=socket_path,
+            )
+            assert result.returncode == 0, result.stdout + result.stderr
+            assert "PRIVATE_MODEL_BROKER_SOCKET=PASS" in result.stdout
+            assert received == [b"worker-probe"]
+            thread.join(timeout=5)
+            assert not thread.is_alive()
+        finally:
+            server.close()
