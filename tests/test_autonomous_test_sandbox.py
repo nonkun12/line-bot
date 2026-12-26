@@ -192,14 +192,15 @@ def test_worker_mode_runs_pytest_on_readonly_staged_copy(tmp_path, monkeypatch):
     root = tmp_path / "repo"
     (root / "tests").mkdir(parents=True)
     (root / "tests" / "test_readonly.py").write_text(
-        "from pathlib import Path\\n"
-        "def test_source_is_readonly():\\n"
-        "    target = Path(__file__).with_name('must-not-write')\\n"
-        "    try:\\n"
-        "        target.write_text('x')\\n"
-        "    except PermissionError:\\n"
-        "        return\\n"
-        "    raise AssertionError('staged source unexpectedly writable')\\n",
+        """from pathlib import Path
+def test_source_is_readonly():
+    target = Path(__file__).with_name('must-not-write')
+    try:
+        target.write_text('x')
+    except PermissionError:
+        return
+    raise AssertionError('staged source unexpectedly writable')
+""",
         encoding="utf-8",
     )
     monkeypatch.setenv("AUTONOMOUS_WORKER_SANDBOX", "true")
