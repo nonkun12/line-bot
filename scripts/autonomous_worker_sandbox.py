@@ -444,8 +444,9 @@ def run_sandboxed_worker(
                 "GIT_PAGER": "cat", "GIT_TERMINAL_PROMPT": "0",
             }
             if patch_output is not None:
-                operation = "collect_patch_diff"
+                operation = "resolve_patch_output_path"
                 output = Path(patch_output).resolve()
+                operation = "git_diff_binary_patch"
                 diff = subprocess.run(
                     ["git", "-C", str(checkout), "-c", "core.fsmonitor=false",
                      "-c", "core.pager=cat", "diff", "--no-ext-diff", "--no-textconv",
@@ -455,12 +456,14 @@ def run_sandboxed_worker(
                 )
                 if diff.returncode:
                     raise WorkerSandboxError("worker_patch_collection_failed")
+                operation = "git_diff_changed_paths"
                 changed = subprocess.run(
                     ["git", "-C", str(checkout), "-c", "core.fsmonitor=false",
                      "diff", "--no-ext-diff", "--no-textconv", "--name-only", base_sha],
                     text=True, capture_output=True, timeout=15,
                     env=trusted_git_env,
                 )
+                operation = "git_list_untracked_paths"
                 untracked = subprocess.run(
                     ["git", "-C", str(checkout), "-c", "core.fsmonitor=false",
                      "ls-files", "--others", "--exclude-standard"],
@@ -470,27 +473,35 @@ def run_sandboxed_worker(
                 if changed.returncode or untracked.returncode or untracked.stdout.strip():
                     raise WorkerSandboxError("worker_patch_paths_unverifiable")
                 patch_bytes = diff.stdout
-                operation = "write_patch_output"
+                operation = "create_patch_output_parent"
                 output.parent.mkdir(parents=True, exist_ok=True)
+                operation = "write_patch_output"
                 output.write_bytes(patch_bytes)
+                operation = "git_rev_parse_worker_head"
+                worker_head = subprocess.run(
+                    ["git", "-C", str(checkout), "rev-parse", "HEAD"],
+                    text=True, capture_output=True, timeout=15,
+                    env=trusted_git_env,
+                )
+                if worker_head.returncode:
+                    raise WorkerSandboxError("worker_head_sha_unavailable")
                 metadata = {
                     "schema": "goal-worker-patch-v1",
                     "base_sha": base_sha,
-                    "worker_head_sha": subprocess.run(
-                        ["git", "-C", str(checkout), "rev-parse", "HEAD"],
-                        text=True, capture_output=True, timeout=15,
-                        env=trusted_git_env,
-                    ).stdout.strip(),
+                    "worker_head_sha": worker_head.stdout.strip(),
                     "patch_sha256": hashlib.sha256(patch_bytes).hexdigest(),
                     "changed_paths": [line for line in changed.stdout.splitlines() if line],
                     "patch_size": len(patch_bytes),
                     "worker_returncode": process.returncode,
                 }
+                operation = "write_patch_metadata"
                 output.with_suffix(output.suffix + ".json").write_text(
                     json.dumps(metadata, sort_keys=True) + "\n", encoding="utf-8",
                 )
             if patch_output is not None:
+                operation = "chmod_patch_output"
                 output.chmod(0o600)
+                operation = "chmod_patch_metadata"
                 output.with_suffix(output.suffix + ".json").chmod(0o600)
             operation = "temporary_directory_cleanup"
             return subprocess.CompletedProcess(sandbox_command, process.returncode, stdout, stderr)
