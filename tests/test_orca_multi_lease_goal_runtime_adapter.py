@@ -31,6 +31,12 @@ def valid_env():
 def test_three_worker_environment_accepts_only_complete_safe_attestations():
     validate_environment(valid_env())
 
+
+def test_one_worker_canary_environment_accepts_complete_safe_attestations():
+    env = valid_env()
+    env["MAX_TASKS"] = "1"
+    validate_environment(env)
+
 def test_worker_budget_attestation_must_match_gemma4_runtime_profile():
     from scripts.orca_budget_attestation import build_attestation
 
@@ -112,9 +118,9 @@ def test_unsafe_runtime_switch_fails_closed(key, value):
 @pytest.mark.parametrize(("key", "value", "reason"), [
     ("LOCAL_MODEL_PROVIDER", "gemini", "local_model_provider_not_litert_lm"),
     ("RSI_LOCAL_TASK_MODEL_NAME", "gemma4:12b", "required_gemma4_e2b_model_not_verified"),
-    ("MAX_TASKS", "1", "three_worker_dispatch_requires_max_tasks_3"),
+    ("MAX_TASKS", "2", "worker_dispatch_requires_max_tasks_1_or_3"),
 ])
-def test_non_gemma4_or_non_three_worker_configuration_is_rejected(key, value, reason):
+def test_non_gemma4_or_invalid_worker_count_configuration_is_rejected(key, value, reason):
     env = valid_env()
     env[key] = value
     with pytest.raises(MultiLeaseAdapterError, match=reason):
@@ -228,3 +234,25 @@ def test_receipt_evidence_rejects_current_run_receipt_with_wrong_base_sha():
             queue_path="state/multi-lease-queue.json", queue_ref_sha="c" * 40,
             queue_revision=20, receipts=[receipt],
         )
+
+
+def test_one_worker_receipt_evidence_binds_exactly_one_requested_task():
+    from scripts.orca_multi_lease_goal_runtime_adapter import build_receipt_evidence
+
+    receipt = {
+        "task_id": "task-one", "lease_id": "lease-one", "status": "completed",
+        "source_run_id": "700002", "source_run_attempt": 1,
+        "base_sha": "a" * 40,
+    }
+    evidence = build_receipt_evidence(
+        repository="nonkun12/line-bot", run_id="700002", run_attempt=1,
+        base_sha="a" * 40, queue_branch="orca-state",
+        queue_path="state/multi-lease-queue.json", queue_ref_sha="c" * 40,
+        queue_revision=21, receipts=[receipt],
+        source_workflow=".github/workflows/orca-one-worker-canary.yml",
+        expected_task_ids=["task-one"],
+    )
+    assert evidence["results"] == [receipt]
+    assert evidence["execution_authorized"] is False
+    assert evidence["patch_authorized"] is False
+    assert evidence["merge_deploy_authorized"] is False
