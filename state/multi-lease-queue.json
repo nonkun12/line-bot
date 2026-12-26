@@ -22,27 +22,6 @@
       "source_run_id": "51904160377",
       "source_workflow": ".github/workflows/orca-three-worker-goal-runtime.yml",
       "task_id": "queue-progress-rejects-whitespace-only-task-id-20261204-r51904160377a1"
-    },
-    "ce741f4b1bf705a8b36ad3adf7980914d1d1ccca20dddd50af1c1e790f836751": {
-      "attempt": 1,
-      "base_sha": "c51d29960d313d9cf34c4699c6ba98aefdc43a0e",
-      "expires_at": "2026-12-26T05:59:17.377398Z",
-      "lease_id": "ce741f4b1bf705a8b36ad3adf7980914d1d1ccca20dddd50af1c1e790f836751",
-      "owner": "github-actions:nonkun12:worker-2",
-      "recovery_decision_fingerprint": "41209fb3c5c21cfbb4520a9cb9fae602cfc177a827a50204be3300e7fa6884df",
-      "recovery_evidence_sha256": "41f897d971ae208b0cb62e809d81776af7a9b690dca338100078f45890b33c54",
-      "recovery_human_approved_readmission": true,
-      "recovery_parent_task_id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125",
-      "recovery_queue_ref_sha": "b1bb1f2dd3f232f4e69a17cf0d9684b12f3b36de",
-      "recovery_queue_revision": 88,
-      "recovery_source_evidence_sha256": "41209fb3c5c21cfbb4520a9cb9fae602cfc177a827a50204be3300e7fa6884df",
-      "recovery_source_lease_id": "28bcf01bc07a637dd1804f75fa3fe6466534a5daa0d48a76a4ae07e488504220",
-      "run_id": "51904160377:2",
-      "source_repository": "nonkun12/line-bot",
-      "source_run_attempt": 1,
-      "source_run_id": "51904160377",
-      "source_workflow": ".github/workflows/orca-three-worker-goal-runtime.yml",
-      "task_id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125-r51904160377a1"
     }
   },
   "results": [
@@ -1562,9 +1541,44 @@
       "source_workflow": ".github/workflows/orca-three-worker-goal-runtime.yml",
       "status": "failed",
       "task_id": "task-refill-read-json-test-20261102-r51904160377a1"
+    },
+    {
+      "attempt": 1,
+      "base_sha": "c51d29960d313d9cf34c4699c6ba98aefdc43a0e",
+      "evidence_sha256": "a7d1eab3a4ddf2ca632c241c44fe8eb2510a4a27ce4b106f66faad7a133cf2ce",
+      "lease_id": "ce741f4b1bf705a8b36ad3adf7980914d1d1ccca20dddd50af1c1e790f836751",
+      "owner": "github-actions:nonkun12:worker-2",
+      "recorded_at": "2026-12-26T05:44:41.198738Z",
+      "recovery_ai_hold": {
+        "decision": "HOLD",
+        "execution_authorized": false,
+        "fingerprint": "a7d1eab3a4ddf2ca632c241c44fe8eb2510a4a27ce4b106f66faad7a133cf2ce",
+        "hold_clear_authorized": false,
+        "merge_deploy_authorized": false,
+        "patch_authorized": false,
+        "reason_code": "worker_failure_receipt",
+        "requires_human": true,
+        "resume_authorized": false,
+        "retry_authorized": false
+      },
+      "recovery_decision_fingerprint": "41209fb3c5c21cfbb4520a9cb9fae602cfc177a827a50204be3300e7fa6884df",
+      "recovery_evidence_sha256": "41f897d971ae208b0cb62e809d81776af7a9b690dca338100078f45890b33c54",
+      "recovery_human_approved_readmission": true,
+      "recovery_parent_task_id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125",
+      "recovery_queue_ref_sha": "b1bb1f2dd3f232f4e69a17cf0d9684b12f3b36de",
+      "recovery_queue_revision": 88,
+      "recovery_source_evidence_sha256": "41209fb3c5c21cfbb4520a9cb9fae602cfc177a827a50204be3300e7fa6884df",
+      "recovery_source_lease_id": "28bcf01bc07a637dd1804f75fa3fe6466534a5daa0d48a76a4ae07e488504220",
+      "run_id": "51904160377:2",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "51904160377",
+      "source_workflow": ".github/workflows/orca-three-worker-goal-runtime.yml",
+      "status": "failed",
+      "task_id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125-r51904160377a1"
     }
   ],
-  "revision": 91,
+  "revision": 92,
   "schema_version": 1,
   "tasks": [
     {
@@ -3595,7 +3609,7 @@
       "updated_at": "2026-12-26T05:44:38.723813Z"
     },
     {
-      "active_lease_id": "ce741f4b1bf705a8b36ad3adf7980914d1d1ccca20dddd50af1c1e790f836751",
+      "active_lease_id": null,
       "allowed_paths": [
         "tests/test_autonomous_task_proposals.py"
       ],
@@ -3625,8 +3639,9 @@
       "recovery_queue_revision": 88,
       "recovery_source_evidence_sha256": "41209fb3c5c21cfbb4520a9cb9fae602cfc177a827a50204be3300e7fa6884df",
       "recovery_source_lease_id": "28bcf01bc07a637dd1804f75fa3fe6466534a5daa0d48a76a4ae07e488504220",
-      "status": "leased",
-      "task_id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125-r51904160377a1"
+      "status": "failed",
+      "task_id": "proposal-generator-unknown-goal-status-exclusion-regression-20261125-r51904160377a1",
+      "updated_at": "2026-12-26T05:44:41.198738Z"
     },
     {
       "active_lease_id": "6933735030c3295cb8390848f045e0ee5f5bedad9f833fcc7c42b0496823bcc3",
