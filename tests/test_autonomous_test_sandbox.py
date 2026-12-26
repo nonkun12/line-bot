@@ -175,25 +175,17 @@ def test_real_sandbox_denies_host_writes_credentials_sockets_and_network(monkeyp
 def test_namespace_root_does_not_require_or_invoke_sudo(tmp_path, monkeypatch):
     root = tmp_path / "repo"
     (root / "tests").mkdir(parents=True)
-    (root / "tests" / "test_x.py").write_text("def test_x(): pass\n", encoding="utf-8")
-    real_which = shutil.which
-    monkeypatch.setattr(sandbox.os, "geteuid", lambda: 0)
-    monkeypatch.setattr(sandbox.os, "getuid", lambda: 0)
-    monkeypatch.setattr(sandbox.os, "getgid", lambda: 0)
-    monkeypatch.setattr(
-        sandbox.shutil, "which",
-        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit" }.get(name)
-        if name in {"bwrap", "prlimit", "sudo"} else real_which(name),
-    )
+    (root / "tests" / "test_x.py").write_text("def test_x(): pass\\n", encoding="utf-8")
+    monkeypatch.setenv("AUTONOMOUS_WORKER_SANDBOX", "true")
     command = build_sandbox_command(root, "tests/test_x.py")
-    assert command[0] == "/usr/bin/prlimit"
+    assert command[0] == str(Path(sys.executable).resolve())
+    assert command[1] == "-c"
+    assert "PR_SET_NO_NEW_PRIVS" in command[2]
+    assert "capset" in command[2]
+    assert "bwrap" not in command
     assert "sudo" not in command
-    for flag in ("--unshare-user", "--unshare-net", "--unshare-pid",
-                 "--unshare-ipc", "--unshare-uts", "--unshare-cgroup"):
-        assert flag not in command
-    assert "--proc" not in command
-    assert "--uid" not in command
-    assert "--gid" not in command
+    assert command[3] == str(Path(sys.executable).resolve())
+    assert command[4:7] == ["-m", "pytest", "-q"]
 
 
 def test_missing_sandbox_runtime_fails_closed(tmp_path, monkeypatch):
