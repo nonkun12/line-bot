@@ -138,6 +138,12 @@ def build_worker_sandbox_command(
             mounts[str(resolved)] = resolved
     if Path("/usr/bin").is_dir():
         mounts["/usr/bin"] = Path("/usr/bin").resolve()
+    # The nested test sandbox invokes sudo only to create its own namespaces.
+    # Keep the helper library directory read-only and narrowly scoped; without
+    # it sudo can be present but fail before exec with libsudo_util.so.0 missing.
+    sudo_library_dir = Path("/usr/lib/sudo")
+    if sudo_library_dir.is_dir() and not sudo_library_dir.is_symlink():
+        mounts[str(sudo_library_dir)] = sudo_library_dir.resolve()
     git_core = Path("/usr/lib/git-core")
     if git_core.is_dir():
         mounts[str(git_core)] = git_core.resolve()
@@ -234,22 +240,29 @@ def _make_worker_checkout_writable(root: Path) -> None:
 
 
 def _worker_git_preflight_command() -> list[str]:
-    """Probe repository discovery inside the exact worker namespace before execution."""
+    """Probe Git and the exact nested sudo+bwrap boundary before worker execution."""
     code = (
         "import subprocess,sys; "
         "checks=[(['git','rev-parse','--show-toplevel'],'repository root'),"
-        "(['git','ls-files'],'tracked file index')]; "
+        "(['git','ls-files'],'tracked file index'),"
+        "(['sudo','-n','true'],'nested sudo runtime'),"
+        "(['sudo','-n','prlimit','--nproc=64','--cpu=180','--fsize=1048576',"
+        "'--as=4294967296','--','bwrap','--die-with-parent','--new-session',"
+        "'--unshare-user','--unshare-net','--unshare-pid','--unshare-ipc',"
+        "'--unshare-uts','--unshare-cgroup','--uid','0','--gid','0',"
+        "'--ro-bind','/','/','--dev','/dev','--proc','/proc','--','/usr/bin/true'],"
+        "'nested bwrap namespace')]; "
         "results=[]; "
         "[(results.append((label,subprocess.run(cmd,text=True,capture_output=True,"
-        "timeout=15))),None) for cmd,label in checks]; "
+        "timeout=25))),None) for cmd,label in checks]; "
         "failed=[(label,result) for label,result in results if result.returncode]; "
         "[(sys.stderr.write(label+' failed (exit='+str(result.returncode)+'): '+"
         "(result.stderr or result.stdout or 'no diagnostic')[-800:]+'\\n')) "
         "for label,result in failed]; "
         "status=1 if failed else (0 if results[0][1].stdout.strip()=='/workspace/repo' "
         "and results[1][1].stdout.strip() else 2); "
-        "print('WORKER_GIT_PREFLIGHT_OK tracked='+str(len(results[1][1].stdout.splitlines()))) "
-        "if status==0 else None; sys.exit(status)"
+        "print('WORKER_GIT_PREFLIGHT_OK tracked='+str(len(results[1][1].stdout.splitlines())) "
+        "+' nested_sudo=PASS nested_bwrap=PASS') if status==0 else None; sys.exit(status)"
     )
     return ["-c", code]
 
