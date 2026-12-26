@@ -2938,7 +2938,7 @@ class DevelopmentExecutor:
     def execute(self, task: AgentTask) -> AgentResult:
         try:
             if task.role is AgentRole.MANAGER:
-                autonomous_task_id = self.state.autonomous_task_id.strip() or os.environ.get("AUTONOMOUS_TASK_ID", "").strip()
+                autonomous_task_id = _autonomous_task_id_for_state(self.state)
                 expected_target = _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS.get(autonomous_task_id)
                 files = worker.repo_files()
                 if expected_target is not None:
