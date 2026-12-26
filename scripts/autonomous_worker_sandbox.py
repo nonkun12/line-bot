@@ -229,9 +229,10 @@ def _worker_git_preflight_command() -> list[str]:
         "[(sys.stderr.write(label+' failed (exit='+str(result.returncode)+'): '+"
         "(result.stderr or result.stdout or 'no diagnostic')[-800:]+'\\n')) "
         "for label,result in failed]; "
-        "sys.exit(1 if failed else (0 if results[0][1].stdout.strip()=='/workspace/repo' "
-        "and results[1][1].stdout.strip() else 2)); "
-        "print('WORKER_GIT_PREFLIGHT_OK tracked='+str(len(results[1][1].stdout.splitlines())))"
+        "status=1 if failed else (0 if results[0][1].stdout.strip()=='/workspace/repo' "
+        "and results[1][1].stdout.strip() else 2); "
+        "print('WORKER_GIT_PREFLIGHT_OK tracked='+str(len(results[1][1].stdout.splitlines()))) "
+        "if status==0 else None; sys.exit(status)"
     )
     return ["-c", code]
 
