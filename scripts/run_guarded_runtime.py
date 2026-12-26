@@ -7,6 +7,7 @@ import json
 import os
 import re
 import subprocess
+import stat
 import sys
 import tempfile
 import urllib.error
@@ -833,6 +834,37 @@ def _safe_worker_output_tail(value: object, *, limit: int = 2000) -> str:
     return text[-limit:]
 
 
+def _prepare_private_model_broker_socket(
+    socket_path: Path, *, runner=subprocess.run, lstat=os.lstat,
+) -> None:
+    """Restrict the broker socket to host root for the UID-0 worker namespace."""
+    before = lstat(socket_path)
+    if (
+        not stat.S_ISSOCK(before.st_mode)
+        or stat.S_IMODE(before.st_mode) != 0o600
+        or before.st_uid != os.geteuid()
+        or before.st_gid != os.getegid()
+    ):
+        raise RuntimeError("broker_socket_initial_permissions_invalid")
+
+    # The worker's namespace UID 0 maps to host root. A host-user-owned 0600
+    # socket appears as overflow UID 65534 in that namespace and rejects connect.
+    # Keep mode 0600; transfer ownership only to host root rather than opening
+    # the socket to other host users.
+    runner(
+        ["sudo", "-n", "chown", "0:0", str(socket_path)],
+        check=True, capture_output=True, text=True, timeout=10,
+    )
+    after = lstat(socket_path)
+    if (
+        not stat.S_ISSOCK(after.st_mode)
+        or stat.S_IMODE(after.st_mode) != 0o600
+        or after.st_uid != 0
+        or after.st_gid != 0
+    ):
+        raise RuntimeError("broker_socket_final_permissions_invalid")
+
+
 def _run_sandboxed_goal_worker(
     instruction: str, *, expected_base_sha: str, trusted_shared_stop_checker,
 ) -> int:
@@ -927,6 +959,7 @@ def _run_sandboxed_goal_worker(
             broker_socket = Path(broker_directory) / "gemma-model-broker.sock"
             broker = GemmaModelBroker(broker_socket).start()
             try:
+                _prepare_private_model_broker_socket(broker_socket)
                 worker_env["RSI_LOCAL_MODEL_UNIX_SOCKET"] = "/run/gemma-model-broker.sock"
                 result = run_sandboxed_worker(
                     ROOT, ["-m", "scripts.run_guarded_runtime"],
