@@ -216,6 +216,26 @@ def _make_worker_checkout_writable(root: Path) -> None:
                 path.chmod(0o777 if executable else 0o666)
 
 
+def _worker_git_preflight_command() -> list[str]:
+    """Probe repository discovery inside the exact worker namespace before execution."""
+    code = (
+        "import subprocess,sys; "
+        "checks=[(['git','rev-parse','--show-toplevel'],'repository root'),"
+        "(['git','ls-files'],'tracked file index')]; "
+        "results=[]; "
+        "[(results.append((label,subprocess.run(cmd,text=True,capture_output=True,"
+        "timeout=15))),None) for cmd,label in checks]; "
+        "failed=[(label,result) for label,result in results if result.returncode]; "
+        "[(sys.stderr.write(label+' failed (exit='+str(result.returncode)+'): '+"
+        "(result.stderr or result.stdout or 'no diagnostic')[-800:]+'\\n')) "
+        "for label,result in failed]; "
+        "sys.exit(1 if failed else (0 if results[0][1].stdout.strip()=='/workspace/repo' "
+        "and results[1][1].stdout.strip() else 2)); "
+        "print('WORKER_GIT_PREFLIGHT_OK tracked='+str(len(results[1][1].stdout.splitlines())))"
+    )
+    return ["-c", code]
+
+
 def run_sandboxed_worker(
     repository: str | Path,
     command: Sequence[str],
@@ -276,6 +296,23 @@ def run_sandboxed_worker(
                 checkout, command, environment=environment, python=python,
                 broker_socket_path=broker_socket_path,
             )
+            # Validate Git discovery under the same bwrap mounts, UID/GID, cwd,
+            # PATH, and cleared environment that the worker will receive.
+            preflight_command = build_worker_sandbox_command(
+                checkout, _worker_git_preflight_command(), environment=environment,
+                python=python, broker_socket_path=broker_socket_path,
+            )
+            preflight = subprocess.run(
+                preflight_command, cwd=checkout, text=True, capture_output=True,
+                timeout=45, env={"PATH": os.defpath, "LANG": "C"},
+            )
+            if preflight.returncode != 0 or "WORKER_GIT_PREFLIGHT_OK" not in preflight.stdout:
+                detail = (preflight.stderr or preflight.stdout or "no diagnostic")
+                detail = detail.replace("\\x00", "").strip()[-1000:]
+                raise WorkerSandboxError(
+                    "worker_git_preflight_failed:"
+                    + detail.replace("\\n", " ")
+                )
             # The trusted coordinator remains outside the namespace and owns
             # shared STOP credentials. It polls at a bounded rate and kills the
             # entire worker process group; only the fixed, permission-limited model broker socket is mounted.
