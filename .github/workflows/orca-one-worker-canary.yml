@@ -1,0 +1,561 @@
+name: Orca One-Worker Canary
+run-name: Orca one-worker canary (run_id=${{ github.run_id }})
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orca-one-worker-canary
+  cancel-in-progress: false
+
+jobs:
+  prepare-recovery-candidates:
+    if: >-
+      github.repository == 'nonkun12/line-bot' &&
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      manifest_sha256: ${{ steps.prepare.outputs.manifest_sha256 }}
+      task_ids_json: ${{ steps.prepare.outputs.task_ids_json }}
+      queue_ref_sha: ${{ steps.prepare.outputs.queue_ref_sha }}
+      queue_revision: ${{ steps.prepare.outputs.queue_revision }}
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+      GITHUB_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      GITHUB_SHA: ${{ github.sha }}
+      GITHUB_RUN_ID: ${{ github.run_id }}
+      GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+      ORCA_STATE_BRANCH: orca-state
+      ORCA_SOURCE_WORKFLOW_PATH: .github/workflows/orca-one-worker-canary.yml
+      ORCA_MULTI_LEASE_STATE_PATH: state/multi-lease-queue.json
+      AUTONOMOUS_LOOP_TASK_CATALOG: .github/autonomous-loop-task-catalog.json
+    steps:
+      - name: Checkout trusted main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
+
+      - name: Prepare exact Recovery AI candidate manifest for human review
+        id: prepare
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          from scripts.orca_github_multi_lease_store import GitHubMultiLeaseStateStore
+          from scripts.orca_multi_lease_recovery import (
+              build_recovery_readback, verify_recovery_hold_readback,
+              build_recovery_child_catalog,
+          )
+          from scripts.orca_state_branch_guard import require_protected_branch
+
+          repository = os.environ["GITHUB_REPOSITORY"]
+          token = os.environ["GITHUB_TOKEN"]
+          branch = os.environ["ORCA_STATE_BRANCH"]
+          require_protected_branch(repository=repository, branch=branch, token=token)
+          store = GitHubMultiLeaseStateStore(
+              token=token, repository=repository, branch=branch,
+              path=os.environ["ORCA_MULTI_LEASE_STATE_PATH"])
+          queue_ref_sha, queue_state = store.load()
+          evidence, hold = build_recovery_readback(
+              state=queue_state, queue_ref_sha=queue_ref_sha, repository=repository)
+          if not verify_recovery_hold_readback(
+              evidence=evidence, hold=hold, state=queue_state):
+              raise SystemExit("recovery_evidence_readback_failed")
+          with open(os.environ["AUTONOMOUS_LOOP_TASK_CATALOG"], encoding="utf-8") as handle:
+              base_catalog = json.load(handle)
+          catalog, children = build_recovery_child_catalog(
+              state=queue_state, catalog=base_catalog,
+              run_id=os.environ["GITHUB_RUN_ID"],
+              run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]),
+              recovery_hold=hold, max_children=1)
+          task_ids = [row["task_id"] for row in children]
+          if len(task_ids) != 1 or len(set(task_ids)) != 1:
+              raise SystemExit("recovery_candidate_exact_one_required")
+          manifest = {
+              "evidence": evidence, "hold": hold, "queue_state": queue_state,
+              "queue_ref_sha": queue_ref_sha, "catalog": catalog, "children": children,
+          }
+          canonical = json.dumps(
+              manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+          digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+          output = Path(os.environ["GITHUB_OUTPUT"])
+          with output.open("a", encoding="utf-8") as handle:
+              handle.write("manifest_sha256=" + digest + "\n")
+              handle.write("task_ids_json=" + json.dumps(task_ids, separators=(",", ":")) + "\n")
+              handle.write("queue_ref_sha=" + queue_ref_sha + "\n")
+              handle.write("queue_revision=" + str(queue_state["revision"]) + "\n")
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          with summary.open("a", encoding="utf-8") as handle:
+              handle.write("# Recovery AI execution approval candidate\n\n")
+              handle.write("- Human approval is required in the protected `orca-admission` environment.\n")
+              handle.write("- Recovery AI decision: **REVIEW_REQUIRED / HOLD remains active**\n")
+              handle.write("- Recovery AI retry/execution authorization: **false**\n")
+              handle.write("- Candidate tasks (exact scope for this approval):\n")
+              for row in children:
+                  handle.write(
+                      f"  - `{row['task_id']}` ← parent `{row['parent_task_id']}`\n")
+              handle.write(f"- Candidate manifest SHA-256: `{digest}`\n")
+              handle.write(f"- Queue ref SHA: `{queue_ref_sha}`\n")
+              handle.write(f"- Queue revision: `{queue_state['revision']}`\n")
+              handle.write("- Patch application / merge / deploy: **disabled**\n")
+          print(json.dumps({
+              "candidate_count": len(children), "task_ids": task_ids,
+              "parent_task_ids": [row["parent_task_id"] for row in children],
+              "manifest_sha256": digest, "queue_ref_sha": queue_ref_sha,
+              "queue_revision": queue_state["revision"],
+              "recovery_ai_execution_authorized": False,
+              "human_approval_required": True,
+          }, sort_keys=True))
+          PY
+
+  execute-one-worker:
+    needs: prepare-recovery-candidates
+    if: >-
+      github.repository == 'nonkun12/line-bot' &&
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment: orca-admission
+    permissions:
+      contents: write
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+      GITHUB_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      GITHUB_SHA: ${{ github.sha }}
+      GITHUB_RUN_ID: ${{ github.run_id }}
+      GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+      GITHUB_ACTOR: ${{ github.actor }}
+      GITHUB_WORKSPACE: ${{ github.workspace }}
+      RUNNER_LABEL: ubuntu-24.04
+      ORCA_STATE_BRANCH: orca-state
+      ORCA_SOURCE_WORKFLOW_PATH: .github/workflows/orca-one-worker-canary.yml
+      ORCA_MULTI_LEASE_STATE_PATH: state/multi-lease-queue.json
+      ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
+      ORCA_APPROVAL_KEY_ID: iphone-ed25519-01
+      AUTONOMOUS_LOOP_TASK_CATALOG: .github/autonomous-loop-task-catalog.json
+      ORCA_BUDGET_ATTESTATION_PATH: /tmp/orca-budget-attestation.json
+      FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED || 'false' }}
+      ORCA_MULTI_LEASE_ENABLED: ${{ vars.ORCA_MULTI_LEASE_ENABLED || 'false' }}
+      ORCA_WORKER_ENABLED: ${{ vars.ORCA_WORKER_ENABLED || 'false' }}
+      AUTONOMOUS_LOOP_EXECUTION_ENABLED: ${{ vars.AUTONOMOUS_LOOP_EXECUTION_ENABLED || 'false' }}
+      AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY: ${{ vars.AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY || 'false' }}
+      # This workflow uses the persistent signed catalog, not test-only run-local admission.
+      AUTONOMOUS_TEST_ADMISSION_POLICY: 'false'
+      ORCA_GLOBAL_HOLD_CLEAR: ${{ vars.ORCA_GLOBAL_HOLD_CLEAR || 'false' }}
+      CONTROL_TOWER_KILL_SWITCH: ${{ vars.CONTROL_TOWER_KILL_SWITCH || 'false' }}
+      AUTO_APPLY_PATCH: 'false'
+      AUTO_DEPLOY: 'false'
+      AUTONOMOUS_NO_PUBLISH_TRIAL: 'true'
+      dispatch_allowed: 'false'
+      LOCAL_MODEL_PROVIDER: litert-lm
+      RSI_MODEL_PROVIDER: litert-lm
+      RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b
+      RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
+      RSI_LOCAL_MODEL_NAME: gemma4-e2b
+      RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
+      RSI_LOCAL_MODEL_TIMEOUT: '240'
+      MAX_TASKS: '1'
+    steps:
+      - name: Checkout trusted main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Install and verify isolated worker sandbox runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v sudo >/dev/null 2>&1; then
+            echo "SANDBOX_RUNTIME_MISSING=sudo"
+            exit 1
+          fi
+          sudo -n apt-get update
+          sudo -n apt-get install --yes --no-install-recommends bubblewrap util-linux
+          missing=()
+          for executable in sudo bwrap prlimit; do
+            if ! command -v "$executable" >/dev/null 2>&1; then
+              missing+=("$executable")
+            fi
+          done
+          if [ "${#missing[@]}" -ne 0 ]; then
+            echo "SANDBOX_RUNTIME_MISSING=${missing[*]}"
+            exit 1
+          fi
+          sudo -n true
+          bwrap --version
+          prlimit --version
+          echo "SANDBOX_RUNTIME_PREFLIGHT=PASS"
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
+
+      - name: Install LiteRT-LM and verify loopback-only Gemma 4 E2B inference
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install "litert-lm==0.21.0"
+          imported=false
+          for attempt in 1 2 3 4 5; do
+            if litert-lm import \
+              --from-huggingface-repo=litert-community/gemma-4-E2B-it-litert-lm \
+              gemma-4-E2B-it.litertlm \
+              gemma4-e2b; then
+              imported=true
+              break
+            fi
+            if [ "$attempt" -lt 5 ]; then
+              delay=$((attempt * 30))
+              echo "Gemma model download failed; retrying in ${delay}s (attempt ${attempt}/5)"
+              sleep "$delay"
+            fi
+          done
+          if [ "$imported" != true ]; then
+            echo "GEMMA4_E2B_MODEL_IMPORT=FAIL"
+            exit 1
+          fi
+          mkdir -p "$HOME/.litert-lm"
+          printf '%s\n' '{"default":{"backend":"cpu"},"models":{"gemma4-e2b":{"backend":"cpu"}}}' > "$HOME/.litert-lm/config.json"
+          litert-lm serve --host 127.0.0.1 --port 9379 > "${RUNNER_TEMP}/litert-lm.log" 2>&1 < /dev/null &
+          echo $! > "${RUNNER_TEMP}/litert-lm.pid"
+          ready=false
+          for attempt in $(seq 1 120); do
+            if curl --connect-timeout 2 --max-time 5 --fail --silent http://127.0.0.1:9379/v1/models > "${RUNNER_TEMP}/litert-models.json"; then
+              ready=true
+              break
+            fi
+            if ! kill -0 "$(cat "${RUNNER_TEMP}/litert-lm.pid")" 2>/dev/null; then break; fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then
+            cat "${RUNNER_TEMP}/litert-lm.log"
+            exit 1
+          fi
+          PYTHONPATH=. python -m scripts.local_model_smoke_test
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          payload = json.loads((Path(os.environ["RUNNER_TEMP"]) / "litert-models.json").read_text())
+          models = payload.get("data") if isinstance(payload, dict) else None
+          if not isinstance(models, list) or not any(
+              isinstance(item, dict) and item.get("id") == "gemma4-e2b" for item in models
+          ):
+              raise SystemExit("gemma4_e2b_model_not_served")
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              env.write("LOCAL_MODEL_INFERENCE_VERIFIED=true" + chr(10))
+          print("LOCAL_MODEL_INFERENCE_VERIFIED=true")
+          PY
+
+      - name: Build and verify run-bound free-only budget attestation
+        run: python scripts/orca_budget_attestation.py
+
+      - name: Assert explicit execution gates before claiming queue work
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$ORCA_MULTI_LEASE_ENABLED" = true
+          test "$ORCA_WORKER_ENABLED" = true
+          test "$AUTONOMOUS_LOOP_EXECUTION_ENABLED" = true
+          test "$AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY" = true
+          test "$AUTONOMOUS_TEST_ADMISSION_POLICY" = false
+          test "$ORCA_GLOBAL_HOLD_CLEAR" = true
+          test "$FREE_ONLY_BILLING_GUARD_CONFIRMED" = true
+          test "$LOCAL_MODEL_INFERENCE_VERIFIED" = true
+          test "$AUTO_APPLY_PATCH" = false
+          test "$AUTO_DEPLOY" = false
+          test "$CONTROL_TOWER_KILL_SWITCH" = false
+          test "$MAX_TASKS" = 1
+          test -n "$ORCA_APPROVAL_PUBLIC_KEYS_JSON"
+
+      - name: Generate and read back Recovery AI evidence from immutable failed parent receipts
+        id: recovery-evidence
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from scripts.orca_github_multi_lease_store import GitHubMultiLeaseStateStore
+          from scripts.orca_multi_lease_recovery import build_recovery_readback, verify_recovery_hold_readback
+          from scripts.orca_state_branch_guard import require_protected_branch
+          repository = os.environ["GITHUB_REPOSITORY"]
+          token = os.environ["GITHUB_TOKEN"]
+          branch = os.environ.get("ORCA_STATE_BRANCH", "orca-state")
+          require_protected_branch(repository=repository, branch=branch, token=token)
+          store = GitHubMultiLeaseStateStore(token=token, repository=repository, branch=branch,
+              path=os.environ.get("ORCA_MULTI_LEASE_STATE_PATH", "state/multi-lease-queue.json"))
+          queue_ref_sha, queue_state = store.load()
+          evidence, hold = build_recovery_readback(
+              state=queue_state, queue_ref_sha=queue_ref_sha, repository=repository)
+          root = Path(os.environ["RUNNER_TEMP"])
+          (root / "orca-recovery-source-evidence.json").write_text(
+              json.dumps(evidence, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+          (root / "orca-recovery-hold-evidence.json").write_text(
+              json.dumps(hold, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+          (root / "orca-recovery-queue-snapshot.json").write_text(
+              json.dumps(queue_state, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+          evidence_readback = json.loads((root / "orca-recovery-source-evidence.json").read_text())
+          hold_readback = json.loads((root / "orca-recovery-hold-evidence.json").read_text())
+          if not verify_recovery_hold_readback(evidence=evidence_readback, hold=hold_readback, state=queue_state):
+              raise SystemExit("recovery_evidence_readback_failed")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write("ORCA_RECOVERY_SOURCE_QUEUE_REF_SHA=" + queue_ref_sha + "\n")
+              env.write("ORCA_RECOVERY_SOURCE_QUEUE_REVISION=" + str(queue_state["revision"]) + "\n")
+          print(json.dumps({"status": hold_readback["status"],
+              "source_run_id": evidence_readback["source"]["run_id"],
+              "source_run_attempt": evidence_readback["source"]["run_attempt"],
+              "failed_parent_count": len(hold_readback["failed_receipts"]),
+              "recovery_evidence_sha256": hold_readback["evidence_sha256"],
+              "queue_ref_sha": queue_ref_sha, "queue_revision": queue_state["revision"],
+              "readback_verified": True, "retry_authorized": False,
+              "execution_authorized": False}, sort_keys=True))
+          PY
+
+      - name: Verify candidate manifest is unchanged since human review
+        shell: bash
+        env:
+          PREPARED_MANIFEST_SHA256: ${{ needs.prepare-recovery-candidates.outputs.manifest_sha256 }}
+          PREPARED_TASK_IDS_JSON: ${{ needs.prepare-recovery-candidates.outputs.task_ids_json }}
+          PREPARED_QUEUE_REF_SHA: ${{ needs.prepare-recovery-candidates.outputs.queue_ref_sha }}
+          PREPARED_QUEUE_REVISION: ${{ needs.prepare-recovery-candidates.outputs.queue_revision }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          from scripts.orca_multi_lease_recovery import build_recovery_child_catalog
+          root = Path(os.environ["RUNNER_TEMP"])
+          evidence = json.loads((root / "orca-recovery-source-evidence.json").read_text())
+          hold = json.loads((root / "orca-recovery-hold-evidence.json").read_text())
+          queue_state = json.loads((root / "orca-recovery-queue-snapshot.json").read_text())
+          with open(".github/autonomous-loop-task-catalog.json", encoding="utf-8") as handle:
+              base_catalog = json.load(handle)
+          catalog, children = build_recovery_child_catalog(
+              state=queue_state, catalog=base_catalog,
+              run_id=os.environ["GITHUB_RUN_ID"],
+              run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]),
+              recovery_hold=hold, max_children=1)
+          queue_ref_sha = os.environ["ORCA_RECOVERY_SOURCE_QUEUE_REF_SHA"]
+          task_ids = [row["task_id"] for row in children]
+          manifest = {
+              "evidence": evidence, "hold": hold, "queue_state": queue_state,
+              "queue_ref_sha": queue_ref_sha, "catalog": catalog, "children": children,
+          }
+          canonical = json.dumps(
+              manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+          digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+          if digest != os.environ["PREPARED_MANIFEST_SHA256"]:
+              raise SystemExit("human_review_candidate_manifest_changed")
+          if json.dumps(task_ids, separators=(",", ":")) != os.environ["PREPARED_TASK_IDS_JSON"]:
+              raise SystemExit("human_review_candidate_task_ids_changed")
+          if queue_ref_sha != os.environ["PREPARED_QUEUE_REF_SHA"]:
+              raise SystemExit("human_review_queue_ref_changed")
+          if str(queue_state["revision"]) != os.environ["PREPARED_QUEUE_REVISION"]:
+              raise SystemExit("human_review_queue_revision_changed")
+          print(json.dumps({
+              "candidate_manifest_verified": True,
+              "manifest_sha256": digest,
+              "exact_task_ids": task_ids,
+              "queue_ref_sha": queue_ref_sha,
+              "queue_revision": queue_state["revision"],
+              "human_approval_job": "orca-admission",
+          }, sort_keys=True))
+          PY
+
+      - name: Sign one lineage-bound Recovery AI child task after environment approval
+        shell: bash
+        env:
+          ORCA_APPROVAL_PRIVATE_KEY_PEM: ${{ secrets.ORCA_APPROVAL_PRIVATE_KEY_PEM }}
+        run: |
+          set -euo pipefail
+          test -n "$ORCA_APPROVAL_PRIVATE_KEY_PEM"
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          from cryptography.hazmat.primitives import serialization
+          from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+          from scripts.orca_task_approval_signer import build_signed_task_approval
+          from scripts.orca_multi_lease_recovery import build_recovery_child_catalog, verify_recovery_hold_readback
+          with open(".github/autonomous-loop-task-catalog.json", encoding="utf-8") as handle:
+              base_catalog = json.load(handle)
+          root = Path(os.environ["RUNNER_TEMP"])
+          evidence = json.loads((root / "orca-recovery-source-evidence.json").read_text())
+          hold = json.loads((root / "orca-recovery-hold-evidence.json").read_text())
+          queue_state = json.loads((root / "orca-recovery-queue-snapshot.json").read_text())
+          if not verify_recovery_hold_readback(evidence=evidence, hold=hold, state=queue_state):
+              raise SystemExit("recovery_evidence_readback_failed")
+          catalog, recovery_children = build_recovery_child_catalog(
+              state=queue_state, catalog=base_catalog, run_id=os.environ["GITHUB_RUN_ID"],
+              run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]), recovery_hold=hold, max_children=1)
+          with open(".github/autonomous-loop-task-catalog.json", "w", encoding="utf-8") as handle:
+              json.dump(catalog, handle, ensure_ascii=False, sort_keys=True, indent=2)
+              handle.write("\n")
+          entries = {row.get("id"): row for row in catalog.get("tasks", []) if isinstance(row, dict)}
+          private = serialization.load_pem_private_key(
+              os.environ["ORCA_APPROVAL_PRIVATE_KEY_PEM"].encode("utf-8"), password=None)
+          if not isinstance(private, Ed25519PrivateKey):
+              raise SystemExit("approval_private_key_type_invalid")
+          tasks, approvals = [], []
+          for child in recovery_children:
+              task_id = child["task_id"]
+              row = entries.get(task_id)
+              if not row or row.get("execution_approved") is not True:
+                  raise SystemExit("trial_task_not_execution_approved")
+              instruction, paths = row.get("instruction"), row.get("allowed_paths")
+              if not isinstance(instruction, str) or not instruction.strip():
+                  raise SystemExit("trial_task_instruction_invalid")
+              if not isinstance(paths, list) or not paths:
+                  raise SystemExit("trial_task_scope_invalid")
+              task = {"task_id": task_id, "base_sha": os.environ["GITHUB_SHA"],
+                  "allowed_paths": paths,
+                  "instruction_sha256": hashlib.sha256(instruction.encode("utf-8")).hexdigest()}
+              tasks.append(task)
+              approvals.append(build_signed_task_approval(
+                  task, private, key_id=os.environ["ORCA_APPROVAL_KEY_ID"], ttl_seconds=900))
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write("ORCA_MULTI_LEASE_ADMISSION_TASKS_JSON=" +
+                        json.dumps(tasks, separators=(",", ":")) + "\n")
+              env.write("ORCA_MULTI_LEASE_ADMISSION_APPROVALS_JSON=" +
+                        json.dumps(approvals, separators=(",", ":")) + "\n")
+              env.write("ORCA_MULTI_LEASE_TASK_IDS_JSON=" +
+                        json.dumps([row["task_id"] for row in recovery_children], separators=(",", ":")) + "\n")
+          print(json.dumps({"signed_task_count": len(tasks),
+              "fresh_child_task_ids": [row["task_id"] for row in recovery_children],
+              "parent_task_ids": [row["parent_task_id"] for row in recovery_children],
+              "recovery_evidence_sha256": hold["evidence_sha256"],
+              "signature_binds_evidence_via_instruction_digest": True,
+              "private_key_material_emitted": False}, sort_keys=True))
+          PY
+      - name: Atomically admit the one signed task
+        id: admission
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python -c "from scripts.orca_multi_lease_admit import main; raise SystemExit(main())"
+
+      - name: Claim and execute exactly one signed task in an isolated worker
+        id: execute
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/orca_multi_lease_goal_runtime_adapter.py
+
+      - name: Build Recovery AI HOLD evidence from this workflow's queue receipts
+        if: always() && steps.execute.outcome != 'skipped'
+        env:
+          REPOSITORY: ${{ github.repository }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+          SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
+          SOURCE_SHA: ${{ github.sha }}
+          ORCA_MULTI_LEASE_EVIDENCE_PATH: /tmp/orca-multi-lease-queue.json
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/orca_recovery_evidence_bridge.py
+
+      - name: Publish bounded worker and Recovery AI / REA result summary
+        if: always()
+        shell: bash
+        env:
+          ORCA_ADMISSION_OUTCOME: ${{ steps.admission.outcome }}
+          ORCA_RECOVERY_EVIDENCE_OUTCOME: ${{ steps.recovery-evidence.outcome }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          path = Path("/tmp/orca-multi-lease-results.json")
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          if not path.is_file():
+              summary.write_text(
+                  "# Orca one-worker canary\n\n"
+                  "- Result: **BLOCKED before worker result artifact**\n"
+                  "- Protected candidate approval and exact manifest verification are required.\n"
+                  "- Patch application / merge / deploy: **disabled**\n",
+                  encoding="utf-8")
+              raise SystemExit(0)
+          data = json.loads(path.read_text())
+          with summary.open("a", encoding="utf-8") as out:
+              out.write("# Orca one-worker canary\n\n")
+              out.write(f"- Runtime status: **{data.get('status')}**\n")
+              out.write(f"- Claimed workers: **{data.get('claimed')}**\n")
+              out.write("- Patch application / merge / deploy: **disabled**\n")
+              for task_id, result in sorted(data.get("workers", {}).items()):
+                  reason = result.get("failure_reason_code")
+                  suffix = f" (reason: {reason})" if reason else ""
+                  out.write(f"- {task_id}: **{result.get('status')}**{suffix}\n")
+              # Preserve only bounded, machine-readable gate reasons from each
+              # child summary. Never publish instruction text, stdout, stderr,
+              # tokens, or approval signatures in the Actions summary.
+              for child_summary in sorted(Path("/tmp").glob("minimal-autonomous-*.json")):
+                  try:
+                      child = json.loads(child_summary.read_text(encoding="utf-8"))
+                  except (OSError, UnicodeError, ValueError):
+                      continue
+                  task_id = child.get("task_id")
+                  gate = child.get("gate_evidence")
+                  approval = child.get("execution_approval")
+                  reason = (
+                      gate.get("reason_code") if isinstance(gate, dict) else None
+                  ) or (
+                      approval.get("reason_code") if isinstance(approval, dict) else None
+                  ) or child.get("failure_reason")
+                  if isinstance(task_id, str) and isinstance(reason, str):
+                      safe_task = task_id[:120]
+                      safe_reason = reason[:120]
+                      out.write(f"- Child gate diagnostic ({safe_task}): **{safe_reason}**\\n")
+          PY
+
+      - name: Stop LiteRT-LM inference server
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/litert-lm.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/litert-lm.pid")" 2>/dev/null || true
+          fi
+
+      - name: Upload isolated worker evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: orca-one-worker-results-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            /tmp/orca-multi-lease-results.json
+            /tmp/orca-multi-lease-queue.json
+            /tmp/goal-worker-*.patch
+            /tmp/goal-worker-*.patch.json
+            /tmp/goal-worker-*.patch.receipt.json
+            /tmp/minimal-autonomous-*.json
+            ${{ runner.temp }}/orca-recovery-source-evidence.json
+            ${{ runner.temp }}/orca-recovery-hold-evidence.json
+          if-no-files-found: ignore
+          retention-days: 14

@@ -136,9 +136,11 @@ def verify_recovery_hold_readback(*, evidence: dict[str, Any], hold: dict[str, A
 
 def build_recovery_child_catalog(
     *, state: dict[str, Any], catalog: dict[str, Any], run_id: str, run_attempt: int,
-    recovery_hold: dict[str, Any],
+    recovery_hold: dict[str, Any], max_children: int = len(PARENT_TASK_IDS),
 ) -> tuple[dict[str, Any], list[dict[str, str]]]:
     """Create fresh child IDs only from read-back-verified Recovery AI HOLD evidence."""
+    if type(max_children) is not int or not 1 <= max_children <= len(PARENT_TASK_IDS):
+        raise RecoveryReadmissionError("recovery_child_count_invalid")
     if (not isinstance(recovery_hold, dict) or recovery_hold.get("mode") != "READ_ONLY"
             or recovery_hold.get("status") != "REVIEW_REQUIRED"
             or recovery_hold.get("requires_human") is not True
@@ -177,7 +179,7 @@ def build_recovery_child_catalog(
 
     updated = copy.deepcopy(catalog)
     children = []
-    for parent_id in PARENT_TASK_IDS:
+    for parent_id in PARENT_TASK_IDS[:max_children]:
         parent_entry = entries.get(parent_id)
         if not isinstance(parent_entry, dict) or parent_entry.get("execution_approved") is not True:
             raise RecoveryReadmissionError("recovery_parent_catalog_not_approved")

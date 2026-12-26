@@ -86,6 +86,30 @@ def test_builds_three_fresh_child_ids_with_exact_immutable_hold_lineage():
     )
 
 
+def test_builds_exactly_one_fresh_child_for_one_worker_canary():
+    state = _state()
+    before = copy.deepcopy(state)
+    catalog, children = build_recovery_child_catalog(
+        state=state, catalog=_catalog(), run_id="51700000009", run_attempt=1,
+        recovery_hold=_hold(state), max_children=1,
+    )
+    assert len(children) == 1
+    assert children[0]["parent_task_id"] == PARENT_TASK_IDS[0]
+    assert children[0]["task_id"] == PARENT_TASK_IDS[0] + "-r51700000009a1"
+    assert len(catalog["tasks"]) == 4
+    assert catalog["tasks"][-1]["recovery_requires_human_approval"] is True
+    assert state == before
+
+
+@pytest.mark.parametrize("invalid_count", [0, -1, 4, True, 1.0])
+def test_rejects_invalid_recovery_child_count(invalid_count):
+    state = _state()
+    with pytest.raises(RecoveryReadmissionError, match="recovery_child_count_invalid"):
+        build_recovery_child_catalog(
+            state=state, catalog=_catalog(), run_id="51700000010", run_attempt=1,
+            recovery_hold=_hold(state), max_children=invalid_count,
+        )
+
 @pytest.mark.parametrize("mutation", [
     lambda hold: hold.update(retry_authorized=True),
     lambda hold: hold.update(requires_human=False),
@@ -151,7 +175,8 @@ class _MemoryStore:
         return self.ref
 
 
-def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
+@pytest.mark.parametrize("max_children", [1, 3])
+def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts(max_children):
     state = _state()
     original_parents = copy.deepcopy(state["tasks"])
     recovery_evidence, recovery_hold = build_recovery_readback(
@@ -159,7 +184,7 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
     assert verify_recovery_hold_readback(evidence=recovery_evidence, hold=recovery_hold, state=state)
     catalog, children = build_recovery_child_catalog(
         state=state, catalog=_catalog(), run_id="51700000003", run_attempt=1,
-        recovery_hold=recovery_hold,
+        recovery_hold=recovery_hold, max_children=max_children,
     )
     tasks, approvals, public_keys = [], [], {}
     now = datetime.now(timezone.utc)
@@ -226,11 +251,11 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
         "source_run_attempt": 1,
         "source_workflow": ".github/workflows/orca-three-worker-goal-runtime.yml",
         "source_repository": "nonkun12/line-bot",
-    } for index in range(1, 4)]
+    } for index in range(1, len(children) + 1)]
     claimed_state, leases = claim_batch(
         store.state, expected_revision=store.state["revision"], workers=workers,
         approval_verifier=lambda approval, task: True,
-        task_validator=lambda task: True, max_claims=3, lease_seconds=900, now=now,
+        task_validator=lambda task: True, max_claims=len(children), lease_seconds=900, now=now,
     )
     for index, lease in enumerate(leases, start=1):
         claimed_state = fail_lease(
@@ -240,7 +265,7 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts():
         )
     child_receipts = [row for row in claimed_state["results"]
                       if row.get("recovery_parent_task_id") in PARENT_TASK_IDS]
-    assert len(child_receipts) == 3
+    assert len(child_receipts) == len(children)
     assert all(row["recovery_human_approved_readmission"] is True
                for row in child_receipts)
     assert all(row["recovery_source_lease_id"] for row in child_receipts)

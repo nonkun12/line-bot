@@ -111,13 +111,13 @@ def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
 def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, store,
                 expected_queue_ref_sha: str | None = None,
                 expected_queue_revision: int | None = None) -> str:
-    """Validate exactly three task-bound approvals, then CAS-commit once."""
-    if not isinstance(tasks, list) or len(tasks) != 3:
-        raise AdmissionError("admission_batch_must_contain_exactly_three_tasks")
-    if not isinstance(approvals, list) or len(approvals) != 3:
-        raise AdmissionError("admission_batch_must_contain_exactly_three_approvals")
+    """Validate one- or three-task-bound approvals, then CAS-commit once."""
+    if not isinstance(tasks, list) or len(tasks) not in {1, 3}:
+        raise AdmissionError("admission_batch_must_contain_one_or_three_tasks")
+    if not isinstance(approvals, list) or len(approvals) != len(tasks):
+        raise AdmissionError("admission_approval_count_mismatch")
     task_ids = [item.get("task_id") if isinstance(item, dict) else None for item in tasks]
-    if any(not isinstance(value, str) for value in task_ids) or len(set(task_ids)) != 3:
+    if any(not isinstance(value, str) for value in task_ids) or len(set(task_ids)) != len(tasks):
         raise AdmissionError("admission_batch_task_set_mismatch")
     if not isinstance(catalog, dict) or not isinstance(catalog.get("tasks"), list):
         raise AdmissionError("admission_catalog_invalid")
@@ -138,7 +138,8 @@ def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, st
         }
         suffixes = {task_id.rsplit("-r", 1)[-1] for task_id in task_ids}
         if (set(parent_by_child) != set(task_ids)
-                or set(parent_by_child.values()) != set(PARENT_TASK_IDS)
+                or len(set(parent_by_child.values())) != len(task_ids)
+                or not set(parent_by_child.values()).issubset(set(PARENT_TASK_IDS))
                 or len(suffixes) != 1
                 or any(not re.fullmatch(r"[1-9][0-9]{0,19}a[1-9][0-9]{0,3}", suffix) for suffix in suffixes)
                 or any(task_id != parent_by_child[task_id] + "-r" + task_id.rsplit("-r", 1)[-1]
@@ -150,7 +151,7 @@ def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, st
                     for item in approvals]
     if any(not isinstance(value, str) or not value.strip() for value in approval_ids):
         raise AdmissionError("approval_id_invalid")
-    if len(set(approval_ids)) != 3:
+    if len(set(approval_ids)) != len(tasks):
         raise AdmissionError("admission_batch_duplicate_approval_id")
     ref_sha, state = store.load()
     if is_recovery_batch and (
@@ -163,7 +164,7 @@ def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, st
             row for row in catalog.get("tasks", [])
             if isinstance(row, dict) and row.get("id") in task_ids
         ]
-        if (len(child_rows) != 3
+        if (len(child_rows) != len(tasks)
                 or any(row.get("recovery_queue_ref_sha") != expected_queue_ref_sha
                        or row.get("recovery_queue_revision") != expected_queue_revision
                        for row in child_rows)):
