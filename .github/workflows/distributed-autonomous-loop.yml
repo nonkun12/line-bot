@@ -351,6 +351,35 @@ jobs:
           echo "AUTONOMOUS_RUN_SOURCE=distributed-loop" >> "$GITHUB_ENV"
           echo "Verified free local Gemma 4 E2B LiteRT-LM inference."
 
+      - name: Verify verified Gemma lane reaches queue refill
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          from scripts.autonomous_task_refill import _runner_local_litert_lm_available
+
+          required = {
+              "LOCAL_MODEL_INFERENCE_VERIFIED": "true",
+              "LOCAL_MODEL_PROVIDER": "litert-lm",
+              "RSI_MODEL_PROVIDER": "litert-lm",
+              "RSI_LOCAL_TASK_MODEL_NAME": "gemma4-e2b",
+              "RSI_LOCAL_MODEL_NAME": "gemma4-e2b",
+              "RSI_LOCAL_MODEL_BASE_URL": "http://127.0.0.1:9379/v1",
+              "RSI_LOCAL_MODEL_PROTOCOL": "openai-compatible",
+              "AUTONOMOUS_RUN_SOURCE": "distributed-loop",
+          }
+          mismatches = {
+              key: {"expected": expected, "actual": os.environ.get(key)}
+              for key, expected in required.items()
+              if os.environ.get(key) != expected
+          }
+          if mismatches or not _runner_local_litert_lm_available():
+              raise SystemExit(f"verified_gemma_refill_admission=BLOCKED mismatches={mismatches}")
+          print("verified_gemma_refill_admission=PASS")
+          PY
+          python -m pytest -q tests/test_autonomous_task_refill.py -k 'litert_lm'
+
       # OpenCode CLI is an optional control-plane helper. Its model smoke is
       # intentionally not a task-admission dependency; Gemma 4 E2B is verified directly.
       - name: Install OpenCode CLI
