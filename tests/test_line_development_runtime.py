@@ -2125,3 +2125,22 @@ def test_provider_block_reason_allows_only_verified_loopback_gemma_litert(monkey
     monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://127.0.0.1:9379/v1")
     monkeypatch.setenv("LOCAL_MODEL_INFERENCE_VERIFIED", "false")
     assert runtime._provider_block_reason("fresh-recovery-child") == "litert_local_model_configuration_not_allowed"
+
+
+def test_catalog_scoped_deterministic_test_task_uses_isolated_single_file_pytest():
+    task_id = "task-refill-read-json-test-20261102"
+    target = "tests/test_autonomous_task_refill.py"
+
+    assert runtime._uses_isolated_test_admission(
+        task_id, target, '["tests/test_autonomous_task_refill.py"]'
+    )
+    assert not runtime._uses_isolated_test_admission(
+        task_id, target, '["tests/test_other.py"]'
+    )
+    assert not runtime._uses_isolated_test_admission(
+        task_id, "tests/test_other.py", '["tests/test_other.py"]'
+    )
+    assert not runtime._uses_isolated_test_admission(
+        "unregistered-task", target, '["tests/test_autonomous_task_refill.py"]'
+    )
+    assert not runtime._uses_isolated_test_admission(task_id, target, "not-json")
