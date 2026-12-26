@@ -447,3 +447,34 @@ def test_real_goal_worker_launch_with_private_model_broker_socket(tmp_path):
             assert not thread.is_alive()
         finally:
             server.close()
+
+@pytest.mark.skipif(
+    not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
+    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
+    reason="required Goal worker sandbox runtime unavailable",
+)
+def test_real_goal_worker_sandbox_trusted_stop_can_signal_sudo_worker_group(tmp_path):
+    """The unprivileged coordinator must be able to stop the complete sudo-launched worker."""
+    import subprocess
+
+    repo = tmp_path / "source"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "worker_marker").write_text("source", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "worker_marker"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=test",
+         "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture"],
+        check=True,
+    )
+
+    stop_states = iter((False, True))
+    result = run_sandboxed_worker(
+        repo,
+        ["-c", "import time; time.sleep(30)"],
+        environment={"DEV_INSTRUCTION": "trusted stop process-group integration probe"},
+        timeout=45,
+        stop_checker=lambda: next(stop_states),
+    )
+    assert result.returncode == 82
+    assert "worker_terminated_by_trusted_stop_supervisor" in result.stderr
