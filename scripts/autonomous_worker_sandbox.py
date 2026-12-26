@@ -210,7 +210,10 @@ def build_worker_sandbox_command(
         else:
             library_value = str(library_dir)
         args.extend(["--setenv", "LD_LIBRARY_PATH", library_value])
-    # RLIMIT_NPROC is UID-scoped. Apply it after bubblewrap has created the\n    # user namespace so the worker limit cannot block clone(CLONE_NEWUSER)\n    # against the coordinator UID and does not count unrelated host tasks.\n    args.extend(["--", prlimit, "--nproc=64", "--", interpreter_command, *command])
+    # RLIMIT_NPROC is UID-scoped. Apply it after bubblewrap has created the
+    # user namespace so the worker limit cannot block clone(CLONE_NEWUSER)
+    # against the coordinator UID and does not count unrelated host tasks.
+    args.extend(["--", prlimit, "--nproc=64", "--", interpreter_command, *command])
     return args
 
 
