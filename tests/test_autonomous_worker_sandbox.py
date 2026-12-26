@@ -101,6 +101,23 @@ def test_worker_sandbox_rejects_credentials_and_unapproved_environment_keys(tmp_
         build_worker_sandbox_command(repo, ["-c", "pass"], environment={"GITHUB_TOKEN": "secret"})
 
 
+def test_worker_sandbox_command_does_not_elevate_coordinator(tmp_path, monkeypatch):
+    from scripts import autonomous_worker_sandbox as sandbox
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".git").mkdir()
+    monkeypatch.setattr(
+        sandbox.shutil, "which",
+        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit" }.get(name),
+    )
+    command = build_worker_sandbox_command(repo, ["-c", "pass"])
+    assert command[0] == "/usr/bin/prlimit"
+    assert "sudo" not in command
+    assert command[command.index("--uid") + 1] == "0"
+    assert command[command.index("--gid") + 1] == "0"
+
+
 def test_worker_sandbox_fails_closed_when_required_runtime_is_missing(tmp_path, monkeypatch):
     from scripts import autonomous_worker_sandbox as sandbox
 
@@ -549,8 +566,10 @@ def test_real_goal_worker_sandbox_stop_still_exports_patch_and_cleans_up(tmp_pat
 
     patch_path = tmp_path / "worker.patch"
     worker_code = (
-        "from pathlib import Path; import time; "
+        "from pathlib import Path; import py_compile, time; "
         "Path('allowed.py').write_text('value = 2\\n', encoding='utf-8'); "
+        "Path('tests/__pycache__').mkdir(parents=True, exist_ok=True); "
+        "py_compile.compile('allowed.py', cfile='tests/__pycache__/allowed.pyc'); "
         "time.sleep(30)"
     )
     # Observe the private checkout from the trusted host test process. The
