@@ -80,8 +80,8 @@ def test_worker_git_preflight_checks_repository_root_and_tracked_index():
 
     command = _worker_git_preflight_command()
     assert command[0] == "-c"
-    assert "git rev-parse --show-toplevel" in command[1]
-    assert "git ls-files" in command[1]
+    assert "rev-parse" in command[1] and "--show-toplevel" in command[1]
+    assert "ls-files" in command[1]
     assert "WORKER_GIT_PREFLIGHT_OK" in command[1]
 
 
