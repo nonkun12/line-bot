@@ -649,6 +649,23 @@ def _is_deterministic_autonomous_task(task_id: str, chosen: str | None) -> bool:
     return _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS.get(task_id) == chosen
 
 
+def _uses_isolated_test_admission(
+    task_id: str, chosen: str | None, allowed_paths_json: str,
+) -> bool:
+    """Use the isolated single-file pytest boundary only for exact catalog test tasks."""
+    if (
+        not task_id or not chosen
+        or _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS.get(task_id) != chosen
+        or not worker.is_test_path(chosen)
+    ):
+        return False
+    try:
+        allowed_paths = json.loads(allowed_paths_json)
+    except (TypeError, ValueError):
+        return False
+    return allowed_paths == [chosen]
+
+
 def _autonomous_task_id_for_state(state: DevelopmentState) -> str:
     """Resolve a signed Recovery child to its parent for deterministic task policy.
 
@@ -3517,6 +3534,22 @@ def execute(instruction: str, *, shared_stop_checker=None) -> int:
         allowed_paths=(state.chosen,),
         immediate_stop_controller=stop_controller,
     )
+    previous_test_admission = os.environ.get("AUTONOMOUS_TEST_ADMISSION_POLICY")
+    use_isolated_test_admission = _uses_isolated_test_admission(
+        execution_task_id,
+        state.chosen,
+        os.environ.get("AUTONOMOUS_ALLOWED_PATHS", ""),
+    )
+    if use_isolated_test_admission:
+        os.environ["AUTONOMOUS_TEST_ADMISSION_POLICY"] = "true"
+        print(
+            f"AUTONOMOUS_TEST_ADMISSION_POLICY=ENABLED target={state.chosen}",
+            flush=True,
+        )
+    else:
+        # Do not let a runner/parent-process setting leak into ordinary tasks.
+        os.environ.pop("AUTONOMOUS_TEST_ADMISSION_POLICY", None)
+        print("AUTONOMOUS_TEST_ADMISSION_POLICY=DISABLED reason=not_exact_catalog_test", flush=True)
     try:
         report = runtime.run(tasks[1:])
     except Exception as exc:
@@ -3526,6 +3559,11 @@ def execute(instruction: str, *, shared_stop_checker=None) -> int:
         stopped = stop_controller.is_stopped()
         _write_development_audit_to_google_sheets(instruction=instruction, status="STOP" if stopped else "FAIL", target_path=state.chosen, branch=None, exit_detail=detail, base_sha=baseline_sha, produced_sha=None)
         return 1
+    finally:
+        if previous_test_admission is None:
+            os.environ.pop("AUTONOMOUS_TEST_ADMISSION_POLICY", None)
+        else:
+            os.environ["AUTONOMOUS_TEST_ADMISSION_POLICY"] = previous_test_admission
     print(f"[manager] {tasks[0].task_id}: {manager_result.summary[-1500:]}", flush=True)
     for item in report.completed:
         print(f"[{item.task.role.value}] {item.task.task_id}: {item.result.summary[-1500:]}", flush=True)
