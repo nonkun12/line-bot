@@ -335,3 +335,13 @@ def test_real_goal_runtime_entrypoint_is_invoked_inside_sandbox_and_fails_closed
             ["git", "-C", str(repo), "worktree", "remove", "--force", str(worktree)],
             check=False, capture_output=True,
         )
+
+
+def test_worker_launch_failure_diagnostic_is_bounded_and_redacts_paths():
+    import errno
+    from scripts.autonomous_worker_sandbox import _worker_launch_failure_reason
+
+    error = PermissionError(errno.EACCES, "Permission denied", "/tmp/private-run/repo")
+    reason = _worker_launch_failure_reason(error)
+    assert reason == "worker_sandbox_launch_failed:PermissionError:errno=EACCES:file=repo:file2=unknown"
+    assert "/tmp/private-run" not in reason
