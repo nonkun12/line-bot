@@ -280,7 +280,8 @@ def run_sandboxed_worker(
 ) -> subprocess.CompletedProcess[str]:
     source = Path(repository).resolve(strict=True)
     git_marker = source / ".git"
-    if (        not source.is_dir()
+    if (
+        not source.is_dir()
         or git_marker.is_symlink()
         or not (git_marker.is_dir() or git_marker.is_file())
     ):
