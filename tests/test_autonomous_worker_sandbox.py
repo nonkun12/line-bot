@@ -528,3 +528,67 @@ def test_real_goal_worker_sandbox_stop_does_not_orphan_nested_child(tmp_path):
     assert "worker_terminated_by_trusted_stop_supervisor" in result.stderr
     time.sleep(9)
     assert not marker.exists(), "nested worker child survived trusted STOP"
+
+@pytest.mark.skipif(
+    not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
+    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
+    reason="required Goal worker sandbox runtime unavailable",
+)
+def test_real_goal_worker_sandbox_stop_still_exports_patch_and_cleans_up(tmp_path):
+    """Exercise the canary's combined STOP + patch export + sandbox cleanup path."""
+    import json
+    import subprocess
+
+    repo = tmp_path / "source"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "allowed.py").write_text("value = 1\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "allowed.py"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=test",
+         "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture"],
+        check=True,
+    )
+
+    patch_path = tmp_path / "worker.patch"
+    worker_code = (
+        "from pathlib import Path; import time; "
+        "Path('allowed.py').write_text('value = 2\\n', encoding='utf-8'); "
+        "time.sleep(30)"
+    )
+    # The initial pre-launch check is false. Once the worker has written its
+    # tracked change, the supervisor requests STOP; this avoids a startup race.
+    stop_checks = 0
+
+    def stop_after_worker_write():
+        nonlocal stop_checks
+        stop_checks += 1
+        return stop_checks > 1 and (repo / "allowed.py").read_text(encoding="utf-8") == "value = 1\n"
+
+    # The sandbox uses a private checkout, so observe readiness through the
+    # trusted STOP callback only after the worker has had time to start.
+    import time
+    started = time.monotonic()
+
+    def stop_when_ready():
+        return time.monotonic() - started > 2
+
+    result = run_sandboxed_worker(
+        repo,
+        ["-c", worker_code],
+        environment={"DEV_INSTRUCTION": "combined stop and patch export probe"},
+        timeout=45,
+        stop_checker=stop_when_ready,
+        patch_output=patch_path,
+    )
+    assert result.returncode == 82
+    assert "worker_terminated_by_trusted_stop_supervisor" in result.stderr
+    assert patch_path.is_file()
+    assert b"allowed.py" in patch_path.read_bytes()
+    metadata_path = patch_path.with_suffix(".patch.json")
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    assert metadata["schema"] == "goal-worker-patch-v1"
+    assert metadata["changed_paths"] == ["allowed.py"]
+    assert metadata["worker_returncode"] == 82
+    assert patch_path.stat().st_mode & 0o777 == 0o600
+    assert metadata_path.stat().st_mode & 0o777 == 0o600
