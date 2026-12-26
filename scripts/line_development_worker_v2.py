@@ -245,7 +245,13 @@ def _autonomous_allowed_path_manifest() -> set[str] | None:
 def repo_files() -> list[str]:
     proc = run(["git", "ls-files"])
     if proc.returncode != 0:
-        raise RuntimeError("git ls-files failed")
+        # Preserve the bounded Git diagnostic so isolated workers expose the
+        # actual repository/index failure instead of only a generic manager error.
+        detail = (proc.stderr or proc.stdout or "").strip().replace("\x00", "")
+        detail = detail[-1000:]
+        raise RuntimeError(
+            f"git ls-files failed (exit={proc.returncode}): {detail or 'no diagnostic'}"
+        )
     tracked = [p for p in proc.stdout.splitlines() if p]
     allowed_paths = _autonomous_allowed_path_manifest()
     if allowed_paths is not None:
