@@ -1662,3 +1662,55 @@ def test_orca_signed_approval_rejects_untrusted_three_worker_comment(
 
     assert evidence["gate"] == "BLOCKED"
     assert evidence["execution_authorized"] is False
+
+
+def test_goal_worker_failure_emits_bounded_redacted_inner_diagnostics(monkeypatch, tmp_path, capsys):
+    import hashlib
+    import scripts.autonomous_worker_sandbox as sandbox
+
+    base_sha = "a" * 40
+    task_id = "uhip-confidence-out-of-range-rejection"
+    allowed = ["uhip/tests/test_schema_contracts.py"]
+    monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps(allowed))
+    monkeypatch.setenv("AUTONOMOUS_WORKER_PATCH_DIR", str(tmp_path))
+    monkeypatch.setenv("GITHUB_RUN_ID", "12345")
+    monkeypatch.setattr("core.emergency_stop.local_stop_active", lambda _root: False)
+
+    def failed_worker(repository, command, **kwargs):
+        patch_path = Path(kwargs["patch_output"])
+        patch_path.write_bytes(b"")
+        patch_path.with_suffix(patch_path.suffix + ".json").write_text(json.dumps({
+            "schema": "goal-worker-patch-v1",
+            "base_sha": base_sha,
+            "worker_head_sha": base_sha,
+            "patch_sha256": hashlib.sha256(b"").hexdigest(),
+            "changed_paths": [],
+            "patch_size": 0,
+            "worker_returncode": 1,
+        }), encoding="utf-8")
+        return guarded_runtime.subprocess.CompletedProcess(
+            command, 1, "worker-stage=manager ghp_1234567890abcdefghijkl", "inner-error=manager_failed"
+        )
+
+    monkeypatch.setattr(sandbox, "run_sandboxed_worker", failed_worker)
+    with pytest.raises(sandbox.WorkerSandboxError, match="worker_execution_not_patch_ready"):
+        guarded_runtime._run_sandboxed_goal_worker(
+            "Run the deterministic regression test",
+            expected_base_sha=base_sha,
+            trusted_shared_stop_checker=lambda: False,
+        )
+
+    output = capsys.readouterr().out
+    assert "GOAL_WORKER_SANDBOX=CHILD_STDOUT" in output
+    assert "worker-stage=manager" in output
+    assert "[REDACTED_GITHUB_TOKEN]" in output
+    assert "ghp_1234567890abcdefghijkl" not in output
+    assert "GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=1" in output
+
+
+def test_safe_worker_output_tail_is_bounded_and_redacts_api_keys():
+    secret = "sk-" + "A" * 32
+    result = guarded_runtime._safe_worker_output_tail("prefix " + secret + " suffix", limit=100)
+    assert len(result) <= 100
+    assert secret not in result
