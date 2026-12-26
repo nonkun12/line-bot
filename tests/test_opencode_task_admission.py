@@ -484,3 +484,34 @@ def test_workflow_passes_run_local_catalog_to_admission():
     assert "APPROVAL_CATALOG_PATH" in segment
     assert 'env.AUTONOMOUS_LOOP_TASK_CATALOG' in segment
     assert '--catalog "$APPROVAL_CATALOG_PATH"' in segment
+
+
+
+def test_batch_size_manual_contract_stays_in_sync_with_runtime_catalog():
+    import ast
+    from pathlib import Path
+
+    source = Path("scripts/opencode_task_admission.py").read_text(encoding="utf-8")
+    module = ast.parse(source)
+    validate_task = next(
+        node for node in module.body
+        if isinstance(node, ast.FunctionDef) and node.name == "_validate_task"
+    )
+    manual_contract_node = next(
+        node.value
+        for node in ast.walk(validate_task)
+        if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "manual_contract" for target in node.targets)
+    )
+    manual_contract = ast.literal_eval(manual_contract_node)
+    catalog = json.loads(
+        Path(".github/autonomous-loop-task-catalog.json").read_text(encoding="utf-8")
+    )
+    catalog_task = next(
+        task for task in catalog["tasks"]
+        if task["id"] == "review-coverage-gap-b355e388aa"
+    )
+    code_contract = manual_contract["review-coverage-gap-b355e388aa"]
+
+    assert code_contract["instruction"] == catalog_task["instruction"]
+    assert [code_contract["path"]] == catalog_task["allowed_paths"]
