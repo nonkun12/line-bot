@@ -216,7 +216,26 @@ jobs:
             exit 1
           fi
           sudo -n apt-get update
-          sudo -n apt-get install --yes --no-install-recommends bubblewrap util-linux
+          sudo -n apt-get install --yes --no-install-recommends bubblewrap util-linux apparmor-profiles apparmor-utils iproute2
+          # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor.
+          # Load the narrow Ubuntu bwrap profile; never disable host-wide restrictions.
+          profile_source=/usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+          profile_target=/etc/apparmor.d/bwrap-userns-restrict
+          test -f "$profile_source"
+          sudo -n install -m 0644 "$profile_source" "$profile_target"
+          sudo -n apparmor_parser -r "$profile_target"
+          apparmor_profiles_snapshot="$RUNNER_TEMP/apparmor-profiles"
+          sudo -n cat /sys/kernel/security/apparmor/profiles > "$apparmor_profiles_snapshot"
+          awk '$1 == "bwrap" { found=1 } END { exit !found }' "$apparmor_profiles_snapshot"
+          awk '$1 == "unpriv_bwrap" { found=1 } END { exit !found }' "$apparmor_profiles_snapshot"
+          # Exercise the actual isolated network namespace and bring its own
+          # loopback interface up; a bare /usr/bin/true does not test RTM_NEWADDR.
+          bwrap --die-with-parent --new-session \\
+            --unshare-user --unshare-net --unshare-pid --unshare-ipc \\
+            --unshare-uts --unshare-cgroup --uid 0 --gid 0 \\
+            --ro-bind / / --dev /dev --proc /proc -- \\
+            /bin/sh -c 'ip link set lo up && ip -brief address show dev lo'
+          echo "APPARMOR_AND_LOOPBACK_PREFLIGHT=PASS"
           missing=()
           for executable in sudo bwrap prlimit; do
             if ! command -v "$executable" >/dev/null 2>&1; then
