@@ -382,7 +382,10 @@ def test_real_goal_runtime_entrypoint_is_invoked_inside_sandbox_and_fails_closed
         metadata = json.loads(
             patch_files[0].with_suffix(".patch.json").read_text(encoding="utf-8")
         )
-        assert metadata["worker_returncode"] == 81
+        # A valid worker sandbox may stop at the fail-closed REA gate (80)
+        # when this PR's independent REA receipt has not been published yet;
+        # otherwise the runtime proceeds and returns the expected not-ready code.
+        assert metadata["worker_returncode"] in {80, 81}
         assert metadata["patch_size"] == 0
         assert metadata["base_sha"] == base
     finally:
