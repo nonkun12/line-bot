@@ -15,7 +15,7 @@ jobs:
   prepare-recovery-candidates:
     if: >-
       github.repository == 'nonkun12/line-bot' &&
-      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/canary-bwrap-apparmor-profile')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -37,7 +37,7 @@ jobs:
       ORCA_MULTI_LEASE_STATE_PATH: state/multi-lease-queue.json
       AUTONOMOUS_LOOP_TASK_CATALOG: .github/autonomous-loop-task-catalog.json
     steps:
-      - name: Checkout trusted main
+      - name: Checkout selected canary ref
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.sha }}
@@ -135,7 +135,7 @@ jobs:
     needs: prepare-recovery-candidates
     if: >-
       github.repository == 'nonkun12/line-bot' &&
-      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/canary-bwrap-apparmor-profile')
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     environment: orca-admission
@@ -180,7 +180,7 @@ jobs:
       RSI_LOCAL_MODEL_TIMEOUT: '240'
       MAX_TASKS: '1'
     steps:
-      - name: Checkout trusted main
+      - name: Checkout selected canary ref
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.sha }}
