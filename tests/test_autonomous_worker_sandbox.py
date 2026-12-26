@@ -9,15 +9,22 @@ import pytest
 
 from scripts.autonomous_worker_sandbox import (
     WorkerSandboxError,
+    _worker_launch_failure_reason,
     build_worker_sandbox_command,
     run_sandboxed_worker,
 )
 
 
+def test_worker_launch_failure_reason_includes_fixed_operation_label():
+    reason = _worker_launch_failure_reason(PermissionError(1, "denied"), "Popen")
+    assert "operation=Popen" in reason
+    assert "PermissionError" in reason
+
+
 @pytest.mark.skipif(
     not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
-    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
-    reason="sudo/bubblewrap/prlimit unavailable outside the required worker sandbox CI job",
+    and (not shutil.which("bwrap") or not shutil.which("prlimit")),
+    reason="bubblewrap/prlimit unavailable outside the required worker sandbox CI job",
 )
 def test_real_goal_worker_sandbox_denies_host_pid_credentials_sockets_and_network(tmp_path, monkeypatch):
     import subprocess
@@ -92,6 +99,23 @@ def test_worker_sandbox_rejects_credentials_and_unapproved_environment_keys(tmp_
     (repo / ".git").mkdir()
     with pytest.raises(WorkerSandboxError, match="worker_environment_key_not_allowlisted"):
         build_worker_sandbox_command(repo, ["-c", "pass"], environment={"GITHUB_TOKEN": "secret"})
+
+
+def test_worker_sandbox_command_does_not_elevate_coordinator(tmp_path, monkeypatch):
+    from scripts import autonomous_worker_sandbox as sandbox
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".git").mkdir()
+    monkeypatch.setattr(
+        sandbox.shutil, "which",
+        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit" }.get(name),
+    )
+    command = build_worker_sandbox_command(repo, ["-c", "pass"])
+    assert command[0] == "/usr/bin/prlimit"
+    assert "sudo" not in command
+    assert command[command.index("--uid") + 1] == "0"
+    assert command[command.index("--gid") + 1] == "0"
 
 
 def test_worker_sandbox_fails_closed_when_required_runtime_is_missing(tmp_path, monkeypatch):
@@ -215,7 +239,7 @@ def test_worker_supervisor_fails_closed_when_stop_status_is_unverifiable(tmp_pat
 
 @pytest.mark.skipif(
     not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
-    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
+    and (not shutil.which("bwrap") or not shutil.which("prlimit")),
     reason="required Goal worker sandbox runtime unavailable",
 )
 def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
@@ -225,8 +249,9 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
     repo = tmp_path / "source"
     repo.mkdir()
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / ".gitignore").write_text("__pycache__/\n", encoding="utf-8")
     (repo / "allowed.py").write_text("value = 1\\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(repo), "add", "allowed.py"], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", ".gitignore", "allowed.py"], check=True)
     subprocess.run(
         ["git", "-C", str(repo), "-c", "user.name=test", "-c", "user.email=test@example.invalid",
          "commit", "-qm", "fixture"],
@@ -245,14 +270,30 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
     try:
         assert (worktree / ".git").is_file()
         patch_path = tmp_path / "worker.patch"
+        observed_staging = []
+
+        def observe_staging():
+            for candidate in Path("/tmp").glob("goal-worker-sandbox-*/repo/allowed.py"):
+                try:
+                    cache_file = candidate.parent / "tests/__pycache__/allowed.pyc"
+                    if cache_file.is_file():
+                        owner = cache_file.stat()
+                        observed_staging.append((candidate.parent.parent, owner.st_uid, owner.st_gid))
+                except OSError:
+                    continue
+            return False
+
         result = run_sandboxed_worker(
             worktree,
             ["-c", "from pathlib import Path; config=Path('.git/config').read_text(); "
              "assert 'host-secret-canary' not in config; "
              "Path('.git/config').write_text('[http]\\\\nextraheader = worker-secret-canary\\\\n'); "
-             "Path('allowed.py').write_text('value = 2')"],
+             "Path('allowed.py').write_text('value = 2'); "
+             "Path('tests/__pycache__').mkdir(parents=True, exist_ok=True); "
+             "import py_compile; py_compile.compile('allowed.py', cfile='tests/__pycache__/allowed.pyc')"],
             environment={"DEV_INSTRUCTION": "change one allowed test fixture"},
             patch_output=patch_path,
+            stop_checker=observe_staging,
         )
         assert result.returncode == 0, result.stdout + result.stderr
         patch = patch_path.read_bytes()
@@ -268,6 +309,11 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
         assert patch_path.stat().st_mode & 0o777 == 0o600
         assert patch_path.with_suffix(".patch.json").stat().st_mode & 0o777 == 0o600
         assert (worktree / "allowed.py").read_text(encoding="utf-8") == "value = 1\\n"
+        assert observed_staging
+        staging_path, worker_uid, worker_gid = observed_staging[0]
+        assert worker_uid == os.getuid()
+        assert worker_gid == os.getgid()
+        assert not staging_path.exists()
     finally:
         subprocess.run(
             ["git", "-C", str(repo), "worktree", "remove", "--force", str(worktree)],
@@ -277,7 +323,7 @@ def test_real_goal_worker_sandbox_exports_only_private_worktree_patch(tmp_path):
 
 @pytest.mark.skipif(
     not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
-    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
+    and (not shutil.which("bwrap") or not shutil.which("prlimit")),
     reason="required Goal worker sandbox runtime unavailable",
 )
 def test_real_goal_runtime_entrypoint_is_invoked_inside_sandbox_and_fails_closed(tmp_path, monkeypatch):
@@ -343,13 +389,13 @@ def test_worker_launch_failure_diagnostic_is_bounded_and_redacts_paths():
 
     error = PermissionError(errno.EACCES, "Permission denied", "/tmp/private-run/repo")
     reason = _worker_launch_failure_reason(error)
-    assert reason == "worker_sandbox_launch_failed:PermissionError:errno=EACCES:file=repo:file2=unknown"
+    assert reason == "worker_sandbox_launch_failed:operation=unknown:PermissionError:errno=EACCES:file=repo:file2=unknown"
     assert "/tmp/private-run" not in reason
 
 
 @pytest.mark.skipif(
     not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
-    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
+    and (not shutil.which("bwrap") or not shutil.which("prlimit")),
     reason="required Goal worker sandbox runtime unavailable",
 )
 def test_real_goal_worker_launch_with_private_model_broker_socket(tmp_path):
@@ -377,13 +423,10 @@ def test_real_goal_worker_launch_with_private_model_broker_socket(tmp_path):
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         server.bind(str(socket_path))
         socket_path.chmod(0o600)
-        # The CI sandbox is launched through sudo, so namespace UID 0 maps to
-        # host root. Verify that a root-owned 0600 socket is reachable while
-        # an unprivileged-owned 0600 socket is not.
-        subprocess.run(
-            ["sudo", "-n", "chown", "0:0", str(socket_path)],
-            check=True, capture_output=True, text=True,
-        )
+        # Keep the sandbox mapped to the unprivileged coordinator identity,
+        # so a 0600 broker socket is accessible without host-root ownership.
+        assert socket_path.stat().st_uid == os.getuid()
+        assert socket_path.stat().st_gid == os.getgid()
         host_socket_stat = socket_path.stat()
         host_broker_diag = {
             "host_uid": os.getuid(),
@@ -447,3 +490,158 @@ def test_real_goal_worker_launch_with_private_model_broker_socket(tmp_path):
             assert not thread.is_alive()
         finally:
             server.close()
+
+@pytest.mark.skipif(
+    not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
+    and (not shutil.which("bwrap") or not shutil.which("prlimit")),
+    reason="required Goal worker sandbox runtime unavailable",
+)
+def test_real_goal_worker_sandbox_trusted_stop_can_signal_worker_group(tmp_path):
+    """The unprivileged coordinator must be able to stop the complete worker group."""
+    import subprocess
+
+    repo = tmp_path / "source"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "worker_marker").write_text("source", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "worker_marker"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=test",
+         "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture"],
+        check=True,
+    )
+
+    stop_states = iter((False, True))
+    result = run_sandboxed_worker(
+        repo,
+        ["-c", "import time; time.sleep(30)"],
+        environment={"DEV_INSTRUCTION": "trusted stop process-group integration probe"},
+        timeout=45,
+        stop_checker=lambda: next(stop_states),
+    )
+    assert result.returncode == 82
+    assert "worker_terminated_by_trusted_stop_supervisor" in result.stderr
+
+
+@pytest.mark.skipif(
+    not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
+    and (not shutil.which("bwrap") or not shutil.which("prlimit")),
+    reason="required Goal worker sandbox runtime unavailable",
+)
+def test_real_goal_worker_sandbox_stop_does_not_orphan_nested_child(tmp_path):
+    import subprocess
+    import time
+
+    repo = tmp_path / "source"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "worker_marker").write_text("source", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "worker_marker"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=test",
+         "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture"],
+        check=True,
+    )
+    # This token is visible in the nested child's host /proc cmdline but
+    # is not a path mounted into the worker namespace.
+    token = f"goal-worker-orphan-probe-{os.getpid()}-{time.time_ns()}"
+    child_code = f"import time; print({token!r}, flush=True); time.sleep(30)"
+    parent_code = (
+        "import subprocess,sys,time; "
+        f"subprocess.Popen([sys.executable, '-c', {child_code!r}]); "
+        "time.sleep(30)"
+    )
+    stop_states = iter((False, False, True))
+    result = run_sandboxed_worker(
+        repo,
+        ["-c", parent_code],
+        environment={"DEV_INSTRUCTION": "nested child trusted stop probe"},
+        timeout=45,
+        stop_checker=lambda: next(stop_states),
+    )
+    assert result.returncode == 82
+    assert "worker_terminated_by_trusted_stop_supervisor" in result.stderr
+
+    surviving = []
+    for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            if token.encode() in cmdline.read_bytes():
+                surviving.append(str(cmdline))
+        except (FileNotFoundError, PermissionError, ProcessLookupError):
+            continue
+    assert not surviving, f"nested worker child survived trusted STOP: {surviving}"
+
+@pytest.mark.skipif(
+    not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
+    and (not shutil.which("bwrap") or not shutil.which("prlimit")),
+    reason="required Goal worker sandbox runtime unavailable",
+)
+def test_real_goal_worker_sandbox_stop_still_exports_patch_and_cleans_up(tmp_path):
+    """Exercise the canary's combined STOP + patch export + sandbox cleanup path."""
+    import json
+    import subprocess
+
+    repo = tmp_path / "source"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / ".gitignore").write_text("__pycache__/\n", encoding="utf-8")
+    (repo / "allowed.py").write_text("value = 1\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", ".gitignore", "allowed.py"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=test",
+         "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture"],
+        check=True,
+    )
+
+    patch_path = tmp_path / "worker.patch"
+    worker_code = (
+        "from pathlib import Path; import py_compile, time; "
+        "Path('allowed.py').write_text('value = 2\\n', encoding='utf-8'); "
+        "Path('tests/__pycache__').mkdir(parents=True, exist_ok=True); "
+        "py_compile.compile('allowed.py', cfile='tests/__pycache__/allowed.pyc'); "
+        "time.sleep(30)"
+    )
+    # Observe the private checkout from the trusted host test process. The
+    # pre-launch callback returns false; after the worker's tracked write is
+    # visible, STOP is requested and the staging directory must be cleaned up.
+    observed_staging = []
+
+    def stop_when_ready():
+        for candidate in Path("/tmp").glob("goal-worker-sandbox-*/repo/allowed.py"):
+            try:
+                cache_file = candidate.parent / "tests/__pycache__/allowed.pyc"
+                if (
+                    candidate.read_text(encoding="utf-8") == "value = 2\n"
+                    and cache_file.is_file()
+                ):
+                    owner = cache_file.stat()
+                    observed_staging.append((candidate.parent.parent, owner.st_uid, owner.st_gid))
+                    return True
+            except OSError:
+                continue
+        return False
+
+    result = run_sandboxed_worker(
+        repo,
+        ["-c", worker_code],
+        environment={"DEV_INSTRUCTION": "combined stop and patch export probe"},
+        timeout=45,
+        stop_checker=stop_when_ready,
+        patch_output=patch_path,
+    )
+    assert result.returncode == 82
+    assert "worker_terminated_by_trusted_stop_supervisor" in result.stderr
+    assert patch_path.is_file()
+    assert b"allowed.py" in patch_path.read_bytes()
+    metadata_path = patch_path.with_suffix(".patch.json")
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    assert metadata["schema"] == "goal-worker-patch-v1"
+    assert metadata["changed_paths"] == ["allowed.py"]
+    assert metadata["worker_returncode"] == 82
+    assert patch_path.stat().st_mode & 0o777 == 0o600
+    assert metadata_path.stat().st_mode & 0o777 == 0o600
+    assert observed_staging
+    staging_path, worker_uid, worker_gid = observed_staging[0]
+    assert worker_uid == os.getuid()
+    assert worker_gid == os.getgid()
+    assert not staging_path.exists()
