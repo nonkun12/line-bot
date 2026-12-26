@@ -478,3 +478,43 @@ def test_real_goal_worker_sandbox_trusted_stop_can_signal_sudo_worker_group(tmp_
     )
     assert result.returncode == 82
     assert "worker_terminated_by_trusted_stop_supervisor" in result.stderr
+
+@pytest.mark.skipif(
+    not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
+    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
+    reason="required Goal worker sandbox runtime unavailable",
+)
+def test_real_goal_worker_sandbox_reports_cleanup_of_worker_owned_directory(tmp_path):
+    """A worker-created root-owned directory must not break coordinator temp cleanup."""
+    from scripts.autonomous_worker_sandbox import WorkerSandboxError
+
+    repo = tmp_path / "source"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "worker_marker").write_text("source", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "worker_marker"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=test",
+         "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture"],
+        check=True,
+    )
+
+    # The sandbox's namespace root is host-root in the sudo-backed CI path.
+    # Creating a 0755 directory leaves its contents non-removable by the
+    # unprivileged TemporaryDirectory owner unless cleanup is designed for it.
+    code = (
+        "from pathlib import Path; "
+        "p=Path('worker-created-root-owned-dir'); p.mkdir(mode=0o755); "
+        "(p/'child.txt').write_text('cleanup probe', encoding='utf-8'); "
+        "print('WORKER_CREATED_DIRECTORY=PASS', flush=True)"
+    )
+    with pytest.raises(
+        WorkerSandboxError,
+        match=r"worker_sandbox_launch_failed:PermissionError:errno=(EPERM|EACCES)",
+    ):
+        run_sandboxed_worker(
+            repo,
+            ["-c", code],
+            environment={"DEV_INSTRUCTION": "temporary-directory ownership cleanup probe"},
+            timeout=30,
+        )
