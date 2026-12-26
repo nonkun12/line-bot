@@ -248,7 +248,7 @@ def _worker_git_preflight_command() -> list[str]:
     return ["-c", code]
 
 
-def _worker_launch_failure_reason(exc: BaseException) -> str:
+def _worker_launch_failure_reason(exc: BaseException, operation: str = "unknown") -> str:
     """Return a bounded, path-redacted OS launch diagnostic."""
     error_number = getattr(exc, "errno", None)
     error_name = errno.errorcode.get(error_number, "UNKNOWN")
@@ -257,7 +257,7 @@ def _worker_launch_failure_reason(exc: BaseException) -> str:
     def safe_name(value: object) -> str:
         return Path(value).name[:80] if isinstance(value, (str, os.PathLike)) else "unknown"
     return (
-        "worker_sandbox_launch_failed:" + type(exc).__name__
+        "worker_sandbox_launch_failed:operation=" + operation + ":" + type(exc).__name__
         + ":errno=" + error_name
         + ":file=" + safe_name(filename)
         + ":file2=" + safe_name(filename2)
@@ -286,11 +286,13 @@ def run_sandboxed_worker(
     if type(timeout) is not int or timeout < 1 or timeout > 3600:
         raise WorkerSandboxError("worker_timeout_invalid")
     safe_environment = _worker_environment(environment)
+    operation = "temporary_directory_setup"
     try:
         with tempfile.TemporaryDirectory(prefix="goal-worker-sandbox-", dir="/tmp") as temporary:
             staging = Path(temporary)
             staging.chmod(0o755)
             checkout = staging / "repo"
+            operation = "source_head_git"
             source_head = subprocess.run(
                 ["git", "-C", str(source), "rev-parse", "HEAD"],
                 text=True, capture_output=True, timeout=15,
@@ -299,6 +301,7 @@ def run_sandboxed_worker(
             if source_head.returncode or not source_head.stdout.strip():
                 raise WorkerSandboxError("worker_source_head_unavailable")
             base_sha = source_head.stdout.strip()
+            operation = "clone_private_checkout"
             clone = subprocess.run(
                 ["git", "clone", "--quiet", "--no-hardlinks", str(source), str(checkout)],
                 text=True, capture_output=True, timeout=120,
@@ -307,6 +310,7 @@ def run_sandboxed_worker(
             if clone.returncode:
                 raise WorkerSandboxError("worker_private_checkout_failed")
             # Remove the local origin so the worker has no configured remote.
+            operation = "remove_checkout_remote"
             remote = subprocess.run(
                 ["git", "-C", str(checkout), "remote", "remove", "origin"],
                 text=True, capture_output=True, timeout=15,
@@ -317,9 +321,12 @@ def run_sandboxed_worker(
             private_git_config = checkout / ".git" / "config"
             if private_git_config.is_symlink() or not private_git_config.is_file():
                 raise WorkerSandboxError("worker_git_config_invalid")
+            operation = "rewrite_private_git_config"
             private_git_config.write_text(_MINIMAL_WORKER_GIT_CONFIG, encoding="utf-8")
             private_git_config.chmod(0o600)
+            operation = "make_checkout_writable"
             _make_worker_checkout_writable(checkout)
+            operation = "build_sandbox_command"
             sandbox_command = build_worker_sandbox_command(
                 checkout, command, environment=environment, python=python,
                 broker_socket_path=broker_socket_path,
@@ -330,6 +337,7 @@ def run_sandboxed_worker(
                 checkout, _worker_git_preflight_command(), environment=environment,
                 python=python, broker_socket_path=broker_socket_path,
             )
+            operation = "worker_git_preflight"
             preflight = subprocess.run(
                 preflight_command, cwd=checkout, text=True, capture_output=True,
                 timeout=45, env={"PATH": os.defpath, "LANG": "C"},
@@ -344,6 +352,7 @@ def run_sandboxed_worker(
             # shared STOP credentials. It polls at a bounded rate and kills the
             # entire worker process group; only the fixed, permission-limited model broker socket is mounted.
             if stop_checker is not None:
+                operation = "trusted_stop_precheck"
                 try:
                     if stop_checker():
                         return subprocess.CompletedProcess(
@@ -351,7 +360,9 @@ def run_sandboxed_worker(
                         )
                 except Exception:
                     raise WorkerSandboxError("worker_stop_status_unverifiable") from None
+            operation = "open_worker_output_files"
             with tempfile.TemporaryFile(mode="w+b") as stdout_file, tempfile.TemporaryFile(mode="w+b") as stderr_file:
+                operation = "Popen"
                 process = subprocess.Popen(
                     sandbox_command, cwd=checkout,
                     stdout=stdout_file, stderr=stderr_file,
@@ -371,14 +382,18 @@ def run_sandboxed_worker(
 
                 deadline = time.monotonic() + timeout
                 while process.poll() is None:
+                    operation = "worker_poll"
                     if stop_checker is not None:
+                        operation = "trusted_stop_check"
                         try:
                             stopped = bool(stop_checker())
                         except Exception:
+                            operation = "killpg_SIGKILL"
                             signal_worker(signal.SIGKILL)
                             process.wait()
                             raise WorkerSandboxError("worker_stop_status_unverifiable") from None
                         if stopped:
+                            operation = "killpg_SIGTERM"
                             signal_worker(signal.SIGTERM)
                             try:
                                 process.wait(timeout=5)
@@ -398,6 +413,7 @@ def run_sandboxed_worker(
                             process.wait()
                         raise WorkerSandboxError("worker_execution_timeout")
                     time.sleep(5.0)
+                operation = "read_worker_output"
                 stdout, stderr = read_output(stdout_file), read_output(stderr_file)
                 if stop_checker is not None:
                     try:
@@ -408,6 +424,7 @@ def run_sandboxed_worker(
                             )
                     except Exception:
                         raise WorkerSandboxError("worker_stop_status_unverifiable") from None
+            operation = "validate_worker_git_metadata"
             git_dir = checkout / ".git"
             private_git_config = git_dir / "config"
             if (
@@ -418,6 +435,7 @@ def run_sandboxed_worker(
             # A worker can rewrite its private .git/config. Replace it before
             # host-side git reads so injected credential headers/includes or
             # external diff hooks cannot run in the trusted coordinator.
+            operation = "restore_worker_git_config"
             private_git_config.write_text(_MINIMAL_WORKER_GIT_CONFIG, encoding="utf-8")
             private_git_config.chmod(0o600)
             trusted_git_env = {
@@ -426,6 +444,7 @@ def run_sandboxed_worker(
                 "GIT_PAGER": "cat", "GIT_TERMINAL_PROMPT": "0",
             }
             if patch_output is not None:
+                operation = "collect_patch_diff"
                 output = Path(patch_output).resolve()
                 diff = subprocess.run(
                     ["git", "-C", str(checkout), "-c", "core.fsmonitor=false",
@@ -451,6 +470,7 @@ def run_sandboxed_worker(
                 if changed.returncode or untracked.returncode or untracked.stdout.strip():
                     raise WorkerSandboxError("worker_patch_paths_unverifiable")
                 patch_bytes = diff.stdout
+                operation = "write_patch_output"
                 output.parent.mkdir(parents=True, exist_ok=True)
                 output.write_bytes(patch_bytes)
                 metadata = {
@@ -472,8 +492,9 @@ def run_sandboxed_worker(
             if patch_output is not None:
                 output.chmod(0o600)
                 output.with_suffix(output.suffix + ".json").chmod(0o600)
+            operation = "temporary_directory_cleanup"
             return subprocess.CompletedProcess(sandbox_command, process.returncode, stdout, stderr)
     except WorkerSandboxError:
         raise
     except (OSError, shutil.Error, subprocess.SubprocessError) as exc:
-        raise WorkerSandboxError(_worker_launch_failure_reason(exc)) from None
+        raise WorkerSandboxError(_worker_launch_failure_reason(exc, operation)) from None

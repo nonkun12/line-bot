@@ -9,9 +9,16 @@ import pytest
 
 from scripts.autonomous_worker_sandbox import (
     WorkerSandboxError,
+    _worker_launch_failure_reason,
     build_worker_sandbox_command,
     run_sandboxed_worker,
 )
+
+
+def test_worker_launch_failure_reason_includes_fixed_operation_label():
+    reason = _worker_launch_failure_reason(PermissionError(1, "denied"), "Popen")
+    assert "operation=Popen" in reason
+    assert "PermissionError" in reason
 
 
 @pytest.mark.skipif(
@@ -447,3 +454,77 @@ def test_real_goal_worker_launch_with_private_model_broker_socket(tmp_path):
             assert not thread.is_alive()
         finally:
             server.close()
+
+@pytest.mark.skipif(
+    not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
+    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
+    reason="required Goal worker sandbox runtime unavailable",
+)
+def test_real_goal_worker_sandbox_trusted_stop_can_signal_sudo_worker_group(tmp_path):
+    """The unprivileged coordinator must be able to stop the complete sudo-launched worker."""
+    import subprocess
+
+    repo = tmp_path / "source"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "worker_marker").write_text("source", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "worker_marker"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=test",
+         "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture"],
+        check=True,
+    )
+
+    stop_states = iter((False, True))
+    result = run_sandboxed_worker(
+        repo,
+        ["-c", "import time; time.sleep(30)"],
+        environment={"DEV_INSTRUCTION": "trusted stop process-group integration probe"},
+        timeout=45,
+        stop_checker=lambda: next(stop_states),
+    )
+    assert result.returncode == 82
+    assert "worker_terminated_by_trusted_stop_supervisor" in result.stderr
+
+
+@pytest.mark.skipif(
+    not os.environ.get("REQUIRE_WORKER_SANDBOX_CI")
+    and (not shutil.which("sudo") or not shutil.which("bwrap") or not shutil.which("prlimit")),
+    reason="required Goal worker sandbox runtime unavailable",
+)
+def test_real_goal_worker_sandbox_stop_does_not_orphan_nested_child(tmp_path):
+    import subprocess
+    import time
+
+    repo = tmp_path / "source"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "worker_marker").write_text("source", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "worker_marker"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=test",
+         "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture"],
+        check=True,
+    )
+    marker = repo / "orphan-child-survived"
+    child_code = (
+        "import pathlib,time; time.sleep(8); "
+        f"pathlib.Path({str(marker)!r}).write_text('survived', encoding='utf-8')"
+    )
+    parent_code = (
+        "import subprocess,sys,time; "
+        f"subprocess.Popen([sys.executable, '-c', {child_code!r}]); "
+        "time.sleep(30)"
+    )
+    stop_states = iter((False, False, True))
+    result = run_sandboxed_worker(
+        repo,
+        ["-c", parent_code],
+        environment={"DEV_INSTRUCTION": "nested child trusted stop probe"},
+        timeout=45,
+        stop_checker=lambda: next(stop_states),
+    )
+    assert result.returncode == 82
+    assert "worker_terminated_by_trusted_stop_supervisor" in result.stderr
+    time.sleep(9)
+    assert not marker.exists(), "nested worker child survived trusted STOP"
