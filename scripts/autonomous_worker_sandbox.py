@@ -10,6 +10,7 @@ import errno
 import hashlib
 import json
 import os
+import resource
 import shutil
 import signal
 import socket
@@ -95,6 +96,51 @@ def _worker_environment(values: Mapping[str, str] | None) -> dict[str, str]:
     return result
 
 
+def _worker_nproc_limit(proc_root: str | Path = "/proc", headroom: int = 64) -> int:
+    """Allow a bounded number of worker threads above the host UID baseline.
+
+    RLIMIT_NPROC is counted across every thread owned by the real UID, not
+    relative to this worker. A fixed low value can therefore prevent bubblewrap
+    from creating its namespaces when the runner (for example, a local model
+    server) already owns more threads than that value.
+    """
+    if type(headroom) is not int or headroom < 1 or headroom > 256:
+        raise WorkerSandboxError("worker_nproc_headroom_invalid")
+    root = Path(proc_root)
+    real_uid = os.getuid()
+    thread_count = 0
+    try:
+        entries = list(root.iterdir())
+    except OSError:
+        raise WorkerSandboxError("worker_nproc_baseline_unavailable") from None
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            status = (entry / "status").read_text(encoding="ascii")
+            uid_line = next(line for line in status.splitlines() if line.startswith("Uid:"))
+            process_real_uid = int(uid_line.split()[1])
+            if process_real_uid != real_uid:
+                continue
+            thread_count += sum(1 for item in (entry / "task").iterdir() if item.name.isdigit())
+        except (OSError, StopIteration, ValueError, IndexError):
+            # Processes can exit while /proc is being sampled. A process that
+            # cannot be inspected is not counted; the extra headroom absorbs
+            # ordinary runner churn, while the hard RLIMIT remains fail-closed.
+            continue
+    if thread_count < 1:
+        raise WorkerSandboxError("worker_nproc_baseline_unavailable")
+    try:
+        _, hard_limit = resource.getrlimit(resource.RLIMIT_NPROC)
+    except (AttributeError, OSError, ValueError):
+        raise WorkerSandboxError("worker_nproc_limit_unavailable") from None
+    candidate = thread_count + headroom
+    limit = candidate if hard_limit == resource.RLIM_INFINITY else min(candidate, hard_limit)
+    if limit <= thread_count:
+        raise WorkerSandboxError("worker_nproc_headroom_unavailable")
+    return int(limit)
+
+
 def build_worker_sandbox_command(
     staged_repository: str | Path,
     command: Sequence[str],
@@ -153,7 +199,7 @@ def build_worker_sandbox_command(
     # UID/GID to namespace root. Elevating via sudo maps host root instead,
     # leaving worker-created files owned by root and unremovable at cleanup.
     args = [
-        prlimit, "--nproc=64", "--cpu=180", "--fsize=1048576",
+        prlimit, f"--nproc={_worker_nproc_limit()}", "--cpu=180", "--fsize=1048576",
         "--as=4294967296", "--", bwrap, "--die-with-parent", "--new-session",
         "--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc",
         "--unshare-uts", "--unshare-cgroup",
