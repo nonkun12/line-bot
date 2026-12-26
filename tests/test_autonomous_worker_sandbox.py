@@ -115,7 +115,7 @@ def test_worker_supervisor_kills_process_group_when_trusted_stop_is_active(tmp_p
     calls = []
 
     def fake_run(command, **kwargs):
-        if any("WORKER_GIT_PREFLIGHT_OK" in part for part in command):
+        if command == ["sandbox"]:
             return subprocess.CompletedProcess(command, 0, "WORKER_GIT_PREFLIGHT_OK tracked=1", "")
         if "rev-parse" in command:
             return subprocess.CompletedProcess(command, 0, "a" * 40 + "\\n", "")
