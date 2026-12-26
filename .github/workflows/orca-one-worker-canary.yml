@@ -3,19 +3,73 @@ run-name: Orca one-worker canary (run_id=${{ github.run_id }})
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - ".github/workflows/orca-one-worker-canary.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: orca-one-worker-canary
+  # Keep PR preflight independent from a workflow_dispatch run waiting for
+  # the protected orca-admission environment. Neither path cancels the other.
+  group: ${{ github.event_name == 'pull_request' && format('orca-one-worker-canary-pr-{0}', github.event.pull_request.number) || 'orca-one-worker-canary' }}
   cancel-in-progress: false
 
 jobs:
+  bwrap-apparmor-pr-preflight:
+    if: >-
+      github.repository == 'nonkun12/line-bot' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.number == 2469 &&
+      github.event.pull_request.head.repo.full_name == 'nonkun12/line-bot' &&
+      github.event.pull_request.head.ref == 'fix/canary-bwrap-apparmor-profile'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout exact PR head
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Install and verify Ubuntu bwrap AppArmor profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo -n apt-get update
+          sudo -n apt-get install --yes --no-install-recommends bubblewrap util-linux apparmor-profiles apparmor-utils
+          profile_source=/usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+          profile_target=/etc/apparmor.d/bwrap-userns-restrict
+          test -f "$profile_source"
+          sudo -n install -m 0644 "$profile_source" "$profile_target"
+          sudo -n apparmor_parser -r "$profile_target"
+          apparmor_profiles=/sys/kernel/security/apparmor/profiles
+          apparmor_profiles_snapshot="$RUNNER_TEMP/apparmor-profiles"
+          sudo -n cat "$apparmor_profiles" > "$apparmor_profiles_snapshot"
+          awk '$1 == "bwrap" { found=1 } END { exit !found }' "$apparmor_profiles_snapshot"
+          awk '$1 == "unpriv_bwrap" { found=1 } END { exit !found }' "$apparmor_profiles_snapshot"
+          echo "APPARMOR_PROFILE_LOAD=PASS"
+
+      - name: Verify exact worker namespace and loopback setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          bwrap --die-with-parent --new-session \
+            --unshare-user --unshare-net --unshare-pid --unshare-ipc \
+            --unshare-uts --unshare-cgroup --uid 0 --gid 0 \
+            --ro-bind / / --dev /dev --proc /proc -- /usr/bin/true
+          echo "SANDBOX_BWRAP_NAMESPACE_PREFLIGHT=PASS"
+
   prepare-recovery-candidates:
     if: >-
       github.repository == 'nonkun12/line-bot' &&
-      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/canary-bwrap-apparmor-profile')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -37,7 +91,7 @@ jobs:
       ORCA_MULTI_LEASE_STATE_PATH: state/multi-lease-queue.json
       AUTONOMOUS_LOOP_TASK_CATALOG: .github/autonomous-loop-task-catalog.json
     steps:
-      - name: Checkout trusted main
+      - name: Checkout selected canary ref
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.sha }}
@@ -135,7 +189,7 @@ jobs:
     needs: prepare-recovery-candidates
     if: >-
       github.repository == 'nonkun12/line-bot' &&
-      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/canary-bwrap-apparmor-profile')
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     environment: orca-admission
@@ -180,7 +234,7 @@ jobs:
       RSI_LOCAL_MODEL_TIMEOUT: '240'
       MAX_TASKS: '1'
     steps:
-      - name: Checkout trusted main
+      - name: Checkout selected canary ref
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.sha }}
@@ -196,7 +250,42 @@ jobs:
             exit 1
           fi
           sudo -n apt-get update
-          sudo -n apt-get install --yes --no-install-recommends bubblewrap util-linux
+          sudo -n apt-get install --yes --no-install-recommends bubblewrap util-linux apparmor-profiles apparmor-utils
+          # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor.
+          # Load Ubuntu's narrow bwrap profile instead of disabling the host-wide
+          # restriction or weakening the worker's private network namespace.
+          profile_source=/usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+          profile_target=/etc/apparmor.d/bwrap-userns-restrict
+          if [ ! -f "$profile_source" ]; then
+            echo "SANDBOX_APPARMOR_PROFILE_MISSING=$profile_source"
+            exit 1
+          fi
+          sudo -n install -m 0644 "$profile_source" "$profile_target"
+          sudo -n apparmor_parser -r "$profile_target"
+          apparmor_profiles=/sys/kernel/security/apparmor/profiles
+          apparmor_profiles_snapshot="$RUNNER_TEMP/apparmor-profiles"
+          if ! sudo -n cat "$apparmor_profiles" > "$apparmor_profiles_snapshot"; then
+            echo "SANDBOX_APPARMOR_PROFILE_LIST_UNREADABLE=$apparmor_profiles"
+            exit 1
+          fi
+          if ! awk '$1 == "bwrap" { found=1 } END { exit !found }' "$apparmor_profiles_snapshot" \
+            || ! awk '$1 == "unpriv_bwrap" { found=1 } END { exit !found }' "$apparmor_profiles_snapshot"; then
+            echo "SANDBOX_APPARMOR_PROFILE_NOT_LOADED=bwrap-userns-restrict"
+            echo "Loaded bwrap profiles:"
+            awk '$1 == "bwrap" || $1 == "unpriv_bwrap" { print }' "$apparmor_profiles_snapshot" || true
+            exit 1
+          fi
+          # Verify the exact namespace combination used by the worker, including
+          # loopback setup (RTM_NEWADDR). A loaded profile alone is not proof that
+          # the runner permits the complete isolated sandbox to start.
+          if ! bwrap --die-with-parent --new-session \
+            --unshare-user --unshare-net --unshare-pid --unshare-ipc \
+            --unshare-uts --unshare-cgroup --uid 0 --gid 0 \
+            --ro-bind / / --dev /dev --proc /proc -- /usr/bin/true; then
+            echo "SANDBOX_BWRAP_NAMESPACE_PREFLIGHT=FAIL"
+            exit 1
+          fi
+          echo "SANDBOX_BWRAP_NAMESPACE_PREFLIGHT=PASS"
           missing=()
           for executable in sudo bwrap prlimit; do
             if ! command -v "$executable" >/dev/null 2>&1; then
