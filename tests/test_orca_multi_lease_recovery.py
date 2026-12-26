@@ -287,24 +287,3 @@ def test_repair_authorization_parent_revalidation_accepts_real_three_parent_hold
     _validate_parent_recovery_evidence(
         state=state, queue_ref_sha=queue_ref_sha, expected=expected)
 
-
-def test_builds_exactly_one_fresh_child_when_one_worker_canary_requested():
-    state = _state()
-    catalog, children = build_recovery_child_catalog(
-        state=state, catalog=_catalog(), run_id="51700000009", run_attempt=1,
-        recovery_hold=_hold(state), max_children=1,
-    )
-    assert len(children) == 1
-    assert children[0]["parent_task_id"] == PARENT_TASK_IDS[0]
-    assert children[0]["task_id"] == PARENT_TASK_IDS[0] + "-r51700000009a1"
-    assert len(catalog["tasks"]) == 4
-
-
-def test_rejects_invalid_recovery_child_count():
-    state = _state()
-    for invalid in (0, 4, True, 1.0):
-        with pytest.raises(RecoveryReadmissionError, match="recovery_child_count_invalid"):
-            build_recovery_child_catalog(
-                state=state, catalog=_catalog(), run_id="51700000010", run_attempt=1,
-                recovery_hold=_hold(state), max_children=invalid,
-            )

@@ -117,7 +117,7 @@ def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, st
     if not isinstance(approvals, list) or len(approvals) != len(tasks):
         raise AdmissionError("admission_approval_count_mismatch")
     task_ids = [item.get("task_id") if isinstance(item, dict) else None for item in tasks]
-    if any(not isinstance(value, str) for value in task_ids) or len(set(task_ids)) != 3:
+    if any(not isinstance(value, str) for value in task_ids) or len(set(task_ids)) != len(tasks):
         raise AdmissionError("admission_batch_task_set_mismatch")
     if not isinstance(catalog, dict) or not isinstance(catalog.get("tasks"), list):
         raise AdmissionError("admission_catalog_invalid")
