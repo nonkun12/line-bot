@@ -197,7 +197,8 @@ def _verify_catalog_execution_approval(start_sha: str, instruction: str) -> dict
             )
         except (OSError, UnicodeError, TypeError, ValueError):
             actor_valid = False
-    elif event_name == "issue_comment" and test_admission:        event_path = os.environ.get("GITHUB_EVENT_PATH", "").strip()
+    elif event_name == "issue_comment" and test_admission:
+        event_path = os.environ.get("GITHUB_EVENT_PATH", "").strip()
         try:
             event_payload = json.loads(Path(event_path).read_text(encoding="utf-8"))
             repository = event_payload.get("repository") if isinstance(event_payload, dict) else None
@@ -396,7 +397,8 @@ def _verify_execution_approval(start_sha: str, instruction: str) -> dict[str, ob
                 and isinstance(issue, dict)
                 and isinstance(issue.get("pull_request"), dict)
                 and isinstance(comment, dict)
-                and comment.get("body") == "/orca-three-worker-goal-runtime"                and comment.get("author_association") == "OWNER"
+                and comment.get("body") == "/orca-three-worker-goal-runtime"
+                and comment.get("author_association") == "OWNER"
                 and isinstance(comment.get("user"), dict)
                 and comment["user"].get("login") == actor
                 and os.environ.get("GITHUB_REF", "") == "refs/heads/main"
@@ -595,7 +597,8 @@ def _record_hermes_execution(*, invoked: bool, used: bool, reason: str = "") -> 
         return
     with open(github_env, "a", encoding="utf-8") as fh:
         fh.write(f"HERMES_ADVISOR_INVOKED={os.environ['HERMES_ADVISOR_INVOKED']}\n")
-        fh.write(f"HERMES_ADVISOR_USED={os.environ['HERMES_ADVISOR_USED']}\n")        fh.write(f"HERMES_ADVISOR_REASON={os.environ['HERMES_ADVISOR_REASON']}\n")
+        fh.write(f"HERMES_ADVISOR_USED={os.environ['HERMES_ADVISOR_USED']}\n")
+        fh.write(f"HERMES_ADVISOR_REASON={os.environ['HERMES_ADVISOR_REASON']}\n")
         fh.write(f"HERMES_ADVISORY_EXCERPT={os.environ['HERMES_ADVISORY_EXCERPT']}\n")
 
 
@@ -794,7 +797,8 @@ def _sandbox_worker_main() -> int:
         "ORCA_SIGNED_TASK_APPROVAL_JSON", "ORCA_APPROVAL_PUBLIC_KEYS_JSON",
     }
     if forbidden_environment.intersection(os.environ):
-        print("GOAL_WORKER_SANDBOX=BLOCKED reason=credential_environment_present", flush=True)        return 86
+        print("GOAL_WORKER_SANDBOX=BLOCKED reason=credential_environment_present", flush=True)
+        return 86
     instruction = os.environ.get("DEV_INSTRUCTION", "").strip()[: worker.MAX_INSTRUCTION_LENGTH]
     task_id = os.environ.get("AUTONOMOUS_TASK_ID", "").strip()
     if not instruction or not task_id:
@@ -816,11 +820,11 @@ def _safe_worker_output_tail(value: object, *, limit: int = 2000) -> str:
     # can remove a PEM header and leave secret key material in the retained tail.
     text = value
     patterns = (
-        (r"(?i)(authorization\\s*[:=]\\s*bearer\\s+)\\S+", r"\\1[REDACTED]"),
-        (r"(?i)\\bgh[pousr]_[A-Za-z0-9_]{12,}\\b", "[REDACTED_GITHUB_TOKEN]"),
-        (r"(?i)\\bsk-[A-Za-z0-9_-]{12,}\\b", "[REDACTED_API_KEY]"),
+        (r"(?i)(authorization\s*[:=]\s*bearer\s+)\S+", r"\1[REDACTED]"),
+        (r"(?i)\bgh[pousr]_[A-Za-z0-9_]{12,}\b", "[REDACTED_GITHUB_TOKEN]"),
+        (r"(?i)\bsk-[A-Za-z0-9_-]{12,}\b", "[REDACTED_API_KEY]"),
         (
-            r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)",
+            r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)",
             "[REDACTED_PRIVATE_KEY]",
         ),
     )
@@ -998,7 +1002,8 @@ def _run_sandboxed_goal_worker(
             raise WorkerSandboxError("coordinator_review_checkout_failed")
         apply = subprocess.run(
             ["git", "-C", str(review_repo), "apply", "--index", str(patch_path)],
-            text=True, capture_output=True, timeout=30,            env={"PATH": os.defpath, "LANG": "C"},
+            text=True, capture_output=True, timeout=30,
+            env={"PATH": os.defpath, "LANG": "C"},
         )
         if apply.returncode:
             raise WorkerSandboxError("coordinator_patch_apply_check_failed")
@@ -1197,7 +1202,8 @@ def main() -> int:
     worker.ask = guarded_ask
     worker.ask_text = guarded_ask_text
     history_path = Path(os.environ.get("SELF_IMPROVEMENT_HISTORY_PATH", "/tmp/line-bot-self-improvement.jsonl"))
-    instruction = _augment_instruction_with_history(instruction, history_path)    instruction = _augment_with_hermes_advice(instruction, history_path)
+    instruction = _augment_instruction_with_history(instruction, history_path)
+    instruction = _augment_with_hermes_advice(instruction, history_path)
     exit_code = 1
     try:
         exit_code = _run_sandboxed_goal_worker(
