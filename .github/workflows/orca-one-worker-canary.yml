@@ -92,7 +92,7 @@ jobs:
               run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]),
               recovery_hold=hold, max_children=1)
           task_ids = [row["task_id"] for row in children]
-          if len(task_ids) != 1 or len(set(task_ids)) != 3:
+          if len(task_ids) != 1 or len(set(task_ids)) != 1:
               raise SystemExit("recovery_candidate_exact_one_required")
           manifest = {
               "evidence": evidence, "hold": hold, "queue_state": queue_state,
@@ -131,7 +131,7 @@ jobs:
           }, sort_keys=True))
           PY
 
-  execute-one-workers:
+  execute-one-worker:
     needs: prepare-recovery-candidates
     if: >-
       github.repository == 'nonkun12/line-bot' &&
@@ -396,7 +396,7 @@ jobs:
           }, sort_keys=True))
           PY
 
-      - name: Sign three lineage-bound Recovery AI child tasks after environment approval
+      - name: Sign one lineage-bound Recovery AI child task after environment approval
         shell: bash
         env:
           ORCA_APPROVAL_PRIVATE_KEY_PEM: ${{ secrets.ORCA_APPROVAL_PRIVATE_KEY_PEM }}
