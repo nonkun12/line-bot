@@ -163,11 +163,11 @@ def test_owner_issue_comment_can_start_bounded_discovery_without_widening_pr_com
         "/distributed-loop max_tasks=4",
     ):
         assert f"github.event.comment.body == '{command}'" in issue_gate
-    # Issue comments only gain the bounded discovery commands; task selection,
-    # resume, and exact execution commands remain PR-comment-only.
+    # Issue comments may dispatch only the exact owner-approved Goal Runtime
+    # execution command; Orca task selection and resume remain PR-only.
     issue_branch = issue_gate.split("!github.event.issue.pull_request", 1)[1].split(") ||", 1)[0]
-    assert "task_id=" not in issue_branch
-    assert "execute_task_id=" not in issue_branch
+    assert "startsWith(github.event.comment.body, '/distributed-loop execute_task_id=')" in issue_branch
+    assert "github.event.comment.body == '/distributed-loop task_id='" not in issue_branch
     assert "resume_task_id=" not in issue_branch
     assert "github.event.issue.pull_request &&" in job_if
     assert "TASK_DISCOVERY_ENABLED:" in source
