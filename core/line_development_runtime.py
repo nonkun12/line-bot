@@ -280,7 +280,7 @@ def _provider_block_reason(task_id: str) -> str | None:
             return "opencode_provider_disallowed_for_mac_local"
         review_model = os.environ.get("RSI_LOCAL_MODEL_NAME", "").strip()
         if (
-            local_model in {"lfm3:1.7b-qad-q4_0", "qwen3:14b"}
+            local_model == "lfm3:1.7b-qad-q4_0"
             and review_model == "gemma4:12b"
             and base_url == "http://127.0.0.1:11434"
             and protocol == "ollama"
