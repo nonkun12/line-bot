@@ -104,7 +104,7 @@ def _run_with_summary(monkeypatch, tmp_path, summary_factory, *, exit_code=0, he
     monkeypatch.setattr(loop, "_git_head", fake_head)
     monkeypatch.setattr(loop, "_verify_produced_head", lambda *a, **k: (True, ""))
 
-    def fake_popen(cmd, cwd, env, text, start_new_session):
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
         content = summary_factory(env)
         if content is not None:
             Path(env["AUTONOMOUS_SUMMARY_PATH"]).write_text(content, encoding="utf-8")
