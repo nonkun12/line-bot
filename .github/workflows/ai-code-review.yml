@@ -179,7 +179,7 @@ jobs:
                       }, ensure_ascii=False)},
                   ],
                   "temperature": 0.0,
-                  "max_tokens": 500,
+                  "max_tokens": 700,
                   "response_format": {"type": "json_object"},
               }
               request = urllib.request.Request(
@@ -230,8 +230,8 @@ jobs:
                   raise SystemExit(f"AI_REVIEW_HOLD: Gemma chunk {index} approval must be boolean")
               for key in ("findings", "blockers"):
                   values = review[key]
-                  if (not isinstance(values, list) or len(values) > 3
-                      or any(not isinstance(item, str) or not item.strip() or len(item) > 1000 for item in values)):
+                  if (not isinstance(values, list) or len(values) > 2
+                      or any(not isinstance(item, str) or not item.strip() or len(item) > 300 for item in values)):
                       raise SystemExit(f"AI_REVIEW_HOLD: Gemma chunk {index} invalid {key}")
               if review[approval_key] and review["blockers"]:
                   raise SystemExit(f"AI_REVIEW_HOLD: Gemma chunk {index} approval conflicts with blockers")
