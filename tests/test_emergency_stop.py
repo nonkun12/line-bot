@@ -190,3 +190,48 @@ def test_request_fails_closed_after_transient_http_503_exhaustion(monkeypatch):
 
     assert len(calls) == 3
     assert delays == [2, 8]
+
+def test_get_status_with_diagnostic_preserves_safe_error_code_and_fails_closed(monkeypatch):
+    monkeypatch.setattr(
+        emergency_stop,
+        "get_status",
+        lambda *args: (_ for _ in ()).throw(RuntimeError("github_http_403")),
+    )
+    blocked, error = emergency_stop.get_status_with_diagnostic(
+        "nonkun12/line-bot", "token"
+    )
+    assert blocked is True
+    assert error == "github_http_403"
+
+
+def test_get_status_with_diagnostic_never_exposes_untrusted_error_text(monkeypatch):
+    monkeypatch.setattr(
+        emergency_stop,
+        "get_status",
+        lambda *args: (_ for _ in ()).throw(RuntimeError("token=secret value")),
+    )
+    blocked, error = emergency_stop.get_status_with_diagnostic(
+        "nonkun12/line-bot", "token"
+    )
+    assert blocked is True
+    assert error == "stop_status_unconfirmed"
+
+
+def test_get_status_with_diagnostic_reports_clear_and_active(monkeypatch):
+    monkeypatch.setattr(emergency_stop, "get_status", lambda *args: False)
+    assert emergency_stop.get_status_with_diagnostic("nonkun12/line-bot", "token") == (False, None)
+    monkeypatch.setattr(emergency_stop, "get_status", lambda *args: True)
+    assert emergency_stop.get_status_with_diagnostic("nonkun12/line-bot", "token") == (True, None)
+
+
+def test_get_status_with_diagnostic_rejects_unlisted_error_codes(monkeypatch):
+    monkeypatch.setattr(
+        emergency_stop,
+        "get_status",
+        lambda *args: (_ for _ in ()).throw(RuntimeError("private_internal_detail")),
+    )
+    blocked, error = emergency_stop.get_status_with_diagnostic(
+        "nonkun12/line-bot", "token"
+    )
+    assert blocked is True
+    assert error == "stop_status_unconfirmed"

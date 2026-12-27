@@ -81,6 +81,38 @@ def get_status(repository: str, token: str) -> bool:
         return True
     raise RuntimeError("stop_status_unconfirmed")
 
+_SAFE_STOP_DIAGNOSTIC_CODES = frozenset({
+    "missing_github_token",
+    "repository_access_unconfirmed",
+    "repository_identity_mismatch",
+    "stop_status_unconfirmed",
+    "github_http_401",
+    "github_http_403",
+    "github_http_408",
+    "github_http_429",
+    "github_http_500",
+    "github_http_502",
+    "github_http_503",
+    "github_http_504",
+    "github_request_URLError",
+    "github_request_TimeoutError",
+    "github_request_OSError",
+    "github_request_retries_exhausted",
+})
+
+
+def get_status_with_diagnostic(repository: str, token: str) -> tuple[bool, str | None]:
+    """Return (blocked, safe_error_code); uncertainty always remains blocked.
+
+    Only an allowlisted diagnostic code is exposed. Tokens, response bodies,
+    request URLs, and arbitrary exception messages are never returned.
+    """
+    try:
+        return get_status(repository, token), None
+    except RuntimeError as exc:
+        code = str(exc)
+        return True, code if code in _SAFE_STOP_DIAGNOSTIC_CODES else "stop_status_unconfirmed"
+
 
 def activate_stop(repository: str, token: str) -> str:
     status, main_ref = _request("GET", repository, token, "/git/ref/heads/main")
