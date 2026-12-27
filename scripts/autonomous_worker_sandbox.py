@@ -152,13 +152,14 @@ def build_worker_sandbox_command(
         str(Path("/python-runtime") / interpreter.relative_to(prefix))
         if use_prefix else str(interpreter)
     )
-    # The coordinator creates the private network namespace first. bwrap
-    # runs as root only to establish mount/PID/IPC/UTS/cgroup isolation, then
-    # drops the worker to the runner UID/GID before executing untrusted code.
+    # The coordinator enters a pre-created private network namespace and
+    # drops to the runner UID/GID before bwrap. bwrap then maps namespace root
+    # to that unprivileged identity and creates the remaining namespaces.
     args = [
         prlimit, "--cpu=180", "--fsize=1048576",
         "--as=4294967296", "--", bwrap, "--die-with-parent", "--new-session",
-        "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup",
+        "--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
+        "--unshare-cgroup", "--uid", "0", "--gid", "0",
         "--tmpfs", "/", "--dir", "/proc", "--proc", "/proc",
         "--dev", "/dev", "--dir", "/tmp", "--tmpfs", "/tmp",
         "--chmod", "1777", "/tmp", "--dir", "/run", "--tmpfs", "/run",
@@ -211,23 +212,23 @@ def build_worker_sandbox_command(
     # Set no_new_privs after bwrap drops to the runner UID, preventing setuid
     # binaries in read-only runtime mounts from regaining host privilege.
     args.extend([
-        "--", setpriv,
-        "--reuid", str(os.getuid()), "--regid", str(os.getgid()),
-        "--clear-groups", "--no-new-privs", "--",
+        "--", setpriv, "--no-new-privs", "--",
         prlimit, "--nproc=64", "--", interpreter_command, *command,
     ])
     return args
 
 
-def _network_namespace_tools() -> tuple[str, str]:
-    sudo, ip = (shutil.which(name) for name in ("sudo", "ip"))
-    if not sudo or not ip:
+def _network_namespace_tools() -> tuple[str, str, str, str]:
+    sudo, ip, nsenter, setpriv = (
+        shutil.which(name) for name in ("sudo", "ip", "nsenter", "setpriv")
+    )
+    if not sudo or not ip or not nsenter or not setpriv:
         raise WorkerSandboxError("worker_network_namespace_runtime_unavailable")
-    return sudo, ip
+    return sudo, ip, nsenter, setpriv
 
 
-def _create_private_network_namespace() -> tuple[str, str, str]:
-    sudo, ip = _network_namespace_tools()
+def _create_private_network_namespace() -> tuple[str, str, str, str, str]:
+    sudo, ip, nsenter, setpriv = _network_namespace_tools()
     name = f"goal-worker-{os.getpid()}-{uuid.uuid4().hex[:8]}"
     env = {"PATH": os.defpath, "LANG": "C"}
     try:
@@ -256,18 +257,22 @@ def _create_private_network_namespace() -> tuple[str, str, str]:
             text=True, capture_output=True, timeout=20, env=env,
         )
         raise WorkerSandboxError("worker_network_namespace_loopback_failed")
-    return name, sudo, ip
+    return name, sudo, ip, nsenter, setpriv
 
 
 def _private_network_namespace_command(
-    namespace: tuple[str, str, str], command: Sequence[str],
+    namespace: tuple[str, str, str, str, str], command: Sequence[str],
 ) -> list[str]:
-    name, sudo, ip = namespace
-    return [sudo, "-n", ip, "netns", "exec", name, *command]
+    name, sudo, _ip, nsenter, setpriv = namespace
+    return [
+        sudo, "-n", nsenter, f"--net=/var/run/netns/{name}", "--",
+        setpriv, "--reuid", str(os.getuid()), "--regid", str(os.getgid()),
+        "--clear-groups", "--", *command,
+    ]
 
 
-def _delete_private_network_namespace(namespace: tuple[str, str, str]) -> None:
-    name, sudo, ip = namespace
+def _delete_private_network_namespace(namespace: tuple[str, str, str, str, str]) -> None:
+    name, sudo, ip, _nsenter, _setpriv = namespace
     try:
         result = subprocess.run(
             [sudo, "-n", ip, "netns", "delete", name],
@@ -299,20 +304,22 @@ def probe_worker_sandbox(
         f"host_uid = {host_uid}",
         f"host_gid = {host_gid}",
         f"probe_name = {probe_name!r}",
-        "assert os.getuid() == host_uid and os.geteuid() == host_uid, 'worker_uid_mismatch'",
-        "assert os.getgid() == host_gid and os.getegid() == host_gid, 'worker_gid_mismatch'",
+        "assert os.getuid() == 0 and os.geteuid() == 0, 'worker_namespace_uid_invalid'",
+        "assert os.getgid() == 0 and os.getegid() == 0, 'worker_namespace_gid_invalid'",
+        "uid_map = Path('/proc/self/uid_map').read_text(encoding='utf-8').split()",
+        "gid_map = Path('/proc/self/gid_map').read_text(encoding='utf-8').split()",
+        "assert uid_map == ['0', str(host_uid), '1'], 'worker_uid_mapping_invalid'",
+        "assert gid_map == ['0', str(host_gid), '1'], 'worker_gid_mapping_invalid'",
         "status = Path('/proc/self/status').read_text(encoding='utf-8')",
-        "caps = {line.split(':', 1)[0]: int(line.split()[1], 16) for line in status.splitlines() if line.startswith(('CapEff:', 'CapPrm:'))}",
         "no_new_privs = next((line.split()[1] for line in status.splitlines() if line.startswith('NoNewPrivs:')), '0')",
-        "assert caps.get('CapEff') == 0 and caps.get('CapPrm') == 0, 'worker_capabilities_not_dropped'",
         "assert no_new_privs == '1', 'worker_no_new_privs_missing'",
         "assert 0 not in os.getgroups(), 'worker_root_supplementary_group_present'",
-        "try: os.setuid(0)",
+        "try: os.setuid(1)",
         "except PermissionError: pass",
-        "else: raise SystemExit('worker_can_setuid_root')",
-        "try: os.setgid(0)",
+        "else: raise SystemExit('worker_can_change_uid_mapping')",
+        "try: os.setgid(1)",
         "except PermissionError: pass",
-        "else: raise SystemExit('worker_can_setgid_root')",
+        "else: raise SystemExit('worker_can_change_gid_mapping')",
         "assert not os.path.exists(f'/proc/{host_pid}'), 'host_pid_visible'",
         "assert 'GITHUB_TOKEN' not in os.environ and 'GH_TOKEN' not in os.environ, 'credential_env_visible'",
         "assert {name for _, name in socket.if_nameindex()} <= {'lo'}, 'host_network_visible'",
@@ -360,12 +367,12 @@ def probe_worker_sandbox(
         _delete_private_network_namespace(namespace)
     return {
         "status": "PASS",
-        "worker_uid": host_uid,
-        "worker_gid": host_gid,
-        "worker_capabilities_dropped": True,
+        "namespace_uid": 0,
+        "namespace_gid": 0,
+        "namespace_root_mapped_to_runner": True,
         "worker_no_new_privs": True,
         "worker_supplementary_groups_cleared": True,
-        "privilege_escalation_blocked": True,
+        "uid_gid_mapping_restricted_to_runner": True,
         "host_pid_hidden": True,
         "credential_environment_hidden": True,
         "network_isolated": True,
