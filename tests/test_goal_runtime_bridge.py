@@ -726,7 +726,7 @@ def test_failure_evidence_uses_only_allowlisted_worker_diagnostic_codes():
     evidence = bridge._failure_evidence(
         1,
         {"task_id": "approved-test-task", "status": "FAIL", "exit_code": 1},
-        {"worker_failure_codes": ["invalid_change", "outside_allowed_paths", "provider_network_transient"]},
+        {"worker_failure_codes": ["outside_allowed_paths", "invalid_change", "provider_network_transient"]},
     )
     assert evidence["failure_code"] == "outside_allowed_paths"
 
