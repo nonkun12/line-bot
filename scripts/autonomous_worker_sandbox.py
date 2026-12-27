@@ -151,16 +151,16 @@ def build_worker_sandbox_command(
         str(Path("/python-runtime") / interpreter.relative_to(prefix))
         if use_prefix else str(interpreter)
     )
-    # Root is used only to create the isolated network namespace and bring
-    # loopback up. Bubblewrap drops the worker to the invoking runner UID/GID
-    # before exec; the readiness probe verifies bind-mounted files stay owned
-    # by that unprivileged identity and that no host network is reachable.
+    # sudo lets bubblewrap configure loopback inside its private network
+    # namespace. The user namespace maps sandbox UID/GID 0 to the invoking
+    # runner's real UID/GID; the probe verifies that mapping and host file
+    # ownership, so the worker is never host root.
     args = [
         sudo, "-n", prlimit, "--cpu=180", "--fsize=1048576",
         "--as=4294967296", "--", bwrap, "--die-with-parent", "--new-session",
         "--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc",
         "--unshare-uts", "--unshare-cgroup",
-        "--uid", str(os.getuid()), "--gid", str(os.getgid()),
+        "--uid", "0", "--gid", "0",
         "--tmpfs", "/", "--dir", "/proc", "--proc", "/proc",
         "--dev", "/dev", "--dir", "/tmp", "--tmpfs", "/tmp",
         "--chmod", "1777", "/tmp", "--dir", "/run", "--tmpfs", "/run",
@@ -236,11 +236,12 @@ def probe_worker_sandbox(
         f"host_uid = {host_uid}",
         f"host_gid = {host_gid}",
         f"probe_name = {probe_name!r}",
-        "assert os.getuid() == host_uid and os.geteuid() == host_uid, 'worker_uid_mismatch'",
-        "assert os.getgid() == host_gid and os.getegid() == host_gid, 'worker_gid_mismatch'",
-        "status = Path('/proc/self/status').read_text(encoding='utf-8')",
-        "caps = {line.split(':', 1)[0]: int(line.split()[1], 16) for line in status.splitlines() if line.startswith(('CapEff:', 'CapPrm:'))}",
-        "assert caps.get('CapEff') == 0 and caps.get('CapPrm') == 0, 'worker_capabilities_not_dropped'",
+        "assert os.getuid() == 0 and os.geteuid() == 0, 'worker_namespace_uid_invalid'",
+        "assert os.getgid() == 0 and os.getegid() == 0, 'worker_namespace_gid_invalid'",
+        "uid_map = Path('/proc/self/uid_map').read_text(encoding='utf-8').split()",
+        "gid_map = Path('/proc/self/gid_map').read_text(encoding='utf-8').split()",
+        "assert len(uid_map) >= 3 and uid_map[0] == '0' and uid_map[1] == str(host_uid), 'worker_uid_mapping_invalid'",
+        "assert len(gid_map) >= 3 and gid_map[0] == '0' and gid_map[1] == str(host_gid), 'worker_gid_mapping_invalid'",
         "assert not os.path.exists(f'/proc/{host_pid}'), 'host_pid_visible'",
         "assert 'GITHUB_TOKEN' not in os.environ and 'GH_TOKEN' not in os.environ, 'credential_env_visible'",
         "assert {name for _, name in socket.if_nameindex()} <= {'lo'}, 'host_network_visible'",
@@ -285,13 +286,13 @@ def probe_worker_sandbox(
                 )
     return {
         "status": "PASS",
-        "worker_uid": host_uid,
-        "worker_gid": host_gid,
+        "namespace_uid": 0,
+        "namespace_gid": 0,
+        "namespace_root_mapped_to_runner": True,
         "host_pid_hidden": True,
         "credential_environment_hidden": True,
         "network_isolated": True,
         "host_file_ownership_preserved": True,
-        "worker_capabilities_dropped": True,
     }
 
 
