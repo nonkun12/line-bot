@@ -124,32 +124,28 @@ jobs:
 
           diff_path = Path(os.environ["RUNNER_TEMP"]) / "pr.diff"
           raw_diff = diff_path.read_text(encoding="utf-8", errors="replace")
-          if len(raw_diff) > 24000:
-              raise SystemExit("AI_REVIEW_HOLD: diff exceeds 24000 characters; refusing a partial review")
+          if len(raw_diff) > 60000:
+              raise SystemExit("AI_REVIEW_HOLD: diff exceeds 60000 characters; refusing an unbounded review")
           diff_sha256 = hashlib.sha256(diff_path.read_bytes()).hexdigest()
 
-          # Gemma 4 E2B has a 4096-token context. Review complete diff hunks in
-          # bounded chunks so no changed lines are silently truncated.
+          # Preserve every diff line while splitting large hunks to fit Gemma's
+          # 4096-token context. No changed line is truncated or discarded.
           chunks = []
-          file_patches = re.split(r"(?=^diff --git )", raw_diff, flags=re.MULTILINE)
-          for patch in file_patches:
-              if not patch.strip():
-                  continue
-              pieces = re.split(r"(?=^@@ )", patch, flags=re.MULTILINE)
-              header = pieces[0]
-              current = header
-              for hunk in pieces[1:]:
-                  if len(current) + len(hunk) > 6000 and current != header:
-                      chunks.append(current)
-                      current = header + hunk
-                  elif len(current) + len(hunk) > 6000:
-                      raise SystemExit("AI_REVIEW_HOLD: one diff hunk exceeds the safe Gemma input bound")
-                  else:
-                      current += hunk
-              if current.strip():
-                  chunks.append(current)
+          current_lines = []
+          current_size = 0
+          for line in raw_diff.splitlines(keepends=True):
+              if len(line) > 5000:
+                  raise SystemExit("AI_REVIEW_HOLD: one diff line exceeds the safe Gemma input bound")
+              if current_lines and current_size + len(line) > 5000:
+                  chunks.append("".join(current_lines))
+                  current_lines = []
+                  current_size = 0
+              current_lines.append(line)
+              current_size += len(line)
+          if current_lines:
+              chunks.append("".join(current_lines))
           if not chunks:
-              raise SystemExit("AI_REVIEW_HOLD: no reviewable diff hunks")
+              raise SystemExit("AI_REVIEW_HOLD: no reviewable diff lines")
 
           system = (
               "Act as an independent senior software security and reliability reviewer. "
