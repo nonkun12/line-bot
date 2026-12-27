@@ -27,10 +27,13 @@ class RecoveryTestCycleError(RuntimeError):
     """A candidate cannot safely enter the isolated verification cycle."""
 
 
-def _run(args: list[str], *, cwd: Path, timeout: int = 60, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
+def _run(
+    args: list[str], *, cwd: Path, timeout: int = 60,
+    input_text: str | None = None, env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         args, cwd=cwd, input=input_text, text=True, capture_output=True,
-        timeout=timeout, check=False,
+        timeout=timeout, check=False, env=env,
     )
 
 
@@ -166,7 +169,35 @@ def run_cycle(
             raise RecoveryTestCycleError("candidate_applied_paths_mismatch")
 
         record["phase"] = "PYTEST"
-        test = _run([sys.executable, "-m", "pytest", "-q"], cwd=worktree, timeout=pytest_timeout)
+        # Model-generated code and pytest plugins are untrusted. Execute the
+        # candidate suite with no GitHub/Actions credentials and no network,
+        # in the same namespace family preflighted by the worker workflow.
+        bwrap = shutil.which("bwrap")
+        if not bwrap:
+            raise RecoveryTestCycleError("pytest_sandbox_unavailable")
+        clean_env = {
+            key: os.environ[key]
+            for key in ("PATH", "LANG", "LC_ALL", "TMPDIR")
+            if key in os.environ
+        }
+        if "PATH" not in clean_env:
+            raise RecoveryTestCycleError("pytest_sandbox_path_unavailable")
+        sandbox = [
+            bwrap, "--die-with-parent", "--new-session",
+            "--unshare-user", "--unshare-net", "--unshare-pid",
+            "--unshare-ipc", "--unshare-uts", "--unshare-cgroup",
+            "--uid", "0", "--gid", "0",
+            "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+            "--tmpfs", "/tmp", "--dir", "/tmp/home",
+            "--bind", str(worktree), str(worktree),
+            "--chdir", str(worktree),
+            "--setenv", "HOME", "/tmp/home",
+            "--setenv", "PATH", clean_env["PATH"],
+            "--setenv", "PYTHONNOUSERSITE", "1",
+            "--setenv", "PYTHONDONTWRITEBYTECODE", "1",
+            "--", sys.executable, "-m", "pytest", "-q",
+        ]
+        test = _run(sandbox, cwd=worktree, timeout=pytest_timeout, env=clean_env)
         record["pytest"] = "PASS" if test.returncode == 0 else ("TIMEOUT" if test.returncode == 124 else "FAIL")
         record["pytest_exit_code"] = test.returncode
         record["pytest_output_sha256"] = hashlib.sha256((test.stdout + test.stderr).encode("utf-8")).hexdigest()
