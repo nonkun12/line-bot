@@ -83,8 +83,8 @@ def validate_candidate_patch(
     return patch, sorted(changed)
 
 
-def _find_patch_row(worker: dict[str, Any]) -> dict[str, Any] | None:
-    """Accept only a single worker's direct or diagnostic patch envelope."""
+def _find_patch_row(worker: dict[str, Any], *, base_sha: str) -> dict[str, Any] | None:
+    """Accept one queue patch envelope or one exact worker patch artifact."""
     rows = list(worker.values())
     if len(rows) != 1 or not isinstance(rows[0], dict):
         raise RecoveryTestCycleError("recovery_cycle_requires_exactly_one_worker")
@@ -94,7 +94,28 @@ def _find_patch_row(worker: dict[str, Any]) -> dict[str, Any] | None:
     diagnostic = row.get("worker_diagnostic")
     if isinstance(diagnostic, dict) and isinstance(diagnostic.get("patch_base64"), str):
         return diagnostic
-    return None
+
+    # Failed worker receipts can omit the patch envelope even though the
+    # isolated worker safely exported its digest-bound patch artifact.
+    candidates = sorted(Path("/tmp").glob("goal-worker-*.patch"))
+    if not candidates:
+        return None
+    if len(candidates) != 1:
+        raise RecoveryTestCycleError("worker_patch_artifact_ambiguous")
+    patch_path = candidates[0]
+    metadata_path = patch_path.with_suffix(patch_path.suffix + ".json")
+    try:
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        patch = patch_path.read_bytes()
+    except (OSError, UnicodeError, ValueError):
+        raise RecoveryTestCycleError("worker_patch_artifact_unreadable") from None
+    if metadata.get("base_sha") != base_sha:
+        raise RecoveryTestCycleError("worker_patch_artifact_base_sha_mismatch")
+    return {
+        "patch_base64": base64.b64encode(patch).decode("ascii"),
+        "patch_sha256": metadata.get("patch_sha256"),
+        "changed_paths": metadata.get("changed_paths"),
+    }
 
 
 def run_cycle(
@@ -117,7 +138,7 @@ def run_cycle(
         task_id, _ = next(iter(workers.items()))
         if not isinstance(task_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", task_id):
             raise RecoveryTestCycleError("candidate_task_id_invalid")
-        row = _find_patch_row(workers)
+        row = _find_patch_row(workers, base_sha=base_sha)
         if row is None:
             record.update(status="NOT_RUN", phase="NO_CANDIDATE", reason_code="candidate_patch_missing", task_id=task_id)
             return record
