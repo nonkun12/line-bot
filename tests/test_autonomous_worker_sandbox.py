@@ -742,7 +742,7 @@ def test_worker_sandbox_probe_fails_closed_when_private_netns_worker_fails(tmp_p
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
-    namespace = ("test-netns", "/usr/bin/sudo", "/usr/bin/ip", "/usr/bin/setpriv")
+    namespace = ("test-netns", "/usr/bin/sudo", "/usr/bin/ip")
     monkeypatch.setattr(sandbox, "_create_private_network_namespace", lambda: namespace)
     monkeypatch.setattr(sandbox, "_delete_private_network_namespace", lambda value: None)
     monkeypatch.setattr(
@@ -767,7 +767,7 @@ def test_worker_sandbox_probe_fails_closed_when_launch_is_denied(tmp_path, monke
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
-    namespace = ("test-netns", "/usr/bin/sudo", "/usr/bin/ip", "/usr/bin/setpriv")
+    namespace = ("test-netns", "/usr/bin/sudo", "/usr/bin/ip")
     monkeypatch.setattr(sandbox, "_create_private_network_namespace", lambda: namespace)
     monkeypatch.setattr(sandbox, "_delete_private_network_namespace", lambda value: None)
     monkeypatch.setattr(
