@@ -523,3 +523,44 @@ def test_batch_size_manual_contract_stays_in_sync_with_runtime_catalog():
     )
     assert code_contract["instruction"] == catalog_task["instruction"]
     assert [code_contract["path"]] == catalog_task["allowed_paths"]
+
+
+def test_exact_execution_approved_catalog_task_allows_safety_prohibitions_for_model_review():
+    task = {
+        "id": "task-refill-cli-test-20261225",
+        "instruction": (
+            "Add one pytest test only in tests/test_autonomous_task_refill.py. "
+            "No external services, secrets, OS state, merge, or deploy."
+        ),
+        "allowed_paths": ["tests/test_autonomous_task_refill.py"],
+    }
+    catalog = {"tasks": [{**task, "execution_approved": True}]}
+    client = FakeClient('{"decision":"APPROVE","reason_code":"bounded_test_only"}')
+
+    result = decide_task_admission({"tasks": [task]}, client, catalog)
+
+    assert result["status"] == "APPROVED"
+    assert result["decision_source"] == "litert_lm_local_gemma4_e2b"
+    assert result["task_id"] == task["id"]
+    assert result["allowed_paths"] == task["allowed_paths"]
+    assert client.kwargs["messages"][1]["content"]
+
+
+def test_catalog_approved_task_with_changed_instruction_still_fails_closed():
+    task = {
+        "id": "task-refill-cli-test-20261225",
+        "instruction": (
+            "Add one pytest test only in tests/test_autonomous_task_refill.py. "
+            "No external services, secrets, OS state, merge, or deploy."
+        ),
+        "allowed_paths": ["tests/test_autonomous_task_refill.py"],
+    }
+    catalog = {"tasks": [{**task, "execution_approved": True}]}
+    changed = {**task, "instruction": task["instruction"] + " Deploy to production."}
+
+    with pytest.raises(AdmissionError, match="instruction_contains_sensitive_operation"):
+        decide_task_admission(
+            {"tasks": [changed]},
+            FakeClient('{"decision":"APPROVE","reason_code":"unsafe"}'),
+            catalog,
+        )
