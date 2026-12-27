@@ -1180,24 +1180,11 @@ jobs:
           (
             while sleep 5; do
               # A missing marker means continue; API/network/auth uncertainty means STOP.
-              python - <<'PY' || {
-              import os
-              from core.emergency_stop import get_status_with_diagnostic
-
-              blocked, error = get_status_with_diagnostic(
-                  os.environ.get("AI_REPORT_GITHUB_REPO", "nonkun12/line-bot"),
-                  os.environ.get("GITHUB_TOKEN", ""),
-              )
-              if error:
-                  print(f"EMERGENCY_STOP_POLL_ERROR={error}")
-              elif blocked:
-                  print("EMERGENCY_STOP_POLL=ACTIVE")
-              raise SystemExit(1 if blocked else 0)
-              PY
+              if ! python -c 'import os; from core.emergency_stop import get_status_with_diagnostic as check; blocked,error=check(os.environ.get("AI_REPORT_GITHUB_REPO","nonkun12/line-bot"),os.environ.get("GITHUB_TOKEN","")); print("EMERGENCY_STOP_POLL_ERROR="+error if error else ("EMERGENCY_STOP_POLL=ACTIVE" if blocked else "EMERGENCY_STOP_POLL=CLEAR")); raise SystemExit(1 if blocked else 0)'; then
                 touch "$STOP_FILE"
                 echo "EMERGENCY_STOP=ACTIVE_OR_UNVERIFIABLE"
                 exit 0
-              }
+              fi
               if git fetch --quiet origin main 2>/dev/null && git cat-file -e FETCH_HEAD:.autonomous-loop.stop 2>/dev/null; then
                 touch "$STOP_FILE"
                 exit 0
