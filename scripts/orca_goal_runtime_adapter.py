@@ -355,6 +355,7 @@ def run_one(
         run_id=run_id,
         expected_base_sha=expected_base_sha,
         catalog=catalog,
+        expected_task_id=os.environ.get("ORCA_EXPECTED_TASK_ID") or None,
     )
 
 def write_pre_execution_diagnostic(

@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 
+import pytest
+
 from scripts.orca_queue_runtime import OrcaQueueRuntime
 
 
@@ -46,6 +48,37 @@ def test_runtime_connects_verified_admission_claim_and_completion_to_store():
 
     runtime.complete(task_id="task-1", owner="worker", run_id="run-1", now=NOW)
     assert store.state["tasks"][0]["status"] == "done"
+    assert store.state["active_lease"] is None
+
+
+def test_runtime_claim_selects_only_requested_task_without_consuming_fifo_head():
+    store = MemoryStore()
+    runtime = OrcaQueueRuntime(store=store, approval_verifier=lambda *_: True)
+    def admit(task_id, approval_id):
+        task = {"task_id": task_id, "base_sha": "b" * 40,
+                "allowed_paths": ["tests/test_orca_queue_engine.py"],
+                "instruction_sha256": "c" * 64}
+        approval = {"approval_id": approval_id, "task_id": task_id,
+                    "base_sha": task["base_sha"], "allowed_paths": task["allowed_paths"],
+                    "instruction_sha256": task["instruction_sha256"],
+                    "expires_at": "2026-12-08T13:00:00Z"}
+        runtime.admit(task, approval, now=NOW)
+    admit("first", "approval-first")
+    admit("requested", "approval-requested")
+    _, claimed = runtime.claim(owner="worker", run_id="run-exact",
+                               expected_task_id="requested", now=NOW)
+    assert claimed["task_id"] == "requested"
+    assert store.state["tasks"][0]["status"] == "queued"
+    assert store.state["tasks"][1]["status"] == "claimed"
+
+
+def test_runtime_claim_rejects_unknown_requested_task_without_mutation():
+    store = MemoryStore()
+    runtime = OrcaQueueRuntime(store=store, approval_verifier=lambda *_: True)
+    with pytest.raises(ValueError, match="requested_task_not_queued"):
+        runtime.claim(owner="worker", run_id="run-exact",
+                      expected_task_id="missing", now=NOW)
+    assert store.state["revision"] == 1
     assert store.state["active_lease"] is None
 
 

@@ -239,6 +239,7 @@ def claim(
     lease_seconds: int = 2700,
     approval_verifier: Callable[[dict, dict], bool] | None = None,
     task_validator: Callable[[dict], bool] | None = None,
+    expected_task_id: str | None = None,
     now: datetime | None = None,
 ) -> tuple[dict, dict]:
     current = _now(now)
@@ -262,7 +263,11 @@ def claim(
         expired_task["status"] = "queued" if retry_allowed else "failed"
         expired_task["updated_at"] = _iso(current)
         result["active_lease"] = None
-    task = next((item for item in result["tasks"] if item["status"] == "queued"), None)
+    if expected_task_id is not None and (not isinstance(expected_task_id, str) or not expected_task_id.strip()):
+        raise QueueTransitionError("claim_expected_task_id_invalid")
+    task = next((item for item in result["tasks"] if item["status"] == "queued" and (expected_task_id is None or item["task_id"] == expected_task_id)), None)
+    if task is None and expected_task_id is not None:
+        raise QueueTransitionError("requested_task_not_queued")
     if task is None:
         if not result["tasks"]:
             raise QueueTransitionError("queue_empty")

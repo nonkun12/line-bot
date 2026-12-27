@@ -150,6 +150,45 @@ def test_resolve_claimed_instruction_binds_exact_catalog_text_and_paths():
     ) == (INSTRUCTION, ["tests/test_example.py"])
 
 
+def test_bridge_claims_only_the_exact_requested_signed_task():
+    store, runtime, _, catalog = setup_bridge(lambda *_: valid_receipt())
+    other = {
+        "task_id": "earlier-task", "base_sha": BASE_SHA,
+        "allowed_paths": ["tests/test_example.py"], "instruction_sha256": DIGEST,
+    }
+    approval = {
+        "approval_id": "approval-earlier", "task_id": other["task_id"],
+        "base_sha": BASE_SHA, "allowed_paths": other["allowed_paths"],
+        "instruction_sha256": other["instruction_sha256"],
+        "expires_at": "2026-12-08T13:00:00Z",
+    }
+    runtime.admit(other, approval, now=NOW)
+    catalog["tasks"].append({
+        "id": other["task_id"], "instruction": INSTRUCTION,
+        "allowed_paths": other["allowed_paths"],
+    })
+    bridge = OrcaWorkerBridge(runtime=runtime, worker=lambda *_: valid_receipt("earlier-task"))
+    result = bridge.run_one(
+        owner="worker-exact", run_id="run-exact", expected_base_sha=BASE_SHA,
+        catalog=catalog, expected_task_id="earlier-task", now=NOW,
+    )
+    assert result["task_id"] == "earlier-task"
+    assert next(row for row in store.state["tasks"] if row["task_id"] == "catalog-task-001")["status"] == "queued"
+    assert next(row for row in store.state["tasks"] if row["task_id"] == "earlier-task")["status"] == "done"
+
+
+
+def test_bridge_rejects_missing_expected_task_id_without_claiming():
+    store, _, bridge, catalog = setup_bridge(lambda *_: pytest.fail("worker must not run"))
+    with pytest.raises(OrcaWorkerBridgeError, match="expected_task_id_required"):
+        bridge.run_one(
+            owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
+            catalog=catalog, now=NOW,
+        )
+    assert store.state["tasks"][0]["status"] == "queued"
+    assert store.state["tasks"][0]["attempts"] == 0
+    assert store.state["active_lease"] is None
+
 def test_bridge_completes_only_after_identity_bound_rea_receipt():
     seen = []
     store, _, bridge, catalog = setup_bridge(
@@ -157,7 +196,7 @@ def test_bridge_completes_only_after_identity_bound_rea_receipt():
     )
     result = bridge.run_one(
         owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
-        catalog=catalog, now=NOW,
+        catalog=catalog, expected_task_id="catalog-task-001", now=NOW,
     )
     assert result["status"] == "COMPLETED"
     assert result["produced_sha"] == PRODUCED_SHA
@@ -171,7 +210,7 @@ def test_bridge_rejects_boolean_success_without_receipt(monkeypatch):
     with pytest.raises(OrcaWorkerBridgeError, match="worker_receipt_invalid"):
         bridge.run_one(
             owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
-            catalog=catalog, now=NOW,
+            catalog=catalog, expected_task_id="catalog-task-001", now=NOW,
         )
     assert store.state["tasks"][0]["status"] == "failed"
     assert store.state["active_lease"] is None
@@ -182,7 +221,7 @@ def test_bridge_rejects_receipt_identity_substitution():
     with pytest.raises(OrcaWorkerBridgeError, match="worker_receipt_identity_mismatch"):
         bridge.run_one(
             owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
-            catalog=catalog, now=NOW,
+            catalog=catalog, expected_task_id="catalog-task-001", now=NOW,
         )
     assert store.state["tasks"][0]["status"] == "failed"
     assert store.state["active_lease"] is None
@@ -211,7 +250,7 @@ def test_bridge_rejects_invalid_real_rea_publication_evidence(mutate, value):
     with pytest.raises(OrcaWorkerBridgeError, match="worker_publish_gates_invalid"):
         bridge.run_one(
             owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
-            catalog=catalog, now=NOW,
+            catalog=catalog, expected_task_id="catalog-task-001", now=NOW,
         )
     assert store.state["tasks"][0]["status"] == "failed"
     assert store.state["active_lease"] is None
@@ -224,7 +263,7 @@ def test_bridge_rejects_missing_rea_evidence_and_fails_closed():
     with pytest.raises(OrcaWorkerBridgeError, match="worker_rea_evidence_missing"):
         bridge.run_one(
             owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
-            catalog=catalog, now=NOW,
+            catalog=catalog, expected_task_id="catalog-task-001", now=NOW,
         )
     assert store.state["tasks"][0]["status"] == "failed"
     assert store.state["active_lease"] is None
@@ -236,7 +275,7 @@ def test_bridge_rejects_catalog_instruction_substitution_and_fails_task_closed()
     with pytest.raises(OrcaWorkerBridgeError, match="instruction_digest_mismatch"):
         bridge.run_one(
             owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
-            catalog=catalog, now=NOW,
+            catalog=catalog, expected_task_id="catalog-task-001", now=NOW,
         )
     assert store.state["tasks"][0]["status"] == "queued"
     assert store.state["tasks"][0]["attempts"] == 0
@@ -248,7 +287,7 @@ def test_bridge_rejects_wrong_base_sha_before_worker_execution():
     with pytest.raises(OrcaWorkerBridgeError, match="task_base_sha_mismatch"):
         bridge.run_one(
             owner="worker-1", run_id="run-1", expected_base_sha="c" * 40,
-            catalog=catalog, now=NOW,
+            catalog=catalog, expected_task_id="catalog-task-001", now=NOW,
         )
     assert store.state["tasks"][0]["status"] == "queued"
     assert store.state["tasks"][0]["attempts"] == 0
@@ -344,6 +383,7 @@ def test_orca_claim_hands_exact_task_to_goal_runtime_and_completes_from_its_row(
         run_id="goal-run-1",
         expected_base_sha=BASE_SHA,
         catalog=catalog,
+        expected_task_id="catalog-task-001",
         now=NOW,
     )
     assert result["status"] == "COMPLETED"
@@ -505,7 +545,7 @@ def test_provisional_rea_result_preserves_exact_orca_lease():
     store, _, bridge, catalog = setup_bridge(ProvisionalWorker())
     result = bridge.run_one(
         owner="worker-1", run_id="run-1", expected_base_sha=BASE_SHA,
-        catalog=catalog, now=NOW,
+        catalog=catalog, expected_task_id="catalog-task-001", now=NOW,
     )
     assert result["status"] == "PROVISIONAL_PENDING_REA"
     assert result["completion_authorized"] is False
