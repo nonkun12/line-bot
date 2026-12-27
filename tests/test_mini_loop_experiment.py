@@ -521,7 +521,7 @@ def test_generate_test_retries_malformed_json_response_and_records_diagnostics(m
     responses = [
         {"message": {"content": "{"}, "done": True, "done_reason": "stop", "eval_count": 2},
         {"message": {"content": json.dumps({
-            "test_source": "def test_json_retry():\\n    assert len('loop') == 4"
+            "test_source": "def test_json_retry():\n    assert len('loop') == 4"
         })}, "done": True, "done_reason": "stop", "eval_count": 18},
     ]
     class FakeResponse:
@@ -536,7 +536,7 @@ def test_generate_test_retries_malformed_json_response_and_records_diagnostics(m
     monkeypatch.setattr(mini.urllib.request, "urlopen", fake_urlopen)
     diagnostics = {}
     generated = mini.generate_test("task", "source", ORIGINAL, response_metadata=diagnostics)
-    assert generated == "def test_json_retry():\\n    assert len('loop') == 4"
+    assert generated == "def test_json_retry():\n    assert len('loop') == 4"
     assert len(payloads) == 2
     assert diagnostics["attempt_count"] == 2
     assert diagnostics["attempts"][0]["failure_reason"] == "model_response_format_invalid"
@@ -569,10 +569,10 @@ def test_build_fixed_test_wraps_expression_with_host_owned_assert():
     import scripts.mini_loop_experiment as mini
 
     original = (
-        "import scripts.free_deterministic_loop as runner\\n"
+        "import scripts.free_deterministic_loop as runner\n"
         + ORIGINAL
     )
-    source = "def ast_test_signatures(source, path):\\n    return []\\n"
+    source = "def ast_test_signatures(source, path):\n    return []\n"
     expression = 'runner.ast_test_signatures("", "fixture.py") == []'
     generated = build_fixed_test(expression, original)
     assert generated.startswith("def test_mini_loop_boundary_")
