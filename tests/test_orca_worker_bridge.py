@@ -150,6 +150,33 @@ def test_resolve_claimed_instruction_binds_exact_catalog_text_and_paths():
     ) == (INSTRUCTION, ["tests/test_example.py"])
 
 
+def test_bridge_claims_only_the_exact_requested_signed_task():
+    store, runtime, _, catalog = setup_bridge(lambda *_: valid_receipt())
+    other = {
+        "task_id": "earlier-task", "base_sha": BASE_SHA,
+        "allowed_paths": ["tests/test_example.py"], "instruction_sha256": DIGEST,
+    }
+    approval = {
+        "approval_id": "approval-earlier", "task_id": other["task_id"],
+        "base_sha": BASE_SHA, "allowed_paths": other["allowed_paths"],
+        "instruction_sha256": other["instruction_sha256"],
+        "expires_at": "2026-12-08T13:00:00Z",
+    }
+    runtime.admit(other, approval, now=NOW)
+    catalog["tasks"].append({
+        "id": other["task_id"], "instruction": INSTRUCTION,
+        "allowed_paths": other["allowed_paths"],
+    })
+    bridge = OrcaWorkerBridge(runtime=runtime, worker=lambda *_: valid_receipt())
+    result = bridge.run_one(
+        owner="worker-exact", run_id="run-exact", expected_base_sha=BASE_SHA,
+        catalog=catalog, expected_task_id="catalog-task-001", now=NOW,
+    )
+    assert result["task_id"] == "catalog-task-001"
+    assert next(row for row in store.state["tasks"] if row["task_id"] == "earlier-task")["status"] == "queued"
+    assert next(row for row in store.state["tasks"] if row["task_id"] == "catalog-task-001")["status"] == "done"
+
+
 def test_bridge_completes_only_after_identity_bound_rea_receipt():
     seen = []
     store, _, bridge, catalog = setup_bridge(
