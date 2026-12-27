@@ -209,9 +209,8 @@ def build_worker_sandbox_command(
         else:
             library_value = str(library_dir)
         args.extend(["--setenv", "LD_LIBRARY_PATH", library_value])
-    # RLIMIT_NPROC is UID-scoped. Apply it after bubblewrap has created the
-    # user namespace so the worker limit cannot block clone(CLONE_NEWUSER)
-    # against the coordinator UID and does not count unrelated host tasks.
+    # Apply RLIMIT_NPROC only after bwrap has established the isolation boundary
+    # and dropped to the runner UID, so setup is not constrained by the worker limit.
     args.extend(["--", prlimit, "--nproc=64", "--", interpreter_command, *command])
     return args
 
@@ -359,7 +358,7 @@ def probe_worker_sandbox(
 
 
 def _make_worker_checkout_writable(root: Path) -> None:
-    """Ensure the private clone is writable by the mapped unprivileged worker UID."""
+    """Ensure the private clone is writable by the unprivileged runner UID."""
     for current, directories, files in os.walk(root, topdown=True, followlinks=False):
         current_path = Path(current)
         current_path.chmod(0o777)
