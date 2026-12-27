@@ -250,7 +250,7 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
                      "final_response_chars": 0, "failure_reason": failure})
     raise MiniLoopError(failure)
 
-def build_fixed_test(expression: str, original: str) -> str:
+def build_fixed_test(expression: str, original: str, source: str) -> str:
     """Wrap one model-proposed boolean expression in a host-owned pytest skeleton."""
     if not isinstance(expression, str) or not expression or len(expression) > 500:
         raise MiniLoopError("assertion_expression_size_invalid")
@@ -265,11 +265,26 @@ def build_fixed_test(expression: str, original: str) -> str:
         ast.Mult, ast.Div, ast.Mod, ast.FloorDiv, ast.Pow, ast.Call, ast.Name,
         ast.Attribute, ast.Constant, ast.List, ast.Tuple, ast.Dict, ast.Set, ast.Load,
     )
+    try:
+        source_tree = ast.parse(source)
+    except SyntaxError:
+        raise MiniLoopError("target_source_syntax_invalid") from None
+    target_functions = {
+        node.name for node in source_tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and not node.name.startswith("_")
+    }
+    if not target_functions:
+        raise MiniLoopError("target_source_functions_missing")
     for node in ast.walk(parsed):
         if not isinstance(node, allowed):
             raise MiniLoopError("assertion_expression_node_rejected")
-        if isinstance(node, ast.Call) and (node.keywords or not isinstance(node.func, (ast.Name, ast.Attribute))):
-            raise MiniLoopError("assertion_expression_call_rejected")
+        if isinstance(node, ast.Call):
+            if node.keywords or not isinstance(node.func, (ast.Name, ast.Attribute)):
+                raise MiniLoopError("assertion_expression_call_rejected")
+            called_name = node.func.id if isinstance(node.func, ast.Name) else node.func.attr
+            if called_name not in target_functions:
+                raise MiniLoopError("assertion_expression_non_target_call")
         if isinstance(node, ast.Attribute) and node.attr.startswith("_"):
             raise MiniLoopError("assertion_expression_attribute_rejected")
     if not isinstance(parsed.body, (ast.Compare, ast.BoolOp)):
@@ -437,7 +452,7 @@ def run() -> int:
         evidence["generation_diagnostics"] = response_metadata
         generated = generate_test(task_for_generation, source, original, state["history"], response_metadata)
         try:
-            generated = build_fixed_test(generated, original)
+            generated = build_fixed_test(generated, original, source)
         except MiniLoopError as expression_error:
             # Test doubles may intentionally supply complete functions for validator tests.
             try:
