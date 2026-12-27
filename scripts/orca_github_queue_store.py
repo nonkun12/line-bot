@@ -19,6 +19,29 @@ class QueueStateConflict(QueueStoreError):
     """The durable branch changed since the caller read it."""
 
 
+def _github_http_error_category(exc: urllib.error.HTTPError) -> str:
+    """Classify a GitHub rejection without exposing provider-controlled text."""
+    try:
+        payload = json.loads(exc.read(4096).decode("utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        return "unclassified"
+    message = payload.get("message", "") if isinstance(payload, dict) else ""
+    if not isinstance(message, str):
+        message = ""
+    normalized = message.lower()
+    if "resource not accessible by integration" in normalized:
+        return "integration_permission"
+    if "protected branch" in normalized or "branch protection" in normalized:
+        return "branch_protection"
+    if "ruleset" in normalized:
+        return "ruleset"
+    if "ref update failed" in normalized or "reference update failed" in normalized:
+        return "ref_update_rejected"
+    if "permission" in normalized or "write access" in normalized:
+        return "write_permission"
+    return "unclassified"
+
+
 class GitHubQueueStateStore:
     def __init__(
         self, *, token: str, repository: str, branch: str = "orca-state",
@@ -83,11 +106,12 @@ class GitHubQueueStateStore:
                 else:
                     reason = "github_api_resource_not_found"
                 raise QueueStoreError(reason) from None
-            # Deliberately log only status, method, and a fixed endpoint category.
-            # Never include response bodies, headers, tokens, or raw URLs.
+            # Preserve only an allowlisted category from GitHub's response.
+            # Never expose response text, headers, tokens, or raw URLs.
+            category = _github_http_error_category(exc) if exc.code == 403 else "not_applicable"
             reason = (
                 f"github_api_http_status_{exc.code}_"
-                f"{method.lower()}_{self._endpoint_label(route)}"
+                f"{method.lower()}_{self._endpoint_label(route)}_{category}"
             )
             raise QueueStoreError(reason) from None
         except (urllib.error.URLError, TimeoutError, UnicodeError, json.JSONDecodeError):
