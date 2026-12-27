@@ -8,6 +8,7 @@ from pathlib import Path
 
 from scripts.recovery_test_cycle import (
     RecoveryTestCycleError,
+    _find_patch_row,
     run_cycle,
     validate_candidate_patch,
 )
@@ -100,3 +101,27 @@ def test_missing_patch_is_not_misreported_as_success(tmp_path: Path) -> None:
     assert record["reason_code"] == "candidate_patch_missing"
     assert record["pytest"] == "NOT_RUN"
     assert json.loads(output.read_text(encoding="utf-8")) == record
+
+
+def test_failed_worker_patch_artifact_is_recovered_by_digest_and_base_sha(tmp_path: Path) -> None:
+    repo, _results, base_sha, data = _patch_fixture(tmp_path)
+    patch = base64.b64decode(data["row"]["patch_base64"])
+    artifact = tmp_path / "goal-worker-fixture.patch"
+    artifact.write_bytes(patch)
+    artifact.with_suffix(".patch.json").write_text(json.dumps({
+        "base_sha": base_sha,
+        "patch_sha256": hashlib.sha256(patch).hexdigest(),
+        "changed_paths": ["tests/test_candidate.py"],
+        "worker_returncode": 84,
+    }), encoding="utf-8")
+    found = _find_patch_row(
+        {data["task_id"]: {"status": "FAILED"}},
+        base_sha=base_sha, artifact_dir=tmp_path,
+    )
+    assert found is not None
+    verified, paths = validate_candidate_patch(
+        found, task_id=data["task_id"], base_sha=base_sha,
+        allowed_paths=["tests/"],
+    )
+    assert verified == patch
+    assert paths == ["tests/test_candidate.py"]
