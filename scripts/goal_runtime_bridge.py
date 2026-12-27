@@ -379,16 +379,24 @@ def _safe_runtime_diagnostic(stdout_path: Path, stderr_path: Path, exit_code: in
     exception_type = None
     frame_pattern = re.compile(r"^\s*File \"([^\"]+)\", line ([0-9]{1,7}), in ([A-Za-z0-9_< >.-]{1,100})$")
     exception_pattern = re.compile(r"^([A-Za-z_][A-Za-z0-9_.]{0,119})(?::.*)?$")
+    traceback_active = False
     for line in _read_tail(stderr_path).splitlines()[-200:]:
+        stripped = line.strip()
+        if stripped.startswith("Traceback (most recent call last):"):
+            traceback_active = True
+            continue
+        if stripped.startswith(("During handling ", "The above exception ")):
+            traceback_active = False
+            continue
         match = frame_pattern.fullmatch(line.rstrip())
         if match:
             frames.append({"file": Path(match.group(1)).name[:120], "line": int(match.group(2)), "function": match.group(3)[:100]})
             continue
-        stripped = line.strip()
-        if stripped and not stripped.startswith(("Traceback ", "During handling ", "The above exception ")):
+        if traceback_active and stripped:
             candidate = exception_pattern.fullmatch(stripped)
             if candidate:
                 exception_type = candidate.group(1)
+                traceback_active = False
     return {
         "schema_version": 1,
         "exit_code": exit_code,
