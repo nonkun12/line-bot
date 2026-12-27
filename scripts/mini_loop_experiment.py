@@ -295,7 +295,7 @@ def build_fixed_test(expression: str, original: str, source: str) -> str:
                       if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
     if name in existing_names:
         raise MiniLoopError("duplicate_test_name")
-    return "def " + name + "():\n    assert " + expression + "\n"
+    return "def " + name + "():\n    assert " + expression
 
 def validate_append(original: str, generated: str, source: str | None = None) -> str:
     if not generated or len(generated) > MAX_GENERATED_CHARS:
@@ -495,7 +495,7 @@ def run() -> int:
                         retry_task, source, original, state["history"], retry_metadata
                     )
                     try:
-                        generated = build_fixed_test(generated, original)
+                        generated = build_fixed_test(generated, original, source)
                     except MiniLoopError as expression_error:
                         # Test doubles may intentionally return full functions.
                         try:
