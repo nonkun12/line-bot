@@ -78,7 +78,7 @@ def test_cycle_retests_candidate_in_disposable_worktree_and_runs_rea(tmp_path: P
         results_path=results, catalog_path=data["catalog"], repo_root=repo,
         output_path=output, base_sha=base_sha, pytest_timeout=60,
     )
-    assert record["status"] == "PASS"
+    assert record["status"] == "PASS", record
     assert record["pytest"] == "PASS"
     assert record["rea"] == "PASS"
     assert record["execution_authorized"] is False
