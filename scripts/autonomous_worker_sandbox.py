@@ -219,6 +219,50 @@ def build_worker_sandbox_command(
     return args
 
 
+def probe_worker_sandbox(
+    repository: str | Path, *, python: str = sys.executable, timeout: int = 45,
+) -> dict[str, object]:
+    """Probe the exact unprivileged sandbox command used by production workers."""
+    root = Path(repository).resolve(strict=True)
+    host_pid = os.getpid()
+    code = "\n".join([
+        "import os, socket",
+        f"host_pid = {host_pid}",
+        "assert os.getuid() == 0 and os.getgid() == 0, 'namespace_identity_invalid'",
+        "assert not os.path.exists(f'/proc/{host_pid}'), 'host_pid_visible'",
+        "assert 'GITHUB_TOKEN' not in os.environ and 'GH_TOKEN' not in os.environ, 'credential_env_visible'",
+        "assert {name for _, name in socket.if_nameindex()} <= {'lo'}, 'host_network_visible'",
+        "sock = socket.socket(); sock.settimeout(1)",
+        "try:",
+        "    sock.connect(('1.1.1.1', 53))",
+        "except OSError:",
+        "    pass",
+        "else:",
+        "    raise SystemExit('worker_network_reachable')",
+        "finally:",
+        "    sock.close()",
+        "print('WORKER_SANDBOX_PROBE_OK')",
+    ])
+    command = build_worker_sandbox_command(root, ["-c", code], python=python)
+    try:
+        result = subprocess.run(
+            command, cwd=root, text=True, capture_output=True, timeout=timeout,
+            env={"PATH": os.defpath, "LANG": "C"},
+        )
+    except (OSError, subprocess.SubprocessError):
+        raise WorkerSandboxError("worker_sandbox_probe_launch_failed") from None
+    if result.returncode != 0 or "WORKER_SANDBOX_PROBE_OK" not in result.stdout:
+        raise WorkerSandboxError("worker_sandbox_probe_failed")
+    return {
+        "status": "PASS",
+        "namespace_uid": 0,
+        "namespace_gid": 0,
+        "host_pid_hidden": True,
+        "credential_environment_hidden": True,
+        "network_isolated": True,
+    }
+
+
 def _make_worker_checkout_writable(root: Path) -> None:
     """Ensure the private clone is writable by the mapped unprivileged worker UID."""
     for current, directories, files in os.walk(root, topdown=True, followlinks=False):
