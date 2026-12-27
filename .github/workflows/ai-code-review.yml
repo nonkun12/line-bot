@@ -120,7 +120,7 @@ jobs:
               raise SystemExit("AI_REVIEW_HOLD: approval conflicts with blockers")
           receipt = {
               "schema_version": 1,
-              "reviewer": "local-ollama",
+              "reviewer": "local-llama-cpp",
               "model_repo": os.environ["MODEL_REPO"],
               "model_file": os.environ["MODEL_FILE"],
               "base_sha": os.environ["BASE_SHA"],
