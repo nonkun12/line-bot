@@ -127,11 +127,11 @@ def test_http_404_reports_resource_category(route, expected):
     ("method", "route", "status", "expected"),
     [
         ("GET", "/repos/owner/repo/git/ref/heads/orca-state", 403,
-         "github_api_http_status_403_get_git_ref_read"),
+         "github_api_http_status_403_get_git_ref_read_unclassified"),
         ("GET", "/repos/owner/repo/contents/state/queue.json", 401,
          "github_api_http_status_401_get_contents"),
         ("POST", "/repos/owner/repo/git/blobs", 403,
-         "github_api_http_status_403_post_git_blob_create"),
+         "github_api_http_status_403_post_git_blob_create_unclassified"),
         ("PATCH", "/repos/owner/repo/git/refs/heads/orca-state", 403,
          "github_api_http_status_403_patch_git_ref_update_unclassified"),
     ],
@@ -152,3 +152,33 @@ def test_http_rejection_reports_only_safe_status_method_and_endpoint(
         store._request(method, route)
     assert "secret" not in str(captured.value)
     assert "sensitive" not in str(captured.value)
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (b'{"message":"Resource not accessible by integration"}',
+         "github_api_http_status_403_patch_git_ref_update_integration_permission"),
+        (b'{"message":"Protected branch update failed"}',
+         "github_api_http_status_403_patch_git_ref_update_branch_protection"),
+        (b'{"message":"Ruleset rejected this update"}',
+         "github_api_http_status_403_patch_git_ref_update_ruleset"),
+        (b'{"message":"ref update failed"}',
+         "github_api_http_status_403_patch_git_ref_update_ref_update_rejected"),
+        (b'{"message":"permission denied"}',
+         "github_api_http_status_403_patch_git_ref_update_write_permission"),
+        (b'{"message":"secret provider detail"}',
+         "github_api_http_status_403_patch_git_ref_update_unclassified"),
+    ],
+)
+def test_http_403_is_reduced_to_allowlisted_category(body, expected):
+    def rejected(request, timeout=15):
+        raise urllib.error.HTTPError(
+            request.full_url, 403, "forbidden", {}, BytesIO(body),
+        )
+
+    store = GitHubQueueStateStore(
+        token="test-token", repository="owner/repo", opener=rejected,
+    )
+    with pytest.raises(QueueStoreError, match=expected) as captured:
+        store._request("PATCH", "/repos/owner/repo/git/refs/heads/orca-state")
+    assert "secret provider detail" not in str(captured.value)
