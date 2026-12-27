@@ -123,8 +123,8 @@ def build_worker_sandbox_command(
     if not command or any(not isinstance(part, str) or not part or "\x00" in part for part in command):
         raise WorkerSandboxError("worker_command_invalid")
 
-    bwrap, prlimit = (shutil.which(name) for name in ("bwrap", "prlimit"))
-    if not bwrap or not prlimit:
+    sudo, bwrap, prlimit = (shutil.which(name) for name in ("sudo", "bwrap", "prlimit"))
+    if not sudo or not bwrap or not prlimit:
         raise WorkerSandboxError("worker_sandbox_runtime_unavailable")
 
     runtime_dirs = _runtime_directories(python)
@@ -151,18 +151,16 @@ def build_worker_sandbox_command(
         str(Path("/python-runtime") / interpreter.relative_to(prefix))
         if use_prefix else str(interpreter)
     )
-    # Keep bwrap unprivileged: --unshare-user maps the coordinator's host
-    # UID/GID to namespace root. Elevating via sudo maps host root instead,
-    # leaving worker-created files owned by root and unremovable at cleanup.
+    # Root is used only to create the isolated network namespace and bring
+    # loopback up. Bubblewrap drops the worker to the invoking runner UID/GID
+    # before exec; the readiness probe verifies bind-mounted files stay owned
+    # by that unprivileged identity and that no host network is reachable.
     args = [
-        prlimit, "--cpu=180", "--fsize=1048576",
+        sudo, "-n", prlimit, "--cpu=180", "--fsize=1048576",
         "--as=4294967296", "--", bwrap, "--die-with-parent", "--new-session",
         "--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc",
         "--unshare-uts", "--unshare-cgroup",
-        # Bubblewrap maps the invoking unprivileged host UID/GID to namespace
-        # root by default. Keep that mapped identity so host-owned private
-        # broker sockets with mode 0600 remain accessible without host privilege.
-        "--uid", "0", "--gid", "0",
+        "--uid", str(os.getuid()), "--gid", str(os.getgid()),
         "--tmpfs", "/", "--dir", "/proc", "--proc", "/proc",
         "--dev", "/dev", "--dir", "/tmp", "--tmpfs", "/tmp",
         "--chmod", "1777", "/tmp", "--dir", "/run", "--tmpfs", "/run",
@@ -222,13 +220,22 @@ def build_worker_sandbox_command(
 def probe_worker_sandbox(
     repository: str | Path, *, python: str = sys.executable, timeout: int = 45,
 ) -> dict[str, object]:
-    """Probe the exact unprivileged sandbox command used by production workers."""
+    """Probe production bwrap isolation, privilege drop, and host file ownership."""
     root = Path(repository).resolve(strict=True)
     host_pid = os.getpid()
+    host_uid = os.getuid()
+    host_gid = os.getgid()
+    probe_name = f".worker-sandbox-probe-{host_pid}"
+    probe_file = root / probe_name
+    if probe_file.exists():
+        raise WorkerSandboxError("worker_sandbox_probe_path_exists")
     code = "\n".join([
         "import os, socket",
         f"host_pid = {host_pid}",
-        "assert os.getuid() == 0 and os.getgid() == 0, 'namespace_identity_invalid'",
+        f"host_uid = {host_uid}",
+        f"host_gid = {host_gid}",
+        f"probe_name = {probe_name!r}",
+        "assert os.getuid() == host_uid and os.getgid() == host_gid, 'worker_identity_mismatch'",
         "assert not os.path.exists(f'/proc/{host_pid}'), 'host_pid_visible'",
         "assert 'GITHUB_TOKEN' not in os.environ and 'GH_TOKEN' not in os.environ, 'credential_env_visible'",
         "assert {name for _, name in socket.if_nameindex()} <= {'lo'}, 'host_network_visible'",
@@ -241,25 +248,44 @@ def probe_worker_sandbox(
         "    raise SystemExit('worker_network_reachable')",
         "finally:",
         "    sock.close()",
+        "from pathlib import Path; Path(probe_name).write_text('worker-owned', encoding='utf-8')",
         "print('WORKER_SANDBOX_PROBE_OK')",
     ])
     command = build_worker_sandbox_command(root, ["-c", code], python=python)
+    sudo = command[0]
     try:
         result = subprocess.run(
             command, cwd=root, text=True, capture_output=True, timeout=timeout,
             env={"PATH": os.defpath, "LANG": "C"},
         )
+        if result.returncode != 0 or "WORKER_SANDBOX_PROBE_OK" not in result.stdout:
+            raise WorkerSandboxError("worker_sandbox_probe_failed")
+        try:
+            owner = probe_file.stat()
+        except OSError:
+            raise WorkerSandboxError("worker_sandbox_probe_file_missing") from None
+        if owner.st_uid != host_uid or owner.st_gid != host_gid:
+            raise WorkerSandboxError("worker_sandbox_host_ownership_invalid")
     except (OSError, subprocess.SubprocessError):
         raise WorkerSandboxError("worker_sandbox_probe_launch_failed") from None
-    if result.returncode != 0 or "WORKER_SANDBOX_PROBE_OK" not in result.stdout:
-        raise WorkerSandboxError("worker_sandbox_probe_failed")
+    finally:
+        if probe_file.exists():
+            try:
+                probe_file.unlink()
+            except OSError:
+                subprocess.run(
+                    [sudo, "-n", "rm", "-f", "--", str(probe_file)],
+                    check=False, text=True, capture_output=True, timeout=10,
+                    env={"PATH": os.defpath, "LANG": "C"},
+                )
     return {
         "status": "PASS",
-        "namespace_uid": 0,
-        "namespace_gid": 0,
+        "worker_uid": host_uid,
+        "worker_gid": host_gid,
         "host_pid_hidden": True,
         "credential_environment_hidden": True,
         "network_isolated": True,
+        "host_file_ownership_preserved": True,
     }
 
 
