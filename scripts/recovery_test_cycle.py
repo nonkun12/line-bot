@@ -112,6 +112,8 @@ def _find_patch_row(worker: dict[str, Any], *, base_sha: str) -> dict[str, Any] 
         patch = patch_path.read_bytes()
     except (OSError, UnicodeError, ValueError):
         raise RecoveryTestCycleError("worker_patch_artifact_unreadable") from None
+    if not isinstance(metadata, dict):
+        raise RecoveryTestCycleError("worker_patch_artifact_metadata_invalid")
     if metadata.get("base_sha") != base_sha:
         raise RecoveryTestCycleError("worker_patch_artifact_base_sha_mismatch")
     return {
@@ -146,7 +148,9 @@ def run_cycle(
             record.update(status="NOT_RUN", phase="NO_CANDIDATE", reason_code="candidate_patch_missing", task_id=task_id)
             return record
         catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
-        entries = [item for item in catalog.get("tasks", []) if isinstance(item, dict) and item.get("id") == task_id]
+        if not isinstance(catalog, dict) or not isinstance(catalog.get("tasks"), list):
+            raise RecoveryTestCycleError("candidate_catalog_invalid")
+        entries = [item for item in catalog["tasks"] if isinstance(item, dict) and item.get("id") == task_id]
         if len(entries) != 1:
             raise RecoveryTestCycleError("candidate_catalog_task_missing_or_ambiguous")
         allowed = entries[0].get("allowed_paths")
@@ -219,7 +223,7 @@ def run_cycle(
     except subprocess.TimeoutExpired:
         record.update(status="FAIL", phase="RETEST_TIMEOUT", pytest="TIMEOUT", reason_code="candidate_pytest_timeout")
         return record
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:
         reason = str(exc)
         if not reason or len(reason) > 100 or not reason.replace("_", "").isalnum():
             reason = type(exc).__name__
