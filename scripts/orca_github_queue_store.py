@@ -20,27 +20,24 @@ class QueueStateConflict(QueueStoreError):
 
 
 def _github_http_error_category(exc: urllib.error.HTTPError) -> str:
-    """Classify a GitHub rejection without exposing provider-controlled text."""
+    """Map exact, known GitHub messages to fixed codes; never emit provider text."""
     try:
         payload = json.loads(exc.read(4096).decode("utf-8"))
     except (OSError, UnicodeError, ValueError):
         return "unclassified"
-    message = payload.get("message", "") if isinstance(payload, dict) else ""
-    if not isinstance(message, str):
-        message = ""
-    normalized = message.lower()
-    if "resource not accessible by integration" in normalized:
-        return "integration_permission"
-    if "protected branch" in normalized or "branch protection" in normalized:
-        return "branch_protection"
-    if "ruleset" in normalized:
-        return "ruleset"
-    if "ref update failed" in normalized or "reference update failed" in normalized:
-        return "ref_update_rejected"
-    if "permission" in normalized or "write access" in normalized:
-        return "write_permission"
-    return "unclassified"
-
+    message = payload.get("message") if isinstance(payload, dict) else None
+    if not isinstance(message, str) or len(message) > 256:
+        return "unclassified"
+    # Exact matching prevents arbitrary response text from influencing diagnostics.
+    categories = {
+        "Resource not accessible by integration": "integration_permission",
+        "Protected branch update failed": "branch_protection",
+        "Ruleset rejected this update": "ruleset",
+        "ref update failed": "ref_update_rejected",
+        "Reference update failed": "ref_update_rejected",
+        "permission denied": "write_permission",
+    }
+    return categories.get(message, "unclassified")
 
 class GitHubQueueStateStore:
     def __init__(
