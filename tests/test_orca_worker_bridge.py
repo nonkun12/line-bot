@@ -178,6 +178,21 @@ def test_bridge_claims_only_the_exact_requested_signed_task():
 
 
 
+def test_empty_durable_queue_is_not_run_before_task_id_requirement():
+    from scripts.orca_queue_engine import QueueTransitionError
+
+    store = MemoryStore()
+    runtime = OrcaQueueRuntime(store=store, approval_verifier=lambda *_: True)
+    bridge = OrcaWorkerBridge(runtime=runtime, worker=lambda *_: pytest.fail("worker must not run"))
+    with pytest.raises(QueueTransitionError, match="queue_empty"):
+        bridge.run_one(
+            owner="worker-1", run_id="run-empty", expected_base_sha=BASE_SHA,
+            catalog={"tasks": []}, now=NOW,
+        )
+    assert store.state["tasks"] == []
+    assert store.state["active_lease"] is None
+
+
 def test_bridge_rejects_missing_expected_task_id_without_claiming():
     store, _, bridge, catalog = setup_bridge(lambda *_: pytest.fail("worker must not run"))
     with pytest.raises(OrcaWorkerBridgeError, match="expected_task_id_required"):
