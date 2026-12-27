@@ -2239,4 +2239,3 @@ def test_run_task_preserves_safe_runtime_error_code_from_summary(monkeypatch, tm
 
     assert result["status"] == "FAIL"
     assert result["failure_reason"] == "worker_sandbox_launch_failed"
-
