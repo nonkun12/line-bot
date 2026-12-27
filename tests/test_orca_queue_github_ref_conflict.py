@@ -41,7 +41,7 @@ class FakeResponse:
 class RefRaceGitHub:
     def __init__(self, status):
         self.status = status
-        self.patch_payload = None
+        self.put_payload = None
 
     def __call__(self, request, timeout=15):
         method = request.get_method()
@@ -50,17 +50,9 @@ class RefRaceGitHub:
             return FakeResponse({"object": {"sha": BASE_SHA}})
         if method == "GET" and "/contents/state/queue.json?" in url:
             encoded = base64.b64encode(json.dumps(STATE).encode()).decode()
-            return FakeResponse({"encoding": "base64", "content": encoded})
-        if method == "GET" and url.endswith("/git/commits/" + BASE_SHA):
-            return FakeResponse({"tree": {"sha": TREE_SHA}})
-        if method == "POST" and url.endswith("/git/blobs"):
-            return FakeResponse({"sha": "c" * 40})
-        if method == "POST" and url.endswith("/git/trees"):
-            return FakeResponse({"sha": "d" * 40})
-        if method == "POST" and url.endswith("/git/commits"):
-            return FakeResponse({"sha": "e" * 40})
-        if method == "PATCH" and url.endswith("/git/refs/heads/orca-state"):
-            self.patch_payload = json.loads(request.data.decode("utf-8"))
+            return FakeResponse({"encoding": "base64", "content": encoded, "sha": "f" * 40})
+        if method == "PUT" and url.endswith("/contents/state/queue.json"):
+            self.put_payload = json.loads(request.data.decode("utf-8"))
             raise urllib.error.HTTPError(
                 url, self.status, "reference moved concurrently",
                 hdrs=None, fp=None,
@@ -83,7 +75,5 @@ def test_ref_update_race_is_reported_as_cas_conflict(status):
             new_state={**STATE, "revision": 2},
         )
 
-    assert github.patch_payload == {
-        "sha": "e" * 40,
-        "force": False,
-    }
+    assert github.put_payload["sha"] == "f" * 40
+    assert github.put_payload["branch"] == "orca-state"

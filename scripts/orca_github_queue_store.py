@@ -93,7 +93,7 @@ class GitHubQueueStateStore:
                 raw = response.read(1_000_000)
             value = json.loads(raw.decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            if method == "PATCH" and exc.code in (409, 422):
+            if method in ("PATCH", "PUT") and exc.code in (409, 422):
                 raise QueueStateConflict("queue_state_ref_conflict") from None
             if exc.code == 404:
                 if "/git/ref/" in route:
@@ -162,45 +162,27 @@ class GitHubQueueStateStore:
         if new_state["revision"] != current_state["revision"] + 1:
             raise QueueStoreError("queue_state_revision_not_sequential")
 
+        # Match the multi-lease queue: use Contents API blob-SHA CAS rather
+        # than requiring permission to PATCH the protected branch ref.
         repo = urllib.parse.quote(self.repository, safe="/")
+        path = urllib.parse.quote(self.path, safe="/")
+        document = self._request(
+            "GET", f"/repos/{repo}/contents/{path}?ref={expected_ref_sha}",
+        )
+        document_sha = document.get("sha")
+        if not isinstance(document_sha, str) or len(document_sha) != 40:
+            raise QueueStoreError("queue_state_document_sha_invalid")
         encoded = json.dumps(
             new_state, ensure_ascii=False, sort_keys=True, indent=2,
         ) + "\n"
-        blob = self._request("POST", f"/repos/{repo}/git/blobs", {
-            "content": encoded, "encoding": "utf-8",
-        })
-        blob_sha = blob.get("sha")
-        if not isinstance(blob_sha, str) or len(blob_sha) != 40:
-            raise QueueStoreError("queue_state_blob_creation_failed")
-
-        parent = self._request("GET", f"/repos/{repo}/git/commits/{expected_ref_sha}")
-        tree_obj = parent.get("tree")
-        base_tree = tree_obj.get("sha") if isinstance(tree_obj, dict) else None
-        if not isinstance(base_tree, str) or len(base_tree) != 40:
-            raise QueueStoreError("queue_state_base_tree_invalid")
-        tree = self._request("POST", f"/repos/{repo}/git/trees", {
-            "base_tree": base_tree,
-            "tree": [{
-                "path": self.path, "mode": "100644", "type": "blob", "sha": blob_sha,
-            }],
-        })
-        tree_sha = tree.get("sha")
-        if not isinstance(tree_sha, str) or len(tree_sha) != 40:
-            raise QueueStoreError("queue_state_tree_creation_failed")
-        commit = self._request("POST", f"/repos/{repo}/git/commits", {
+        updated = self._request("PUT", f"/repos/{repo}/contents/{path}", {
             "message": f"orca: update queue state revision {new_state['revision']}",
-            "tree": tree_sha,
-            "parents": [expected_ref_sha],
+            "content": base64.b64encode(encoded.encode("utf-8")).decode("ascii"),
+            "sha": document_sha,
+            "branch": self.branch,
         })
-        commit_sha = commit.get("sha")
+        commit = updated.get("commit")
+        commit_sha = commit.get("sha") if isinstance(commit, dict) else None
         if not isinstance(commit_sha, str) or len(commit_sha) != 40:
-            raise QueueStoreError("queue_state_commit_creation_failed")
-
-        updated = self._request("PATCH", self._ref_update_route(), {
-            "sha": commit_sha, "force": False,
-        })
-        obj = updated.get("object")
-        actual = obj.get("sha") if isinstance(obj, dict) else None
-        if actual != commit_sha:
-            raise QueueStoreError("queue_state_ref_update_unconfirmed")
+            raise QueueStoreError("queue_state_contents_update_unconfirmed")
         return commit_sha

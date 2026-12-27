@@ -42,17 +42,9 @@ class FakeGitHub:
             return FakeResponse({"object": {"sha": self.ref_sha}})
         if method == "GET" and "/contents/state/queue.json?" in url:
             encoded = base64.b64encode(json.dumps(STATE).encode()).decode()
-            return FakeResponse({"encoding": "base64", "content": encoded})
-        if method == "GET" and url.endswith("/git/commits/" + BASE_SHA):
-            return FakeResponse({"tree": {"sha": TREE_SHA}})
-        if method == "POST" and url.endswith("/git/blobs"):
-            return FakeResponse({"sha": "c" * 40})
-        if method == "POST" and url.endswith("/git/trees"):
-            return FakeResponse({"sha": "d" * 40})
-        if method == "POST" and url.endswith("/git/commits"):
-            return FakeResponse({"sha": "e" * 40})
-        if method == "PATCH" and url.endswith("/git/refs/heads/orca-state"):
-            return FakeResponse({"object": {"sha": "e" * 40}})
+            return FakeResponse({"encoding": "base64", "content": encoded, "sha": "f" * 40})
+        if method == "PUT" and url.endswith("/contents/state/queue.json"):
+            return FakeResponse({"commit": {"sha": "e" * 40}})
         raise AssertionError((method, url))
 
 
@@ -67,7 +59,7 @@ def test_load_reads_exact_ref_snapshot_and_validates_state():
     assert len(github.calls) == 2
 
 
-def test_commit_writes_git_objects_and_updates_ref_non_force():
+def test_commit_uses_contents_api_blob_sha_compare_and_swap():
     github = FakeGitHub()
     store = GitHubQueueStateStore(
         token="test-token", repository="owner/repo", opener=github,
@@ -75,9 +67,8 @@ def test_commit_writes_git_objects_and_updates_ref_non_force():
     changed = {**STATE, "revision": 2}
     result = store.commit(expected_ref_sha=BASE_SHA, new_state=changed)
     assert result == "e" * 40
-    assert [method for method, _ in github.calls] == [
-        "GET", "GET", "POST", "GET", "POST", "POST", "PATCH",
-    ]
+    assert [method for method, _ in github.calls] == ["GET", "GET", "GET", "PUT"]
+    assert github.calls[-1][1].endswith("/contents/state/queue.json")
 
 
 def test_stale_ref_is_rejected_before_any_write():
@@ -132,8 +123,8 @@ def test_http_404_reports_resource_category(route, expected):
          "github_api_http_status_401_get_contents"),
         ("POST", "/repos/owner/repo/git/blobs", 403,
          "github_api_http_status_403_post_git_blob_create_unclassified"),
-        ("PATCH", "/repos/owner/repo/git/refs/heads/orca-state", 403,
-         "github_api_http_status_403_patch_git_ref_update_unclassified"),
+        ("PUT", "/repos/owner/repo/contents/state/queue.json", 403,
+         "github_api_http_status_403_put_contents_unclassified"),
     ],
 )
 def test_http_rejection_reports_only_safe_status_method_and_endpoint(
@@ -157,17 +148,17 @@ def test_http_rejection_reports_only_safe_status_method_and_endpoint(
     ("body", "expected"),
     [
         (b'{"message":"Resource not accessible by integration"}',
-         "github_api_http_status_403_patch_git_ref_update_integration_permission"),
+         "github_api_http_status_403_put_contents_integration_permission"),
         (b'{"message":"Protected branch update failed"}',
-         "github_api_http_status_403_patch_git_ref_update_branch_protection"),
+         "github_api_http_status_403_put_contents_branch_protection"),
         (b'{"message":"Ruleset rejected this update"}',
-         "github_api_http_status_403_patch_git_ref_update_ruleset"),
+         "github_api_http_status_403_put_contents_ruleset"),
         (b'{"message":"ref update failed"}',
-         "github_api_http_status_403_patch_git_ref_update_ref_update_rejected"),
+         "github_api_http_status_403_put_contents_ref_update_rejected"),
         (b'{"message":"permission denied"}',
-         "github_api_http_status_403_patch_git_ref_update_write_permission"),
+         "github_api_http_status_403_put_contents_write_permission"),
         (b'{"message":"secret provider detail"}',
-         "github_api_http_status_403_patch_git_ref_update_unclassified"),
+         "github_api_http_status_403_put_contents_unclassified"),
     ],
 )
 def test_http_403_is_reduced_to_allowlisted_category(body, expected):
@@ -180,7 +171,7 @@ def test_http_403_is_reduced_to_allowlisted_category(body, expected):
         token="test-token", repository="owner/repo", opener=rejected,
     )
     with pytest.raises(QueueStoreError, match=expected) as captured:
-        store._request("PATCH", "/repos/owner/repo/git/refs/heads/orca-state")
+        store._request("PUT", "/repos/owner/repo/contents/state/queue.json")
     assert "secret provider detail" not in str(captured.value)
 
 
@@ -196,7 +187,7 @@ def test_http_403_identity_like_provider_text_is_never_exposed():
         token="test-token", repository="owner/repo", opener=rejected,
     )
     with pytest.raises(QueueStoreError) as captured:
-        store._request("PATCH", "/repos/owner/repo/git/refs/heads/orca-state")
+        store._request("PUT", "/repos/owner/repo/contents/state/queue.json")
 
     diagnostic = str(captured.value)
     assert diagnostic.endswith("_unclassified")
