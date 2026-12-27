@@ -1096,23 +1096,26 @@ jobs:
           from pathlib import Path
 
           event = os.environ.get("EVENT_NAME", "")
-          task_id = ""
+          orca_task_id = ""
           if event == "workflow_dispatch":
-              task_id = os.environ.get("DISPATCH_TASK_ID", "")
+              orca_task_id = os.environ.get("DISPATCH_TASK_ID", "")
           elif event == "issue_comment":
               body = os.environ.get("COMMENT_BODY", "")
               association = os.environ.get("COMMENT_AUTHOR_ASSOCIATION", "")
+              # "task_id=" explicitly selects an Orca queue task.
+              # "execute_task_id=" selects a normal Goal Runtime task and
+              # must not activate the Orca worker branch.
               match = re.fullmatch(
-                  r"\/distributed-loop execute_task_id=([a-z0-9][a-z0-9._-]{2,99}) confirm_execution=true reviewed=true",
+                  r"/distributed-loop task_id=([a-z0-9][a-z0-9._-]{2,99})",
                   body,
               )
-              if match and association == "OWNER":
-                  task_id = match.group(1)
-          if task_id and not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", task_id):
+              if match and association in {"OWNER", "MEMBER", "COLLABORATOR"}:
+                  orca_task_id = match.group(1)
+          if orca_task_id and not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", orca_task_id):
               raise SystemExit("invalid_exact_orca_task_id")
           with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as stream:
-              stream.write(f"ORCA_EXPECTED_TASK_ID={task_id}\n")
-          print("ORCA_EXPECTED_TASK_ID=SET" if task_id else "ORCA_EXPECTED_TASK_ID=EMPTY")
+              stream.write(f"ORCA_EXPECTED_TASK_ID={orca_task_id}\n")
+          print("ORCA_EXPECTED_TASK_ID=SET" if orca_task_id else "ORCA_EXPECTED_TASK_ID=EMPTY")
           PY
 
       - name: Run one bounded autonomous task

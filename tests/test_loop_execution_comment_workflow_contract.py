@@ -20,3 +20,14 @@ def test_execution_approval_comment_remains_single_task_bounded():
     assert "MAX_TASKS" in workflow
     assert "AUTO_APPLY_PATCH: 'false'" in workflow
     assert "AUTO_DEPLOY: 'false'" in workflow
+
+
+def test_normal_execution_approval_does_not_select_orca_worker_route():
+    workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    resolve = workflow.split("name: Resolve exact single-task dispatch identity", 1)[1].split(
+        "name: Run one bounded autonomous task", 1
+    )[0]
+    assert 'r"/distributed-loop task_id=([a-z0-9][a-z0-9._-]{2,99})"' in resolve
+    assert 'r"/distributed-loop execute_task_id=' not in resolve
+    assert "ORCA_EXPECTED_TASK_ID={orca_task_id}" in resolve
+    assert '"execute_task_id=" selects a normal Goal Runtime task' in resolve
