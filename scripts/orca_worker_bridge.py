@@ -150,6 +150,7 @@ class OrcaWorkerBridge:
         run_id: str,
         expected_base_sha: str,
         catalog: dict[str, Any],
+        expected_task_id: str | None = None,
         now=None,
     ) -> dict[str, Any]:
         preflight_result: dict[str, Any] = {}
@@ -165,7 +166,8 @@ class OrcaWorkerBridge:
         # Catalog identity, base SHA, instruction digest, and path scope are
         # checked inside the queue read/transition, before attempts or lease.
         _, task = self.runtime.claim(
-            owner=owner, run_id=run_id, task_validator=validate_before_claim, now=now,
+            owner=owner, run_id=run_id, task_validator=validate_before_claim,
+            expected_task_id=expected_task_id, now=now,
         )
         task_id = task.get("task_id")
         _, claimed_state = self.runtime.store.load()
