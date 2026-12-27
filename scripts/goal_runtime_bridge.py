@@ -438,7 +438,15 @@ def _safe_runtime_diagnostic(stdout_path: Path, stderr_path: Path, exit_code: in
         "schema_version": 1,
         "exit_code": exit_code,
         "stdout_markers": stdout_markers[-40:],
-        "worker_failure_codes": list(dict.fromkeys(worker_failure_codes))[-10:],
+        "worker_failure_codes": sorted(
+            set(worker_failure_codes),
+            key=lambda code: (
+                -{"security_violation": 3, "invalid_evidence": 2, "provider_error": 2,
+                  "invalid_task": 1}.get(failure_code_category(code) or "", -1),
+                -len(code),
+                code,
+            ),
+        )[:10],
         "stderr_traceback_frames": frames[-20:],
         "stderr_exception_type": exception_type,
         "raw_output_included": False,
@@ -726,7 +734,7 @@ def run(args: argparse.Namespace) -> int:
                     target = Path(diagnostic_path)
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_text(
-                        json.dumps(diagnostic, ensure_ascii=False, sort_keys=True) + "\n",
+                        json.dumps(runtime_diagnostic, ensure_ascii=False, sort_keys=True) + "\n",
                         encoding="utf-8",
                     )
             lines = results_path.read_text(encoding="utf-8").splitlines() if results_path.exists() else []
