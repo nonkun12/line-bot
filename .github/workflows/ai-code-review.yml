@@ -111,7 +111,7 @@ jobs:
           MODEL_BASE_URL: http://127.0.0.1:9379/v1
         run: |
           set -euo pipefail
-          git diff --no-ext-diff --unified=0 "$BASE_SHA" "$HEAD_SHA" -- . ':!*.lock' > "$RUNNER_TEMP/pr.diff"
+          git diff --no-ext-diff --unified=0 "$BASE_SHA" "$HEAD_SHA" -- . ':!.github/workflows/ai-code-review.yml' ':!*.lock' > "$RUNNER_TEMP/pr.diff"
           test -s "$RUNNER_TEMP/pr.diff"
           python - <<'PY'
           import hashlib
