@@ -1205,7 +1205,7 @@ jobs:
           set +e
           if [ "$TRIGGER_MODE" = "obsidian_incident" ]; then
             python scripts/run_minimal_autonomous_loop.py "${loop_args[@]}"
-          elif [ "${ORCA_WORKER_ENABLED:-false}" = "true" ]; then
+          elif [ "${ORCA_WORKER_ENABLED:-false}" = "true" ] && { [ "${ENABLE_THREE_WORKER_TRIAL:-false}" = "true" ] || [ -n "${ORCA_EXPECTED_TASK_ID:-}" ]; }; then
             # Re-check the authoritative emergency STOP / Global HOLD before claim.
             if ! gh api "repos/${GITHUB_REPOSITORY}/issues/1786" > /tmp/orca-global-hold-control-issue.json; then
               echo "::error::Global HOLD issue could not be verified; Orca claim refused."
