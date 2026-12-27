@@ -286,7 +286,7 @@ def _delete_private_network_namespace(namespace: tuple[str, str, str, str]) -> N
 def probe_worker_sandbox(
     repository: str | Path, *, python: str = sys.executable, timeout: int = 45,
 ) -> dict[str, object]:
-    """Probe production bwrap isolation, privilege drop, and host file ownership."""
+    """Probe production bwrap isolation inside a coordinator-owned network namespace."""
     root = Path(repository).resolve(strict=True)
     host_pid = os.getpid()
     host_uid = os.getuid()
@@ -320,14 +320,15 @@ def probe_worker_sandbox(
         "    raise SystemExit('worker_network_reachable')",
         "finally:",
         "    sock.close()",
-        "from pathlib import Path; Path(probe_name).write_text('worker-owned', encoding='utf-8')",
+        "Path(probe_name).write_text('worker-owned', encoding='utf-8')",
         "print('WORKER_SANDBOX_PROBE_OK')",
     ])
-    command = build_worker_sandbox_command(root, ["-c", code], python=python)
-    sudo = command[0]
+    namespace = _create_private_network_namespace()
     try:
+        command = build_worker_sandbox_command(root, ["-c", code], python=python)
+        wrapped = _private_network_namespace_command(namespace, command)
         result = subprocess.run(
-            command, cwd=root, text=True, capture_output=True, timeout=timeout,
+            wrapped, cwd=root, text=True, capture_output=True, timeout=timeout,
             env={"PATH": os.defpath, "LANG": "C"},
         )
         if result.returncode != 0 or "WORKER_SANDBOX_PROBE_OK" not in result.stdout:
@@ -345,11 +346,13 @@ def probe_worker_sandbox(
             try:
                 probe_file.unlink()
             except OSError:
+                sudo = namespace[1]
                 subprocess.run(
                     [sudo, "-n", "rm", "-f", "--", str(probe_file)],
                     check=False, text=True, capture_output=True, timeout=10,
                     env={"PATH": os.defpath, "LANG": "C"},
                 )
+        _delete_private_network_namespace(namespace)
     return {
         "status": "PASS",
         "namespace_uid": 0,
