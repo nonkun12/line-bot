@@ -173,7 +173,7 @@ def test_worker_supervisor_kills_process_group_when_trusted_stop_is_active(tmp_p
     calls = []
 
     def fake_run(command, **kwargs):
-        if command == ["sandbox"]:
+        if command and command[-1] == "sandbox":
             return subprocess.CompletedProcess(command, 0, "WORKER_GIT_PREFLIGHT_OK tracked=1", "")
         if "rev-parse" in command:
             return subprocess.CompletedProcess(command, 0, "a" * 40 + "\\n", "")
@@ -495,13 +495,18 @@ def test_real_goal_worker_launch_with_private_model_broker_socket(tmp_path):
             code = (
                 "import os,socket; "
                 "st=os.stat('/run/gemma-model-broker.sock'); "
+                "status=open('/proc/self/status').read(); "
+                "caps={line.split(':',1)[0]:int(line.split()[1],16) for line in status.splitlines() if line.startswith(('CapEff:','CapPrm:'))}; "
+                "no_new_privs=next((line.split()[1] for line in status.splitlines() if line.startswith('NoNewPrivs:')),'0'); "
                 "print('BROKER_NAMESPACE_DIAG=' + repr({"
                 "'uid':os.getuid(),'gid':os.getgid(),"
-                "'uid_map':open('/proc/self/uid_map').read().strip(),"
-                "'gid_map':open('/proc/self/gid_map').read().strip(),"
                 "'socket_uid':st.st_uid,'socket_gid':st.st_gid,"
-                "'socket_mode':oct(st.st_mode & 0o777)}), flush=True); "
-                "assert os.getuid()==0 and os.getgid()==0; "
+                "'socket_mode':oct(st.st_mode & 0o777),"
+                "'cap_eff':caps.get('CapEff'),'cap_prm':caps.get('CapPrm'),"
+                "'no_new_privs':no_new_privs}), flush=True); "
+                "assert os.getuid()==st.st_uid and os.getgid()==st.st_gid; "
+                "assert caps.get('CapEff')==0 and caps.get('CapPrm')==0; "
+                "assert no_new_privs=='1' and 0 not in os.getgroups(); "
                 "s=socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); "
                 "s.settimeout(5); "
                 "s.connect('/run/gemma-model-broker.sock'); "
@@ -731,8 +736,12 @@ def test_worker_sandbox_probe_verifies_private_netns_and_host_file_ownership(tmp
     assert command[:6] == ["/usr/bin/sudo", "-n", "/usr/bin/ip", "netns", "exec", "test-netns"]
     assert "--unshare-user" not in command
     assert "--unshare-net" not in command
-    assert command[command.index("--uid") + 1] == str(os.getuid())
-    assert command[command.index("--gid") + 1] == str(os.getgid())
+    bwrap_index = command.index("/usr/bin/bwrap")
+    inner = command[command.index("--", bwrap_index) + 1:]
+    assert inner[:8] == [
+        "/usr/bin/setpriv", "--reuid", str(os.getuid()),
+        "--regid", str(os.getgid()), "--clear-groups", "--no-new-privs", "--",
+    ]
 
 
 def test_worker_sandbox_probe_fails_closed_when_private_netns_worker_fails(tmp_path, monkeypatch):
