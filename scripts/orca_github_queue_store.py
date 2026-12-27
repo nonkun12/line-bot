@@ -93,7 +93,7 @@ class GitHubQueueStateStore:
                 raw = response.read(1_000_000)
             value = json.loads(raw.decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            if method == "PATCH" and exc.code in (409, 422):
+            if method in ("PATCH", "PUT") and exc.code in (409, 422):
                 raise QueueStateConflict("queue_state_ref_conflict") from None
             if exc.code == 404:
                 if "/git/ref/" in route:
