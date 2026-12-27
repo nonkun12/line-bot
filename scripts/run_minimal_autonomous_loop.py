@@ -1178,6 +1178,10 @@ def run_task(
     finally:
         worker_output.close()
     child_failure_code = _safe_child_worker_failure_code(child_diagnostics)
+    if exit_code != 0:
+        # Trusted, bounded marker lets the outer bridge preserve the exact
+        # guarded-runtime exit code without copying task-controlled output.
+        print(f"MINIMAL_LOOP:GUARDED_RUNTIME_EXIT exit_code={exit_code}", flush=True)
 
     if summary.exists():
         try:
