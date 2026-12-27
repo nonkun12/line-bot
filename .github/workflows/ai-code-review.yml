@@ -161,7 +161,7 @@ jobs:
               "finding and do not invent an exploit. Return ONLY a compact JSON object with keys approved (boolean), "
               "findings (array), and blockers (array). Use at most one finding and one blocker per chunk; "
               "each item must be <=160 characters. Use empty arrays when none. Do not add markdown or prose. "
-              "Approve only when no concrete blocker exists. Never authorize merge, deployment, secrets access, or execution."
+              "Set approved=true when blockers is empty, even if non-blocking findings remain; set approved=false only when at least one concrete blocker exists. Never authorize merge, deployment, secrets access, or execution."
           )
 
           reviews = []
