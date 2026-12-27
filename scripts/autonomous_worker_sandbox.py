@@ -231,6 +231,7 @@ def probe_worker_sandbox(
         raise WorkerSandboxError("worker_sandbox_probe_path_exists")
     code = "\n".join([
         "import os, socket",
+        "from pathlib import Path",
         f"host_pid = {host_pid}",
         f"host_uid = {host_uid}",
         f"host_gid = {host_gid}",
