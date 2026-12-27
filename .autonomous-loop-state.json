@@ -157,7 +157,7 @@
   "recovery_ai": {
     "checkpoint": null,
     "schema_version": 1,
-    "state_updated_at": "2026-12-27T16:00:45.589864+00:00",
+    "state_updated_at": "2026-12-27T16:43:16.376623+00:00",
     "tasks": {
       "ai-speaker-empty-transcript-no-brain-call": {
         "consecutive_failures": 0,
@@ -274,6 +274,31 @@
         "last_fingerprint": "56ea70b543fce8a8e9752a84ce17c3010492a7d4d840dc1ca1b677d3247b7350",
         "same_fingerprint_attempts": 1,
         "updated_at": "2026-11-30T08:07:47.156995+00:00"
+      },
+      "chain-job-ai-rejects-more-than-max-results-20261225": {
+        "consecutive_failures": 1,
+        "failure_provenance": {
+          "base_sha": "74f23c6d760d205a1843b392ab73f7b12607cdf9",
+          "exit_code": 1,
+          "failure_reason_sha256": "6307960462c0816bd0111907d24eddbf4ad232b3c671ee913ad35e437223d4f7",
+          "produced_sha": "74f23c6d760d205a1843b392ab73f7b12607cdf9",
+          "result_status": "FAIL",
+          "source_run_attempt": 1,
+          "source_run_id": 52139276150,
+          "source_workflow_ref": "nonkun12/line-bot/.github/workflows/distributed-autonomous-loop.yml@refs/heads/main"
+        },
+        "fingerprints": [
+          "2bb13206f1fa12a712e2caeaa9ccd912fc10af7da0f8cb22dce1eea6fb828979"
+        ],
+        "held": true,
+        "hold_category": "unknown",
+        "hold_reason": "repair_budget_exhausted",
+        "last_category": "unknown",
+        "last_decision_action": "HOLD",
+        "last_decision_reason": "repair_budget_exhausted",
+        "last_fingerprint": "2bb13206f1fa12a712e2caeaa9ccd912fc10af7da0f8cb22dce1eea6fb828979",
+        "same_fingerprint_attempts": 1,
+        "updated_at": "2026-12-27T16:43:13.450255+00:00"
       },
       "continuous-loop-empty-queue-report-reason-regression-20261025": {
         "consecutive_failures": 0,
