@@ -13,7 +13,15 @@ class IPhoneModelError(RuntimeError):
 
 
 class IPhoneOnDeviceClient:
-    def __init__(self, *_args, **_kwargs):
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        base_url: str = IPHONE_ONDEVICE_URL,
+        model: str = IPHONE_ONDEVICE_MODEL,
+        timeout: float = 45.0,
+        ca_bundle: str | None = None,
+    ):
         raise IPhoneModelError("iphone_model_adapter_retired")
 
 
