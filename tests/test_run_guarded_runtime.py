@@ -1769,3 +1769,16 @@ def test_private_model_broker_socket_rejects_unmapped_root_owner(monkeypatch, tm
             socket_path, runner=lambda *_args, **_kwargs: None,
             lstat=lambda _path: root_owned,
         )
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        ("worker_sandbox_launch_failed:operation=Popen:PermissionError:errno=EPERM:file=bwrap",
+         "worker_sandbox_launch_failed"),
+        ("json_validate_failed:provider returned invalid JSON", "provider_request_invalid"),
+        ("untrusted secret detail must not be copied", "guarded_runtime_exception"),
+    ],
+)
+def test_safe_runtime_error_code_is_bounded_and_non_secret(error, expected):
+    assert guarded_runtime._safe_runtime_error_code(RuntimeError(error)) == expected
+
