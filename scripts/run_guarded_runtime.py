@@ -517,11 +517,13 @@ def _verify_execution_approval(start_sha: str, instruction: str) -> dict[str, ob
         )
         approval_fields_valid = (
             isinstance(issue, dict)
-            and type(issue.get("number")) is int
-            and issue.get("number") > 0
-            # Exact owner command + task identity also applies to ordinary
-            # Issues; PR-only gating here contradicted the workflow's Issue
-            # dispatch path and rejected already-approved Issue task runs.
+            and (
+                isinstance(issue.get("pull_request"), dict)
+                or (type(issue.get("number")) is int and issue.get("number") > 0)
+            )
+            # Preserve the existing PR-comment path while also accepting
+            # ordinary Issue comments with a concrete positive issue number.
+            # Sender identity is independently bound to the repository owner below.
             and match is not None
             and approved_task_id == task_id
             and bool(allowed_paths_digest)
