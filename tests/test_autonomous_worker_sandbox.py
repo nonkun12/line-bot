@@ -53,7 +53,7 @@ from pathlib import Path
 assert not Path("/proc/{coordinator_pid}").exists(), "host pid visible"
 assert os.getuid() == {host_uid} and os.getgid() == {host_gid}, "worker identity mismatch"
 status = Path("/proc/self/status").read_text()
-caps = {line.split(":", 1)[0]: int(line.split()[1], 16) for line in status.splitlines() if line.startswith(("CapEff:", "CapPrm:"))}
+caps = {{line.split(":", 1)[0]: int(line.split()[1], 16) for line in status.splitlines() if line.startswith(("CapEff:", "CapPrm:"))}}
 no_new_privs = next((line.split()[1] for line in status.splitlines() if line.startswith("NoNewPrivs:")), "0")
 assert caps.get("CapEff") == 0 and caps.get("CapPrm") == 0, "worker capabilities retained"
 assert no_new_privs == "1", "worker no_new_privs missing"
@@ -710,6 +710,8 @@ def test_worker_sandbox_probe_verifies_private_netns_and_host_file_ownership(tmp
     assert report["worker_uid"] == os.getuid()
     assert report["worker_gid"] == os.getgid()
     assert report["worker_capabilities_dropped"] is True
+    assert report["worker_no_new_privs"] is True
+    assert report["worker_supplementary_groups_cleared"] is True
     assert report["host_file_ownership_preserved"] is True
     command = calls[0]
     assert command[:8] == ["/usr/bin/sudo", "-n", "/usr/bin/ip", "netns", "exec", "test-netns", "/usr/bin/setpriv", "--clear-groups"]
