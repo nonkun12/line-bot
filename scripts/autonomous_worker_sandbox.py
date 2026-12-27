@@ -224,7 +224,10 @@ def _network_namespace_tools() -> tuple[str, str, str, str]:
     )
     if not sudo or not ip or not nsenter or not setpriv:
         raise WorkerSandboxError("worker_network_namespace_runtime_unavailable")
-    return sudo, ip, nsenter, setpriv
+    return (
+        str(Path(sudo).resolve()), str(Path(ip).resolve()),
+        str(Path(nsenter).resolve()), str(Path(setpriv).resolve()),
+    )
 
 
 def _create_private_network_namespace() -> tuple[str, str, str, str, str]:
