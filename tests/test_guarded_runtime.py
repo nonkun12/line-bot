@@ -297,17 +297,18 @@ def test_issue_comment_task_approval_rejects_non_owner_and_wrong_task(tmp_path, 
     monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_POLICY", "false")
     monkeypatch.delenv("ORCA_SIGNED_TASK_APPROVAL_JSON", raising=False)
 
-    for association, comment_task in (("MEMBER", task_id), ("OWNER", "different-task")):
+    for sender, comment_task in (("other-user", task_id), ("nonkun12", "different-task")):
         event_path.write_text(json.dumps({
-            "sender": {"login": "nonkun12"},
+            "sender": {"login": sender},
             "repository": {"full_name": "nonkun12/line-bot"},
             "issue": {"number": 2078},
             "comment": {
                 "body": f"/distributed-loop execute_task_id={comment_task} confirm_execution=true reviewed=true",
-                "author_association": association,
-                "user": {"login": "nonkun12"},
+                "author_association": "OWNER" if sender == "nonkun12" else "MEMBER",
+                "user": {"login": sender},
             },
         }), encoding="utf-8")
+        monkeypatch.setenv("GITHUB_ACTOR", sender)
 
         evidence = guarded_runtime._verify_execution_approval("a" * 40, "Append exactly one bounded pytest test.")
 
