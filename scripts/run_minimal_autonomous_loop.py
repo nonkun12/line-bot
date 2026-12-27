@@ -136,7 +136,13 @@ def _safe_child_worker_failure_code(output: str) -> str | None:
         if isinstance(decoded, str):
             code = extract_safe_failure_code(decoded)
             if code is not None:
-                matches.append(code)
+                from core.loop_failure_codes import failure_code_category
+                # Child text is diagnostic, never retry authority. Do not promote
+                # transient-looking strings into retry-eligible result fields.
+                if failure_code_category(code) not in {
+                    "rate_limited", "service_unavailable", "network_transient",
+                }:
+                    matches.append(code)
     if not matches:
         return None
     # The canonical extractor already prioritizes security evidence within a
