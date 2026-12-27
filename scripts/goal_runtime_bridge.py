@@ -1,6 +1,6 @@
 """Connect goal planning to the existing guarded autonomous runtime."""
 from __future__ import annotations
-import argparse, hashlib, json, os, subprocess, sys, tempfile
+import argparse, hashlib, json, os, re, subprocess, sys, tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -346,6 +346,453 @@ def _failure_evidence(child_returncode: int, row: dict[str, Any] | None) -> dict
         if safe_code and is_safe_failure_code(safe_code):
             result["failure_code"] = safe_code
     return result
+
+
+def _safe_runtime_diagnostic(stdout_path: Path, stderr_path: Path, exit_code: int) -> dict[str, Any]:
+    """Return bounded diagnostic metadata without archiving arbitrary child output."""
+    if type(exit_code) is not int or not -255 <= exit_code <= 255:
+        raise ValueError("runtime_diagnostic_exit_code_invalid")
+
+    def _read_tail(path: Path) -> str:
+        try:
+            with path.open("rb") as handle:
+                handle.seek(max(0, path.stat().st_size - 65536))
+                return handle.read().decode("utf-8", errors="replace")
+        except OSError:
+            return ""
+
+    stdout_markers: list[dict[str, str]] = []
+    marker_patterns = (
+        re.compile(r"^GOAL_AUTOPILOT=(PASS|BLOCKED) reason=([a-z0-9_]{1,80})$"),
+        re.compile(r"^REA_PREFLIGHT=(PASS|BLOCKED) reason=([a-z0-9_]{1,80})$"),
+        re.compile(r"^MINIMAL_LOOP:HALT reason=([a-z0-9_]{1,80}) exit_code=([0-9]{1,3})$"),
+    )
+    for line in _read_tail(stdout_path).splitlines()[-200:]:
+        candidate = line.strip()
+        for pattern in marker_patterns:
+            match = pattern.fullmatch(candidate)
+            if match:
+                stdout_markers.append({"marker": pattern.pattern.split("=")[0], "values": "|".join(match.groups())})
+                break
+
+    frames: list[dict[str, Any]] = []
+    exception_type = None
+    frame_pattern = re.compile(r'^\\s*File "([^"]+)", line ([0-9]{1,7}), in ([A-Za-z0-9_< >.-]{1,100})    """Persist bounded pre-execution HOLD evidence for REA; never changes authorization."""
+    raw_tasks = goal.get("tasks", [])
+    tasks = raw_tasks if isinstance(raw_tasks, list) else []
+    counts: dict[str, int] = {}
+    blocked_tasks: list[dict[str, Any]] = []
+    for task in tasks:
+        if not isinstance(task, dict):
+            continue
+        status = task.get("status")
+        if isinstance(status, str):
+            counts[status] = counts.get(status, 0) + 1
+        if status not in {"HELD", "FAILED", "IN_PROGRESS"}:
+            continue
+        item: dict[str, Any] = {}
+        for key in ("task_id", "status"):
+            value = task.get(key)
+            if isinstance(value, str) and value:
+                item[key] = value[:120]
+        reason = task.get("hold_reason")
+        if isinstance(reason, str) and reason and len(reason) <= 100 and reason.replace("_", "").replace("-", "").isalnum():
+            item["hold_reason"] = reason
+        evidence = task.get("failure_evidence")
+        if isinstance(evidence, dict):
+            safe_evidence: dict[str, Any] = {}
+            for key in ("stage", "reason_code", "result_status", "failure_code"):
+                value = evidence.get(key)
+                if isinstance(value, str) and len(value) <= 80 and value.replace("_", "").replace("-", "").isalnum():
+                    safe_evidence[key] = value
+            for key in ("child_exit_code", "result_exit_code"):
+                value = evidence.get(key)
+                if type(value) is int and -255 <= value <= 255:
+                    safe_evidence[key] = value
+            if safe_evidence:
+                item["failure_evidence"] = safe_evidence
+        if item:
+            blocked_tasks.append(item)
+    reason = decision.get("reason")
+    if not isinstance(reason, str) or not reason:
+        reason = "failed_or_held_task_requires_review" if blocked_tasks else "unclassified_goal_decision"
+    record = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "stage": "pre_execution",
+        "decision": decision.get("decision") if decision.get("decision") in {"HOLD", "INVALID", "COMPLETE"} else "HOLD",
+        "reason": reason if isinstance(reason, str) and len(reason) <= 100 and reason.replace("_", "").replace("-", "").isalnum() else "unclassified_goal_decision",
+        "task_id": decision.get("task_id") if isinstance(decision.get("task_id"), str) else None,
+        "task_ids": decision.get("task_ids") if isinstance(decision.get("task_ids"), list) and all(isinstance(x, str) for x in decision["task_ids"]) else [],
+        "task_counts": counts,
+        "blocked_tasks": blocked_tasks[:50],
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
+
+
+def _reconcile_claimed_tasks(store: GoalStateStore, task_ids: set[str], output: Path,
+                            failed_task_id: str | None = None) -> None:
+    if not task_ids:
+        return
+    loaded = store.read(GOAL_ID)
+    if loaded is None:
+        raise RuntimeError("goal_state_missing_while_reconciling")
+    revision, goal = loaded
+    for task in goal["tasks"]:
+        if task["task_id"] in task_ids:
+            task.pop("completion_evidence", None)
+            if task["task_id"] == failed_task_id:
+                task["status"] = "HELD"
+                task["hold_reason"] = "guarded_runtime_or_evidence_gate_failed"
+            else:
+                # Earlier tasks in this un-published workflow are not complete
+                # in durable state; leave them pending for a later safe cycle.
+                task["status"] = "PENDING"
+                task.pop("hold_reason", None)
+    for criterion in goal["acceptance_criteria"]:
+        criterion["verified"] = False
+        criterion.pop("evidence_ref", None)
+    store.compare_and_swap(GOAL_ID, revision, goal)
+    latest = store.read(GOAL_ID)
+    if latest is None:
+        raise RuntimeError("goal_state_missing_after_reconciliation")
+    _write_state(output, latest[1])
+
+
+def run(args: argparse.Namespace) -> int:
+    root = Path(getattr(args, "root", ROOT)).resolve()
+    if not root.is_dir():
+        raise ValueError("goal_runtime_root_unavailable")
+    queue_path = Path(getattr(args, "task_queue", None) or os.environ.get("AUTONOMOUS_LOOP_TASK_QUEUE", ".github/autonomous-loop-tasks.json"))
+    state_path, results_path, stop_file = args.state.resolve(), args.results.resolve(), args.stop_file.resolve()
+    goal_output = args.goal_state_output.resolve()
+    goal_output.unlink(missing_ok=True)
+    state = read_json(state_path)
+    done = state.get("completed", [])
+    if not isinstance(done, list) or not all(isinstance(x, str) for x in done):
+        raise ValueError("durable_completed_state_invalid")
+    completed = set(done)
+    rea_path = Path(os.environ.get(
+        "REA_PREFLIGHT_EVIDENCE_PATH",
+        str(results_path.with_name("rea-preflight-evaluations.jsonl")),
+    ))
+    rea_preflight = _record_preflight_rea(rea_path, os.environ.get("GITHUB_SHA", ""), root=root)
+    queue_data = read_json(queue_path)
+    raw_queue_tasks = queue_data.get("tasks")
+    if not isinstance(raw_queue_tasks, list):
+        raise ValueError("runtime_queue_tasks_invalid")
+    catalog_data = read_json(args.catalog)
+    raw_catalog_tasks = catalog_data.get("tasks")
+    if not isinstance(raw_catalog_tasks, list):
+        raise ValueError("runtime_catalog_tasks_invalid")
+    # Keep the exact selected task identity visible across the refill -> Goal bridge
+    # boundary. A silent exit-78 made a populated queue indistinguishable from an
+    # empty queue, so emit bounded counts and a reason without exposing instructions.
+    authorized = _authorized_queue(queue_path, args.catalog, completed)
+    # Independently re-check Recovery AI at the Goal bridge boundary. A
+    # GOAL_RESUME_TASK_ID only acknowledges the Goal-layer review; it must never
+    # bypass a Recovery AI HOLD or a pending post-resume review.
+    try:
+        from scripts.recovery_ai import RecoveryStore
+        recovery_store = RecoveryStore(state_path.parent / "recovery-ai-state.json")
+        recovery_store.ensure_initialized()
+        blocked_recovery_ids = []
+        for candidate in authorized:
+            recovery_status = recovery_store.task_hold_status(candidate["task_id"])
+            if recovery_status.get("state") != "CLEAR":
+                blocked_recovery_ids.append(candidate["task_id"])
+    except Exception:
+        _append_blocked(
+            results_path,
+            authorized[0]["task_id"],
+            "goal_bridge_recovery_state_unavailable_or_invalid",
+        )
+        print("GOAL_AUTOPILOT=BLOCKED reason=recovery_state_unavailable_or_invalid", flush=True)
+        return 80
+    if blocked_recovery_ids:
+        _append_blocked(
+            results_path,
+            blocked_recovery_ids[0],
+            "goal_bridge_recovery_hold_requires_explicit_review",
+        )
+        print(
+            "GOAL_AUTOPILOT=BLOCKED reason=recovery_hold_requires_explicit_review "
+            f"blocked_count={len(blocked_recovery_ids)}",
+            flush=True,
+        )
+        return 80
+
+    if not authorized:
+        queued_ids = {item.get("id") for item in raw_queue_tasks if isinstance(item, dict)}
+        catalog_ids = {item.get("id") for item in raw_catalog_tasks if isinstance(item, dict)}
+        print(
+            "GOAL_AUTOPILOT=BLOCKED reason=no_authorized_tasks "
+            f"queue_count={len(raw_queue_tasks)} "
+            f"catalog_count={len(raw_catalog_tasks)} "
+            f"queue_completed_matches={len(queued_ids.intersection(completed))} "
+            f"queue_catalog_matches={len(queued_ids.intersection(catalog_ids))}",
+            flush=True,
+        )
+        goal_state = state.get("goal_autopilot")
+        goal_tasks = goal_state.get("tasks") if isinstance(goal_state, dict) else None
+        if isinstance(goal_tasks, list) and any(
+            isinstance(task, dict) and task.get("status") == "IN_PROGRESS"
+            for task in goal_tasks
+        ):
+            print(
+                "GOAL_AUTOPILOT=BLOCKED reason=in_flight_task_requires_reconciliation",
+                flush=True,
+            )
+            return 80
+        return 78
+    if rea_preflight.get("gate") != "PASS":
+        reason = rea_preflight.get("reason_code")
+        if not isinstance(reason, str) or not reason:
+            reason = "rea_preflight_blocked"
+        _append_blocked(
+            results_path,
+            authorized[0]["task_id"],
+            "control_tower_rea:" + reason,
+            rea=rea_preflight,
+        )
+        print("GOAL_AUTOPILOT=BLOCKED reason=rea_preflight_" + reason, flush=True)
+        return 0
+    with tempfile.TemporaryDirectory(prefix="goal-autopilot-") as tmp:
+        store = GoalStateStore(Path(tmp) / "goal.sqlite3")
+        claimed_this_run: set[str] = set()
+        loaded = _load_goal(store, state, authorized, completed, os.environ.get("GOAL_RESUME_TASK_ID", "").strip())
+        if loaded is None:
+            raise RuntimeError("goal_state_missing")
+        _, goal = loaded
+        for _ in range(args.max_tasks):
+            if stop_file.exists():
+                if claimed_this_run:
+                    _reconcile_claimed_tasks(store, claimed_this_run, goal_output)
+                    return 80
+                return 79
+            claim = store.claim_next(GOAL_ID)
+            if claim.get("decision") == "COMPLETE":
+                break
+            if claim.get("decision") != "CLAIMED":
+                diagnostics_path = Path(os.environ.get(
+                    "GOAL_AUTOPILOT_DIAGNOSTICS_PATH",
+                    str(goal_output.with_name("goal-autopilot-hold-evaluations.jsonl")),
+                ))
+                _append_hold_diagnostic(diagnostics_path, claim, goal)
+                if claimed_this_run:
+                    _reconcile_claimed_tasks(store, claimed_this_run, goal_output)
+                    return 80
+                return 79
+            claimed_this_run.add(str(claim["task_id"]))
+            loaded = store.read(GOAL_ID)
+            if loaded is None:
+                raise RuntimeError("goal_state_disappeared_after_claim")
+            _, claimed_goal = loaded
+            selected = next(t for t in authorized if t["task_id"] == claim["task_id"])
+            one_task = {
+                "id": selected["task_id"], "instruction": selected["instruction"],
+                "allowed_paths": selected["allowed_paths"], "execution_approved": True,
+            }
+            if "recovery_parent_task_id" in selected:
+                one_task["recovery_parent_task_id"] = selected["recovery_parent_task_id"]
+            if "approval" in selected:
+                one_task["approval"] = selected["approval"]
+            one_queue = {"version": 1, "max_tasks_per_run": 1, "tasks": [one_task]}
+            with tempfile.TemporaryDirectory(prefix="goal-runtime-queue-") as queue_tmp:
+                child_queue = Path(queue_tmp) / "queue.json"
+                child_queue.write_text(json.dumps(one_queue, ensure_ascii=False) + "\n", encoding="utf-8")
+                env = os.environ.copy()
+                # The trusted guard needs one short-lived GitHub token for
+                # shared STOP and one-time approval checks. Normalize it to one
+                # variable; run_guarded_runtime removes it before task execution.
+                # Never pass the signing private key beyond this process.
+                github_token = (env.get("GITHUB_TOKEN") or env.get("GH_TOKEN") or "").strip()
+                env.pop("GH_TOKEN", None)
+                if github_token:
+                    env["GITHUB_TOKEN"] = github_token
+                else:
+                    env.pop("GITHUB_TOKEN", None)
+                env.pop("ORCA_APPROVAL_PRIVATE_KEY_PEM", None)
+                # Resume identity is orchestration-only. Do not leak it into the
+                # child runtime or its pytest suite, where it can alter unrelated
+                # Goal bridge tests and task selection.
+                env.pop("GOAL_RESUME_TASK_ID", None)
+                env["AUTONOMOUS_LOOP_TASK_QUEUE"] = str(child_queue)
+                env["AUTONOMOUS_LOOP_TASK_CATALOG"] = str(Path(args.catalog).resolve())
+                if "recovery_parent_task_id" in selected:
+                    env["ORCA_RECOVERY_CHILD_ADMISSION"] = "true"
+                if isinstance(selected.get("approval"), dict):
+                    env["AUTONOMOUS_RUN_SOURCE"] = "distributed-loop"
+                    env["ORCA_SIGNED_TASK_APPROVAL_JSON"] = json.dumps(
+                        selected["approval"], ensure_ascii=False, sort_keys=True,
+                        separators=(",", ":"),
+                    )
+                before = len(results_path.read_text(encoding="utf-8").splitlines()) if results_path.exists() else 0
+                command = [sys.executable, "scripts/run_minimal_autonomous_loop.py",
+                           "--max-tasks", "1", "--stop-file", str(stop_file),
+                           "--state", str(state_path), "--results", str(results_path)]
+                stdout_path, stderr_path = Path(queue_tmp) / "child.stdout", Path(queue_tmp) / "child.stderr"
+                with stdout_path.open("wb") as stdout_file, stderr_path.open("wb") as stderr_file:
+                    child = subprocess.run(
+                        command, cwd=root, env=env, check=False,
+                        stdout=stdout_file, stderr=stderr_file,
+                    )
+                # Actions log consumers need an explicit, bounded HALT signal.
+                # Never echo arbitrary child output here: it may contain secrets
+                # or task-controlled text. Emit only a fixed reason code.
+                halt_marker = _child_halt_marker(child.returncode)
+                if halt_marker is not None:
+                    print(halt_marker, flush=True)
+                diagnostic_path = getattr(args, "runtime_diagnostic_output", None)
+                if diagnostic_path:
+                    diagnostic = _safe_runtime_diagnostic(
+                        stdout_path, stderr_path, child.returncode
+                    )
+                    target = Path(diagnostic_path)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(
+                        json.dumps(diagnostic, ensure_ascii=False, sort_keys=True) + "\n",
+                        encoding="utf-8",
+                    )
+            lines = results_path.read_text(encoding="utf-8").splitlines() if results_path.exists() else []
+            rows = []
+            result_lines_valid = True
+            for line in lines[before:]:
+                try:
+                    value = json.loads(line)
+                except (TypeError, ValueError):
+                    result_lines_valid = False
+                    break
+                if not isinstance(value, dict):
+                    result_lines_valid = False
+                    break
+                rows.append(value)
+            row = _select_task_result(rows, selected["task_id"]) if result_lines_valid else None
+            if (
+                row is not None
+                and child.returncode == 0
+                and row.get("finalization_state") == "PROVISIONAL"
+                and row.get("status") == "BLOCKED"
+                and row.get("task_id") == selected["task_id"]
+            ):
+                # A provisional REA candidate is not a completed Goal task.
+                # Return the run-local claim to PENDING while the workflow
+                # performs the exact verifier handoff and guarded finalization.
+                _reconcile_claimed_tasks(store, claimed_this_run, goal_output)
+                return 0
+            if (
+                row is not None
+                and child.returncode == 0
+                and row.get("status") == "NO_CHANGE"
+                and _valid_success(row, selected["task_id"])
+            ):
+                # NO_CHANGE is a clean terminal observation: keep the approved
+                # task pending, do not count completion, and do not continue.
+                _reconcile_claimed_tasks(store, claimed_this_run, goal_output)
+                return 0
+            if row is not None and child.returncode == 0 and _valid_success(row, selected["task_id"]):
+                digest = hashlib.sha1(json.dumps(row, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+                store.record_result(GOAL_ID, selected["task_id"], status="COMPLETED",
+                    completion_evidence={"task_id": selected["task_id"], "verified": True,
+                        "evidence_sha": digest, "verification_ref": "run:" + row["run_nonce"],
+                        "completed_at": datetime.now(timezone.utc).isoformat()})
+                completed.add(selected["task_id"])
+                state["completed"] = sorted(completed)
+                latest = store.read(GOAL_ID)
+                assert latest is not None
+                rev, updated = latest
+                if all(t["status"] == "COMPLETED" for t in updated["tasks"]):
+                    criterion = updated["acceptance_criteria"][0]
+                    criterion["verified"] = True
+                    criterion["evidence_ref"] = "commit:" + row["produced_sha"]
+                    store.compare_and_swap(GOAL_ID, rev, updated)
+                _write_state(state_path, state)
+                if child.returncode != 0:
+                    return child.returncode
+            else:
+                # Runner sentinels 78/79 mean the guarded child did not execute
+                # this task (queue exhaustion or an upstream HOLD/STOP gate).
+                # Preserve the sentinel and return the claim to PENDING: marking
+                # it HELD here would create a second, stale GoalAutopilot hold
+                # that survives after the upstream gate is independently reviewed.
+                # This does not clear or bypass Recovery AI / STOP / approval gates.
+                if child.returncode in {78, 79}:
+                    _reconcile_claimed_tasks(store, claimed_this_run, goal_output)
+                    return child.returncode
+                if _valid_no_execution_block(row, selected["task_id"], child.returncode):
+                    _reconcile_claimed_tasks(store, claimed_this_run, goal_output)
+                    return 0
+                failure_evidence = _failure_evidence(child.returncode, row)
+                store.record_result(
+                    GOAL_ID, selected["task_id"], status="HELD",
+                    failure_evidence=failure_evidence,
+                )
+                _reconcile_claimed_tasks(store, claimed_this_run, goal_output, selected["task_id"])
+                if row is None:
+                    _append_blocked(results_path, selected["task_id"], "goal_runtime_result_missing_or_ambiguous")
+                elif child.returncode == 0:
+                    _append_blocked(results_path, selected["task_id"], "goal_runtime_independent_evidence_gate_failed")
+                return child.returncode or 80
+        latest = store.read(GOAL_ID)
+        if latest:
+            _write_state(goal_output, latest[1])
+    return 0
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--catalog", type=Path, required=True)
+    parser.add_argument("--state", type=Path, required=True)
+    parser.add_argument("--results", type=Path, required=True)
+    parser.add_argument("--stop-file", type=Path, required=True)
+    parser.add_argument("--goal-state-output", type=Path, required=True)
+    parser.add_argument("--max-tasks", type=int, default=1)
+    parser.add_argument(
+        "--runtime-diagnostic-output",
+        type=Path,
+        default=Path(os.environ["ORCA_GOAL_RUNTIME_DIAGNOSTIC_PATH"])
+        if os.environ.get("ORCA_GOAL_RUNTIME_DIAGNOSTIC_PATH") else None,
+    )
+    args = parser.parse_args()
+    if not 1 <= args.max_tasks <= 4:
+        raise SystemExit("--max-tasks must be between 1 and 4")
+    try:
+        return run(args)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print("GOAL_AUTOPILOT=BLOCKED reason=" + type(exc).__name__, flush=True)
+        return 80
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+)
+    exception_pattern = re.compile(r"^([A-Za-z_][A-Za-z0-9_.]{0,119})(?::.*)?$")
+    for line in _read_tail(stderr_path).splitlines()[-200:]:
+        match = frame_pattern.fullmatch(line.rstrip())
+        if match:
+            frames.append({
+                "file": Path(match.group(1)).name[:120],
+                "line": int(match.group(2)),
+                "function": match.group(3)[:100],
+            })
+            continue
+        stripped = line.strip()
+        if stripped and not stripped.startswith(("Traceback ", "During handling ", "The above exception ")):
+            candidate = exception_pattern.fullmatch(stripped)
+            if candidate:
+                exception_type = candidate.group(1)
+    return {
+        "schema_version": 1,
+        "exit_code": exit_code,
+        "stdout_markers": stdout_markers[-40:],
+        "stderr_traceback_frames": frames[-20:],
+        "stderr_exception_type": exception_type,
+        "raw_output_included": False,
+    }
+
 
 def _append_hold_diagnostic(path: Path, decision: dict[str, Any], goal: dict[str, Any]) -> None:
     """Persist bounded pre-execution HOLD evidence for REA; never changes authorization."""
