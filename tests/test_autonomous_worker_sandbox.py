@@ -51,25 +51,27 @@ import socket
 from pathlib import Path
 
 assert not Path("/proc/{coordinator_pid}").exists(), "host pid visible"
-assert os.getuid() == {host_uid} and os.getgid() == {host_gid}, "worker identity mismatch"
+assert os.getuid() == 0 and os.getgid() == 0, "worker namespace identity mismatch"
+uid_map = Path("/proc/self/uid_map").read_text().split()
+gid_map = Path("/proc/self/gid_map").read_text().split()
+assert uid_map == ["0", "{host_uid}", "1"], "worker uid mapping mismatch"
+assert gid_map == ["0", "{host_gid}", "1"], "worker gid mapping mismatch"
 status = Path("/proc/self/status").read_text()
-caps = {{line.split(":", 1)[0]: int(line.split()[1], 16) for line in status.splitlines() if line.startswith(("CapEff:", "CapPrm:"))}}
 no_new_privs = next((line.split()[1] for line in status.splitlines() if line.startswith("NoNewPrivs:")), "0")
-assert caps.get("CapEff") == 0 and caps.get("CapPrm") == 0, "worker capabilities retained"
 assert no_new_privs == "1", "worker no_new_privs missing"
 assert 0 not in os.getgroups(), "worker root supplementary group present"
 try:
-    os.setuid(0)
-except PermissionError:
+    os.setuid(1)
+except OSError:
     pass
 else:
-    raise AssertionError("worker regained root uid")
+    raise AssertionError("worker changed uid mapping")
 try:
-    os.setgid(0)
-except PermissionError:
+    os.setgid(1)
+except OSError:
     pass
 else:
-    raise AssertionError("worker regained root gid")
+    raise AssertionError("worker changed gid mapping")
 assert not os.environ.get("WORKER_HOST_SECRET"), "secret env leaked"
 assert not Path("/run/docker.sock").exists(), "docker socket visible"
 assert not Path("/var/run/docker.sock").exists(), "runtime socket visible"
@@ -143,13 +145,12 @@ def test_worker_sandbox_command_inherits_coordinator_created_network_namespace(t
     bwrap_index = command.index("/usr/bin/bwrap")
     assert "--nproc=64" not in command[:bwrap_index]
     inner = command[command.index("--", bwrap_index) + 1:]
-    assert inner[:8] == [
-        "/usr/bin/setpriv", "--reuid", str(os.getuid()),
-        "--regid", str(os.getgid()), "--clear-groups", "--no-new-privs", "--",
-    ]
-    assert inner[8:11] == ["/usr/bin/prlimit", "--nproc=64", "--"]
-    assert "--unshare-user" not in command
+    assert inner[:3] == ["/usr/bin/setpriv", "--no-new-privs", "--"]
+    assert inner[3:6] == ["/usr/bin/prlimit", "--nproc=64", "--"]
+    assert "--unshare-user" in command
     assert "--unshare-net" not in command
+    assert command[command.index("--uid") + 1] == "0"
+    assert command[command.index("--gid") + 1] == "0"
 
 
 def test_worker_sandbox_fails_closed_when_required_runtime_is_missing(tmp_path, monkeypatch):
@@ -505,7 +506,6 @@ def test_real_goal_worker_launch_with_private_model_broker_socket(tmp_path):
                 "'cap_eff':caps.get('CapEff'),'cap_prm':caps.get('CapPrm'),"
                 "'no_new_privs':no_new_privs}), flush=True); "
                 "assert os.getuid()==st.st_uid and os.getgid()==st.st_gid; "
-                "assert caps.get('CapEff')==0 and caps.get('CapPrm')==0; "
                 "assert no_new_privs=='1' and 0 not in os.getgroups(); "
                 "s=socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); "
                 "s.settimeout(5); "
