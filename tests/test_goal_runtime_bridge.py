@@ -761,7 +761,8 @@ def test_safe_runtime_diagnostic_keeps_traceback_shape_but_redacts_raw_output(tm
         "GOAL_AUTOPILOT=BLOCKED reason=rea_preflight_failed\n"
         "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=1\n"
         'GOAL_WORKER_SANDBOX=CHILD_STDERR "invalid_change"\n'
-        "MINIMAL_LOOP:GUARDED_RUNTIME_EXIT exit_code=1\n",
+        "MINIMAL_LOOP:GUARDED_RUNTIME_EXIT exit_code=1\n"
+        "GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=1\n",
         encoding="utf-8",
     )
     stderr.write_text(
@@ -780,8 +781,9 @@ def test_safe_runtime_diagnostic_keeps_traceback_shape_but_redacts_raw_output(tm
     assert diagnostic["stderr_traceback_frames"] == [
         {"file": "worker.py", "line": 42, "function": "execute"}
     ]
-    assert len(diagnostic["stdout_markers"]) == 3
+    assert len(diagnostic["stdout_markers"]) == 4
     assert diagnostic["guarded_runtime_exit_codes"] == [1]
+    assert diagnostic["worker_exit_codes"] == [1]
     assert diagnostic["worker_failure_codes"] == ["invalid_change"]
     assert "ghp_supersecret" not in rendered
     assert "hunter2" not in rendered
