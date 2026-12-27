@@ -133,8 +133,18 @@ def run_cycle(
     record: dict[str, Any] = {
         "schema_version": 1, "status": "BLOCKED", "phase": "PREPARE",
         "base_sha": base_sha, "pytest": "NOT_RUN", "rea": "NOT_RUN",
+        "source": {
+            "repository": os.environ.get("GITHUB_REPOSITORY"),
+            "run_id": os.environ.get("GITHUB_RUN_ID"),
+            "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
+            "workflow": os.environ.get("GITHUB_WORKFLOW"),
+            "workflow_ref": os.environ.get("GITHUB_WORKFLOW_REF"),
+            "sha": base_sha,
+        },
         "execution_authorized": False, "retry_authorized": False,
-        "patch_authorized": False, "merge_deploy_authorized": False,
+        "resume_authorized": False, "patch_authorized": False,
+        "hold_clear_authorized": False, "task_completion_authorized": False,
+        "dispatch_authorized": False, "merge_deploy_authorized": False,
     }
     worktree: Path | None = None
     try:
