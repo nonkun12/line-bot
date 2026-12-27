@@ -1,4 +1,4 @@
-"""Run the exact unprivileged Goal Worker sandbox readiness probe."""
+"""Run the Goal Worker private-network-namespace readiness probe."""
 from __future__ import annotations
 
 import json
