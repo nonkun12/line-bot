@@ -133,7 +133,7 @@ def test_http_404_reports_resource_category(route, expected):
         ("POST", "/repos/owner/repo/git/blobs", 403,
          "github_api_http_status_403_post_git_blob_create"),
         ("PATCH", "/repos/owner/repo/git/refs/heads/orca-state", 403,
-         "github_api_http_status_403_patch_git_ref_update"),
+         "github_api_http_status_403_patch_git_ref_update_unclassified"),
     ],
 )
 def test_http_rejection_reports_only_safe_status_method_and_endpoint(
