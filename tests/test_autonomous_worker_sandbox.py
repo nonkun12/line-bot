@@ -54,7 +54,10 @@ assert not Path("/proc/{coordinator_pid}").exists(), "host pid visible"
 assert os.getuid() == {host_uid} and os.getgid() == {host_gid}, "worker identity mismatch"
 status = Path("/proc/self/status").read_text()
 caps = {line.split(":", 1)[0]: int(line.split()[1], 16) for line in status.splitlines() if line.startswith(("CapEff:", "CapPrm:"))}
+no_new_privs = next((line.split()[1] for line in status.splitlines() if line.startswith("NoNewPrivs:")), "0")
 assert caps.get("CapEff") == 0 and caps.get("CapPrm") == 0, "worker capabilities retained"
+assert no_new_privs == "1", "worker no_new_privs missing"
+assert 0 not in os.getgroups(), "worker root supplementary group present"
 assert not os.environ.get("WORKER_HOST_SECRET"), "secret env leaked"
 assert not Path("/run/docker.sock").exists(), "docker socket visible"
 assert not Path("/var/run/docker.sock").exists(), "runtime socket visible"
@@ -121,14 +124,15 @@ def test_worker_sandbox_command_inherits_coordinator_created_network_namespace(t
     (repo / ".git").mkdir()
     monkeypatch.setattr(
         sandbox.shutil, "which",
-        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit" }.get(name),
+        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit", "setpriv": "/usr/bin/setpriv" }.get(name),
     )
     command = build_worker_sandbox_command(repo, ["-c", "pass"])
     assert command[0] == "/usr/bin/prlimit"
     bwrap_index = command.index("/usr/bin/bwrap")
     assert "--nproc=64" not in command[:bwrap_index]
     inner = command[command.index("--", bwrap_index) + 1:]
-    assert inner[:3] == ["/usr/bin/prlimit", "--nproc=64", "--"]
+    assert inner[:3] == ["/usr/bin/setpriv", "--no-new-privs", "--"]
+    assert inner[3:6] == ["/usr/bin/prlimit", "--nproc=64", "--"]
     assert "--unshare-user" not in command
     assert "--unshare-net" not in command
     assert command[command.index("--uid") + 1] == str(os.getuid())
@@ -679,13 +683,13 @@ def test_worker_sandbox_probe_verifies_private_netns_and_host_file_ownership(tmp
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
-    namespace = ("test-netns", "/usr/bin/sudo", "/usr/bin/ip")
+    namespace = ("test-netns", "/usr/bin/sudo", "/usr/bin/ip", "/usr/bin/setpriv")
     monkeypatch.setattr(sandbox, "_create_private_network_namespace", lambda: namespace)
     monkeypatch.setattr(sandbox, "_delete_private_network_namespace", lambda value: None)
     monkeypatch.setattr(
         sandbox, "_private_network_namespace_command",
         lambda value, command: [
-            value[1], "-n", value[2], "netns", "exec", value[0], *command,
+            value[1], "-n", value[2], "netns", "exec", value[0], value[3], "--clear-groups", "--", *command,
         ],
     )
     monkeypatch.setattr(
@@ -708,7 +712,7 @@ def test_worker_sandbox_probe_verifies_private_netns_and_host_file_ownership(tmp
     assert report["worker_capabilities_dropped"] is True
     assert report["host_file_ownership_preserved"] is True
     command = calls[0]
-    assert command[:6] == ["/usr/bin/sudo", "-n", "/usr/bin/ip", "netns", "exec", "test-netns"]
+    assert command[:8] == ["/usr/bin/sudo", "-n", "/usr/bin/ip", "netns", "exec", "test-netns", "/usr/bin/setpriv", "--clear-groups"]
     assert "--unshare-user" not in command
     assert "--unshare-net" not in command
     assert command[command.index("--uid") + 1] == str(os.getuid())
@@ -727,7 +731,7 @@ def test_worker_sandbox_probe_fails_closed_when_private_netns_worker_fails(tmp_p
     monkeypatch.setattr(sandbox, "_delete_private_network_namespace", lambda value: None)
     monkeypatch.setattr(
         sandbox, "_private_network_namespace_command",
-        lambda value, command: [value[1], "-n", value[2], "netns", "exec", value[0], *command],
+        lambda value, command: [value[1], "-n", value[2], "netns", "exec", value[0], value[3], "--clear-groups", "--", *command],
     )
     monkeypatch.setattr(
         sandbox.shutil, "which",
