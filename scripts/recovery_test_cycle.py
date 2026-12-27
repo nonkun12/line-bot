@@ -225,7 +225,15 @@ def run_cycle(
             "pytest_summary_unavailable",
         )
         if test.returncode != 0:
-            record.update(status="FAIL", phase="RETEST_FAILED", reason_code="candidate_pytest_failed")
+            # Keep a bounded diagnostic in the receipt so isolated retest
+            # failures are actionable without exposing the full test log.
+            diagnostic = (test.stderr or test.stdout or "pytest_output_empty")
+            diagnostic = " ".join(diagnostic.split())[-1800:]
+            record.update(
+                status="FAIL", phase="RETEST_FAILED",
+                reason_code="candidate_pytest_failed",
+                pytest_diagnostic=diagnostic,
+            )
             return record
 
         record["phase"] = "POST_GENERATION_REA"
