@@ -231,6 +231,8 @@ jobs:
               normalized = {}
               for key in ("findings", "blockers"):
                   values = review[key]
+                  if isinstance(values, str):
+                      values = [values]
                   if not isinstance(values, list) or len(values) > 5:
                       raise SystemExit(f"AI_REVIEW_HOLD: Gemma chunk {index} invalid {key} list")
                   normalized_values = []
