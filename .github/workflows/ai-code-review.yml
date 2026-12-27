@@ -195,7 +195,7 @@ jobs:
               if line.startswith("+++ b/"):
                   current_path = line[6:]
               elif line.startswith("@@ "):
-                  match = re.search(r"\\+(\\d+)(?:,\\d+)?", line)
+                  match = re.search(r"\+(\d+)(?:,\d+)?", line)
                   new_line_number = int(match.group(1)) if match else None
               elif line.startswith("+") and not line.startswith("+++"):
                   if current_path is not None and new_line_number is not None:
