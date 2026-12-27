@@ -72,6 +72,8 @@ jobs:
           sudo apt-get install -y bubblewrap
           command -v bwrap
           command -v prlimit
+          command -v ip
+          command -v setpriv
           python -m pytest -q -rs tests/test_autonomous_worker_sandbox.py
 
       - name: Verify private-netns Goal worker readiness probe
