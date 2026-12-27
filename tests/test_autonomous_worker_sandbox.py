@@ -51,11 +51,10 @@ import socket
 from pathlib import Path
 
 assert not Path("/proc/{coordinator_pid}").exists(), "host pid visible"
-assert os.getuid() == 0 and os.getgid() == 0, "worker namespace identity mismatch"
-uid_map = Path("/proc/self/uid_map").read_text().split()
-gid_map = Path("/proc/self/gid_map").read_text().split()
-assert uid_map[0] == "0" and uid_map[1] == "{host_uid}", "worker uid mapping mismatch"
-assert gid_map[0] == "0" and gid_map[1] == "{host_gid}", "worker gid mapping mismatch"
+assert os.getuid() == {host_uid} and os.getgid() == {host_gid}, "worker identity mismatch"
+status = Path("/proc/self/status").read_text()
+caps = {line.split(":", 1)[0]: int(line.split()[1], 16) for line in status.splitlines() if line.startswith(("CapEff:", "CapPrm:"))}
+assert caps.get("CapEff") == 0 and caps.get("CapPrm") == 0, "worker capabilities retained"
 assert not os.environ.get("WORKER_HOST_SECRET"), "secret env leaked"
 assert not Path("/run/docker.sock").exists(), "docker socket visible"
 assert not Path("/var/run/docker.sock").exists(), "runtime socket visible"
@@ -130,10 +129,10 @@ def test_worker_sandbox_command_inherits_coordinator_created_network_namespace(t
     assert "--nproc=64" not in command[:bwrap_index]
     inner = command[command.index("--", bwrap_index) + 1:]
     assert inner[:3] == ["/usr/bin/prlimit", "--nproc=64", "--"]
-    assert "--unshare-user" in command
+    assert "--unshare-user" not in command
     assert "--unshare-net" not in command
-    assert command[command.index("--uid") + 1] == "0"
-    assert command[command.index("--gid") + 1] == "0"
+    assert command[command.index("--uid") + 1] == str(os.getuid())
+    assert command[command.index("--gid") + 1] == str(os.getgid())
 
 
 def test_worker_sandbox_fails_closed_when_required_runtime_is_missing(tmp_path, monkeypatch):
@@ -706,16 +705,16 @@ def test_worker_sandbox_probe_verifies_private_netns_and_host_file_ownership(tmp
     report = sandbox.probe_worker_sandbox(repo)
 
     assert report["status"] == "PASS"
-    assert report["namespace_uid"] == 0
-    assert report["namespace_gid"] == 0
-    assert report["namespace_root_mapped_to_runner"] is True
+    assert report["worker_uid"] == os.getuid()
+    assert report["worker_gid"] == os.getgid()
+    assert report["worker_capabilities_dropped"] is True
     assert report["host_file_ownership_preserved"] is True
     command = calls[0]
     assert command[:6] == ["/usr/bin/sudo", "-n", "/usr/bin/ip", "netns", "exec", "test-netns"]
-    assert "--unshare-user" in command
+    assert "--unshare-user" not in command
     assert "--unshare-net" not in command
-    assert command[command.index("--uid") + 1] == "0"
-    assert command[command.index("--gid") + 1] == "0"
+    assert command[command.index("--uid") + 1] == str(os.getuid())
+    assert command[command.index("--gid") + 1] == str(os.getgid())
 
 
 def test_worker_sandbox_probe_fails_closed_when_private_netns_worker_fails(tmp_path, monkeypatch):
