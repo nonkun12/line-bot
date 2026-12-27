@@ -782,3 +782,19 @@ def test_safe_runtime_diagnostic_rejects_invalid_exit_code(tmp_path):
 
     with pytest.raises(ValueError, match="runtime_diagnostic_exit_code_invalid"):
         _safe_runtime_diagnostic(tmp_path / "stdout", tmp_path / "stderr", "1")
+
+
+def test_safe_runtime_diagnostic_does_not_treat_plain_stderr_as_exception_type(tmp_path):
+    from scripts.goal_runtime_bridge import _safe_runtime_diagnostic
+
+    stdout = tmp_path / "child.stdout"
+    stderr = tmp_path / "child.stderr"
+    stdout.write_text("ordinary output\n", encoding="utf-8")
+    stderr.write_text("SecretSentinel\npassword=do-not-store\n", encoding="utf-8")
+
+    diagnostic = _safe_runtime_diagnostic(stdout, stderr, 1)
+
+    assert diagnostic["stderr_exception_type"] is None
+    assert diagnostic["stderr_traceback_frames"] == []
+    assert "SecretSentinel" not in json.dumps(diagnostic)
+    assert "do-not-store" not in json.dumps(diagnostic)
