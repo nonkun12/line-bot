@@ -58,7 +58,7 @@ jobs:
           diff_path = Path(os.environ["RUNNER_TEMP"]) / "pr.diff"
           raw_diff = diff_path.read_text(encoding="utf-8", errors="replace")
           if len(raw_diff) > 24000:
-              raw_diff = raw_diff[:24000] + "\n[DIFF TRUNCATED AT 24000 CHARACTERS]"
+              raise SystemExit("AI_REVIEW_HOLD: diff exceeds 24000 characters; refusing a partial review")
           diff_sha256 = hashlib.sha256(diff_path.read_bytes()).hexdigest()
           model_path = hf_hub_download(
               repo_id=os.environ["MODEL_REPO"],
