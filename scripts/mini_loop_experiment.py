@@ -479,6 +479,16 @@ def run() -> int:
                     generated = generate_test(
                         retry_task, source, original, state["history"], retry_metadata
                     )
+                    try:
+                        generated = build_fixed_test(generated, original)
+                    except MiniLoopError as expression_error:
+                        # Test doubles may intentionally return full functions.
+                        try:
+                            parsed_candidate = ast.parse(generated)
+                        except SyntaxError:
+                            raise expression_error
+                        if len(parsed_candidate.body) != 1 or not isinstance(parsed_candidate.body[0], ast.FunctionDef):
+                            raise expression_error
                 except Exception as retry_error:
                     retry_record.update({
                         "status": "generation_failed",
