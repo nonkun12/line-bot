@@ -153,6 +153,8 @@ class OrcaWorkerBridge:
         expected_task_id: str | None = None,
         now=None,
     ) -> dict[str, Any]:
+        if not isinstance(expected_task_id, str) or not expected_task_id.strip():
+            raise OrcaWorkerBridgeError("expected_task_id_required")
         preflight_result: dict[str, Any] = {}
 
         def validate_before_claim(candidate: dict[str, Any]) -> bool:
