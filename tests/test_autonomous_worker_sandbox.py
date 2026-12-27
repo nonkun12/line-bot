@@ -663,3 +663,73 @@ def test_worker_environment_uses_exact_guarded_runtime_entrypoint_marker():
 
     environment = _worker_environment({"AUTONOMOUS_WORKER_SANDBOX": "true"})
     assert environment["AUTONOMOUS_WORKER_SANDBOX"] == "1"
+
+def test_worker_sandbox_probe_uses_exact_unprivileged_worker_boundary(tmp_path, monkeypatch):
+    import subprocess
+    from scripts import autonomous_worker_sandbox as sandbox
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".git").mkdir()
+    monkeypatch.setattr(
+        sandbox.shutil, "which",
+        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit" }.get(name),
+    )
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0, "WORKER_SANDBOX_PROBE_OK\\n", "")
+
+    monkeypatch.setattr(sandbox.subprocess, "run", fake_run)
+    report = sandbox.probe_worker_sandbox(repo)
+
+    assert report["status"] == "PASS"
+    assert report["network_isolated"] is True
+    command = calls[0]
+    assert "/usr/bin/bwrap" in command
+    assert "--unshare-user" in command
+    assert "--unshare-net" in command
+    assert "--unshare-pid" in command
+    assert command[command.index("--uid") + 1] == "0"
+    assert command[command.index("--gid") + 1] == "0"
+    assert "sudo" not in command
+
+
+def test_worker_sandbox_probe_fails_closed_when_unprivileged_bwrap_fails(tmp_path, monkeypatch):
+    import subprocess
+    from scripts import autonomous_worker_sandbox as sandbox
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".git").mkdir()
+    monkeypatch.setattr(
+        sandbox.shutil, "which",
+        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit" }.get(name),
+    )
+    monkeypatch.setattr(
+        sandbox.subprocess, "run",
+        lambda command, **kwargs: subprocess.CompletedProcess(command, 1, "", "operation not permitted"),
+    )
+    with pytest.raises(WorkerSandboxError, match="worker_sandbox_probe_failed"):
+        sandbox.probe_worker_sandbox(repo)
+
+
+def test_worker_sandbox_probe_fails_closed_when_launch_is_denied(tmp_path, monkeypatch):
+    from scripts import autonomous_worker_sandbox as sandbox
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".git").mkdir()
+    monkeypatch.setattr(
+        sandbox.shutil, "which",
+        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit" }.get(name),
+    )
+
+    def denied(*args, **kwargs):
+        raise PermissionError("private runner detail")
+
+    monkeypatch.setattr(sandbox.subprocess, "run", denied)
+    with pytest.raises(WorkerSandboxError, match="worker_sandbox_probe_launch_failed"):
+        sandbox.probe_worker_sandbox(repo)
+
