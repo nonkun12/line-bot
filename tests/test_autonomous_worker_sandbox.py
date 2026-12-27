@@ -694,7 +694,7 @@ def test_worker_sandbox_probe_verifies_private_netns_and_host_file_ownership(tmp
     )
     monkeypatch.setattr(
         sandbox.shutil, "which",
-        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit" }.get(name),
+        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit", "setpriv": "/usr/bin/setpriv" }.get(name),
     )
     calls = []
 
@@ -735,7 +735,7 @@ def test_worker_sandbox_probe_fails_closed_when_private_netns_worker_fails(tmp_p
     )
     monkeypatch.setattr(
         sandbox.shutil, "which",
-        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit" }.get(name),
+        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit", "setpriv": "/usr/bin/setpriv" }.get(name),
     )
     monkeypatch.setattr(
         sandbox.subprocess, "run",
@@ -756,11 +756,11 @@ def test_worker_sandbox_probe_fails_closed_when_launch_is_denied(tmp_path, monke
     monkeypatch.setattr(sandbox, "_delete_private_network_namespace", lambda value: None)
     monkeypatch.setattr(
         sandbox, "_private_network_namespace_command",
-        lambda value, command: [value[1], "-n", value[2], "netns", "exec", value[0], *command],
+        lambda value, command: [value[1], "-n", value[2], "netns", "exec", value[0], value[3], "--clear-groups", "--", *command],
     )
     monkeypatch.setattr(
         sandbox.shutil, "which",
-        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit" }.get(name),
+        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit", "setpriv": "/usr/bin/setpriv" }.get(name),
     )
 
     def denied(*args, **kwargs):
