@@ -159,7 +159,6 @@ def build_worker_sandbox_command(
         prlimit, "--cpu=180", "--fsize=1048576",
         "--as=4294967296", "--", bwrap, "--die-with-parent", "--new-session",
         "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup",
-        "--uid", str(os.getuid()), "--gid", str(os.getgid()),
         "--tmpfs", "/", "--dir", "/proc", "--proc", "/proc",
         "--dev", "/dev", "--dir", "/tmp", "--tmpfs", "/tmp",
         "--chmod", "1777", "/tmp", "--dir", "/run", "--tmpfs", "/run",
@@ -212,21 +211,23 @@ def build_worker_sandbox_command(
     # Set no_new_privs after bwrap drops to the runner UID, preventing setuid
     # binaries in read-only runtime mounts from regaining host privilege.
     args.extend([
-        "--", setpriv, "--no-new-privs", "--",
+        "--", setpriv,
+        "--reuid", str(os.getuid()), "--regid", str(os.getgid()),
+        "--clear-groups", "--no-new-privs", "--",
         prlimit, "--nproc=64", "--", interpreter_command, *command,
     ])
     return args
 
 
-def _network_namespace_tools() -> tuple[str, str, str]:
-    sudo, ip, setpriv = (shutil.which(name) for name in ("sudo", "ip", "setpriv"))
-    if not sudo or not ip or not setpriv:
+def _network_namespace_tools() -> tuple[str, str]:
+    sudo, ip = (shutil.which(name) for name in ("sudo", "ip"))
+    if not sudo or not ip:
         raise WorkerSandboxError("worker_network_namespace_runtime_unavailable")
-    return sudo, ip, setpriv
+    return sudo, ip
 
 
-def _create_private_network_namespace() -> tuple[str, str, str, str]:
-    sudo, ip, setpriv = _network_namespace_tools()
+def _create_private_network_namespace() -> tuple[str, str, str]:
+    sudo, ip = _network_namespace_tools()
     name = f"goal-worker-{os.getpid()}-{uuid.uuid4().hex[:8]}"
     env = {"PATH": os.defpath, "LANG": "C"}
     try:
@@ -255,18 +256,18 @@ def _create_private_network_namespace() -> tuple[str, str, str, str]:
             text=True, capture_output=True, timeout=20, env=env,
         )
         raise WorkerSandboxError("worker_network_namespace_loopback_failed")
-    return name, sudo, ip, setpriv
+    return name, sudo, ip
 
 
 def _private_network_namespace_command(
-    namespace: tuple[str, str, str, str], command: Sequence[str],
+    namespace: tuple[str, str, str], command: Sequence[str],
 ) -> list[str]:
-    name, sudo, ip, setpriv = namespace
-    return [sudo, "-n", ip, "netns", "exec", name, setpriv, "--clear-groups", "--", *command]
+    name, sudo, ip = namespace
+    return [sudo, "-n", ip, "netns", "exec", name, *command]
 
 
-def _delete_private_network_namespace(namespace: tuple[str, str, str, str]) -> None:
-    name, sudo, ip, _setpriv = namespace
+def _delete_private_network_namespace(namespace: tuple[str, str, str]) -> None:
+    name, sudo, ip = namespace
     try:
         result = subprocess.run(
             [sudo, "-n", ip, "netns", "delete", name],
