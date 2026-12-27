@@ -348,34 +348,3 @@ jobs:
           with urllib.request.urlopen(request, timeout=20) as response:
               print(f"SLACK_NOTIFICATION=HTTP_{response.status}")
           PY
-
-      - name: Notify LINE of development result
-        if: always() && github.event.inputs.user_id != ''
-        env:
-          INTERNAL_PUSH_KEY: ${{ secrets.INTERNAL_PUSH_KEY }}
-          DEV_INSTRUCTION: ${{ github.event.inputs.instruction }}
-          DEVELOPMENT_OUTCOME: ${{ steps.development.outcome }}
-          TEST_ONLY: ${{ steps.development.outputs.test_only }}
-          RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          python - <<'PY'
-          import json, os, urllib.error, urllib.request
-          key = os.environ.get("INTERNAL_PUSH_KEY", "")
-          if not key: raise SystemExit(0)
-          outcome = os.environ.get("DEVELOPMENT_OUTCOME", "unknown")
-          instruction = os.environ.get("DEV_INSTRUCTION", "")
-          run_url = os.environ.get("RUN_URL", "")
-          test_only = os.environ.get("TEST_ONLY") == "true"
-          if outcome == "success" and test_only:
-              message = "✅ 本線E2Eテストが完了しました。\n" f"指示: {instruction}\n" "E2E専用経路でpytestを実行し、成功しました。\n" f"実行結果: {run_url}"
-          elif outcome == "success":
-              message = "⚠️ 自動開発ランタイムは終了しましたが、テスト合格は未確認です。\n" f"指示: {instruction}\n" "PRと対象HEADのテスト証拠を確認するまで、合格・マージ可能とは扱いません。\n" f"実行結果: {run_url}"
-          else:
-              message = "❌ 自動開発が失敗しました。\n" f"指示: {instruction}\n" f"失敗地点: GitHub Actions（{outcome}）\n" f"詳細: {run_url}"
-          payload = json.dumps({"user_id": os.environ["DEV_USER_ID"], "message": message}).encode("utf-8")
-          request = urllib.request.Request("https://line-bot-yvea.onrender.com/internal/push", data=payload, headers={"Content-Type": "application/json", "x-internal-key": key}, method="POST")
-          try:
-              with urllib.request.urlopen(request, timeout=20) as response: print(response.status)
-          except urllib.error.HTTPError as exc:
-              print(f"LINE notification failed: HTTP {exc.code}: {exc.read().decode('utf-8', errors='replace')}")
-          PY
