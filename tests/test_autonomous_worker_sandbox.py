@@ -226,7 +226,7 @@ def test_worker_supervisor_fails_closed_when_stop_status_is_unverifiable(tmp_pat
     calls = []
 
     def fake_run(command, **kwargs):
-        if command == ["sandbox"]:
+        if command and command[-1] == "sandbox":
             return subprocess.CompletedProcess(command, 0, "WORKER_GIT_PREFLIGHT_OK tracked=1", "")
         if "rev-parse" in command:
             return subprocess.CompletedProcess(command, 0, "a" * 40 + "\\n", "")
