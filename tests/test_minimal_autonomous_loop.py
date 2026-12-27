@@ -2209,3 +2209,33 @@ def test_run_task_does_not_inherit_unrelated_orca_approval(monkeypatch, tmp_path
     loop.run_task(task, 1, tmp_path / "stop", summary_dir=tmp_path)
 
     assert "ORCA_SIGNED_TASK_APPROVAL_JSON" not in captured
+
+def test_run_task_preserves_safe_runtime_error_code_from_summary(monkeypatch, tmp_path):
+    task = {
+        "id": "runtime-error-summary-test",
+        "instruction": "run one bounded test",
+        "allowed_paths": ["tests/test_one.py"],
+    }
+    sha = "b" * 40
+    monkeypatch.setattr(loop, "_git_head", lambda: sha)
+    monkeypatch.setattr(loop, "run_lfm3_shadow_advisory", lambda *args, **kwargs: None)
+
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
+        Path(env["AUTONOMOUS_SUMMARY_PATH"]).write_text(json.dumps({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "status": "FAIL",
+            "exit_code": 1,
+            "base_sha": sha,
+            "produced_sha": sha,
+            "task_id": task["id"],
+            "run_nonce": env["AUTONOMOUS_RUN_NONCE"],
+            "runtime_error_code": "worker_sandbox_launch_failed",
+            "runtime_error_class": "WorkerSandboxError",
+        }), encoding="utf-8")
+        return _FakeProcess(env, lambda _: None, returncode=1)
+
+    monkeypatch.setattr(loop.subprocess, "Popen", fake_popen)
+    result = loop.run_task(task, 1, tmp_path / "stop", summary_dir=tmp_path)
+
+    assert result["status"] == "FAIL"
+    assert result["failure_reason"] == "worker_sandbox_launch_failed"

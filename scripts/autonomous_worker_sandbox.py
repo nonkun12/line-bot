@@ -19,6 +19,7 @@ import sys
 import time
 import sysconfig
 import tempfile
+import uuid
 from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
@@ -123,8 +124,8 @@ def build_worker_sandbox_command(
     if not command or any(not isinstance(part, str) or not part or "\x00" in part for part in command):
         raise WorkerSandboxError("worker_command_invalid")
 
-    bwrap, prlimit = (shutil.which(name) for name in ("bwrap", "prlimit"))
-    if not bwrap or not prlimit:
+    bwrap, prlimit, setpriv = (shutil.which(name) for name in ("bwrap", "prlimit", "setpriv"))
+    if not bwrap or not prlimit or not setpriv:
         raise WorkerSandboxError("worker_sandbox_runtime_unavailable")
 
     runtime_dirs = _runtime_directories(python)
@@ -151,18 +152,14 @@ def build_worker_sandbox_command(
         str(Path("/python-runtime") / interpreter.relative_to(prefix))
         if use_prefix else str(interpreter)
     )
-    # Keep bwrap unprivileged: --unshare-user maps the coordinator's host
-    # UID/GID to namespace root. Elevating via sudo maps host root instead,
-    # leaving worker-created files owned by root and unremovable at cleanup.
+    # The coordinator enters a pre-created private network namespace and
+    # drops to the runner UID/GID before bwrap. bwrap then maps namespace root
+    # to that unprivileged identity and creates the remaining namespaces.
     args = [
         prlimit, "--cpu=180", "--fsize=1048576",
         "--as=4294967296", "--", bwrap, "--die-with-parent", "--new-session",
-        "--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc",
-        "--unshare-uts", "--unshare-cgroup",
-        # Bubblewrap maps the invoking unprivileged host UID/GID to namespace
-        # root by default. Keep that mapped identity so host-owned private
-        # broker sockets with mode 0600 remain accessible without host privilege.
-        "--uid", "0", "--gid", "0",
+        "--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
+        "--unshare-cgroup", "--uid", "0", "--gid", "0",
         "--tmpfs", "/", "--dir", "/proc", "--proc", "/proc",
         "--dev", "/dev", "--dir", "/tmp", "--tmpfs", "/tmp",
         "--chmod", "1777", "/tmp", "--dir", "/run", "--tmpfs", "/run",
@@ -212,15 +209,188 @@ def build_worker_sandbox_command(
         else:
             library_value = str(library_dir)
         args.extend(["--setenv", "LD_LIBRARY_PATH", library_value])
-    # RLIMIT_NPROC is UID-scoped. Apply it after bubblewrap has created the
-    # user namespace so the worker limit cannot block clone(CLONE_NEWUSER)
-    # against the coordinator UID and does not count unrelated host tasks.
-    args.extend(["--", prlimit, "--nproc=64", "--", interpreter_command, *command])
+    # Set no_new_privs after bwrap drops to the runner UID, preventing setuid
+    # binaries in read-only runtime mounts from regaining host privilege.
+    args.extend([
+        "--", setpriv, "--no-new-privs", "--",
+        prlimit, "--nproc=64", "--", interpreter_command, *command,
+    ])
     return args
 
 
+def _network_namespace_tools() -> tuple[str, str, str, str]:
+    sudo, ip, nsenter, setpriv = (
+        shutil.which(name) for name in ("sudo", "ip", "nsenter", "setpriv")
+    )
+    if not sudo or not ip or not nsenter or not setpriv:
+        raise WorkerSandboxError("worker_network_namespace_runtime_unavailable")
+    return (
+        str(Path(sudo).resolve()), str(Path(ip).resolve()),
+        str(Path(nsenter).resolve()), str(Path(setpriv).resolve()),
+    )
+
+
+def _create_private_network_namespace() -> tuple[str, str, str, str, str]:
+    sudo, ip, nsenter, setpriv = _network_namespace_tools()
+    name = f"goal-worker-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    env = {"PATH": os.defpath, "LANG": "C"}
+    try:
+        created = subprocess.run(
+            [sudo, "-n", ip, "netns", "add", name],
+            text=True, capture_output=True, timeout=20, env=env,
+        )
+    except (OSError, subprocess.SubprocessError):
+        raise WorkerSandboxError("worker_network_namespace_create_failed") from None
+    if created.returncode != 0:
+        raise WorkerSandboxError("worker_network_namespace_create_failed")
+    try:
+        loopback = subprocess.run(
+            [sudo, "-n", ip, "netns", "exec", name, ip, "link", "set", "lo", "up"],
+            text=True, capture_output=True, timeout=20, env=env,
+        )
+    except (OSError, subprocess.SubprocessError):
+        subprocess.run(
+            [sudo, "-n", ip, "netns", "delete", name],
+            text=True, capture_output=True, timeout=20, env=env,
+        )
+        raise WorkerSandboxError("worker_network_namespace_loopback_failed") from None
+    if loopback.returncode != 0:
+        subprocess.run(
+            [sudo, "-n", ip, "netns", "delete", name],
+            text=True, capture_output=True, timeout=20, env=env,
+        )
+        raise WorkerSandboxError("worker_network_namespace_loopback_failed")
+    return name, sudo, ip, nsenter, setpriv
+
+
+def _private_network_namespace_command(
+    namespace: tuple[str, str, str, str, str], command: Sequence[str],
+) -> list[str]:
+    name, sudo, _ip, nsenter, setpriv = namespace
+    return [
+        sudo, "-n", nsenter, f"--net=/var/run/netns/{name}", "--",
+        setpriv, "--reuid", str(os.getuid()), "--regid", str(os.getgid()),
+        "--clear-groups", "--", *command,
+    ]
+
+
+def _delete_private_network_namespace(namespace: tuple[str, str, str, str, str]) -> None:
+    name, sudo, ip, _nsenter, _setpriv = namespace
+    try:
+        result = subprocess.run(
+            [sudo, "-n", ip, "netns", "delete", name],
+            text=True, capture_output=True, timeout=20,
+            env={"PATH": os.defpath, "LANG": "C"},
+        )
+    except (OSError, subprocess.SubprocessError):
+        raise WorkerSandboxError("worker_network_namespace_cleanup_failed") from None
+    if result.returncode != 0:
+        raise WorkerSandboxError("worker_network_namespace_cleanup_failed")
+
+
+def probe_worker_sandbox(
+    repository: str | Path, *, python: str = sys.executable, timeout: int = 45,
+) -> dict[str, object]:
+    """Probe bwrap isolation inside a coordinator-owned network namespace."""
+    root = Path(repository).resolve(strict=True)
+    host_pid = os.getpid()
+    host_uid = os.getuid()
+    host_gid = os.getgid()
+    probe_name = f".worker-sandbox-probe-{host_pid}"
+    probe_file = root / probe_name
+    if probe_file.exists():
+        raise WorkerSandboxError("worker_sandbox_probe_path_exists")
+    namespace = _create_private_network_namespace()
+    try:
+        code = "\n".join([
+            "import os, socket, subprocess",
+            "from pathlib import Path",
+            f"host_pid = {host_pid}",
+            f"host_uid = {host_uid}",
+            f"host_gid = {host_gid}",
+            f"probe_name = {probe_name!r}",
+            f"ip_path = {namespace[2]!r}",
+            "assert os.getuid() == 0 and os.geteuid() == 0, 'worker_namespace_uid_invalid'",
+            "assert os.getgid() == 0 and os.getegid() == 0, 'worker_namespace_gid_invalid'",
+            "uid_map = Path('/proc/self/uid_map').read_text(encoding='utf-8').split()",
+            "gid_map = Path('/proc/self/gid_map').read_text(encoding='utf-8').split()",
+            "assert uid_map == ['0', str(host_uid), '1'], 'worker_uid_mapping_invalid'",
+            "assert gid_map == ['0', str(host_gid), '1'], 'worker_gid_mapping_invalid'",
+            "status = Path('/proc/self/status').read_text(encoding='utf-8')",
+            "no_new_privs = next((line.split()[1] for line in status.splitlines() if line.startswith('NoNewPrivs:')), '0')",
+            "assert no_new_privs == '1', 'worker_no_new_privs_missing'",
+            "assert 0 not in os.getgroups(), 'worker_root_supplementary_group_present'",
+            "try: os.setuid(1)",
+            "except OSError: pass",
+            "else: raise SystemExit('worker_can_change_uid_mapping')",
+            "try: os.setgid(1)",
+            "except OSError: pass",
+            "else: raise SystemExit('worker_can_change_gid_mapping')",
+            "assert not os.path.exists(f'/proc/{host_pid}'), 'host_pid_visible'",
+            "assert 'GITHUB_TOKEN' not in os.environ and 'GH_TOKEN' not in os.environ, 'credential_env_visible'",
+            "assert {name for _, name in socket.if_nameindex()} <= {'lo'}, 'host_network_visible'",
+            "assert Path(ip_path).exists(), 'iproute2_missing_inside_sandbox'",
+            "network_change = subprocess.run([ip_path, 'link', 'add', 'worker-probe0', 'type', 'dummy'], capture_output=True, text=True)",
+            "assert network_change.returncode != 0 and 'Operation not permitted' in network_change.stderr, 'worker_can_modify_network_namespace'",
+            "assert {name for _, name in socket.if_nameindex()} <= {'lo'}, 'worker_created_network_interface'",
+            "sock = socket.socket(); sock.settimeout(1)",
+            "try:",
+            "    sock.connect(('1.1.1.1', 53))",
+            "except OSError:",
+            "    pass",
+            "else:",
+            "    raise SystemExit('worker_network_reachable')",
+            "finally:",
+            "    sock.close()",
+            "Path(probe_name).write_text('worker-owned', encoding='utf-8')",
+            "print('WORKER_SANDBOX_PROBE_OK')",
+        ])
+        command = build_worker_sandbox_command(root, ["-c", code], python=python)
+        wrapped = _private_network_namespace_command(namespace, command)
+        result = subprocess.run(
+            wrapped, cwd=root, text=True, capture_output=True, timeout=timeout,
+            env={"PATH": os.defpath, "LANG": "C"},
+        )
+        if result.returncode != 0 or "WORKER_SANDBOX_PROBE_OK" not in result.stdout:
+            raise WorkerSandboxError("worker_sandbox_probe_failed")
+        try:
+            owner = probe_file.stat()
+        except OSError:
+            raise WorkerSandboxError("worker_sandbox_probe_file_missing") from None
+        if owner.st_uid != host_uid or owner.st_gid != host_gid:
+            raise WorkerSandboxError("worker_sandbox_host_ownership_invalid")
+    except (OSError, subprocess.SubprocessError):
+        raise WorkerSandboxError("worker_sandbox_probe_launch_failed") from None
+    finally:
+        if probe_file.exists():
+            try:
+                probe_file.unlink()
+            except OSError:
+                sudo = namespace[1]
+                subprocess.run(
+                    [sudo, "-n", "rm", "-f", "--", str(probe_file)],
+                    check=False, text=True, capture_output=True, timeout=10,
+                    env={"PATH": os.defpath, "LANG": "C"},
+                )
+        _delete_private_network_namespace(namespace)
+    return {
+        "status": "PASS",
+        "namespace_uid": 0,
+        "namespace_gid": 0,
+        "namespace_root_mapped_to_runner": True,
+        "host_pid_hidden": True,
+        "credential_environment_hidden": True,
+        "network_isolated": True,
+        "network_namespace_mutation_blocked": True,
+        "host_file_ownership_preserved": True,
+        "worker_no_new_privs": True,
+        "worker_supplementary_groups_cleared": True,
+        "uid_gid_mapping_restricted_to_runner": True,
+    }
+
+
 def _make_worker_checkout_writable(root: Path) -> None:
-    """Ensure the private clone is writable by the mapped unprivileged worker UID."""
+    """Ensure the private clone is writable by the unprivileged runner UID."""
     for current, directories, files in os.walk(root, topdown=True, followlinks=False):
         current_path = Path(current)
         current_path.chmod(0o777)
@@ -300,6 +470,7 @@ def run_sandboxed_worker(
         raise WorkerSandboxError("worker_timeout_invalid")
     safe_environment = _worker_environment(environment)
     operation = "temporary_directory_setup"
+    network_namespace = None
     try:
         with tempfile.TemporaryDirectory(prefix="goal-worker-sandbox-", dir="/tmp") as temporary:
             staging = Path(temporary)
@@ -350,6 +521,10 @@ def run_sandboxed_worker(
                 checkout, _worker_git_preflight_command(), environment=environment,
                 python=python, broker_socket_path=broker_socket_path,
             )
+            operation = "create_private_network_namespace"
+            network_namespace = _create_private_network_namespace()
+            sandbox_command = _private_network_namespace_command(network_namespace, sandbox_command)
+            preflight_command = _private_network_namespace_command(network_namespace, preflight_command)
             operation = "worker_git_preflight"
             preflight = subprocess.run(
                 preflight_command, cwd=checkout, text=True, capture_output=True,
@@ -528,3 +703,6 @@ def run_sandboxed_worker(
         raise
     except (OSError, shutil.Error, subprocess.SubprocessError) as exc:
         raise WorkerSandboxError(_worker_launch_failure_reason(exc, operation)) from None
+    finally:
+        if network_namespace is not None:
+            _delete_private_network_namespace(network_namespace)

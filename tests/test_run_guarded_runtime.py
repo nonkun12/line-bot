@@ -1769,3 +1769,32 @@ def test_private_model_broker_socket_rejects_unmapped_root_owner(monkeypatch, tm
             socket_path, runner=lambda *_args, **_kwargs: None,
             lstat=lambda _path: root_owned,
         )
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        ("worker_sandbox_launch_failed:operation=Popen:PermissionError:errno=EPERM:file=bwrap",
+         "worker_sandbox_launch_failed"),
+        ("json_validate_failed:provider returned invalid JSON", "provider_request_invalid"),
+        ("untrusted secret detail must not be copied", "guarded_runtime_exception"),
+    ],
+)
+def test_safe_runtime_error_code_is_bounded_and_non_secret(error, expected):
+    assert guarded_runtime._safe_runtime_error_code(RuntimeError(error)) == expected
+
+def test_write_summary_persists_only_bounded_runtime_error_code(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        guarded_runtime,
+        "_git",
+        lambda *args: "a" * 40 if args and args[0] == "rev-parse" else "main",
+    )
+    monkeypatch.setenv("AUTONOMOUS_RUNTIME_ERROR_CODE", "worker_sandbox_launch_failed")
+    monkeypatch.setenv("AUTONOMOUS_RUNTIME_ERROR_CLASS", "WorkerSandboxError")
+    summary_path = tmp_path / "summary.json"
+
+    guarded_runtime._write_summary("FAIL", 1, "a" * 40, summary_path)
+
+    payload = json.loads(summary_path.read_text(encoding="utf-8"))
+    assert payload["runtime_error_code"] == "worker_sandbox_launch_failed"
+    assert payload["runtime_error_class"] == "WorkerSandboxError"
+    assert "AUTONOMOUS_RUNTIME_ERROR" not in payload

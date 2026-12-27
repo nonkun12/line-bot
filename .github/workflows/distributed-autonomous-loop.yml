@@ -776,20 +776,33 @@ jobs:
         if: success() && env.TRIGGER_MODE == 'normal' && (steps.runtime_queue.outputs.has_tasks == 'true' || env.TASK_DISCOVERY_ENABLED == 'true' || env.WORK_FINDER_ENABLED == 'true')
         run: |
           set -euo pipefail
-          if ! command -v prlimit >/dev/null 2>&1 || ! command -v sudo >/dev/null 2>&1; then
-            echo "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY=false" >> "$GITHUB_ENV"
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "POLICY_SANDBOX=BLOCKED reason=privileged_sandbox_prerequisite_unavailable" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          if ! command -v bwrap >/dev/null 2>&1; then
-            if ! sudo apt-get update -qq || ! sudo apt-get install -y bubblewrap; then
+          if ! command -v bwrap >/dev/null 2>&1 || ! command -v prlimit >/dev/null 2>&1 || ! command -v ip >/dev/null 2>&1 || ! command -v setpriv >/dev/null 2>&1 || ! command -v nsenter >/dev/null 2>&1; then
+            if ! command -v sudo >/dev/null 2>&1 || ! sudo apt-get update -qq || ! sudo apt-get install -y bubblewrap iproute2 util-linux; then
               echo "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY=false" >> "$GITHUB_ENV"
               echo "ready=false" >> "$GITHUB_OUTPUT"
-              echo "POLICY_SANDBOX=BLOCKED reason=bubblewrap_unavailable" >> "$GITHUB_STEP_SUMMARY"
+              echo "POLICY_SANDBOX=BLOCKED reason=worker_sandbox_runtime_unavailable" >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
           fi
+          if ! command -v sudo >/dev/null 2>&1 || ! command -v ip >/dev/null 2>&1 || ! command -v setpriv >/dev/null 2>&1 || ! command -v nsenter >/dev/null 2>&1 || ! command -v bwrap >/dev/null 2>&1 || ! command -v prlimit >/dev/null 2>&1; then
+            echo "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY=false" >> "$GITHUB_ENV"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "POLICY_SANDBOX=BLOCKED reason=worker_sandbox_runtime_unavailable" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor.
+          # Load only Ubuntu's narrow bubblewrap profile; never disable host-wide restrictions.
+          sudo apt-get update -qq
+          sudo apt-get install -y apparmor-profiles apparmor-utils bubblewrap iproute2 util-linux
+          profile_source=/usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+          profile_target=/etc/apparmor.d/bwrap-userns-restrict
+          test -f "$profile_source"
+          sudo install -m 0644 "$profile_source" "$profile_target"
+          sudo apparmor_parser -r "$profile_target"
+          apparmor_profiles_snapshot="$RUNNER_TEMP/apparmor-profiles"
+          sudo cat /sys/kernel/security/apparmor/profiles > "$apparmor_profiles_snapshot"
+          awk '$1 == "bwrap" { found=1 } END { exit !found }' "$apparmor_profiles_snapshot"
+          awk '$1 == "unpriv_bwrap" { found=1 } END { exit !found }' "$apparmor_profiles_snapshot"
           probe_log=/tmp/autonomous-loop-sandbox-probe.log
           probe_context=/tmp/autonomous-loop-sandbox-context.log
           probe_report=/tmp/autonomous-loop-sandbox-diagnostic.txt
@@ -804,6 +817,9 @@ jobs:
             echo "user_max_user_namespaces=$(cat /proc/sys/user/max_user_namespaces 2>/dev/null || echo unavailable)"
             echo "unprivileged_userns_clone=$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null || echo unavailable)"
             echo "bwrap_version=$(bwrap --version 2>&1 | head -n 1 || echo unavailable)"
+            echo "bwrap_permissions=$(stat -c '%A owner=%u:%g' "$(command -v bwrap)" 2>/dev/null || echo unavailable)"
+            echo "ip_version=$(ip -Version 2>&1 | head -n 1 || echo unavailable)"
+            echo "setpriv_version=$(setpriv --version 2>&1 | head -n 1 || echo unavailable)"
             echo "sudo_root_check=$(sudo -n id -u 2>&1 || echo unavailable)"
             grep -E '^(CapEff|NoNewPrivs|Seccomp):' /proc/self/status 2>/dev/null || true
             for probe in user net pid; do
@@ -824,15 +840,9 @@ jobs:
               fi
             done
           } > "$probe_context"
-          # Match the production sandbox's namespace set: --unshare-all.
-          # A green step must not be mistaken for a ready sandbox; readiness is
-          # set only by this explicit isolation probe.
-          if sudo -n prlimit --nproc=64 --cpu=180 --fsize=1048576 --as=4294967296 -- \
-            bwrap --die-with-parent --new-session --unshare-all \
-            --uid "$(id -u)" --gid "$(id -g)" \
-            --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --chmod 1777 /tmp -- \
-            python -c 'import os,socket,sys; names={name for _, name in socket.if_nameindex()}; raise SystemExit(0 if os.getuid() == int(sys.argv[1]) and names <= {"lo"} else 1)' "$(id -u)" \
-            >"$probe_log" 2>&1; then
+          # Probe the exact worker path: the coordinator creates a private network namespace,
+          # then drops to the runner UID/GID before launching the unprivileged bwrap worker.
+          if PYTHONPATH=. python scripts/autonomous_worker_sandbox_probe.py >"$probe_log" 2>&1; then
             probe_status=PASS
             probe_detail="network_namespace=isolated filesystem=read_only tempfs=/tmp"
             echo "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY=true" >> "$GITHUB_ENV"

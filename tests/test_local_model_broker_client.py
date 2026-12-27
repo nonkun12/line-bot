@@ -85,7 +85,8 @@ def test_bubblewrap_mounts_only_the_explicit_broker_socket(tmp_path, monkeypatch
             environment={"DEV_INSTRUCTION": "test"},
             broker_socket_path=socket_path,
         )
-        assert "--unshare-net" in command
+        assert "--unshare-user" in command
+        assert "--unshare-net" not in command
         assert "--bind" in command
         bind_index = next(
             index for index, item in enumerate(command[:-2])

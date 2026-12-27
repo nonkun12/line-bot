@@ -42,6 +42,8 @@ def test_real_goal_worker_sandbox_denies_host_pid_credentials_sockets_and_networ
     host_marker = repo / "host_marker"
     host_marker.write_text("host-only", encoding="utf-8")
     coordinator_pid = os.getpid()
+    host_uid = os.getuid()
+    host_gid = os.getgid()
     monkeypatch.setenv("WORKER_HOST_SECRET", "host-secret-must-not-cross")
     code = f"""\
 import os
@@ -49,6 +51,27 @@ import socket
 from pathlib import Path
 
 assert not Path("/proc/{coordinator_pid}").exists(), "host pid visible"
+assert os.getuid() == 0 and os.getgid() == 0, "worker namespace identity mismatch"
+uid_map = Path("/proc/self/uid_map").read_text().split()
+gid_map = Path("/proc/self/gid_map").read_text().split()
+assert uid_map == ["0", "{host_uid}", "1"], "worker uid mapping mismatch"
+assert gid_map == ["0", "{host_gid}", "1"], "worker gid mapping mismatch"
+status = Path("/proc/self/status").read_text()
+no_new_privs = next((line.split()[1] for line in status.splitlines() if line.startswith("NoNewPrivs:")), "0")
+assert no_new_privs == "1", "worker no_new_privs missing"
+assert 0 not in os.getgroups(), "worker root supplementary group present"
+try:
+    os.setuid(1)
+except OSError:
+    pass
+else:
+    raise AssertionError("worker changed uid mapping")
+try:
+    os.setgid(1)
+except OSError:
+    pass
+else:
+    raise AssertionError("worker changed gid mapping")
 assert not os.environ.get("WORKER_HOST_SECRET"), "secret env leaked"
 assert not Path("/run/docker.sock").exists(), "docker socket visible"
 assert not Path("/var/run/docker.sock").exists(), "runtime socket visible"
@@ -79,6 +102,7 @@ Path("private-worker-file").write_text("isolated")
     assert result.returncode == 0, result.stdout + result.stderr
     assert host_marker.read_text(encoding="utf-8") == "host-only"
     assert (repo / "worker_marker").read_text(encoding="utf-8") == "source"
+    assert not (repo / "private-worker-file").exists()
 
 
 
@@ -106,7 +130,7 @@ def test_worker_sandbox_rejects_credentials_and_unapproved_environment_keys(tmp_
         build_worker_sandbox_command(repo, ["-c", "pass"], environment={"GITHUB_TOKEN": "secret"})
 
 
-def test_worker_sandbox_command_does_not_elevate_coordinator(tmp_path, monkeypatch):
+def test_worker_sandbox_command_inherits_coordinator_created_network_namespace(tmp_path, monkeypatch):
     from scripts import autonomous_worker_sandbox as sandbox
 
     repo = tmp_path / "repo"
@@ -114,15 +138,17 @@ def test_worker_sandbox_command_does_not_elevate_coordinator(tmp_path, monkeypat
     (repo / ".git").mkdir()
     monkeypatch.setattr(
         sandbox.shutil, "which",
-        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit" }.get(name),
+        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit", "setpriv": "/usr/bin/setpriv" }.get(name),
     )
     command = build_worker_sandbox_command(repo, ["-c", "pass"])
     assert command[0] == "/usr/bin/prlimit"
     bwrap_index = command.index("/usr/bin/bwrap")
     assert "--nproc=64" not in command[:bwrap_index]
     inner = command[command.index("--", bwrap_index) + 1:]
-    assert inner[:3] == ["/usr/bin/prlimit", "--nproc=64", "--"]
-    assert "sudo" not in command
+    assert inner[:3] == ["/usr/bin/setpriv", "--no-new-privs", "--"]
+    assert inner[3:6] == ["/usr/bin/prlimit", "--nproc=64", "--"]
+    assert "--unshare-user" in command
+    assert "--unshare-net" not in command
     assert command[command.index("--uid") + 1] == "0"
     assert command[command.index("--gid") + 1] == "0"
 
@@ -148,7 +174,7 @@ def test_worker_supervisor_kills_process_group_when_trusted_stop_is_active(tmp_p
     calls = []
 
     def fake_run(command, **kwargs):
-        if command == ["sandbox"]:
+        if command and command[-1] == "sandbox":
             return subprocess.CompletedProcess(command, 0, "WORKER_GIT_PREFLIGHT_OK tracked=1", "")
         if "rev-parse" in command:
             return subprocess.CompletedProcess(command, 0, "a" * 40 + "\\n", "")
@@ -201,7 +227,7 @@ def test_worker_supervisor_fails_closed_when_stop_status_is_unverifiable(tmp_pat
     calls = []
 
     def fake_run(command, **kwargs):
-        if command == ["sandbox"]:
+        if command and command[-1] == "sandbox":
             return subprocess.CompletedProcess(command, 0, "WORKER_GIT_PREFLIGHT_OK tracked=1", "")
         if "rev-parse" in command:
             return subprocess.CompletedProcess(command, 0, "a" * 40 + "\\n", "")
@@ -470,13 +496,17 @@ def test_real_goal_worker_launch_with_private_model_broker_socket(tmp_path):
             code = (
                 "import os,socket; "
                 "st=os.stat('/run/gemma-model-broker.sock'); "
+                "status=open('/proc/self/status').read(); "
+                "caps={line.split(':',1)[0]:int(line.split()[1],16) for line in status.splitlines() if line.startswith(('CapEff:','CapPrm:'))}; "
+                "no_new_privs=next((line.split()[1] for line in status.splitlines() if line.startswith('NoNewPrivs:')),'0'); "
                 "print('BROKER_NAMESPACE_DIAG=' + repr({"
                 "'uid':os.getuid(),'gid':os.getgid(),"
-                "'uid_map':open('/proc/self/uid_map').read().strip(),"
-                "'gid_map':open('/proc/self/gid_map').read().strip(),"
                 "'socket_uid':st.st_uid,'socket_gid':st.st_gid,"
-                "'socket_mode':oct(st.st_mode & 0o777)}), flush=True); "
-                "assert os.getuid()==0 and os.getgid()==0; "
+                "'socket_mode':oct(st.st_mode & 0o777),"
+                "'cap_eff':caps.get('CapEff'),'cap_prm':caps.get('CapPrm'),"
+                "'no_new_privs':no_new_privs}), flush=True); "
+                "assert os.getuid()==st.st_uid and os.getgid()==st.st_gid; "
+                "assert no_new_privs=='1' and 0 not in os.getgroups(); "
                 "s=socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); "
                 "s.settimeout(5); "
                 "s.connect('/run/gemma-model-broker.sock'); "
@@ -663,3 +693,122 @@ def test_worker_environment_uses_exact_guarded_runtime_entrypoint_marker():
 
     environment = _worker_environment({"AUTONOMOUS_WORKER_SANDBOX": "true"})
     assert environment["AUTONOMOUS_WORKER_SANDBOX"] == "1"
+
+def test_worker_sandbox_probe_verifies_private_netns_and_host_file_ownership(tmp_path, monkeypatch):
+    import subprocess
+    from scripts import autonomous_worker_sandbox as sandbox
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".git").mkdir()
+    namespace = ("test-netns", "/usr/bin/sudo", "/usr/bin/ip", "/usr/bin/nsenter", "/usr/bin/setpriv")
+    monkeypatch.setattr(sandbox, "_create_private_network_namespace", lambda: namespace)
+    monkeypatch.setattr(sandbox, "_delete_private_network_namespace", lambda value: None)
+    monkeypatch.setattr(
+        sandbox, "_private_network_namespace_command",
+        lambda value, command: [
+            value[1], "-n", value[3], f"--net=/var/run/netns/{value[0]}", "--",
+            value[4], "--reuid", str(os.getuid()), "--regid", str(os.getgid()),
+            "--clear-groups", "--", *command,
+        ],
+    )
+    monkeypatch.setattr(
+        sandbox.shutil, "which",
+        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit", "setpriv": "/usr/bin/setpriv" }.get(name),
+    )
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        (repo / f".worker-sandbox-probe-{os.getpid()}").write_text("worker-owned", encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, "WORKER_SANDBOX_PROBE_OK\\n", "")
+
+    monkeypatch.setattr(sandbox.subprocess, "run", fake_run)
+    report = sandbox.probe_worker_sandbox(repo)
+
+    assert report["status"] == "PASS"
+    assert report["namespace_uid"] == 0
+    assert report["namespace_gid"] == 0
+    assert report["namespace_root_mapped_to_runner"] is True
+    assert report["network_namespace_mutation_blocked"] is True
+    assert report["worker_no_new_privs"] is True
+    assert report["worker_supplementary_groups_cleared"] is True
+    assert report["uid_gid_mapping_restricted_to_runner"] is True
+    assert report["host_file_ownership_preserved"] is True
+    command = calls[0]
+    assert command[:5] == [
+        "/usr/bin/sudo", "-n", "/usr/bin/nsenter",
+        "--net=/var/run/netns/test-netns", "--",
+    ]
+    assert command[5:11] == [
+        "/usr/bin/setpriv", "--reuid", str(os.getuid()),
+        "--regid", str(os.getgid()), "--clear-groups",
+    ]
+    assert "--unshare-user" in command
+    assert "--unshare-net" not in command
+    assert command[command.index("--uid") + 1] == "0"
+    assert command[command.index("--gid") + 1] == "0"
+    bwrap_index = command.index("/usr/bin/bwrap")
+    inner = command[command.index("--", bwrap_index) + 1:]
+    assert inner[:3] == ["/usr/bin/setpriv", "--no-new-privs", "--"]
+    assert inner[3:6] == ["/usr/bin/prlimit", "--nproc=64", "--"]
+
+
+def test_worker_sandbox_probe_fails_closed_when_private_netns_worker_fails(tmp_path, monkeypatch):
+    import subprocess
+    from scripts import autonomous_worker_sandbox as sandbox
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".git").mkdir()
+    namespace = ("test-netns", "/usr/bin/sudo", "/usr/bin/ip", "/usr/bin/nsenter", "/usr/bin/setpriv")
+    monkeypatch.setattr(sandbox, "_create_private_network_namespace", lambda: namespace)
+    monkeypatch.setattr(sandbox, "_delete_private_network_namespace", lambda value: None)
+    monkeypatch.setattr(
+        sandbox, "_private_network_namespace_command",
+        lambda value, command: [
+            value[1], "-n", value[3], f"--net=/var/run/netns/{value[0]}", "--",
+            value[4], "--reuid", str(os.getuid()), "--regid", str(os.getgid()),
+            "--clear-groups", "--", *command,
+        ],
+    )
+    monkeypatch.setattr(
+        sandbox.shutil, "which",
+        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit", "setpriv": "/usr/bin/setpriv" }.get(name),
+    )
+    monkeypatch.setattr(
+        sandbox.subprocess, "run",
+        lambda command, **kwargs: subprocess.CompletedProcess(command, 1, "", "operation not permitted"),
+    )
+    with pytest.raises(WorkerSandboxError, match="worker_sandbox_probe_failed"):
+        sandbox.probe_worker_sandbox(repo)
+
+
+def test_worker_sandbox_probe_fails_closed_when_launch_is_denied(tmp_path, monkeypatch):
+    from scripts import autonomous_worker_sandbox as sandbox
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".git").mkdir()
+    namespace = ("test-netns", "/usr/bin/sudo", "/usr/bin/ip", "/usr/bin/nsenter", "/usr/bin/setpriv")
+    monkeypatch.setattr(sandbox, "_create_private_network_namespace", lambda: namespace)
+    monkeypatch.setattr(sandbox, "_delete_private_network_namespace", lambda value: None)
+    monkeypatch.setattr(
+        sandbox, "_private_network_namespace_command",
+        lambda value, command: [
+            value[1], "-n", value[3], f"--net=/var/run/netns/{value[0]}", "--",
+            value[4], "--reuid", str(os.getuid()), "--regid", str(os.getgid()),
+            "--clear-groups", "--", *command,
+        ],
+    )
+    monkeypatch.setattr(
+        sandbox.shutil, "which",
+        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit", "setpriv": "/usr/bin/setpriv" }.get(name),
+    )
+
+    def denied(*args, **kwargs):
+        raise PermissionError("private runner detail")
+
+    monkeypatch.setattr(sandbox.subprocess, "run", denied)
+    with pytest.raises(WorkerSandboxError, match="worker_sandbox_probe_launch_failed"):
+        sandbox.probe_worker_sandbox(repo)
