@@ -86,7 +86,9 @@ def validate_candidate_patch(
     return patch, sorted(changed)
 
 
-def _find_patch_row(worker: dict[str, Any], *, base_sha: str) -> dict[str, Any] | None:
+def _find_patch_row(
+    worker: dict[str, Any], *, base_sha: str, artifact_dir: Path = Path("/tmp"),
+) -> dict[str, Any] | None:
     """Accept one queue patch envelope or one exact worker patch artifact."""
     rows = list(worker.values())
     if len(rows) != 1 or not isinstance(rows[0], dict):
@@ -100,7 +102,7 @@ def _find_patch_row(worker: dict[str, Any], *, base_sha: str) -> dict[str, Any] 
 
     # Failed worker receipts can omit the patch envelope even though the
     # isolated worker safely exported its digest-bound patch artifact.
-    candidates = sorted(Path("/tmp").glob("goal-worker-*.patch"))
+    candidates = sorted(artifact_dir.glob("goal-worker-*.patch"))
     if not candidates:
         return None
     if len(candidates) != 1:
