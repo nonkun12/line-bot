@@ -150,6 +150,7 @@ jobs:
               ],
               "temperature": 0.0,
               "max_tokens": 900,
+              "response_format": {"type": "json_object"},
           }
           request = urllib.request.Request(
               os.environ["MODEL_BASE_URL"].rstrip("/") + "/chat/completions",
