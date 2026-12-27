@@ -167,14 +167,14 @@ def test_bridge_claims_only_the_exact_requested_signed_task():
         "id": other["task_id"], "instruction": INSTRUCTION,
         "allowed_paths": other["allowed_paths"],
     })
-    bridge = OrcaWorkerBridge(runtime=runtime, worker=lambda *_: valid_receipt())
+    bridge = OrcaWorkerBridge(runtime=runtime, worker=lambda *_: valid_receipt("earlier-task"))
     result = bridge.run_one(
         owner="worker-exact", run_id="run-exact", expected_base_sha=BASE_SHA,
-        catalog=catalog, expected_task_id="catalog-task-001", now=NOW,
+        catalog=catalog, expected_task_id="earlier-task", now=NOW,
     )
-    assert result["task_id"] == "catalog-task-001"
-    assert next(row for row in store.state["tasks"] if row["task_id"] == "earlier-task")["status"] == "queued"
-    assert next(row for row in store.state["tasks"] if row["task_id"] == "catalog-task-001")["status"] == "done"
+    assert result["task_id"] == "earlier-task"
+    assert next(row for row in store.state["tasks"] if row["task_id"] == "catalog-task-001")["status"] == "queued"
+    assert next(row for row in store.state["tasks"] if row["task_id"] == "earlier-task")["status"] == "done"
 
 
 def test_bridge_completes_only_after_identity_bound_rea_receipt():
