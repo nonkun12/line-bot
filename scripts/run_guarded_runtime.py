@@ -646,6 +646,35 @@ def _augment_with_hermes_advice(instruction: str, history_path: Path) -> str:
 from core.loop_failure_codes import extract_safe_failure_code
 
 
+_SAFE_RUNTIME_ERROR_PREFIXES = frozenset({
+    "worker_sandbox_launch_failed",
+    "worker_sandbox_runtime_unavailable",
+    "worker_git_preflight_failed",
+    "worker_model_broker_socket_unavailable",
+    "worker_stop_status_unverifiable",
+    "worker_execution_timeout",
+    "worker_patch_metadata_missing",
+    "worker_patch_evidence_unreadable",
+    "worker_patch_evidence_invalid",
+    "worker_execution_not_patch_ready",
+    "worker_patch_paths_outside_allowlist",
+    "trusted_gemma_model_attestation_missing",
+    "coordinator_review_checkout_failed",
+    "coordinator_patch_apply_check_failed",
+    "coordinator_review_commit_failed",
+    "coordinator_review_target_missing",
+})
+
+
+def _safe_runtime_error_code(exc: BaseException) -> str:
+    """Reduce a runtime exception to a bounded, non-secret diagnostic code."""
+    prefix = str(exc).split(":", 1)[0].strip()
+    if prefix in _SAFE_RUNTIME_ERROR_PREFIXES:
+        return prefix
+    provider_code = extract_safe_failure_code(str(exc))
+    return provider_code or "guarded_runtime_exception"
+
+
 def _write_summary(
     status: str,
     exit_code: int,
@@ -724,6 +753,12 @@ def _write_summary(
     failure_code = extract_safe_failure_code(os.environ.get("AUTONOMOUS_FAILURE_CODE", ""))
     if failure_code is not None:
         payload["failure_code"] = failure_code
+    runtime_error_code = os.environ.get("AUTONOMOUS_RUNTIME_ERROR_CODE", "")
+    if runtime_error_code and re.fullmatch(r"[a-z][a-z0-9_]{0,79}", runtime_error_code):
+        payload["runtime_error_code"] = runtime_error_code
+    runtime_error_class = os.environ.get("AUTONOMOUS_RUNTIME_ERROR_CLASS", "")
+    if runtime_error_class and re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,79}", runtime_error_class):
+        payload["runtime_error_class"] = runtime_error_class
     summary_path.parent.mkdir(parents=True, exist_ok=True)
     summary_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     github_env = os.environ.get("GITHUB_ENV")
@@ -1251,7 +1286,8 @@ def main() -> int:
         )
         return exit_code
     except Exception as exc:
-        os.environ["AUTONOMOUS_RUNTIME_ERROR"] = f"{type(exc).__name__}: {exc}"
+        os.environ["AUTONOMOUS_RUNTIME_ERROR_CODE"] = _safe_runtime_error_code(exc)
+        os.environ["AUTONOMOUS_RUNTIME_ERROR_CLASS"] = type(exc).__name__
         raise
     finally:
         worker.ask = original_worker_ask
