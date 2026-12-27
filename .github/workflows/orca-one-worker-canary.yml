@@ -563,7 +563,6 @@ jobs:
 
       - name: Retest the recovered patch in a disposable worktree and verify REA
         if: always() && steps.execute.outcome != 'skipped'
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -617,10 +616,10 @@ jobs:
                       cycle = json.loads(cycle_path.read_text(encoding="utf-8"))
                   except (OSError, UnicodeError, ValueError):
                       cycle = {"status": "BLOCKED", "phase": "READBACK", "reason_code": "cycle_artifact_invalid"}
-                  out.write(f"- Recovery test cycle: **{cycle.get('status')}** (phase: {cycle.get('phase')})\\n")
-                  out.write(f"- Candidate pytest: **{cycle.get('pytest')}**; post-generation REA: **{cycle.get('rea')}**\\n")
+                  out.write(f"- Recovery test cycle: **{cycle.get('status')}** (phase: {cycle.get('phase')})\n")
+                  out.write(f"- Candidate pytest: **{cycle.get('pytest')}**; post-generation REA: **{cycle.get('rea')}**\n")
                   if isinstance(cycle.get("reason_code"), str):
-                      out.write(f"- Recovery test cycle reason: **{cycle['reason_code'][:100]}**\\n")
+                      out.write(f"- Recovery test cycle reason: **{cycle['reason_code'][:100]}**\n")
               for task_id, result in sorted(data.get("workers", {}).items()):
                   reason = result.get("failure_reason_code")
                   suffix = f" (reason: {reason})" if reason else ""
@@ -644,7 +643,7 @@ jobs:
                   if isinstance(task_id, str) and isinstance(reason, str):
                       safe_task = task_id[:120]
                       safe_reason = reason[:120]
-                      out.write(f"- Child gate diagnostic ({safe_task}): **{safe_reason}**\\n")
+                      out.write(f"- Child gate diagnostic ({safe_task}): **{safe_reason}**\n")
           PY
 
       - name: Stop LiteRT-LM inference server
