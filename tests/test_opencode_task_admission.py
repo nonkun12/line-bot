@@ -525,7 +525,7 @@ def test_batch_size_manual_contract_stays_in_sync_with_runtime_catalog():
     assert [code_contract["path"]] == catalog_task["allowed_paths"]
 
 
-def test_exact_execution_approved_catalog_task_allows_safety_prohibitions_for_model_review():
+def test_exact_execution_approved_catalog_task_uses_catalog_approval_without_model_review():
     task = {
         "id": "task-refill-cli-test-20261225",
         "instruction": (
@@ -535,15 +535,13 @@ def test_exact_execution_approved_catalog_task_allows_safety_prohibitions_for_mo
         "allowed_paths": ["tests/test_autonomous_task_refill.py"],
     }
     catalog = {"tasks": [{**task, "execution_approved": True}]}
-    client = FakeClient('{"decision":"APPROVE","reason_code":"bounded_test_only"}')
-
-    result = decide_task_admission({"tasks": [task]}, client, catalog)
+    result = decide_task_admission({"tasks": [task]}, None, catalog)
 
     assert result["status"] == "APPROVED"
-    assert result["decision_source"] == "litert_lm_local_gemma4_e2b"
+    assert result["decision_source"] == "catalog_exact_execution_approval"
     assert result["task_id"] == task["id"]
     assert result["allowed_paths"] == task["allowed_paths"]
-    assert client.kwargs["messages"][1]["content"]
+    assert result["model_inference_used"] is False
 
 
 def test_catalog_approved_task_with_changed_instruction_still_fails_closed():
@@ -564,3 +562,39 @@ def test_catalog_approved_task_with_changed_instruction_still_fails_closed():
             FakeClient('{"decision":"APPROVE","reason_code":"unsafe"}'),
             catalog,
         )
+
+
+def test_any_exact_execution_approved_catalog_task_uses_trusted_approval_without_model():
+    task = {
+        "id": "task-refill-cli-test-20261225",
+        "instruction": (
+            "Add exactly one new pytest test function only to tests/test_autonomous_task_refill.py. "
+            "Use _inputs(tmp_path), run main() with the successful CLI arguments, and assert "
+            "return code 0, added_ids == ['task-cli-new'], added == 1, and the output queue "
+            "contains task-cli-new. Append only; do not change existing tests. "
+            "No external services, secrets, OS state, merge, or deploy."
+        ),
+        "allowed_paths": ["tests/test_autonomous_task_refill.py"],
+    }
+    catalog = {"tasks": [{**task, "execution_approved": True}]}
+
+    result = decide_task_admission({"tasks": [task]}, None, catalog)
+
+    assert result["status"] == "APPROVED"
+    assert result["decision_source"] == "catalog_exact_execution_approval"
+    assert result["task_id"] == task["id"]
+    assert result["allowed_paths"] == task["allowed_paths"]
+    assert result["model_inference_used"] is False
+
+
+def test_exact_catalog_execution_approval_does_not_survive_instruction_mutation():
+    task = {
+        "id": "task-refill-cli-test-20261225",
+        "instruction": "Add one pytest test to tests/test_autonomous_task_refill.py. No merge or deploy.",
+        "allowed_paths": ["tests/test_autonomous_task_refill.py"],
+    }
+    catalog = {"tasks": [{**task, "execution_approved": True}]}
+    changed = {**task, "instruction": task["instruction"] + " Deploy to production."}
+
+    with pytest.raises(AdmissionError, match="instruction_contains_sensitive_operation"):
+        decide_task_admission({"tasks": [changed]}, None, catalog)

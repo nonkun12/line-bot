@@ -164,7 +164,7 @@ def decide_task_admission(
     task_id, paths, instruction = _validate_task(
         tasks[0], exact_catalog_approval=exact_catalog_approval
     )
-    if _is_exact_catalog_approved_batch_task(tasks[0], catalog_tasks):
+    if exact_catalog_approval:
         return {
             "status": "APPROVED",
             "decision_source": "catalog_exact_execution_approval",
@@ -347,7 +347,7 @@ def main() -> int:
             result = {"status": "NO_TASK"}
         elif (
             len(queue["tasks"]) == 1
-            and _is_exact_catalog_approved_batch_task(queue["tasks"][0], catalog_tasks)
+            and _is_exact_catalog_approved_task(queue["tasks"][0], catalog_tasks)
         ):
             result = decide_task_admission(queue, None, catalog, catalog_sha256)
         else:
