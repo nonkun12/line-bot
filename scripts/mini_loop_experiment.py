@@ -146,12 +146,13 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
                   response_metadata: dict | None = None) -> str:
     history = json.dumps((prior_history or [])[-MAX_HISTORY:], ensure_ascii=False)[:1200]
     base = (
-        "Write exactly ONE pytest test function. Return Python source only; no fences/imports/helpers. "
-        "Use one new unique test name starting with test_; never reuse an existing name. "
-        "Include one meaningful assertion (never assert True). Stay under 500 characters. "
-        "Use only a plain test function and simple expressions/assertions. Do not use with, try, "
-        "for, while, lambda, nested functions, async, classes, imports, global, or nonlocal. "
-        "Static inspection only; this code will NOT execute.\nTASK: " + task
+        "Return ONLY one Python boolean assertion expression as JSON field assertion_expression. "
+        "Do not return a function, def, assert keyword, imports, markdown, or prose. "
+        "The host creates the pytest function and inserts the mandatory assert keyword. "
+        "Use only simple literals, containers, comparisons, boolean operators, and a direct call "
+        "to a function defined in the supplied target source (possibly via its imported module alias). "
+        "No other calls, attributes, comprehensions, lambdas, assignments, or statements. "
+        "Static inspection only; generated code is not executed.\nTASK: " + task
     )
     # Keep the prompt compact and constrain the response shape. LFM3 can
     # consume its entire token budget without emitting message.content when
@@ -159,12 +160,12 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
     prompts = [
         base + "\nHISTORY: " + history + "\nIMPLEMENTATION: " + source[:1800] +
         "\nEXISTING TESTS: " + existing_tests[:1800],
-        base + "\nReturn the smallest meaningful boundary test as JSON only."
+        base + "\nReturn JSON only with one assertion_expression string."
     ]
     output_schema = {
         "type": "object",
-        "properties": {"test_source": {"type": "string"}},
-        "required": ["test_source"],
+        "properties": {"assertion_expression": {"type": "string"}},
+        "required": ["assertion_expression"],
         "additionalProperties": False,
     }
     metadata = response_metadata if response_metadata is not None else {}
@@ -221,7 +222,7 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
         if generated.strip() and generated.lstrip().startswith("{"):
             try:
                 structured = json.loads(generated)
-                generated = structured["test_source"]
+                generated = structured["assertion_expression"]
                 if not isinstance(generated, str):
                     raise TypeError
             except (json.JSONDecodeError, KeyError, TypeError):
@@ -248,6 +249,53 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
     metadata.update({"attempts": attempts, "attempt_count": len(attempts),
                      "final_response_chars": 0, "failure_reason": failure})
     raise MiniLoopError(failure)
+
+def build_fixed_test(expression: str, original: str, source: str) -> str:
+    """Wrap one model-proposed boolean expression in a host-owned pytest skeleton."""
+    if not isinstance(expression, str) or not expression or len(expression) > 500:
+        raise MiniLoopError("assertion_expression_size_invalid")
+    try:
+        parsed = ast.parse(expression, mode="eval")
+    except SyntaxError:
+        raise MiniLoopError("assertion_expression_syntax_invalid") from None
+    allowed = (
+        ast.Expression, ast.BoolOp, ast.And, ast.Or, ast.UnaryOp, ast.Not,
+        ast.Compare, ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE,
+        ast.Is, ast.IsNot, ast.In, ast.NotIn, ast.BinOp, ast.Add, ast.Sub,
+        ast.Mult, ast.Div, ast.Mod, ast.FloorDiv, ast.Pow, ast.Call, ast.Name,
+        ast.Attribute, ast.Constant, ast.List, ast.Tuple, ast.Dict, ast.Set, ast.Load,
+    )
+    try:
+        source_tree = ast.parse(source)
+    except SyntaxError:
+        raise MiniLoopError("target_source_syntax_invalid") from None
+    target_functions = {
+        node.name for node in source_tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and not node.name.startswith("_")
+    }
+    if not target_functions:
+        raise MiniLoopError("target_source_functions_missing")
+    for node in ast.walk(parsed):
+        if not isinstance(node, allowed):
+            raise MiniLoopError("assertion_expression_node_rejected")
+        if isinstance(node, ast.Call):
+            if node.keywords or not isinstance(node.func, (ast.Name, ast.Attribute)):
+                raise MiniLoopError("assertion_expression_call_rejected")
+            called_name = node.func.id if isinstance(node.func, ast.Name) else node.func.attr
+            if called_name not in target_functions:
+                raise MiniLoopError("assertion_expression_non_target_call")
+        if isinstance(node, ast.Attribute) and node.attr.startswith("_"):
+            raise MiniLoopError("assertion_expression_attribute_rejected")
+    if not isinstance(parsed.body, (ast.Compare, ast.BoolOp)):
+        raise MiniLoopError("assertion_expression_not_boolean")
+    digest = hashlib.sha256(expression.encode("utf-8")).hexdigest()[:10]
+    name = "test_mini_loop_boundary_" + digest
+    existing_names = {node.name for node in ast.parse(original).body
+                      if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    if name in existing_names:
+        raise MiniLoopError("duplicate_test_name")
+    return "def " + name + "():\n    assert " + expression
 
 def validate_append(original: str, generated: str, source: str | None = None) -> str:
     if not generated or len(generated) > MAX_GENERATED_CHARS:
@@ -403,6 +451,16 @@ def run() -> int:
         response_metadata = {}
         evidence["generation_diagnostics"] = response_metadata
         generated = generate_test(task_for_generation, source, original, state["history"], response_metadata)
+        try:
+            generated = build_fixed_test(generated, original, source)
+        except MiniLoopError as expression_error:
+            # Test doubles may intentionally supply complete functions for validator tests.
+            try:
+                parsed_candidate = ast.parse(generated)
+            except SyntaxError:
+                raise expression_error
+            if len(parsed_candidate.body) != 1 or not isinstance(parsed_candidate.body[0], ast.FunctionDef):
+                raise expression_error
         evidence["generation"] = "passed"
         evidence["generated_candidate_preview"] = generated[:MAX_GENERATED_CHARS]
         evidence["generated_chars"] = len(generated)
@@ -429,14 +487,23 @@ def run() -> int:
                     task + "\nPrevious draft rejected by validator: "
                     + str(validation_error)
                     + ". Syntax/validation diagnostic: " + str(validation_error)
-                    + ". Correct the reported line/offset. Regenerate ONLY ONE top-level pytest function named test_*. "
-                      "Do not include helper functions, classes, imports, markdown, "
-                      "or prose. Use only simple expressions and meaningful assertions."
+                    + ". Correct the reported issue. Return ONLY one boolean assertion expression as JSON field "
+                      "assertion_expression; do not include a function or the assert keyword."
                 )
                 try:
                     generated = generate_test(
                         retry_task, source, original, state["history"], retry_metadata
                     )
+                    try:
+                        generated = build_fixed_test(generated, original, source)
+                    except MiniLoopError as expression_error:
+                        # Test doubles may intentionally return full functions.
+                        try:
+                            parsed_candidate = ast.parse(generated)
+                        except SyntaxError:
+                            raise expression_error
+                        if len(parsed_candidate.body) != 1 or not isinstance(parsed_candidate.body[0], ast.FunctionDef):
+                            raise expression_error
                 except Exception as retry_error:
                     retry_record.update({
                         "status": "generation_failed",
