@@ -1152,8 +1152,10 @@ def _run_sandboxed_goal_worker(
 def main() -> int:
     if os.environ.get("AUTONOMOUS_WORKER_SANDBOX") == "1":
         return _sandbox_worker_main()
-    # Each guarded task owns its own failure evidence; never inherit a stale code.
+    # Each guarded task owns its own failure evidence; never inherit stale codes.
     os.environ.pop("AUTONOMOUS_FAILURE_CODE", None)
+    os.environ.pop("AUTONOMOUS_RUNTIME_ERROR_CODE", None)
+    os.environ.pop("AUTONOMOUS_RUNTIME_ERROR_CLASS", None)
     start_sha = _git("rev-parse", "HEAD")
     if not start_sha:
         return 1
