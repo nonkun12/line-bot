@@ -33,9 +33,12 @@ def _patch_fixture(tmp_path: Path) -> tuple[Path, Path, str, dict]:
     _git(repo, "commit", "-qm", "base")
     base_sha = _git(repo, "rev-parse", "HEAD")
     target.write_text("def test_candidate():\n    assert 2 + 2 == 4\n", encoding="utf-8")
-    patch_text = _git(repo, "diff", "--", "tests/test_candidate.py")
+    patch_result = subprocess.run(
+        ["git", "diff", "--", "tests/test_candidate.py"],
+        cwd=repo, text=True, capture_output=True, check=True,
+    )
     _git(repo, "checkout", "--", "tests/test_candidate.py")
-    patch = patch_text.encode()
+    patch = patch_result.stdout.encode()
     task_id = "recovery-cycle-test"
     row = {
         "task_id": task_id,
