@@ -446,6 +446,7 @@ def run_sandboxed_worker(
         raise WorkerSandboxError("worker_timeout_invalid")
     safe_environment = _worker_environment(environment)
     operation = "temporary_directory_setup"
+    network_namespace = None
     try:
         with tempfile.TemporaryDirectory(prefix="goal-worker-sandbox-", dir="/tmp") as temporary:
             staging = Path(temporary)
@@ -496,6 +497,10 @@ def run_sandboxed_worker(
                 checkout, _worker_git_preflight_command(), environment=environment,
                 python=python, broker_socket_path=broker_socket_path,
             )
+            operation = "create_private_network_namespace"
+            network_namespace = _create_private_network_namespace()
+            sandbox_command = _private_network_namespace_command(network_namespace, sandbox_command)
+            preflight_command = _private_network_namespace_command(network_namespace, preflight_command)
             operation = "worker_git_preflight"
             preflight = subprocess.run(
                 preflight_command, cwd=checkout, text=True, capture_output=True,
@@ -674,3 +679,6 @@ def run_sandboxed_worker(
         raise
     except (OSError, shutil.Error, subprocess.SubprocessError) as exc:
         raise WorkerSandboxError(_worker_launch_failure_reason(exc, operation)) from None
+    finally:
+        if network_namespace is not None:
+            _delete_private_network_namespace(network_namespace)
