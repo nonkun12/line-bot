@@ -2095,10 +2095,10 @@ def test_artifact_stop_state_does_not_emit_untrusted_exception_text(monkeypatch,
 
 def test_safe_child_worker_failure_code_extracts_only_allowlisted_codes():
     output = '\n'.join([
-        'GOAL_WORKER_SANDBOX=CHILD_STDERR ' + json.dumps('RuntimeError: provider_service_unavailable'),
+        'GOAL_WORKER_SANDBOX=CHILD_STDERR ' + json.dumps('RuntimeError: existing_test_missing'),
         'GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=1',
     ])
-    assert loop._safe_child_worker_failure_code(output) == 'provider_service_unavailable'
+    assert loop._safe_child_worker_failure_code(output) == 'existing_test_missing'
 
 
 def test_safe_child_worker_failure_code_ignores_untrusted_plain_output_and_secrets():
