@@ -68,3 +68,17 @@ def test_every_blocked_final_outcome_fails_source_workflow():
     assert 'echo "::error::Distributed Loop blocked:' in block
     assert "exit 1" in block
     assert '&& [ "$result_reason" = "discovery_failed" ]' not in workflow
+
+
+def test_policy_admission_uses_explicit_sandbox_probe_output():
+    workflow = (ROOT / ".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    sandbox = workflow.split("- name: Provision and verify network-isolated test sandbox", 1)[1].split(
+        "- name: Policy-admit one verified test-only task", 1
+    )[0]
+    policy = workflow.split("- name: Policy-admit one verified test-only task", 1)[1].split(
+        "- name:", 1
+    )[0]
+    assert "id: sandbox" in sandbox
+    assert 'echo "ready=true" >> "$GITHUB_OUTPUT"' in sandbox
+    assert 'echo "ready=false" >> "$GITHUB_OUTPUT"' in sandbox
+    assert "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY: ${{ steps.sandbox.outputs.ready || 'false' }}" in policy

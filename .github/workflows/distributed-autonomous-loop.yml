@@ -769,17 +769,20 @@ jobs:
           fi
 
       - name: Provision and verify network-isolated test sandbox
+        id: sandbox
         if: success() && env.TRIGGER_MODE == 'normal' && (steps.runtime_queue.outputs.has_tasks == 'true' || env.TASK_DISCOVERY_ENABLED == 'true' || env.WORK_FINDER_ENABLED == 'true')
         run: |
           set -euo pipefail
           if ! command -v prlimit >/dev/null 2>&1 || ! command -v sudo >/dev/null 2>&1; then
             echo "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY=false" >> "$GITHUB_ENV"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "POLICY_SANDBOX=BLOCKED reason=privileged_sandbox_prerequisite_unavailable" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           if ! command -v bwrap >/dev/null 2>&1; then
             if ! sudo apt-get update -qq || ! sudo apt-get install -y bubblewrap; then
               echo "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY=false" >> "$GITHUB_ENV"
+              echo "ready=false" >> "$GITHUB_OUTPUT"
               echo "POLICY_SANDBOX=BLOCKED reason=bubblewrap_unavailable" >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
@@ -830,12 +833,14 @@ jobs:
             probe_status=PASS
             probe_detail="network_namespace=isolated filesystem=read_only tempfs=/tmp"
             echo "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY=true" >> "$GITHUB_ENV"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
             echo "POLICY_SANDBOX=$probe_status $probe_detail" >> "$GITHUB_STEP_SUMMARY"
           else
             probe_rc=$?
             probe_status=BLOCKED
             probe_detail="reason=isolation_probe_failed exit_code=$probe_rc"
             echo "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY=false" >> "$GITHUB_ENV"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "POLICY_SANDBOX=$probe_status $probe_detail" >> "$GITHUB_STEP_SUMMARY"
           fi
           {
@@ -854,6 +859,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           POLICY_DISPATCH_SOURCE: ${{ github.event_name == 'schedule' && 'schedule' || inputs.policy_dispatch || 'manual' }}
+          AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY: ${{ steps.sandbox.outputs.ready || 'false' }}
           ISSUE_COMMENT_BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || (github.event_name == 'workflow_dispatch' && github.event.inputs.resume_task_id != '' && github.event.inputs.confirm_cause_fixed == 'true' && github.event.inputs.confirm_resume_review == 'true' && format('/distributed-loop resume_task_id={0} confirm_cause_fixed=true reviewed=true', github.event.inputs.resume_task_id)) || '' }}
         run: |
           set -euo pipefail
