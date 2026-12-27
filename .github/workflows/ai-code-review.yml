@@ -111,7 +111,7 @@ jobs:
           MODEL_BASE_URL: http://127.0.0.1:9379/v1
         run: |
           set -euo pipefail
-          git diff --no-ext-diff --unified=5 "$BASE_SHA" "$HEAD_SHA" -- . ':!*.lock' > "$RUNNER_TEMP/pr.diff"
+          git diff --no-ext-diff --unified=0 "$BASE_SHA" "$HEAD_SHA" -- . ':!*.lock' > "$RUNNER_TEMP/pr.diff"
           test -s "$RUNNER_TEMP/pr.diff"
           python - <<'PY'
           import hashlib
@@ -123,8 +123,8 @@ jobs:
 
           diff_path = Path(os.environ["RUNNER_TEMP"]) / "pr.diff"
           raw_diff = diff_path.read_text(encoding="utf-8", errors="replace")
-          if len(raw_diff) > 24000:
-              raise SystemExit("AI_REVIEW_HOLD: diff exceeds 24000 characters; refusing a partial review")
+          if len(raw_diff) > 10000:
+              raise SystemExit("AI_REVIEW_HOLD: diff exceeds 10000 characters; refusing a partial review")
           diff_sha256 = hashlib.sha256(diff_path.read_bytes()).hexdigest()
           system = (
               "You are an independent senior software security and reliability reviewer. "
