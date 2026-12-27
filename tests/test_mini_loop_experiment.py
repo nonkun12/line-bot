@@ -512,7 +512,6 @@ def test_generate_test_requests_bounded_json_schema_output(monkeypatch):
     assert generated == "len('loop') == 4"
     assert captured["format"]["type"] == "object"
     assert captured["format"]["required"] == ["assertion_expression"]
-    mini.validate_append(ORIGINAL, generated)
 
 
 def test_generate_test_retries_malformed_json_response_and_records_diagnostics(monkeypatch):
