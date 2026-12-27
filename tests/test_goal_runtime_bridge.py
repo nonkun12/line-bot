@@ -798,3 +798,13 @@ def test_safe_runtime_diagnostic_does_not_treat_plain_stderr_as_exception_type(t
     assert diagnostic["stderr_traceback_frames"] == []
     assert "SecretSentinel" not in json.dumps(diagnostic)
     assert "do-not-store" not in json.dumps(diagnostic)
+
+
+def test_runtime_diagnostic_call_site_uses_sanitizer_not_raw_output():
+    import inspect
+    from scripts.goal_runtime_bridge import run
+
+    source = inspect.getsource(run)
+    assert "_safe_runtime_diagnostic(" in source
+    assert '"stdout_tail"' not in source
+    assert '"stderr_tail"' not in source

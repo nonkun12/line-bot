@@ -681,15 +681,9 @@ def run(args: argparse.Namespace) -> int:
                     print(halt_marker, flush=True)
                 diagnostic_path = getattr(args, "runtime_diagnostic_output", None)
                 if diagnostic_path:
-                    def _tail(path: Path) -> str:
-                        with path.open("rb") as handle:
-                            handle.seek(max(0, path.stat().st_size - 4000))
-                            return handle.read().decode("utf-8", errors="replace")
-                    diagnostic = {
-                        "exit_code": child.returncode,
-                        "stdout_tail": _tail(stdout_path),
-                        "stderr_tail": _tail(stderr_path),
-                    }
+                    diagnostic = _safe_runtime_diagnostic(
+                        stdout_path, stderr_path, child.returncode,
+                    )
                     target = Path(diagnostic_path)
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_text(
