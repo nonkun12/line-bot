@@ -152,7 +152,7 @@ def generate_test(task: str, source: str, existing_tests: str, prior_history: li
         "Use only simple literals, containers, comparisons, boolean operators, and a direct call "
         "to a function defined in the supplied target source (possibly via its imported module alias). "
         "No other calls, attributes, comprehensions, lambdas, assignments, or statements. "
-        "Static inspection only; generated code is not executed.\\nTASK: " + task
+        "Static inspection only; generated code is not executed.\nTASK: " + task
     )
     # Keep the prompt compact and constrain the response shape. LFM3 can
     # consume its entire token budget without emitting message.content when
@@ -280,7 +280,7 @@ def build_fixed_test(expression: str, original: str) -> str:
                       if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
     if name in existing_names:
         raise MiniLoopError("duplicate_test_name")
-    return "def " + name + "():\\n    assert " + expression + "\\n"
+    return "def " + name + "():\n    assert " + expression + "\n"
 
 def validate_append(original: str, generated: str, source: str | None = None) -> str:
     if not generated or len(generated) > MAX_GENERATED_CHARS:
