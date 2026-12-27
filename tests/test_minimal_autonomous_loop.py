@@ -373,7 +373,7 @@ def test_invalid_summary_halts(monkeypatch, tmp_path: Path):
     task = {"id": "invalid-summary-test", "instruction": "test", "allowed_paths": ["tests/test_one.py"]}
     monkeypatch.setattr(loop, "_git_head", lambda: "a" * 40)
 
-    def fake_popen(cmd, cwd, env, text, start_new_session):
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
         summary = Path(env["AUTONOMOUS_SUMMARY_PATH"])
         summary.write_text("[]", encoding="utf-8")
         return _FakeProcess(env, lambda _: None)
@@ -406,7 +406,7 @@ def test_blocked_summary_requires_authority_denials(monkeypatch, tmp_path: Path)
     sha = "a" * 40
     monkeypatch.setattr(loop, "_git_head", lambda: sha)
 
-    def fake_popen(cmd, cwd, env, text, start_new_session):
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
         summary = Path(env["AUTONOMOUS_SUMMARY_PATH"])
         _write_blocked_summary(env, summary, rea={
             "gate": "BLOCKED",
@@ -429,7 +429,7 @@ def test_valid_blocked_summary_remains_blocked(monkeypatch, tmp_path: Path):
     sha = "a" * 40
     monkeypatch.setattr(loop, "_git_head", lambda: sha)
 
-    def fake_popen(cmd, cwd, env, text, start_new_session):
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
         summary = Path(env["AUTONOMOUS_SUMMARY_PATH"])
         _write_blocked_summary(env, summary, rea={
             "gate": "BLOCKED",
@@ -454,7 +454,7 @@ def test_blocked_summary_failure_reason_must_match_rea_evidence(monkeypatch, tmp
     sha = "a" * 40
     monkeypatch.setattr(loop, "_git_head", lambda: sha)
 
-    def fake_popen(cmd, cwd, env, text, start_new_session):
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
         summary = Path(env["AUTONOMOUS_SUMMARY_PATH"])
         _write_blocked_summary(env, summary, rea={
             "gate": "BLOCKED",
@@ -497,7 +497,7 @@ def test_changed_pass_requires_exact_post_generation_rea_evidence(monkeypatch, t
     monkeypatch.setattr(loop, "_git_head", lambda: next(shas))
     monkeypatch.setattr(loop, "_verify_produced_head", lambda *_args: (True, ""))
 
-    def fake_popen(cmd, cwd, env, text, start_new_session):
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
         summary = Path(env["AUTONOMOUS_SUMMARY_PATH"])
         _write_changed_pass_summary(env, summary, base_sha=base_sha, target_sha=target_sha)
         return _FakeProcess(env, lambda _: None)
@@ -525,7 +525,7 @@ def test_changed_pass_preserves_hash_bound_post_generation_rea(monkeypatch, tmp_
         "publish_gate_passed": True,
     }
 
-    def fake_popen(cmd, cwd, env, text, start_new_session):
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
         summary = Path(env["AUTONOMOUS_SUMMARY_PATH"])
         _write_changed_pass_summary(
             env, summary, base_sha=base_sha, target_sha=target_sha, postgen=postgen
@@ -544,7 +544,7 @@ def test_no_change_is_not_pass(monkeypatch, tmp_path: Path):
     sha = "b" * 40
     monkeypatch.setattr(loop, "_git_head", lambda: sha)
 
-    def fake_popen(cmd, cwd, env, text, start_new_session):
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
         summary = Path(env["AUTONOMOUS_SUMMARY_PATH"])
         summary.write_text(
             json.dumps({
@@ -571,7 +571,7 @@ def _capture_task_provider_env(monkeypatch, tmp_path: Path, task: dict[str, obje
     sha = "e" * 40
     monkeypatch.setattr(loop, "_git_head", lambda: sha)
 
-    def fake_popen(cmd, cwd, env, text, start_new_session):
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
         provider_keys = capture_keys or {
             "GROQ_API_KEY",
             "OPENAI_API_KEY",
@@ -701,7 +701,7 @@ def test_summary_identity_mismatch_halts(monkeypatch, tmp_path: Path):
     shas = iter(["c" * 40, "d" * 40])
     monkeypatch.setattr(loop, "_git_head", lambda: next(shas))
 
-    def fake_popen(cmd, cwd, env, text, start_new_session):
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
         summary = Path(env["AUTONOMOUS_SUMMARY_PATH"])
         summary.write_text(
             json.dumps({
@@ -1803,7 +1803,7 @@ def test_valid_model_provider_block_remains_blocked(monkeypatch, tmp_path: Path)
     sha = "a" * 40
     monkeypatch.setattr(loop, "_git_head", lambda: sha)
 
-    def fake_popen(cmd, cwd, env, text, start_new_session):
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
         summary = Path(env["AUTONOMOUS_SUMMARY_PATH"])
         summary.write_text(json.dumps({
             "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -1859,7 +1859,7 @@ def test_run_task_keeps_exact_instruction_and_passes_rag_as_advisory_context(mon
         lambda *args, **kwargs: "REA regression proposal",
     )
 
-    def fake_popen(cmd, cwd, env, text, start_new_session):
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
         captured.update(env)
         Path(env["AUTONOMOUS_SUMMARY_PATH"]).write_text(json.dumps({
             "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -2092,6 +2092,71 @@ def test_artifact_stop_state_does_not_emit_untrusted_exception_text(monkeypatch,
 
 
 
+
+def test_safe_child_worker_failure_code_extracts_only_allowlisted_codes():
+    output = chr(10).join([
+        'GOAL_WORKER_SANDBOX=CHILD_STDERR ' + json.dumps('RuntimeError: existing_test_missing'),
+        'GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=1',
+    ])
+    assert loop._safe_child_worker_failure_code(output) == 'existing_test_missing'
+
+
+def test_safe_child_worker_failure_code_ignores_untrusted_plain_output_and_secrets():
+    secret = 'ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456'
+    output = '\n'.join([
+        'RuntimeError: provider_service_unavailable ' + secret,
+        'GOAL_WORKER_SANDBOX=CHILD_STDERR ' + json.dumps('RuntimeError: token=' + secret),
+    ])
+    assert loop._safe_child_worker_failure_code(output) is None
+
+
+def test_safe_child_worker_failure_code_ignores_malformed_markers():
+    assert loop._safe_child_worker_failure_code(
+        'GOAL_WORKER_SANDBOX=CHILD_STDERR {not-json provider_service_unavailable'
+    ) is None
+
+
+def test_safe_child_worker_failure_code_never_promotes_transient_retry_signals():
+    output = 'GOAL_WORKER_SANDBOX=CHILD_STDERR ' + json.dumps('provider_service_unavailable')
+    assert loop._safe_child_worker_failure_code(output) is None
+
+
+def test_run_task_preserves_safe_child_failure_code_without_raw_output(monkeypatch, tmp_path):
+    task = {
+        "id": "child-failure-evidence-test",
+        "instruction": "run one bounded test",
+        "allowed_paths": ["tests/test_one.py"],
+    }
+    sha = "a" * 40
+    monkeypatch.setattr(loop, "_git_head", lambda: sha)
+    monkeypatch.setattr(loop, "run_lfm3_shadow_advisory", lambda *args, **kwargs: None)
+    secret = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456"
+
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
+        marker = "GOAL_WORKER_SANDBOX=CHILD_STDERR " + json.dumps(
+            "RuntimeError: existing_test_missing token=" + secret
+        ) + "\n"
+        kwargs["stdout"].write(marker)
+        Path(env["AUTONOMOUS_SUMMARY_PATH"]).write_text(json.dumps({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "status": "FAIL",
+            "exit_code": 1,
+            "base_sha": sha,
+            "produced_sha": sha,
+            "task_id": task["id"],
+            "run_nonce": env["AUTONOMOUS_RUN_NONCE"],
+        }), encoding="utf-8")
+        return _FakeProcess(env, lambda _: None, returncode=1)
+
+    monkeypatch.setattr(loop.subprocess, "Popen", fake_popen)
+    result = loop.run_task(task, 1, tmp_path / "stop", summary_dir=tmp_path)
+
+    assert result["status"] == "FAIL"
+    assert result["failure_reason"] == "existing_test_missing"
+    assert result["failure_code"] == "existing_test_missing"
+    assert secret not in json.dumps(result)
+
+
 def test_run_task_forwards_only_existing_signed_orca_approval(monkeypatch, tmp_path):
     task = {
         "id": "signed-orca-task",
@@ -2115,7 +2180,7 @@ def test_run_task_forwards_only_existing_signed_orca_approval(monkeypatch, tmp_p
     monkeypatch.setenv("ORCA_APPROVAL_PUBLIC_KEYS_JSON", '{"test-key":"public"}')
     monkeypatch.delenv("ORCA_SIGNED_TASK_APPROVAL_JSON", raising=False)
 
-    def fake_popen(cmd, cwd, env, text, start_new_session):
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
         captured.update(env)
         return _FakeProcess(env, lambda _: None, returncode=1)
 
@@ -2136,7 +2201,7 @@ def test_run_task_does_not_inherit_unrelated_orca_approval(monkeypatch, tmp_path
     monkeypatch.setattr(loop, "_git_head", lambda: "a" * 40)
     monkeypatch.setenv("ORCA_SIGNED_TASK_APPROVAL_JSON", '{"task_id":"stale-task"}')
 
-    def fake_popen(cmd, cwd, env, text, start_new_session):
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
         captured.update(env)
         return _FakeProcess(env, lambda _: None, returncode=1)
 
