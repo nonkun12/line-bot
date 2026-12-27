@@ -44,6 +44,11 @@ on:
         required: false
         default: ''
         type: string
+      orca_task_id:
+        description: 'Optional exact signed Orca queue task ID to claim; no other queued task may be substituted'
+        required: false
+        default: ''
+        type: string
       iphone_advisory_payload_b64:
         description: 'Optional base64 Ed25519-signed iPhone advisory payload (short-lived, task-bound)'
         required: false
@@ -1077,6 +1082,7 @@ jobs:
           ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
           ORCA_STATE_BRANCH: orca-state
           ORCA_STATE_PATH: state/queue.json
+          ORCA_EXPECTED_TASK_ID: ${{ inputs.orca_task_id || '' }}
           FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED || 'false' }}
           RUNNER_LABEL: ubuntu-24.04
           RSI_MODEL_PROVIDER: litert-lm
