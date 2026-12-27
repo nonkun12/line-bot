@@ -82,10 +82,7 @@ Path("private-worker-file").write_text("isolated")
     assert result.returncode == 0, result.stdout + result.stderr
     assert host_marker.read_text(encoding="utf-8") == "host-only"
     assert (repo / "worker_marker").read_text(encoding="utf-8") == "source"
-    assert (repo / "worker_marker").stat().st_uid == os.getuid()
-    assert (repo / "worker_marker").stat().st_gid == os.getgid()
-    assert (repo / "private-worker-file").stat().st_uid == os.getuid()
-    assert (repo / "private-worker-file").stat().st_gid == os.getgid()
+    assert not (repo / "private-worker-file").exists()
 
 
 
