@@ -168,48 +168,9 @@ def run_cycle(
         if actual.returncode != 0 or actual_paths != changed:
             raise RecoveryTestCycleError("candidate_applied_paths_mismatch")
 
-        record["phase"] = "PYTEST"
-        # Model-generated code and pytest plugins are untrusted. Execute the
-        # candidate suite with no GitHub/Actions credentials and no network,
-        # in the same namespace family preflighted by the worker workflow.
-        bwrap = shutil.which("bwrap")
-        if not bwrap:
-            raise RecoveryTestCycleError("pytest_sandbox_unavailable")
-        clean_env = {
-            key: os.environ[key]
-            for key in ("PATH", "LANG", "LC_ALL", "TMPDIR")
-            if key in os.environ
-        }
-        if "PATH" not in clean_env:
-            raise RecoveryTestCycleError("pytest_sandbox_path_unavailable")
-        sandbox = [
-            bwrap, "--die-with-parent", "--new-session",
-            "--unshare-user", "--unshare-net", "--unshare-pid",
-            "--unshare-ipc", "--unshare-uts", "--unshare-cgroup",
-            "--uid", "0", "--gid", "0",
-            "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-            "--tmpfs", "/tmp", "--dir", "/tmp/home",
-            "--bind", str(worktree), str(worktree),
-            "--chdir", str(worktree),
-            "--setenv", "HOME", "/tmp/home",
-            "--setenv", "PATH", clean_env["PATH"],
-            "--setenv", "PYTHONNOUSERSITE", "1",
-            "--setenv", "PYTHONDONTWRITEBYTECODE", "1",
-            "--", sys.executable, "-m", "pytest", "-q",
-        ]
-        test = _run(sandbox, cwd=worktree, timeout=pytest_timeout, env=clean_env)
-        record["pytest"] = "PASS" if test.returncode == 0 else ("TIMEOUT" if test.returncode == 124 else "FAIL")
-        record["pytest_exit_code"] = test.returncode
-        record["pytest_output_sha256"] = hashlib.sha256((test.stdout + test.stderr).encode("utf-8")).hexdigest()
-        record["pytest_summary"] = next(
-            (line.strip()[:240] for line in reversed(test.stdout.splitlines()) if " passed" in line or " failed" in line),
-            "pytest_summary_unavailable",
-        )
-        if test.returncode != 0:
-            record.update(status="FAIL", phase="RETEST_FAILED", reason_code="candidate_pytest_failed")
-            return record
-
-        record["phase"] = "POST_GENERATION_REA"
+        # Commit only inside the disposable worktree so the existing trusted
+        # worker sandbox can clone this exact candidate and run tests with no
+        # credentials, host PID visibility, or network access.
         identity = _run(["git", "config", "user.name", "Recovery Test Cycle"], cwd=worktree)
         email = _run(["git", "config", "user.email", "recovery-test-cycle@localhost"], cwd=worktree)
         if identity.returncode or email.returncode:
@@ -223,6 +184,28 @@ def run_cycle(
         head = _run(["git", "rev-parse", "HEAD"], cwd=worktree)
         if head.returncode or not _SHA40.fullmatch(head.stdout.strip()):
             raise RecoveryTestCycleError("candidate_temporary_head_invalid")
+
+        record["phase"] = "PYTEST"
+        from scripts.autonomous_worker_sandbox import WorkerSandboxError, run_sandboxed_worker
+        try:
+            test = run_sandboxed_worker(
+                worktree, [sys.executable, "-m", "pytest", "-q"],
+                environment={}, timeout=pytest_timeout,
+            )
+        except WorkerSandboxError as exc:
+            raise RecoveryTestCycleError("pytest_sandbox_" + type(exc).__name__) from exc
+        record["pytest"] = "PASS" if test.returncode == 0 else ("TIMEOUT" if test.returncode == 124 else "FAIL")
+        record["pytest_exit_code"] = test.returncode
+        record["pytest_output_sha256"] = hashlib.sha256((test.stdout + test.stderr).encode("utf-8")).hexdigest()
+        record["pytest_summary"] = next(
+            (line.strip()[:240] for line in reversed(test.stdout.splitlines()) if " passed" in line or " failed" in line),
+            "pytest_summary_unavailable",
+        )
+        if test.returncode != 0:
+            record.update(status="FAIL", phase="RETEST_FAILED", reason_code="candidate_pytest_failed")
+            return record
+
+        record["phase"] = "POST_GENERATION_REA"
         from scripts.rea_post_generation_gate import verify_generated_commit
         rea = verify_generated_commit(
             worktree, base_sha=base_sha, target_sha=head.stdout.strip(), allowed_paths=changed,
