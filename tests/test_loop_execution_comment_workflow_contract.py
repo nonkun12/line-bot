@@ -31,3 +31,11 @@ def test_normal_execution_approval_does_not_select_orca_worker_route():
     assert 'r"/distributed-loop execute_task_id=' not in resolve
     assert "ORCA_EXPECTED_TASK_ID={orca_task_id}" in resolve
     assert '"execute_task_id=" selects a normal Goal Runtime task' in resolve
+
+def test_owner_can_dispatch_exact_goal_task_from_issue_comment():
+    workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    issue_comment_gate = workflow.split("github.event_name == 'issue_comment' &&", 5)[-1]
+    assert "!github.event.issue.pull_request" in issue_comment_gate
+    assert "startsWith(github.event.comment.body, '/distributed-loop execute_task_id=')" in issue_comment_gate
+    assert "github.event.comment.author_association == 'OWNER'" in issue_comment_gate
+
