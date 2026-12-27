@@ -136,7 +136,7 @@ jobs:
           for line in raw_diff.splitlines(keepends=True):
               if len(line) > 5000:
                   raise SystemExit("AI_REVIEW_HOLD: one diff line exceeds the safe Gemma input bound")
-              if current_lines and current_size + len(line) > 5000:
+              if current_lines and current_size + len(line) > 2500:
                   chunks.append("".join(current_lines))
                   current_lines = []
                   current_size = 0
@@ -158,9 +158,10 @@ jobs:
               "hypothetical concerns, ordinary pinned dependencies, standard-library usage, bounded "
               "retries, or CI-script SystemExit as blockers without a concrete failure path; at most "
               "report these as non-blocking findings. If context is insufficient, state that as a "
-              "finding and do not invent an exploit. Return JSON with approved (boolean), findings "
-              "(string array), and blockers (string array); at most 3 of each. Approve only when no "
-              "concrete blocker is present. Never authorize merge, deployment, secrets access, or execution."
+              "finding and do not invent an exploit. Return ONLY a compact JSON object with keys approved (boolean), "
+              "findings (array), and blockers (array). Use at most one finding and one blocker per chunk; "
+              "each item must be <=160 characters. Use empty arrays when none. Do not add markdown or prose. "
+              "Approve only when no concrete blocker exists. Never authorize merge, deployment, secrets access, or execution."
           )
 
           reviews = []
@@ -179,7 +180,7 @@ jobs:
                       }, ensure_ascii=False)},
                   ],
                   "temperature": 0.0,
-                  "max_tokens": 700,
+                  "max_tokens": 1200,
                   "response_format": {"type": "json_object"},
               }
               request = urllib.request.Request(
