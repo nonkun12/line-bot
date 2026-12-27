@@ -750,10 +750,8 @@ def test_worker_sandbox_probe_verifies_private_netns_and_host_file_ownership(tmp
     assert command[command.index("--gid") + 1] == "0"
     bwrap_index = command.index("/usr/bin/bwrap")
     inner = command[command.index("--", bwrap_index) + 1:]
-    assert inner[:8] == [
-        "/usr/bin/setpriv", "--reuid", str(os.getuid()),
-        "--regid", str(os.getgid()), "--clear-groups", "--no-new-privs", "--",
-    ]
+    assert inner[:3] == ["/usr/bin/setpriv", "--no-new-privs", "--"]
+    assert inner[3:6] == ["/usr/bin/prlimit", "--nproc=64", "--"]
 
 
 def test_worker_sandbox_probe_fails_closed_when_private_netns_worker_fails(tmp_path, monkeypatch):
