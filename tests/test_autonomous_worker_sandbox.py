@@ -143,12 +143,13 @@ def test_worker_sandbox_command_inherits_coordinator_created_network_namespace(t
     bwrap_index = command.index("/usr/bin/bwrap")
     assert "--nproc=64" not in command[:bwrap_index]
     inner = command[command.index("--", bwrap_index) + 1:]
-    assert inner[:3] == ["/usr/bin/setpriv", "--no-new-privs", "--"]
-    assert inner[3:6] == ["/usr/bin/prlimit", "--nproc=64", "--"]
+    assert inner[:8] == [
+        "/usr/bin/setpriv", "--reuid", str(os.getuid()),
+        "--regid", str(os.getgid()), "--clear-groups", "--no-new-privs", "--",
+    ]
+    assert inner[8:11] == ["/usr/bin/prlimit", "--nproc=64", "--"]
     assert "--unshare-user" not in command
     assert "--unshare-net" not in command
-    assert command[command.index("--uid") + 1] == str(os.getuid())
-    assert command[command.index("--gid") + 1] == str(os.getgid())
 
 
 def test_worker_sandbox_fails_closed_when_required_runtime_is_missing(tmp_path, monkeypatch):
@@ -695,13 +696,13 @@ def test_worker_sandbox_probe_verifies_private_netns_and_host_file_ownership(tmp
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
-    namespace = ("test-netns", "/usr/bin/sudo", "/usr/bin/ip", "/usr/bin/setpriv")
+    namespace = ("test-netns", "/usr/bin/sudo", "/usr/bin/ip")
     monkeypatch.setattr(sandbox, "_create_private_network_namespace", lambda: namespace)
     monkeypatch.setattr(sandbox, "_delete_private_network_namespace", lambda value: None)
     monkeypatch.setattr(
         sandbox, "_private_network_namespace_command",
         lambda value, command: [
-            value[1], "-n", value[2], "netns", "exec", value[0], value[3], "--clear-groups", "--", *command,
+            value[1], "-n", value[2], "netns", "exec", value[0], *command,
         ],
     )
     monkeypatch.setattr(
@@ -727,7 +728,7 @@ def test_worker_sandbox_probe_verifies_private_netns_and_host_file_ownership(tmp
     assert report["privilege_escalation_blocked"] is True
     assert report["host_file_ownership_preserved"] is True
     command = calls[0]
-    assert command[:8] == ["/usr/bin/sudo", "-n", "/usr/bin/ip", "netns", "exec", "test-netns", "/usr/bin/setpriv", "--clear-groups"]
+    assert command[:6] == ["/usr/bin/sudo", "-n", "/usr/bin/ip", "netns", "exec", "test-netns"]
     assert "--unshare-user" not in command
     assert "--unshare-net" not in command
     assert command[command.index("--uid") + 1] == str(os.getuid())
@@ -746,7 +747,7 @@ def test_worker_sandbox_probe_fails_closed_when_private_netns_worker_fails(tmp_p
     monkeypatch.setattr(sandbox, "_delete_private_network_namespace", lambda value: None)
     monkeypatch.setattr(
         sandbox, "_private_network_namespace_command",
-        lambda value, command: [value[1], "-n", value[2], "netns", "exec", value[0], value[3], "--clear-groups", "--", *command],
+        lambda value, command: [value[1], "-n", value[2], "netns", "exec", value[0], *command],
     )
     monkeypatch.setattr(
         sandbox.shutil, "which",
@@ -771,7 +772,7 @@ def test_worker_sandbox_probe_fails_closed_when_launch_is_denied(tmp_path, monke
     monkeypatch.setattr(sandbox, "_delete_private_network_namespace", lambda value: None)
     monkeypatch.setattr(
         sandbox, "_private_network_namespace_command",
-        lambda value, command: [value[1], "-n", value[2], "netns", "exec", value[0], value[3], "--clear-groups", "--", *command],
+        lambda value, command: [value[1], "-n", value[2], "netns", "exec", value[0], *command],
     )
     monkeypatch.setattr(
         sandbox.shutil, "which",
