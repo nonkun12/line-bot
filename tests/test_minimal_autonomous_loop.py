@@ -2116,6 +2116,11 @@ def test_safe_child_worker_failure_code_ignores_malformed_markers():
     ) is None
 
 
+def test_safe_child_worker_failure_code_never_promotes_transient_retry_signals():
+    output = 'GOAL_WORKER_SANDBOX=CHILD_STDERR ' + json.dumps('provider_service_unavailable')
+    assert loop._safe_child_worker_failure_code(output) is None
+
+
 def test_run_task_forwards_only_existing_signed_orca_approval(monkeypatch, tmp_path):
     task = {
         "id": "signed-orca-task",
