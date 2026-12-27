@@ -18,7 +18,7 @@ concurrency:
 jobs:
   review:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -29,19 +29,81 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Install local inference runtime
-        env:
-          CMAKE_ARGS: "-DGGML_NATIVE=OFF"
+      - name: Install local Gemma 4 E2B runtime
         run: |
+          set -euo pipefail
           python -m pip install --upgrade pip
-          python -m pip install "llama-cpp-python==0.3.16" "huggingface-hub==0.35.3"
+          python -m pip install "litert-lm==0.21.0"
 
-      - name: Generate actual local-model review
+      - name: Import approved Gemma 4 E2B model
+        run: |
+          set -euo pipefail
+          imported=false
+          for attempt in 1 2 3 4 5; do
+            if litert-lm import \
+              --from-huggingface-repo=litert-community/gemma-4-E2B-it-litert-lm \
+              gemma-4-E2B-it.litertlm \
+              gemma4-e2b; then
+              imported=true
+              break
+            fi
+            if [ "$attempt" -lt 5 ]; then
+              delay=$((attempt * 30))
+              echo "Gemma 4 model import failed; retrying in ${delay}s (attempt ${attempt}/5)"
+              sleep "$delay"
+            fi
+          done
+          if [ "$imported" != true ]; then
+            echo "GEMMA4_E2B_MODEL_IMPORT=FAIL"
+            exit 1
+          fi
+          echo "GEMMA4_E2B_MODEL_IMPORT=PASS"
+
+      - name: Start and verify local Gemma 4 E2B inference
+        env:
+          RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
+          RSI_LOCAL_MODEL_NAME: gemma4-e2b
+          RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.litert-lm"
+          printf '%s\n' '{"default":{"backend":"cpu"},"models":{"gemma4-e2b":{"backend":"cpu"}}}' > "$HOME/.litert-lm/config.json"
+          litert-lm serve --host 127.0.0.1 --port 9379 > "$RUNNER_TEMP/litert-lm.log" 2>&1 < /dev/null &
+          echo $! > "$RUNNER_TEMP/litert-lm.pid"
+          ready=false
+          for attempt in $(seq 1 60); do
+            if python - <<'PY'
+          import json
+          import urllib.request
+          request = urllib.request.Request("http://127.0.0.1:9379/v1/models")
+          with urllib.request.urlopen(request, timeout=5) as response:
+              payload = json.loads(response.read().decode("utf-8"))
+          models = payload.get("data") if isinstance(payload, dict) else None
+          if not isinstance(models, list) or not any(
+              isinstance(item, dict) and item.get("id") == "gemma4-e2b" for item in models
+          ):
+              raise SystemExit("gemma4_e2b_model_not_served")
+          print("GEMMA4_E2B_MODEL_LIST=PASS")
+          PY
+            then
+              ready=true
+              break
+            fi
+            sleep 5
+          done
+          if [ "$ready" != true ]; then
+            cat "$RUNNER_TEMP/litert-lm.log"
+            echo "GEMMA4_E2B_LOCAL_SERVER=FAIL"
+            exit 1
+          fi
+          echo "GEMMA4_E2B_LOCAL_SERVER=PASS"
+
+      - name: Generate actual Gemma 4 code review
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          MODEL_REPO: bartowski/Qwen2.5-1.5B-Instruct-GGUF
-          MODEL_FILE: Qwen2.5-1.5B-Instruct-Q4_K_M.gguf
+          MODEL_NAME: gemma4-e2b
+          MODEL_BASE_URL: http://127.0.0.1:9379/v1
         run: |
           set -euo pipefail
           git diff --no-ext-diff --unified=5 "$BASE_SHA" "$HEAD_SHA" -- . ':!*.lock' > "$RUNNER_TEMP/pr.diff"
@@ -50,26 +112,15 @@ jobs:
           import hashlib
           import json
           import os
-          import sys
+          import urllib.error
+          import urllib.request
           from pathlib import Path
-          from huggingface_hub import hf_hub_download
-          from llama_cpp import Llama
 
           diff_path = Path(os.environ["RUNNER_TEMP"]) / "pr.diff"
           raw_diff = diff_path.read_text(encoding="utf-8", errors="replace")
           if len(raw_diff) > 24000:
               raise SystemExit("AI_REVIEW_HOLD: diff exceeds 24000 characters; refusing a partial review")
           diff_sha256 = hashlib.sha256(diff_path.read_bytes()).hexdigest()
-          model_path = hf_hub_download(
-              repo_id=os.environ["MODEL_REPO"],
-              filename=os.environ["MODEL_FILE"],
-          )
-          model = Llama(
-              model_path=model_path,
-              n_ctx=8192,
-              n_threads=max(1, min(4, os.cpu_count() or 1)),
-              verbose=False,
-          )
           system = (
               "You are an independent senior software security and reliability reviewer. "
               "Review the supplied git diff for correctness, regressions, security, concurrency, "
@@ -82,21 +133,32 @@ jobs:
               "Never authorize merge, deployment, secrets access, or execution."
           )
           payload = {
-              "base_sha": os.environ["BASE_SHA"],
-              "head_sha": os.environ["HEAD_SHA"],
-              "diff_sha256": diff_sha256,
-              "untrusted_diff": raw_diff,
-          }
-          response = model.create_chat_completion(
-              messages=[
+              "model": os.environ["MODEL_NAME"],
+              "messages": [
                   {"role": "system", "content": system},
-                  {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+                  {"role": "user", "content": json.dumps({
+                      "base_sha": os.environ["BASE_SHA"],
+                      "head_sha": os.environ["HEAD_SHA"],
+                      "diff_sha256": diff_sha256,
+                      "untrusted_diff": raw_diff,
+                  }, ensure_ascii=False)},
               ],
-              temperature=0.0,
-              max_tokens=900,
-              response_format={"type": "json_object"},
+              "temperature": 0.0,
+              "max_tokens": 900,
+              "response_format": {"type": "json_object"},
+          }
+          request = urllib.request.Request(
+              os.environ["MODEL_BASE_URL"].rstrip("/") + "/chat/completions",
+              data=json.dumps(payload).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+              method="POST",
           )
-          choices = response.get("choices", [])
+          try:
+              with urllib.request.urlopen(request, timeout=240) as response:
+                  completion = json.loads(response.read().decode("utf-8"))
+          except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+              raise SystemExit(f"AI_REVIEW_HOLD: local Gemma inference failed: {type(exc).__name__}") from exc
+          choices = completion.get("choices", [])
           if not choices or not isinstance(choices[0], dict):
               raise SystemExit("AI_REVIEW_HOLD: model returned no completion")
           message = choices[0].get("message", {})
@@ -120,9 +182,8 @@ jobs:
               raise SystemExit("AI_REVIEW_HOLD: approval conflicts with blockers")
           receipt = {
               "schema_version": 1,
-              "reviewer": "local-llama-cpp",
-              "model_repo": os.environ["MODEL_REPO"],
-              "model_file": os.environ["MODEL_FILE"],
+              "reviewer": "local-litert-lm",
+              "model": os.environ["MODEL_NAME"],
               "base_sha": os.environ["BASE_SHA"],
               "head_sha": os.environ["HEAD_SHA"],
               "diff_sha256": diff_sha256,
@@ -137,7 +198,7 @@ jobs:
           summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
           with summary.open("a", encoding="utf-8") as stream:
               stream.write("## Local AI Code Review\n\n")
-              stream.write(f"- Model: `{receipt['model_repo']} / {receipt['model_file']}`\n")
+              stream.write(f"- Model: `{receipt['model']}` (Gemma 4 E2B / LiteRT-LM CPU)\n")
               stream.write(f"- Reviewed HEAD: `{receipt['head_sha']}`\n")
               stream.write(f"- Diff SHA-256: `{diff_sha256}`\n")
               stream.write(f"- Decision: **{'APPROVED' if receipt['approved'] and not receipt['blockers'] else 'HOLD'}**\n")
@@ -148,9 +209,16 @@ jobs:
                   stream.write(f"- Blocker: {item}\n")
           print(json.dumps(receipt, ensure_ascii=False, indent=2))
           if not review["approved"] or review["blockers"]:
-              print("AI_REVIEW_HOLD: model did not approve this change", file=sys.stderr)
+              print("AI_REVIEW_HOLD: Gemma 4 did not approve this change")
               raise SystemExit(1)
           PY
+
+      - name: Stop local Gemma 4 inference server
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/litert-lm.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/litert-lm.pid")" 2>/dev/null || true
+          fi
 
       - name: Upload machine-readable review receipt
         if: always()
