@@ -219,7 +219,7 @@ def run_cycle(
     except subprocess.TimeoutExpired:
         record.update(status="FAIL", phase="RETEST_TIMEOUT", pytest="TIMEOUT", reason_code="candidate_pytest_timeout")
         return record
-    except (OSError, ValueError, KeyError, TypeError, RecoveryTestCycleError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         reason = str(exc)
         if not reason or len(reason) > 100 or not reason.replace("_", "").isalnum():
             reason = type(exc).__name__
