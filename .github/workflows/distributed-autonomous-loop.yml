@@ -790,6 +790,19 @@ jobs:
             echo "POLICY_SANDBOX=BLOCKED reason=worker_sandbox_runtime_unavailable" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor.
+          # Load only Ubuntu's narrow bubblewrap profile; never disable host-wide restrictions.
+          sudo apt-get update -qq
+          sudo apt-get install -y apparmor-profiles apparmor-utils bubblewrap iproute2 util-linux
+          profile_source=/usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+          profile_target=/etc/apparmor.d/bwrap-userns-restrict
+          test -f "$profile_source"
+          sudo install -m 0644 "$profile_source" "$profile_target"
+          sudo apparmor_parser -r "$profile_target"
+          apparmor_profiles_snapshot="$RUNNER_TEMP/apparmor-profiles"
+          sudo cat /sys/kernel/security/apparmor/profiles > "$apparmor_profiles_snapshot"
+          awk '$1 == "bwrap" { found=1 } END { exit !found }' "$apparmor_profiles_snapshot"
+          awk '$1 == "unpriv_bwrap" { found=1 } END { exit !found }' "$apparmor_profiles_snapshot"
           probe_log=/tmp/autonomous-loop-sandbox-probe.log
           probe_context=/tmp/autonomous-loop-sandbox-context.log
           probe_report=/tmp/autonomous-loop-sandbox-diagnostic.txt
