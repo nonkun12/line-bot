@@ -9,6 +9,8 @@ import hashlib
 import re
 from typing import Any, Callable
 
+from scripts.orca_queue_engine import QueueTransitionError
+
 
 class OrcaWorkerBridgeError(RuntimeError):
     """A claimed Orca task cannot safely be handed to the worker."""
@@ -153,6 +155,18 @@ class OrcaWorkerBridge:
         expected_task_id: str | None = None,
         now=None,
     ) -> dict[str, Any]:
+        # An empty durable queue is a normal NOT_RUN condition, even when the
+        # dispatch did not name a task. Check it before requiring a task-bound ID
+        # so the workflow does not misreport queue exhaustion as adapter failure.
+        _, queue_state = self.runtime.store.load()
+        queued_tasks = [
+            item for item in queue_state.get("tasks", [])
+            if isinstance(item, dict) and item.get("status") == "queued"
+        ] if isinstance(queue_state, dict) else []
+        if not queued_tasks:
+            if not isinstance(queue_state, dict) or not queue_state.get("tasks"):
+                raise QueueTransitionError("queue_empty")
+            raise QueueTransitionError("queue_has_nonclaimable_tasks")
         if not isinstance(expected_task_id, str) or not expected_task_id.strip():
             raise OrcaWorkerBridgeError("expected_task_id_required")
         preflight_result: dict[str, Any] = {}
