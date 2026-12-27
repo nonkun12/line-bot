@@ -679,15 +679,13 @@ def test_worker_sandbox_probe_verifies_private_netns_and_host_file_ownership(tmp
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
-    namespace = ("test-netns", "/usr/bin/sudo", "/usr/bin/ip", "/usr/bin/setpriv")
+    namespace = ("test-netns", "/usr/bin/sudo", "/usr/bin/ip")
     monkeypatch.setattr(sandbox, "_create_private_network_namespace", lambda: namespace)
     monkeypatch.setattr(sandbox, "_delete_private_network_namespace", lambda value: None)
     monkeypatch.setattr(
         sandbox, "_private_network_namespace_command",
         lambda value, command: [
-            value[1], "-n", value[2], "netns", "exec", value[0], value[3],
-            "--reuid", str(os.getuid()), "--regid", str(os.getgid()),
-            "--clear-groups", "--", *command,
+            value[1], "-n", value[2], "netns", "exec", value[0], *command,
         ],
     )
     monkeypatch.setattr(
@@ -729,7 +727,7 @@ def test_worker_sandbox_probe_fails_closed_when_private_netns_worker_fails(tmp_p
     monkeypatch.setattr(sandbox, "_delete_private_network_namespace", lambda value: None)
     monkeypatch.setattr(
         sandbox, "_private_network_namespace_command",
-        lambda value, command: [value[1], "-n", value[2], "netns", "exec", value[0], value[3], "--", *command],
+        lambda value, command: [value[1], "-n", value[2], "netns", "exec", value[0], *command],
     )
     monkeypatch.setattr(
         sandbox.shutil, "which",
@@ -754,7 +752,7 @@ def test_worker_sandbox_probe_fails_closed_when_launch_is_denied(tmp_path, monke
     monkeypatch.setattr(sandbox, "_delete_private_network_namespace", lambda value: None)
     monkeypatch.setattr(
         sandbox, "_private_network_namespace_command",
-        lambda value, command: [value[1], "-n", value[2], "netns", "exec", value[0], value[3], "--", *command],
+        lambda value, command: [value[1], "-n", value[2], "netns", "exec", value[0], *command],
     )
     monkeypatch.setattr(
         sandbox.shutil, "which",
