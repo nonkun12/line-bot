@@ -740,7 +740,7 @@ def test_worker_sandbox_probe_verifies_private_netns_and_host_file_ownership(tmp
         "/usr/bin/sudo", "-n", "/usr/bin/nsenter",
         "--net=/var/run/netns/test-netns", "--",
     ]
-    assert command[5:10] == [
+    assert command[5:11] == [
         "/usr/bin/setpriv", "--reuid", str(os.getuid()),
         "--regid", str(os.getgid()), "--clear-groups",
     ]
