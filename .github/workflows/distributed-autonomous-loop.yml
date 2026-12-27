@@ -1326,7 +1326,8 @@ jobs:
               --results /tmp/minimal-autonomous-loop.jsonl \
               --stop-file "$STOP_FILE" \
               --goal-state-output /tmp/goal-autopilot-pending.json \
-              --max-tasks "${MAX_TASKS}"
+              --max-tasks "${MAX_TASKS}" \
+              --runtime-diagnostic-output "${ORCA_GOAL_RUNTIME_DIAGNOSTIC_PATH:-/tmp/orca-goal-runtime-diagnostic.json}"
           fi
           loop_rc=$?
           set -e
@@ -1549,6 +1550,7 @@ jobs:
             /tmp/opencode-task-admission.log
             /tmp/opencode-task-admission.json
             /tmp/rea-preflight-evaluations.jsonl
+            /tmp/orca-goal-runtime-diagnostic.json
             /tmp/rea-hold-diagnostics.json
             /tmp/orca-loop-observation.json
           if-no-files-found: warn
