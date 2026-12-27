@@ -29,7 +29,7 @@ class AdmissionError(ValueError):
     """A task is not eligible for autonomous execution."""
 
 
-def _validate_task(task: Any) -> tuple[str, list[str], str]:
+def _validate_task(task: Any, *, exact_catalog_approval: bool = False) -> tuple[str, list[str], str]:
     if not isinstance(task, dict):
         raise AdmissionError("task_invalid")
     task_id = task.get("id")
@@ -92,7 +92,7 @@ def _validate_task(task: Any) -> tuple[str, list[str], str]:
     ):
         raise AdmissionError("manual_approval_evidence_mismatch")
     if _BLOCKED_TERMS.search(instruction) and not (
-        policy_template_candidate or manual_approved_test_candidate
+        policy_template_candidate or manual_approved_test_candidate or exact_catalog_approval
     ):
         raise AdmissionError("instruction_contains_sensitive_operation")
     return task_id, sorted(normalized), instruction
@@ -117,18 +117,28 @@ def _validated_catalog_tasks(catalog: dict[str, Any]) -> dict[str, dict[str, Any
     return indexed
 
 
-def _is_exact_catalog_approved_batch_task(
+def _is_exact_catalog_approved_task(
     task: Any, catalog_tasks: dict[str, dict[str, Any]]
 ) -> bool:
-    if not isinstance(task, dict) or task.get("id") != "review-coverage-gap-b355e388aa":
+    if not isinstance(task, dict):
         return False
-    approved = catalog_tasks.get("review-coverage-gap-b355e388aa")
+    approved = catalog_tasks.get(task.get("id"))
     return (
         isinstance(approved, dict)
         and approved.get("execution_approved") is True
         and task.get("id") == approved.get("id")
         and task.get("instruction") == approved.get("instruction")
         and task.get("allowed_paths") == approved.get("allowed_paths")
+    )
+
+
+def _is_exact_catalog_approved_batch_task(
+    task: Any, catalog_tasks: dict[str, dict[str, Any]]
+) -> bool:
+    return (
+        isinstance(task, dict)
+        and task.get("id") == "review-coverage-gap-b355e388aa"
+        and _is_exact_catalog_approved_task(task, catalog_tasks)
     )
 
 
@@ -150,7 +160,10 @@ def decide_task_admission(
         return {"status": "NO_TASK"}
     if len(tasks) != 1:
         raise AdmissionError("exactly_one_runtime_task_required")
-    task_id, paths, instruction = _validate_task(tasks[0])
+    exact_catalog_approval = _is_exact_catalog_approved_task(tasks[0], catalog_tasks)
+    task_id, paths, instruction = _validate_task(
+        tasks[0], exact_catalog_approval=exact_catalog_approval
+    )
     if _is_exact_catalog_approved_batch_task(tasks[0], catalog_tasks):
         return {
             "status": "APPROVED",
