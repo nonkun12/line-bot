@@ -44,6 +44,13 @@ def _safe_path(path: Any) -> bool:
     return all(part not in {"", ".", ".."} for part in parts)
 
 
+def _safe_scope(scope: Any) -> bool:
+    if not isinstance(scope, str) or not scope or scope != scope.strip():
+        return False
+    normalized = scope[:-1] if scope.endswith("/") else scope
+    return _safe_path(normalized)
+
+
 def validate_candidate_patch(
     row: dict[str, Any], *, task_id: str, base_sha: str, allowed_paths: list[str],
 ) -> tuple[bytes, list[str]]:
@@ -52,7 +59,7 @@ def validate_candidate_patch(
         raise RecoveryTestCycleError("candidate_task_identity_mismatch")
     if not isinstance(base_sha, str) or not _SHA40.fullmatch(base_sha):
         raise RecoveryTestCycleError("candidate_base_sha_invalid")
-    if not isinstance(allowed_paths, list) or not allowed_paths or not all(_safe_path(p) for p in allowed_paths):
+    if not isinstance(allowed_paths, list) or not allowed_paths or not all(_safe_scope(p) for p in allowed_paths):
         raise RecoveryTestCycleError("candidate_allowlist_invalid")
     encoded = row.get("patch_base64")
     digest = row.get("patch_sha256")
