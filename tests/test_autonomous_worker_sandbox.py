@@ -812,4 +812,3 @@ def test_worker_sandbox_probe_fails_closed_when_launch_is_denied(tmp_path, monke
     monkeypatch.setattr(sandbox.subprocess, "run", denied)
     with pytest.raises(WorkerSandboxError, match="worker_sandbox_probe_launch_failed"):
         sandbox.probe_worker_sandbox(repo)
-
