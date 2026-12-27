@@ -182,3 +182,24 @@ def test_http_403_is_reduced_to_allowlisted_category(body, expected):
     with pytest.raises(QueueStoreError, match=expected) as captured:
         store._request("PATCH", "/repos/owner/repo/git/refs/heads/orca-state")
     assert "secret provider detail" not in str(captured.value)
+
+
+def test_http_403_identity_like_provider_text_is_never_exposed():
+    provider_text = b'{"message":"User alice@example.com lacks access; request id 12345"}'
+
+    def rejected(request, timeout=15):
+        raise urllib.error.HTTPError(
+            request.full_url, 403, "forbidden", {}, BytesIO(provider_text),
+        )
+
+    store = GitHubQueueStateStore(
+        token="test-token", repository="owner/repo", opener=rejected,
+    )
+    with pytest.raises(QueueStoreError) as captured:
+        store._request("PATCH", "/repos/owner/repo/git/refs/heads/orca-state")
+
+    diagnostic = str(captured.value)
+    assert diagnostic.endswith("_unclassified")
+    assert "alice@example.com" not in diagnostic
+    assert "12345" not in diagnostic
+    assert "lacks access" not in diagnostic
