@@ -701,13 +701,15 @@ def test_worker_sandbox_probe_verifies_private_netns_and_host_file_ownership(tmp
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
-    namespace = ("test-netns", "/usr/bin/sudo", "/usr/bin/ip")
+    namespace = ("test-netns", "/usr/bin/sudo", "/usr/bin/ip", "/usr/bin/nsenter", "/usr/bin/setpriv")
     monkeypatch.setattr(sandbox, "_create_private_network_namespace", lambda: namespace)
     monkeypatch.setattr(sandbox, "_delete_private_network_namespace", lambda value: None)
     monkeypatch.setattr(
         sandbox, "_private_network_namespace_command",
         lambda value, command: [
-            value[1], "-n", value[2], "netns", "exec", value[0], *command,
+            value[1], "-n", value[3], f"--net=/var/run/netns/{value[0]}", "--",
+            value[4], "--reuid", str(os.getuid()), "--regid", str(os.getgid()),
+            "--clear-groups", "--", *command,
         ],
     )
     monkeypatch.setattr(
@@ -725,17 +727,27 @@ def test_worker_sandbox_probe_verifies_private_netns_and_host_file_ownership(tmp
     report = sandbox.probe_worker_sandbox(repo)
 
     assert report["status"] == "PASS"
-    assert report["worker_uid"] == os.getuid()
-    assert report["worker_gid"] == os.getgid()
-    assert report["worker_capabilities_dropped"] is True
+    assert report["namespace_uid"] == 0
+    assert report["namespace_gid"] == 0
+    assert report["namespace_root_mapped_to_runner"] is True
+    assert report["network_namespace_mutation_blocked"] is True
     assert report["worker_no_new_privs"] is True
     assert report["worker_supplementary_groups_cleared"] is True
-    assert report["privilege_escalation_blocked"] is True
+    assert report["uid_gid_mapping_restricted_to_runner"] is True
     assert report["host_file_ownership_preserved"] is True
     command = calls[0]
-    assert command[:6] == ["/usr/bin/sudo", "-n", "/usr/bin/ip", "netns", "exec", "test-netns"]
-    assert "--unshare-user" not in command
+    assert command[:5] == [
+        "/usr/bin/sudo", "-n", "/usr/bin/nsenter",
+        "--net=/var/run/netns/test-netns", "--",
+    ]
+    assert command[5:10] == [
+        "/usr/bin/setpriv", "--reuid", str(os.getuid()),
+        "--regid", str(os.getgid()), "--clear-groups",
+    ]
+    assert "--unshare-user" in command
     assert "--unshare-net" not in command
+    assert command[command.index("--uid") + 1] == "0"
+    assert command[command.index("--gid") + 1] == "0"
     bwrap_index = command.index("/usr/bin/bwrap")
     inner = command[command.index("--", bwrap_index) + 1:]
     assert inner[:8] == [
@@ -751,12 +763,16 @@ def test_worker_sandbox_probe_fails_closed_when_private_netns_worker_fails(tmp_p
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
-    namespace = ("test-netns", "/usr/bin/sudo", "/usr/bin/ip")
+    namespace = ("test-netns", "/usr/bin/sudo", "/usr/bin/ip", "/usr/bin/nsenter", "/usr/bin/setpriv")
     monkeypatch.setattr(sandbox, "_create_private_network_namespace", lambda: namespace)
     monkeypatch.setattr(sandbox, "_delete_private_network_namespace", lambda value: None)
     monkeypatch.setattr(
         sandbox, "_private_network_namespace_command",
-        lambda value, command: [value[1], "-n", value[2], "netns", "exec", value[0], *command],
+        lambda value, command: [
+            value[1], "-n", value[3], f"--net=/var/run/netns/{value[0]}", "--",
+            value[4], "--reuid", str(os.getuid()), "--regid", str(os.getgid()),
+            "--clear-groups", "--", *command,
+        ],
     )
     monkeypatch.setattr(
         sandbox.shutil, "which",
@@ -776,12 +792,16 @@ def test_worker_sandbox_probe_fails_closed_when_launch_is_denied(tmp_path, monke
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
-    namespace = ("test-netns", "/usr/bin/sudo", "/usr/bin/ip")
+    namespace = ("test-netns", "/usr/bin/sudo", "/usr/bin/ip", "/usr/bin/nsenter", "/usr/bin/setpriv")
     monkeypatch.setattr(sandbox, "_create_private_network_namespace", lambda: namespace)
     monkeypatch.setattr(sandbox, "_delete_private_network_namespace", lambda value: None)
     monkeypatch.setattr(
         sandbox, "_private_network_namespace_command",
-        lambda value, command: [value[1], "-n", value[2], "netns", "exec", value[0], *command],
+        lambda value, command: [
+            value[1], "-n", value[3], f"--net=/var/run/netns/{value[0]}", "--",
+            value[4], "--reuid", str(os.getuid()), "--regid", str(os.getgid()),
+            "--clear-groups", "--", *command,
+        ],
     )
     monkeypatch.setattr(
         sandbox.shutil, "which",
