@@ -212,7 +212,7 @@ def run_cycle(
         from scripts.autonomous_worker_sandbox import WorkerSandboxError, run_sandboxed_worker
         try:
             test = run_sandboxed_worker(
-                worktree, [sys.executable, "-m", "pytest", "-q"],
+                worktree, ["-m", "pytest", "-q"],
                 environment={}, timeout=pytest_timeout,
             )
         except WorkerSandboxError as exc:
