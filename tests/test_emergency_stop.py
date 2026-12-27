@@ -235,4 +235,3 @@ def test_get_status_with_diagnostic_rejects_unlisted_error_codes(monkeypatch):
     )
     assert blocked is True
     assert error == "stop_status_unconfirmed"
-
