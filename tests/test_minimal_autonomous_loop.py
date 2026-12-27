@@ -2094,7 +2094,7 @@ def test_artifact_stop_state_does_not_emit_untrusted_exception_text(monkeypatch,
 
 
 def test_safe_child_worker_failure_code_extracts_only_allowlisted_codes():
-    output = '\n'.join([
+    output = chr(10).join([
         'GOAL_WORKER_SANDBOX=CHILD_STDERR ' + json.dumps('RuntimeError: existing_test_missing'),
         'GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=1',
     ])
