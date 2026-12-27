@@ -150,15 +150,15 @@ def test_http_rejection_reports_only_safe_status_method_and_endpoint(
         (b'{"message":"Resource not accessible by integration"}',
          "github_api_http_status_403_put_contents_integration_permission"),
         (b'{"message":"Protected branch update failed"}',
-         "github_api_http_status_403_patch_git_ref_update_branch_protection"),
+         "github_api_http_status_403_put_contents_branch_protection"),
         (b'{"message":"Ruleset rejected this update"}',
-         "github_api_http_status_403_patch_git_ref_update_ruleset"),
+         "github_api_http_status_403_put_contents_ruleset"),
         (b'{"message":"ref update failed"}',
-         "github_api_http_status_403_patch_git_ref_update_ref_update_rejected"),
+         "github_api_http_status_403_put_contents_ref_update_rejected"),
         (b'{"message":"permission denied"}',
-         "github_api_http_status_403_patch_git_ref_update_write_permission"),
+         "github_api_http_status_403_put_contents_write_permission"),
         (b'{"message":"secret provider detail"}',
-         "github_api_http_status_403_patch_git_ref_update_unclassified"),
+         "github_api_http_status_403_put_contents_unclassified"),
     ],
 )
 def test_http_403_is_reduced_to_allowlisted_category(body, expected):
@@ -171,7 +171,7 @@ def test_http_403_is_reduced_to_allowlisted_category(body, expected):
         token="test-token", repository="owner/repo", opener=rejected,
     )
     with pytest.raises(QueueStoreError, match=expected) as captured:
-        store._request("PATCH", "/repos/owner/repo/git/refs/heads/orca-state")
+        store._request("PUT", "/repos/owner/repo/contents/state/queue.json")
     assert "secret provider detail" not in str(captured.value)
 
 
@@ -187,7 +187,7 @@ def test_http_403_identity_like_provider_text_is_never_exposed():
         token="test-token", repository="owner/repo", opener=rejected,
     )
     with pytest.raises(QueueStoreError) as captured:
-        store._request("PATCH", "/repos/owner/repo/git/refs/heads/orca-state")
+        store._request("PUT", "/repos/owner/repo/contents/state/queue.json")
 
     diagnostic = str(captured.value)
     assert diagnostic.endswith("_unclassified")
