@@ -79,7 +79,7 @@ jobs:
       - name: Verify private-netns Goal worker readiness probe
         run: |
           set -euo pipefail
-          python scripts/autonomous_worker_sandbox_probe.py
+          PYTHONPATH=. python scripts/autonomous_worker_sandbox_probe.py
 
       - name: Generate offline RAG retrieval benchmark
         run: |
