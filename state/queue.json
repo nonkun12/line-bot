@@ -6,36 +6,7 @@
   "emergency_stop": false,
   "emergency_stop_event": null,
   "global_hold": false,
-  "revision": 2,
+  "revision": 3,
   "schema_version": 1,
-  "tasks": [
-    {
-      "allowed_paths": [
-        "tests/test_english_core_image_auto_batch.py"
-      ],
-      "approval": {
-        "allowed_paths": [
-          "tests/test_english_core_image_auto_batch.py"
-        ],
-        "approval_id": "3a20d648-c8f5-4cb6-b2f5-4b289ca5ba6b",
-        "base_sha": "707dcaed5f1984b999f1e2cda657cdbaebb85956",
-        "expires_at": "2026-12-27T03:31:38.017508Z",
-        "instruction_sha256": "93475aeffb8bb440c186c46987ff25cc772189a4efbb76b088ee4b9025add182",
-        "issued_at": "2026-12-27T03:16:38.017508Z",
-        "key_id": "iphone-ed25519-01",
-        "schema_version": 1,
-        "signature": "HabtweuGb468hWvTgIfQWEasFLUkYygYUHazd3rIhvrlAA1bHxUtmVxx/tS8cadQVL1GI7MFh2m5up1uOVpoDw==",
-        "task_id": "review-coverage-gap-b355e388aa"
-      },
-      "approval_id": "3a20d648-c8f5-4cb6-b2f5-4b289ca5ba6b",
-      "attempts": 0,
-      "base_sha": "707dcaed5f1984b999f1e2cda657cdbaebb85956",
-      "created_at": "2026-12-27T03:16:39.155726Z",
-      "instruction_sha256": "93475aeffb8bb440c186c46987ff25cc772189a4efbb76b088ee4b9025add182",
-      "max_attempts": 1,
-      "status": "queued",
-      "task_id": "review-coverage-gap-b355e388aa",
-      "updated_at": "2026-12-27T03:16:39.155726Z"
-    }
-  ]
+  "tasks": []
 }
