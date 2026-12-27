@@ -210,22 +210,31 @@ jobs:
                   raise SystemExit(
                       f"AI_REVIEW_HOLD: Gemma chunk {index} returned invalid JSON: {exc}"
                   ) from exc
-              required_keys = {"approved", "findings", "blockers"}
-              if not isinstance(review, dict) or not required_keys.issubset(review):
+              required_keys = {"findings", "blockers"}
+              approval_key = (
+                  "approved" if isinstance(review, dict) and "approved" in review
+                  else "approve" if isinstance(review, dict) and "approve" in review
+                  else None
+              )
+              if not isinstance(review, dict) or not required_keys.issubset(review) or approval_key is None:
                   present = sorted(review) if isinstance(review, dict) else []
                   raise SystemExit(
                       f"AI_REVIEW_HOLD: Gemma chunk {index} missing required schema keys; present={present}"
                   )
-              if type(review["approved"]) is not bool:
-                  raise SystemExit(f"AI_REVIEW_HOLD: Gemma chunk {index} approved must be boolean")
+              if type(review[approval_key]) is not bool:
+                  raise SystemExit(f"AI_REVIEW_HOLD: Gemma chunk {index} approval must be boolean")
               for key in ("findings", "blockers"):
                   values = review[key]
                   if (not isinstance(values, list) or len(values) > 3
                       or any(not isinstance(item, str) or not item.strip() or len(item) > 1000 for item in values)):
                       raise SystemExit(f"AI_REVIEW_HOLD: Gemma chunk {index} invalid {key}")
-              if review["approved"] and review["blockers"]:
+              if review[approval_key] and review["blockers"]:
                   raise SystemExit(f"AI_REVIEW_HOLD: Gemma chunk {index} approval conflicts with blockers")
-              reviews.append(review)
+              reviews.append({
+                  "approved": review[approval_key],
+                  "findings": review["findings"],
+                  "blockers": review["blockers"],
+              })
 
           findings = [
               f"Chunk {index}: {item}"
