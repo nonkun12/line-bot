@@ -81,6 +81,20 @@ def get_status(repository: str, token: str) -> bool:
         return True
     raise RuntimeError("stop_status_unconfirmed")
 
+def get_status_with_diagnostic(repository: str, token: str) -> tuple[bool, str | None]:
+    """Return (blocked, safe_error_code); uncertainty always remains blocked.
+
+    Only the exception's bounded internal error code is exposed. Tokens,
+    response bodies, request URLs, and provider messages are never returned.
+    """
+    try:
+        return get_status(repository, token), None
+    except RuntimeError as exc:
+        code = str(exc)
+        if not code or not all(char.isalnum() or char == "_" for char in code):
+            code = "stop_status_unconfirmed"
+        return True, code
+
 
 def activate_stop(repository: str, token: str) -> str:
     status, main_ref = _request("GET", repository, token, "/git/ref/heads/main")
