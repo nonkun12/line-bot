@@ -2121,6 +2121,42 @@ def test_safe_child_worker_failure_code_never_promotes_transient_retry_signals()
     assert loop._safe_child_worker_failure_code(output) is None
 
 
+def test_run_task_preserves_safe_child_failure_code_without_raw_output(monkeypatch, tmp_path):
+    task = {
+        "id": "child-failure-evidence-test",
+        "instruction": "run one bounded test",
+        "allowed_paths": ["tests/test_one.py"],
+    }
+    sha = "a" * 40
+    monkeypatch.setattr(loop, "_git_head", lambda: sha)
+    monkeypatch.setattr(loop, "run_lfm3_shadow_advisory", lambda *args, **kwargs: None)
+    secret = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456"
+
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
+        marker = "GOAL_WORKER_SANDBOX=CHILD_STDERR " + json.dumps(
+            "RuntimeError: existing_test_missing token=" + secret
+        ) + "\\n"
+        kwargs["stdout"].write(marker)
+        Path(env["AUTONOMOUS_SUMMARY_PATH"]).write_text(json.dumps({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "status": "FAIL",
+            "exit_code": 1,
+            "base_sha": sha,
+            "produced_sha": sha,
+            "task_id": task["id"],
+            "run_nonce": env["AUTONOMOUS_RUN_NONCE"],
+        }), encoding="utf-8")
+        return _FakeProcess(env, lambda _: None, returncode=1)
+
+    monkeypatch.setattr(loop.subprocess, "Popen", fake_popen)
+    result = loop.run_task(task, 1, tmp_path / "stop", summary_dir=tmp_path)
+
+    assert result["status"] == "FAIL"
+    assert result["failure_reason"] == "existing_test_missing"
+    assert result["failure_code"] == "existing_test_missing"
+    assert secret not in json.dumps(result)
+
+
 def test_run_task_forwards_only_existing_signed_orca_approval(monkeypatch, tmp_path):
     task = {
         "id": "signed-orca-task",
