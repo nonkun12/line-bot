@@ -780,6 +780,10 @@ def main() -> int:
     parser.add_argument("--stop-file", type=Path, required=True)
     parser.add_argument("--goal-state-output", type=Path, required=True)
     parser.add_argument("--max-tasks", type=int, default=1)
+    parser.add_argument("--runtime-diagnostic-output", type=Path, default=(
+        Path(os.environ["ORCA_GOAL_RUNTIME_DIAGNOSTIC_PATH"])
+        if os.environ.get("ORCA_GOAL_RUNTIME_DIAGNOSTIC_PATH") else None
+    ))
     args = parser.parse_args()
     if not 1 <= args.max_tasks <= 4:
         raise SystemExit("--max-tasks must be between 1 and 4")
