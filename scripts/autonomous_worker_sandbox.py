@@ -124,8 +124,8 @@ def build_worker_sandbox_command(
     if not command or any(not isinstance(part, str) or not part or "\x00" in part for part in command):
         raise WorkerSandboxError("worker_command_invalid")
 
-    bwrap, prlimit = (shutil.which(name) for name in ("bwrap", "prlimit"))
-    if not bwrap or not prlimit:
+    bwrap, prlimit, setpriv = (shutil.which(name) for name in ("bwrap", "prlimit", "setpriv"))
+    if not bwrap or not prlimit or not setpriv:
         raise WorkerSandboxError("worker_sandbox_runtime_unavailable")
 
     runtime_dirs = _runtime_directories(python)
@@ -209,21 +209,24 @@ def build_worker_sandbox_command(
         else:
             library_value = str(library_dir)
         args.extend(["--setenv", "LD_LIBRARY_PATH", library_value])
-    # Apply RLIMIT_NPROC only after bwrap has established the isolation boundary
-    # and dropped to the runner UID, so setup is not constrained by the worker limit.
-    args.extend(["--", prlimit, "--nproc=64", "--", interpreter_command, *command])
+    # Set no_new_privs after bwrap drops to the runner UID, preventing setuid
+    # binaries in read-only runtime mounts from regaining host privilege.
+    args.extend([
+        "--", setpriv, "--no-new-privs", "--",
+        prlimit, "--nproc=64", "--", interpreter_command, *command,
+    ])
     return args
 
 
-def _network_namespace_tools() -> tuple[str, str]:
-    sudo, ip = (shutil.which(name) for name in ("sudo", "ip"))
-    if not sudo or not ip:
+def _network_namespace_tools() -> tuple[str, str, str]:
+    sudo, ip, setpriv = (shutil.which(name) for name in ("sudo", "ip", "setpriv"))
+    if not sudo or not ip or not setpriv:
         raise WorkerSandboxError("worker_network_namespace_runtime_unavailable")
-    return sudo, ip
+    return sudo, ip, setpriv
 
 
-def _create_private_network_namespace() -> tuple[str, str, str]:
-    sudo, ip = _network_namespace_tools()
+def _create_private_network_namespace() -> tuple[str, str, str, str]:
+    sudo, ip, setpriv = _network_namespace_tools()
     name = f"goal-worker-{os.getpid()}-{uuid.uuid4().hex[:8]}"
     env = {"PATH": os.defpath, "LANG": "C"}
     try:
@@ -252,18 +255,18 @@ def _create_private_network_namespace() -> tuple[str, str, str]:
             text=True, capture_output=True, timeout=20, env=env,
         )
         raise WorkerSandboxError("worker_network_namespace_loopback_failed")
-    return name, sudo, ip
+    return name, sudo, ip, setpriv
 
 
 def _private_network_namespace_command(
-    namespace: tuple[str, str, str], command: Sequence[str],
+    namespace: tuple[str, str, str, str], command: Sequence[str],
 ) -> list[str]:
-    name, sudo, ip = namespace
-    return [sudo, "-n", ip, "netns", "exec", name, *command]
+    name, sudo, ip, setpriv = namespace
+    return [sudo, "-n", ip, "netns", "exec", name, setpriv, "--clear-groups", "--", *command]
 
 
-def _delete_private_network_namespace(namespace: tuple[str, str, str]) -> None:
-    name, sudo, ip = namespace
+def _delete_private_network_namespace(namespace: tuple[str, str, str, str]) -> None:
+    name, sudo, ip, _setpriv = namespace
     try:
         result = subprocess.run(
             [sudo, "-n", ip, "netns", "delete", name],
@@ -299,7 +302,10 @@ def probe_worker_sandbox(
         "assert os.getgid() == host_gid and os.getegid() == host_gid, 'worker_gid_mismatch'",
         "status = Path('/proc/self/status').read_text(encoding='utf-8')",
         "caps = {line.split(':', 1)[0]: int(line.split()[1], 16) for line in status.splitlines() if line.startswith(('CapEff:', 'CapPrm:'))}",
+        "no_new_privs = next((line.split()[1] for line in status.splitlines() if line.startswith('NoNewPrivs:')), '0')",
         "assert caps.get('CapEff') == 0 and caps.get('CapPrm') == 0, 'worker_capabilities_not_dropped'",
+        "assert no_new_privs == '1', 'worker_no_new_privs_missing'",
+        "assert 0 not in os.getgroups(), 'worker_root_supplementary_group_present'",
         "assert not os.path.exists(f'/proc/{host_pid}'), 'host_pid_visible'",
         "assert 'GITHUB_TOKEN' not in os.environ and 'GH_TOKEN' not in os.environ, 'credential_env_visible'",
         "assert {name for _, name in socket.if_nameindex()} <= {'lo'}, 'host_network_visible'",
@@ -350,6 +356,8 @@ def probe_worker_sandbox(
         "worker_uid": host_uid,
         "worker_gid": host_gid,
         "worker_capabilities_dropped": True,
+        "worker_no_new_privs": True,
+        "worker_supplementary_groups_cleared": True,
         "host_pid_hidden": True,
         "credential_environment_hidden": True,
         "network_isolated": True,
