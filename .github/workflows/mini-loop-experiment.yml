@@ -163,7 +163,7 @@ jobs:
 
       - name: Generate and statically validate one Mini LOOP task
         env:
-          MINI_LOOP_TASK: ${{ inputs.task || 'Review one bounded regression-test gap in scripts/free_deterministic_loop.py and propose one additive pytest boundary test.' }}
+          MINI_LOOP_TASK: ${{ inputs.task || 'Add one boundary test to tests/test_free_deterministic_loop.py asserting runner.ast_test_signatures("VALUE = 1\\n", "fixture.py") == []; call the existing runner.ast_test_signatures function in the assertion.' }}
           MINI_LOOP_EVIDENCE: artifacts/mini-loop/evidence.json
           MINI_LOOP_DEVICE_CONTEXT: artifacts/mini-loop/device-context.txt
           MINI_LOOP_STATE: .mini-loop-state/state.json
