@@ -47,3 +47,4 @@ def test_verified_iphone_advisory_is_separate_from_original_instruction(monkeypa
     assert state.instruction == "Implement the approved request exactly."
     assert "[extract_facts]" in captured["instruction"]
     assert "original request remains authoritative" in captured["instruction"]
+    assert state.chosen == "line_development.py"
