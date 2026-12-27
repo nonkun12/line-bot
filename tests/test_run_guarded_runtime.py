@@ -1798,4 +1798,3 @@ def test_write_summary_persists_only_bounded_runtime_error_code(monkeypatch, tmp
     assert payload["runtime_error_code"] == "worker_sandbox_launch_failed"
     assert payload["runtime_error_class"] == "WorkerSandboxError"
     assert "AUTONOMOUS_RUNTIME_ERROR" not in payload
-
