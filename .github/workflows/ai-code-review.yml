@@ -228,17 +228,33 @@ jobs:
                   )
               if type(review[approval_key]) is not bool:
                   raise SystemExit(f"AI_REVIEW_HOLD: Gemma chunk {index} approval must be boolean")
+              normalized = {}
               for key in ("findings", "blockers"):
                   values = review[key]
-                  if (not isinstance(values, list) or len(values) > 2
-                      or any(not isinstance(item, str) or not item.strip() or len(item) > 300 for item in values)):
-                      raise SystemExit(f"AI_REVIEW_HOLD: Gemma chunk {index} invalid {key}")
-              if review[approval_key] and review["blockers"]:
+                  if not isinstance(values, list) or len(values) > 5:
+                      raise SystemExit(f"AI_REVIEW_HOLD: Gemma chunk {index} invalid {key} list")
+                  normalized_values = []
+                  for item in values:
+                      if isinstance(item, str):
+                          value = item.strip()
+                      elif isinstance(item, dict):
+                          value = json.dumps(item, ensure_ascii=False, sort_keys=True)
+                      else:
+                          raise SystemExit(
+                              f"AI_REVIEW_HOLD: Gemma chunk {index} invalid {key} item type"
+                          )
+                      if not value or len(value) > 1000:
+                          raise SystemExit(
+                              f"AI_REVIEW_HOLD: Gemma chunk {index} invalid {key} item length"
+                          )
+                      normalized_values.append(value)
+                  normalized[key] = normalized_values
+              if review[approval_key] and normalized["blockers"]:
                   raise SystemExit(f"AI_REVIEW_HOLD: Gemma chunk {index} approval conflicts with blockers")
               reviews.append({
                   "approved": review[approval_key],
-                  "findings": review["findings"],
-                  "blockers": review["blockers"],
+                  "findings": normalized["findings"],
+                  "blockers": normalized["blockers"],
               })
 
           findings = [
