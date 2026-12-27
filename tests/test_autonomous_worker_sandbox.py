@@ -58,6 +58,18 @@ no_new_privs = next((line.split()[1] for line in status.splitlines() if line.sta
 assert caps.get("CapEff") == 0 and caps.get("CapPrm") == 0, "worker capabilities retained"
 assert no_new_privs == "1", "worker no_new_privs missing"
 assert 0 not in os.getgroups(), "worker root supplementary group present"
+try:
+    os.setuid(0)
+except PermissionError:
+    pass
+else:
+    raise AssertionError("worker regained root uid")
+try:
+    os.setgid(0)
+except PermissionError:
+    pass
+else:
+    raise AssertionError("worker regained root gid")
 assert not os.environ.get("WORKER_HOST_SECRET"), "secret env leaked"
 assert not Path("/run/docker.sock").exists(), "docker socket visible"
 assert not Path("/var/run/docker.sock").exists(), "runtime socket visible"
@@ -712,6 +724,7 @@ def test_worker_sandbox_probe_verifies_private_netns_and_host_file_ownership(tmp
     assert report["worker_capabilities_dropped"] is True
     assert report["worker_no_new_privs"] is True
     assert report["worker_supplementary_groups_cleared"] is True
+    assert report["privilege_escalation_blocked"] is True
     assert report["host_file_ownership_preserved"] is True
     command = calls[0]
     assert command[:8] == ["/usr/bin/sudo", "-n", "/usr/bin/ip", "netns", "exec", "test-netns", "/usr/bin/setpriv", "--clear-groups"]
