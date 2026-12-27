@@ -379,10 +379,12 @@ def _safe_runtime_diagnostic(stdout_path: Path, stderr_path: Path, exit_code: in
 
     stdout_markers: list[dict[str, str]] = []
     worker_failure_codes: list[str] = []
+    guarded_runtime_exit_codes: list[int] = []
     marker_patterns = (
         re.compile(r"^GOAL_AUTOPILOT=(PASS|BLOCKED) reason=([a-z0-9_]{1,80})$"),
         re.compile(r"^REA_PREFLIGHT=(PASS|BLOCKED) reason=([a-z0-9_]{1,80})$"),
         re.compile(r"^MINIMAL_LOOP:HALT reason=([a-z0-9_]{1,80}) exit_code=([0-9]{1,3})$"),
+        re.compile(r"^MINIMAL_LOOP:GUARDED_RUNTIME_EXIT exit_code=([0-9]{1,3})$"),
     )
     for line in _read_tail(stdout_path).splitlines()[-200:]:
         candidate = line.strip()
@@ -410,6 +412,10 @@ def _safe_runtime_diagnostic(stdout_path: Path, stderr_path: Path, exit_code: in
             match = pattern.fullmatch(candidate)
             if match:
                 stdout_markers.append({"marker": pattern.pattern.split("=")[0], "values": "|".join(match.groups())})
+                if pattern.pattern.startswith("^MINIMAL_LOOP:GUARDED_RUNTIME_EXIT"):
+                    code = int(match.group(1))
+                    if code <= 255:
+                        guarded_runtime_exit_codes.append(code)
                 break
 
     frames: list[dict[str, Any]] = []
@@ -438,6 +444,7 @@ def _safe_runtime_diagnostic(stdout_path: Path, stderr_path: Path, exit_code: in
         "schema_version": 1,
         "exit_code": exit_code,
         "stdout_markers": stdout_markers[-40:],
+        "guarded_runtime_exit_codes": sorted(set(guarded_runtime_exit_codes))[-10:],
         "worker_failure_codes": sorted(
             set(worker_failure_codes),
             key=lambda code: (
