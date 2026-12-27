@@ -7,7 +7,7 @@ from typing import Any
 from scripts.autonomous_task_refill import read_json, _validate_task
 from scripts.goal_autopilot import evaluate_goal
 from scripts.goal_state_store import GoalStateStore
-from core.loop_failure_codes import extract_safe_failure_code, is_safe_failure_code
+from core.loop_failure_codes import extract_safe_failure_code, failure_code_category, is_safe_failure_code
 
 ROOT = Path(__file__).resolve().parents[1]
 GOAL_ID = "distributed-loop-main-goal-v1"
@@ -309,7 +309,11 @@ def _select_task_result(rows: list[dict[str, Any]], task_id: str) -> dict[str, A
     return row if isinstance(row, dict) and row.get("task_id") == task_id else None
 
 
-def _failure_evidence(child_returncode: int, row: dict[str, Any] | None) -> dict[str, Any]:
+def _failure_evidence(
+    child_returncode: int,
+    row: dict[str, Any] | None,
+    runtime_diagnostic: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Persist only bounded, allowlisted failure metadata; never copy raw logs."""
     if row is None:
         if child_returncode in {78, 79}:
@@ -345,6 +349,18 @@ def _failure_evidence(child_returncode: int, row: dict[str, Any] | None) -> dict
         safe_code = extract_safe_failure_code(raw_failure)
         if safe_code and is_safe_failure_code(safe_code):
             result["failure_code"] = safe_code
+    if "failure_code" not in result and isinstance(runtime_diagnostic, dict):
+        codes = runtime_diagnostic.get("worker_failure_codes")
+        if isinstance(codes, list):
+            for code in codes[:3]:
+                if (
+                    is_safe_failure_code(code)
+                    and failure_code_category(code) not in {
+                        "rate_limited", "service_unavailable", "network_transient",
+                    }
+                ):
+                    result["failure_code"] = code
+                    break
     return result
 
 
@@ -362,6 +378,7 @@ def _safe_runtime_diagnostic(stdout_path: Path, stderr_path: Path, exit_code: in
             return ""
 
     stdout_markers: list[dict[str, str]] = []
+    worker_failure_codes: list[str] = []
     marker_patterns = (
         re.compile(r"^GOAL_AUTOPILOT=(PASS|BLOCKED) reason=([a-z0-9_]{1,80})$"),
         re.compile(r"^REA_PREFLIGHT=(PASS|BLOCKED) reason=([a-z0-9_]{1,80})$"),
@@ -369,6 +386,26 @@ def _safe_runtime_diagnostic(stdout_path: Path, stderr_path: Path, exit_code: in
     )
     for line in _read_tail(stdout_path).splitlines()[-200:]:
         candidate = line.strip()
+        child_prefix = None
+        for prefix in ("GOAL_WORKER_SANDBOX=CHILD_STDOUT ", "GOAL_WORKER_SANDBOX=CHILD_STDERR "):
+            if candidate.startswith(prefix):
+                child_prefix = prefix
+                break
+        if child_prefix is not None:
+            try:
+                decoded = json.loads(candidate[len(child_prefix):])
+            except (TypeError, ValueError):
+                decoded = None
+            if isinstance(decoded, str):
+                code = extract_safe_failure_code(decoded)
+                if (
+                    code is not None
+                    and is_safe_failure_code(code)
+                    and failure_code_category(code) not in {
+                        "rate_limited", "service_unavailable", "network_transient",
+                    }
+                ):
+                    worker_failure_codes.append(code)
         for pattern in marker_patterns:
             match = pattern.fullmatch(candidate)
             if match:
@@ -401,6 +438,7 @@ def _safe_runtime_diagnostic(stdout_path: Path, stderr_path: Path, exit_code: in
         "schema_version": 1,
         "exit_code": exit_code,
         "stdout_markers": stdout_markers[-40:],
+        "worker_failure_codes": list(dict.fromkeys(worker_failure_codes))[-10:],
         "stderr_traceback_frames": frames[-20:],
         "stderr_exception_type": exception_type,
         "raw_output_included": False,
@@ -679,9 +717,10 @@ def run(args: argparse.Namespace) -> int:
                 halt_marker = _child_halt_marker(child.returncode)
                 if halt_marker is not None:
                     print(halt_marker, flush=True)
+                runtime_diagnostic: dict[str, Any] = {}
                 diagnostic_path = getattr(args, "runtime_diagnostic_output", None)
                 if diagnostic_path:
-                    diagnostic = _safe_runtime_diagnostic(
+                    runtime_diagnostic = _safe_runtime_diagnostic(
                         stdout_path, stderr_path, child.returncode,
                     )
                     target = Path(diagnostic_path)
@@ -758,7 +797,7 @@ def run(args: argparse.Namespace) -> int:
                 if _valid_no_execution_block(row, selected["task_id"], child.returncode):
                     _reconcile_claimed_tasks(store, claimed_this_run, goal_output)
                     return 0
-                failure_evidence = _failure_evidence(child.returncode, row)
+                failure_evidence = _failure_evidence(child.returncode, row, runtime_diagnostic)
                 store.record_result(
                     GOAL_ID, selected["task_id"], status="HELD",
                     failure_evidence=failure_evidence,
