@@ -402,6 +402,14 @@ def classify_adapter_exception(exc: Exception) -> tuple[str, str, int]:
             return "signed_orca_queue_empty", "NOT_RUN", 78
         if re.fullmatch(r"[a-z0-9_:-]{1,120}", reason):
             return reason, "BLOCKED", 80
+    # Preserve the bridge's allowlisted reason codes instead of collapsing
+    # task identity/lease failures into the generic adapter failure bucket.
+    from scripts.orca_worker_bridge import OrcaWorkerBridgeError
+    if isinstance(exc, OrcaWorkerBridgeError):
+        reason = str(exc)
+        if re.fullmatch(r"[a-z0-9_:-]{1,120}", reason):
+            return reason, "BLOCKED", 80
+        return "orca_goal_runtime_adapter_failed", "BLOCKED", 80
     if isinstance(exc, GoalRuntimeAdapterError):
         reason = str(exc)
         if re.fullmatch(r"[a-z0-9_:-]{1,120}", reason):
