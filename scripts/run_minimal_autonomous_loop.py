@@ -15,6 +15,7 @@ import os
 import re
 import signal
 import subprocess
+import tempfile
 import time
 import sys
 import uuid
@@ -110,6 +111,43 @@ def run_lfm3_shadow_advisory(env: dict[str, str], audit_dir: Path) -> dict[str, 
         stream.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
     return record
 
+
+
+def _safe_child_worker_failure_code(output: str) -> str | None:
+    """Extract only canonical failure codes from guarded, redacted child markers."""
+    if not isinstance(output, str) or not output:
+        return None
+    matches: list[str] = []
+    for line in output.splitlines()[-80:]:
+        prefix = None
+        for candidate in (
+            "GOAL_WORKER_SANDBOX=CHILD_STDOUT ",
+            "GOAL_WORKER_SANDBOX=CHILD_STDERR ",
+        ):
+            if line.startswith(candidate):
+                prefix = candidate
+                break
+        if prefix is None:
+            continue
+        try:
+            decoded = json.loads(line[len(prefix):])
+        except (TypeError, ValueError):
+            continue
+        if isinstance(decoded, str):
+            code = extract_safe_failure_code(decoded)
+            if code is not None:
+                matches.append(code)
+    if not matches:
+        return None
+    # The canonical extractor already prioritizes security evidence within a
+    # marker. Across markers, use the same deterministic severity ordering.
+    from core.loop_failure_codes import failure_code_category
+    severity = {
+        "security_violation": 3, "invalid_evidence": 2, "provider_error": 2,
+        "invalid_task": 1, "rate_limited": 0, "service_unavailable": 0,
+        "network_transient": 0,
+    }
+    return min(matches, key=lambda code: (-severity.get(failure_code_category(code) or "", -1), -len(code), code))
 
 def transient_retry_code(result: dict[str, object]) -> str | None:
     """Return only an explicitly recognized transient provider failure code."""
@@ -1094,34 +1132,46 @@ def run_task(
     exit_code = 1
     failure_reason = ""
     global ACTIVE_PROCESS
-    process = subprocess.Popen(
-        [sys.executable, "scripts/run_guarded_runtime.py"],
-        cwd=ROOT,
-        env=env,
-        text=True,
-        start_new_session=True,
-    )
-    ACTIVE_PROCESS = process
-    deadline = datetime.now(timezone.utc).timestamp() + 1800
+    worker_output = tempfile.TemporaryFile(mode="w+t", encoding="utf-8")
     try:
-        while process.poll() is None:
-            if stopped(stop_file):
-                failure_reason = "stop_requested_during_task"
+        process = subprocess.Popen(
+            [sys.executable, "scripts/run_guarded_runtime.py"],
+            cwd=ROOT,
+            env=env,
+            text=True,
+            stdout=worker_output,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        ACTIVE_PROCESS = process
+        deadline = datetime.now(timezone.utc).timestamp() + 1800
+        try:
+            while process.poll() is None:
+                if stopped(stop_file):
+                    failure_reason = "stop_requested_during_task"
+                    _kill_process_group(process)
+                    break
+                if datetime.now(timezone.utc).timestamp() >= deadline:
+                    failure_reason = "task_timeout"
+                    _kill_process_group(process)
+                    break
+                try:
+                    process.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    continue
+        finally:
+            if process.poll() is None:
                 _kill_process_group(process)
-                break
-            if datetime.now(timezone.utc).timestamp() >= deadline:
-                failure_reason = "task_timeout"
-                _kill_process_group(process)
-                break
-            try:
-                process.wait(timeout=1)
-            except subprocess.TimeoutExpired:
-                continue
+        exit_code = process.returncode if process.returncode is not None else 1
+        ACTIVE_PROCESS = None
+        worker_output.flush()
+        worker_output.seek(0, os.SEEK_END)
+        output_size = worker_output.tell()
+        worker_output.seek(max(0, output_size - 65536))
+        child_diagnostics = worker_output.read(65536)
     finally:
-        if process.poll() is None:
-            _kill_process_group(process)
-    exit_code = process.returncode if process.returncode is not None else 1
-    ACTIVE_PROCESS = None
+        worker_output.close()
+    child_failure_code = _safe_child_worker_failure_code(child_diagnostics)
 
     if summary.exists():
         try:
@@ -1239,7 +1289,7 @@ def run_task(
         failure_reason = failure_reason or "no_change"
         status = "NO_CHANGE"
     elif exit_code != 0 and not failure_reason and exit_code not in {80, 81, 82, 83}:
-        failure_reason = "task_runtime_failed"
+        failure_reason = child_failure_code or "task_runtime_failed"
 
     if exit_code == 0 and not failure_reason:
         verified, reason = _verify_produced_head(base_sha, produced_sha, task["allowed_paths"])
@@ -1279,7 +1329,7 @@ def run_task(
             json.dumps(sorted(task["allowed_paths"]), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         ).hexdigest(),
         "failure_reason": (str(payload.get("failure_reason", "")) if status == "BLOCKED" else failure_reason),
-        **({"failure_code": safe_failure_code} if safe_failure_code is not None else {}),
+        **({"failure_code": safe_failure_code} if safe_failure_code is not None else ({"failure_code": child_failure_code} if child_failure_code is not None else {})),
         **({"execution_approval": _sanitized_execution_approval(payload.get("execution_approval"))} if _sanitized_execution_approval(payload.get("execution_approval")) is not None else {}),
         **({"rea": payload["rea"]} if status == "BLOCKED" and isinstance(payload.get("rea"), dict) else {}),
         **({"gate_evidence": payload["gate_evidence"]} if status == "BLOCKED" and isinstance(payload.get("gate_evidence"), dict) else {}),
