@@ -19,6 +19,7 @@ import sys
 import time
 import sysconfig
 import tempfile
+import uuid
 from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
@@ -123,8 +124,8 @@ def build_worker_sandbox_command(
     if not command or any(not isinstance(part, str) or not part or "\x00" in part for part in command):
         raise WorkerSandboxError("worker_command_invalid")
 
-    sudo, bwrap, prlimit = (shutil.which(name) for name in ("sudo", "bwrap", "prlimit"))
-    if not sudo or not bwrap or not prlimit:
+    bwrap, prlimit = (shutil.which(name) for name in ("bwrap", "prlimit"))
+    if not bwrap or not prlimit:
         raise WorkerSandboxError("worker_sandbox_runtime_unavailable")
 
     runtime_dirs = _runtime_directories(python)
@@ -151,14 +152,14 @@ def build_worker_sandbox_command(
         str(Path("/python-runtime") / interpreter.relative_to(prefix))
         if use_prefix else str(interpreter)
     )
-    # sudo lets bubblewrap configure loopback inside its private network
-    # namespace. The user namespace maps sandbox UID/GID 0 to the invoking
-    # runner's real UID/GID; the probe verifies that mapping and host file
-    # ownership, so the worker is never host root.
+    # The network namespace is created separately by the trusted coordinator
+    # and inherited after it brings loopback up. The worker cannot create or
+    # alter that namespace; bwrap remains unprivileged and maps namespace root
+    # to the runner UID/GID.
     args = [
-        sudo, "-n", prlimit, "--cpu=180", "--fsize=1048576",
+        prlimit, "--cpu=180", "--fsize=1048576",
         "--as=4294967296", "--", bwrap, "--die-with-parent", "--new-session",
-        "--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc",
+        "--unshare-user", "--unshare-pid", "--unshare-ipc",
         "--unshare-uts", "--unshare-cgroup",
         "--uid", "0", "--gid", "0",
         "--tmpfs", "/", "--dir", "/proc", "--proc", "/proc",
@@ -215,6 +216,71 @@ def build_worker_sandbox_command(
     # against the coordinator UID and does not count unrelated host tasks.
     args.extend(["--", prlimit, "--nproc=64", "--", interpreter_command, *command])
     return args
+
+
+def _network_namespace_tools() -> tuple[str, str, str, str]:
+    sudo, ip, setpriv = (shutil.which(name) for name in ("sudo", "ip", "setpriv"))
+    if not sudo or not ip or not setpriv:
+        raise WorkerSandboxError("worker_network_namespace_runtime_unavailable")
+    return sudo, ip, setpriv, os.defpath
+
+
+def _create_private_network_namespace() -> tuple[str, str, str, str]:
+    sudo, ip, setpriv, path = _network_namespace_tools()
+    name = f"goal-worker-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    env = {"PATH": path, "LANG": "C"}
+    try:
+        created = subprocess.run(
+            [sudo, "-n", ip, "netns", "add", name],
+            text=True, capture_output=True, timeout=20, env=env,
+        )
+    except (OSError, subprocess.SubprocessError):
+        raise WorkerSandboxError("worker_network_namespace_create_failed") from None
+    if created.returncode != 0:
+        raise WorkerSandboxError("worker_network_namespace_create_failed")
+    try:
+        loopback = subprocess.run(
+            [sudo, "-n", ip, "netns", "exec", name, ip, "link", "set", "lo", "up"],
+            text=True, capture_output=True, timeout=20, env=env,
+        )
+    except (OSError, subprocess.SubprocessError):
+        subprocess.run(
+            [sudo, "-n", ip, "netns", "delete", name],
+            text=True, capture_output=True, timeout=20, env=env,
+        )
+        raise WorkerSandboxError("worker_network_namespace_loopback_failed") from None
+    if loopback.returncode != 0:
+        subprocess.run(
+            [sudo, "-n", ip, "netns", "delete", name],
+            text=True, capture_output=True, timeout=20, env=env,
+        )
+        raise WorkerSandboxError("worker_network_namespace_loopback_failed")
+    return name, sudo, ip, setpriv
+
+
+def _private_network_namespace_command(
+    namespace: tuple[str, str, str, str], command: Sequence[str],
+) -> list[str]:
+    name, sudo, ip, setpriv = namespace
+    return [
+        sudo, "-n", ip, "netns", "exec", name, setpriv,
+        "--reuid", str(os.getuid()), "--regid", str(os.getgid()),
+        "--clear-groups", "--", *command,
+    ]
+
+
+def _delete_private_network_namespace(namespace: tuple[str, str, str, str]) -> None:
+    name, sudo, ip, _setpriv = namespace
+    try:
+        result = subprocess.run(
+            [sudo, "-n", ip, "netns", "delete", name],
+            text=True, capture_output=True, timeout=20,
+            env={"PATH": os.defpath, "LANG": "C"},
+        )
+    except (OSError, subprocess.SubprocessError):
+        raise WorkerSandboxError("worker_network_namespace_cleanup_failed") from None
+    if result.returncode != 0:
+        raise WorkerSandboxError("worker_network_namespace_cleanup_failed")
 
 
 def probe_worker_sandbox(
