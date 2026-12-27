@@ -42,6 +42,8 @@ def test_real_goal_worker_sandbox_denies_host_pid_credentials_sockets_and_networ
     host_marker = repo / "host_marker"
     host_marker.write_text("host-only", encoding="utf-8")
     coordinator_pid = os.getpid()
+    host_uid = os.getuid()
+    host_gid = os.getgid()
     monkeypatch.setenv("WORKER_HOST_SECRET", "host-secret-must-not-cross")
     code = f"""\
 import os
@@ -49,6 +51,7 @@ import socket
 from pathlib import Path
 
 assert not Path("/proc/{coordinator_pid}").exists(), "host pid visible"
+assert os.getuid() == {host_uid} and os.getgid() == {host_gid}, "worker identity mismatch"
 assert not os.environ.get("WORKER_HOST_SECRET"), "secret env leaked"
 assert not Path("/run/docker.sock").exists(), "docker socket visible"
 assert not Path("/var/run/docker.sock").exists(), "runtime socket visible"
@@ -79,6 +82,10 @@ Path("private-worker-file").write_text("isolated")
     assert result.returncode == 0, result.stdout + result.stderr
     assert host_marker.read_text(encoding="utf-8") == "host-only"
     assert (repo / "worker_marker").read_text(encoding="utf-8") == "source"
+    assert (repo / "worker_marker").stat().st_uid == os.getuid()
+    assert (repo / "worker_marker").stat().st_gid == os.getgid()
+    assert (repo / "private-worker-file").stat().st_uid == os.getuid()
+    assert (repo / "private-worker-file").stat().st_gid == os.getgid()
 
 
 
@@ -106,7 +113,7 @@ def test_worker_sandbox_rejects_credentials_and_unapproved_environment_keys(tmp_
         build_worker_sandbox_command(repo, ["-c", "pass"], environment={"GITHUB_TOKEN": "secret"})
 
 
-def test_worker_sandbox_command_does_not_elevate_coordinator(tmp_path, monkeypatch):
+def test_worker_sandbox_uses_root_only_for_namespace_setup_and_drops_to_runner_identity(tmp_path, monkeypatch):
     from scripts import autonomous_worker_sandbox as sandbox
 
     repo = tmp_path / "repo"
@@ -114,17 +121,19 @@ def test_worker_sandbox_command_does_not_elevate_coordinator(tmp_path, monkeypat
     (repo / ".git").mkdir()
     monkeypatch.setattr(
         sandbox.shutil, "which",
-        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit" }.get(name),
+        lambda name: {
+            "sudo": "/usr/bin/sudo", "bwrap": "/usr/bin/bwrap",
+            "prlimit": "/usr/bin/prlimit",
+        }.get(name),
     )
     command = build_worker_sandbox_command(repo, ["-c", "pass"])
-    assert command[0] == "/usr/bin/prlimit"
+    assert command[:3] == ["/usr/bin/sudo", "-n", "/usr/bin/prlimit"]
     bwrap_index = command.index("/usr/bin/bwrap")
     assert "--nproc=64" not in command[:bwrap_index]
     inner = command[command.index("--", bwrap_index) + 1:]
     assert inner[:3] == ["/usr/bin/prlimit", "--nproc=64", "--"]
-    assert "sudo" not in command
-    assert command[command.index("--uid") + 1] == "0"
-    assert command[command.index("--gid") + 1] == "0"
+    assert command[command.index("--uid") + 1] == str(os.getuid())
+    assert command[command.index("--gid") + 1] == str(os.getgid())
 
 
 def test_worker_sandbox_fails_closed_when_required_runtime_is_missing(tmp_path, monkeypatch):
@@ -664,7 +673,7 @@ def test_worker_environment_uses_exact_guarded_runtime_entrypoint_marker():
     environment = _worker_environment({"AUTONOMOUS_WORKER_SANDBOX": "true"})
     assert environment["AUTONOMOUS_WORKER_SANDBOX"] == "1"
 
-def test_worker_sandbox_probe_uses_exact_unprivileged_worker_boundary(tmp_path, monkeypatch):
+def test_worker_sandbox_probe_verifies_privilege_drop_and_host_file_ownership(tmp_path, monkeypatch):
     import subprocess
     from scripts import autonomous_worker_sandbox as sandbox
 
@@ -673,30 +682,34 @@ def test_worker_sandbox_probe_uses_exact_unprivileged_worker_boundary(tmp_path, 
     (repo / ".git").mkdir()
     monkeypatch.setattr(
         sandbox.shutil, "which",
-        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit" }.get(name),
+        lambda name: {
+            "sudo": "/usr/bin/sudo", "bwrap": "/usr/bin/bwrap",
+            "prlimit": "/usr/bin/prlimit",
+        }.get(name),
     )
     calls = []
 
     def fake_run(command, **kwargs):
         calls.append(command)
+        (repo / f".worker-sandbox-probe-{os.getpid()}").write_text("worker-owned", encoding="utf-8")
         return subprocess.CompletedProcess(command, 0, "WORKER_SANDBOX_PROBE_OK\\n", "")
 
     monkeypatch.setattr(sandbox.subprocess, "run", fake_run)
     report = sandbox.probe_worker_sandbox(repo)
 
     assert report["status"] == "PASS"
-    assert report["network_isolated"] is True
+    assert report["worker_uid"] == os.getuid()
+    assert report["worker_gid"] == os.getgid()
+    assert report["host_file_ownership_preserved"] is True
     command = calls[0]
-    assert "/usr/bin/bwrap" in command
+    assert command[:3] == ["/usr/bin/sudo", "-n", "/usr/bin/prlimit"]
     assert "--unshare-user" in command
     assert "--unshare-net" in command
-    assert "--unshare-pid" in command
-    assert command[command.index("--uid") + 1] == "0"
-    assert command[command.index("--gid") + 1] == "0"
-    assert "sudo" not in command
+    assert command[command.index("--uid") + 1] == str(os.getuid())
+    assert command[command.index("--gid") + 1] == str(os.getgid())
 
 
-def test_worker_sandbox_probe_fails_closed_when_unprivileged_bwrap_fails(tmp_path, monkeypatch):
+def test_worker_sandbox_probe_fails_closed_when_privileged_bwrap_fails(tmp_path, monkeypatch):
     import subprocess
     from scripts import autonomous_worker_sandbox as sandbox
 
@@ -705,7 +718,7 @@ def test_worker_sandbox_probe_fails_closed_when_unprivileged_bwrap_fails(tmp_pat
     (repo / ".git").mkdir()
     monkeypatch.setattr(
         sandbox.shutil, "which",
-        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit" }.get(name),
+        lambda name: { "sudo": "/usr/bin/sudo", "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit" }.get(name),
     )
     monkeypatch.setattr(
         sandbox.subprocess, "run",
@@ -723,7 +736,7 @@ def test_worker_sandbox_probe_fails_closed_when_launch_is_denied(tmp_path, monke
     (repo / ".git").mkdir()
     monkeypatch.setattr(
         sandbox.shutil, "which",
-        lambda name: { "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit" }.get(name),
+        lambda name: { "sudo": "/usr/bin/sudo", "bwrap": "/usr/bin/bwrap", "prlimit": "/usr/bin/prlimit" }.get(name),
     )
 
     def denied(*args, **kwargs):
