@@ -58,16 +58,13 @@ def test_commit_uses_store_specific_write_endpoint(store_class, module, monkeypa
                 assert payload["branch"] == "orca-state"
                 return {"commit": {"sha": "e" * 40}}
         else:
-            if method == "POST" and route.endswith("/git/blobs"):
-                return {"sha": "b" * 40}
-            if method == "GET" and route.endswith("/git/commits/" + REF):
-                return {"tree": {"sha": "c" * 40}}
-            if method == "POST" and route.endswith("/git/trees"):
-                return {"sha": "d" * 40}
-            if method == "POST" and route.endswith("/git/commits"):
-                return {"sha": "e" * 40}
-            if method == "PATCH":
-                return {"object": {"sha": "e" * 40}}
+            if method == "GET" and route == f"/repos/owner/repo/contents/state/queue.json?ref={REF}":
+                raw = base64.b64encode(b'{"revision": 0}').decode("ascii")
+                return {"encoding": "base64", "content": raw, "sha": "f" * 40}
+            if method == "PUT" and route == "/repos/owner/repo/contents/state/queue.json":
+                assert payload["sha"] == "f" * 40
+                assert payload["branch"] == "orca-state"
+                return {"commit": {"sha": "e" * 40}}
         raise AssertionError((method, route))
 
     monkeypatch.setattr(store, "_request", request)
@@ -79,7 +76,7 @@ def test_commit_uses_store_specific_write_endpoint(store_class, module, monkeypa
             ("PUT", "/repos/owner/repo/contents/state/multi-lease-queue.json")
         ]
     else:
-        patches = [(method, route) for method, route, _ in calls if method == "PATCH"]
-        assert patches == [
-            ("PATCH", "/repos/owner/repo/git/refs/heads/orca-state")
+        writes = [(method, route) for method, route, _ in calls if method in ("PUT", "PATCH")]
+        assert writes == [
+            ("PUT", "/repos/owner/repo/contents/state/queue.json")
         ]
