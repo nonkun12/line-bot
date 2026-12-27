@@ -39,6 +39,7 @@ class OrcaQueueRuntime:
 
     def claim(self, *, owner: str, run_id: str, lease_seconds: int = 2700,
               task_validator: Callable[[dict], bool] | None = None,
+              expected_task_id: str | None = None,
               now: datetime | None = None) -> tuple[str, dict]:
         ref, state = self.store.load()
         # Persist expiry recovery even when no queued task remains. Otherwise a
@@ -58,6 +59,7 @@ class OrcaQueueRuntime:
             lease_seconds=lease_seconds,
             approval_verifier=self.approval_verifier,
             task_validator=task_validator,
+            expected_task_id=expected_task_id,
             now=now,
         )
         commit_sha = self.store.commit(expected_ref_sha=ref, new_state=changed)
