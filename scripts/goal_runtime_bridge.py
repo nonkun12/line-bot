@@ -1,6 +1,6 @@
 """Connect goal planning to the existing guarded autonomous runtime."""
 from __future__ import annotations
-import argparse, hashlib, json, os, subprocess, sys, tempfile
+import argparse, hashlib, json, os, re, subprocess, sys, tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -346,6 +346,66 @@ def _failure_evidence(child_returncode: int, row: dict[str, Any] | None) -> dict
         if safe_code and is_safe_failure_code(safe_code):
             result["failure_code"] = safe_code
     return result
+
+
+def _safe_runtime_diagnostic(stdout_path: Path, stderr_path: Path, exit_code: int) -> dict[str, Any]:
+    """Return bounded diagnostic metadata without archiving arbitrary child output."""
+    if type(exit_code) is not int or not -255 <= exit_code <= 255:
+        raise ValueError("runtime_diagnostic_exit_code_invalid")
+
+    def _read_tail(path: Path) -> str:
+        try:
+            with path.open("rb") as handle:
+                handle.seek(max(0, path.stat().st_size - 65536))
+                return handle.read().decode("utf-8", errors="replace")
+        except OSError:
+            return ""
+
+    stdout_markers: list[dict[str, str]] = []
+    marker_patterns = (
+        re.compile(r"^GOAL_AUTOPILOT=(PASS|BLOCKED) reason=([a-z0-9_]{1,80})$"),
+        re.compile(r"^REA_PREFLIGHT=(PASS|BLOCKED) reason=([a-z0-9_]{1,80})$"),
+        re.compile(r"^MINIMAL_LOOP:HALT reason=([a-z0-9_]{1,80}) exit_code=([0-9]{1,3})$"),
+    )
+    for line in _read_tail(stdout_path).splitlines()[-200:]:
+        candidate = line.strip()
+        for pattern in marker_patterns:
+            match = pattern.fullmatch(candidate)
+            if match:
+                stdout_markers.append({"marker": pattern.pattern.split("=")[0], "values": "|".join(match.groups())})
+                break
+
+    frames: list[dict[str, Any]] = []
+    exception_type = None
+    frame_pattern = re.compile(r"^\s*File \"([^\"]+)\", line ([0-9]{1,7}), in ([A-Za-z0-9_< >.-]{1,100})$")
+    exception_pattern = re.compile(r"^([A-Za-z_][A-Za-z0-9_.]{0,119})(?::.*)?$")
+    traceback_active = False
+    for line in _read_tail(stderr_path).splitlines()[-200:]:
+        stripped = line.strip()
+        if stripped.startswith("Traceback (most recent call last):"):
+            traceback_active = True
+            continue
+        if stripped.startswith(("During handling ", "The above exception ")):
+            traceback_active = False
+            continue
+        match = frame_pattern.fullmatch(line.rstrip())
+        if match:
+            frames.append({"file": Path(match.group(1)).name[:120], "line": int(match.group(2)), "function": match.group(3)[:100]})
+            continue
+        if traceback_active and stripped:
+            candidate = exception_pattern.fullmatch(stripped)
+            if candidate:
+                exception_type = candidate.group(1)
+                traceback_active = False
+    return {
+        "schema_version": 1,
+        "exit_code": exit_code,
+        "stdout_markers": stdout_markers[-40:],
+        "stderr_traceback_frames": frames[-20:],
+        "stderr_exception_type": exception_type,
+        "raw_output_included": False,
+    }
+
 
 def _append_hold_diagnostic(path: Path, decision: dict[str, Any], goal: dict[str, Any]) -> None:
     """Persist bounded pre-execution HOLD evidence for REA; never changes authorization."""
@@ -728,6 +788,10 @@ def main() -> int:
     parser.add_argument("--stop-file", type=Path, required=True)
     parser.add_argument("--goal-state-output", type=Path, required=True)
     parser.add_argument("--max-tasks", type=int, default=1)
+    parser.add_argument("--runtime-diagnostic-output", type=Path, default=(
+        Path(os.environ["ORCA_GOAL_RUNTIME_DIAGNOSTIC_PATH"])
+        if os.environ.get("ORCA_GOAL_RUNTIME_DIAGNOSTIC_PATH") else None
+    ))
     args = parser.parse_args()
     if not 1 <= args.max_tasks <= 4:
         raise SystemExit("--max-tasks must be between 1 and 4")

@@ -740,3 +740,61 @@ def test_child_halt_marker_rejects_non_integer_exit_codes():
 
     with pytest.raises(TypeError, match="child_returncode_must_be_int"):
         _child_halt_marker("1")
+
+
+def test_safe_runtime_diagnostic_keeps_traceback_shape_but_redacts_raw_output(tmp_path):
+    from scripts.goal_runtime_bridge import _safe_runtime_diagnostic
+
+    stdout = tmp_path / "child.stdout"
+    stderr = tmp_path / "child.stderr"
+    stdout.write_text(
+        "ordinary output with token=ghp_supersecret\n"
+        "GOAL_AUTOPILOT=BLOCKED reason=rea_preflight_failed\n"
+        "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=1\n",
+        encoding="utf-8",
+    )
+    stderr.write_text(
+        "Traceback (most recent call last):\n"
+        '  File "/runner/work/repo/scripts/worker.py", line 42, in execute\n'
+        "RuntimeError: password=hunter2 api_key=secret-value\n",
+        encoding="utf-8",
+    )
+
+    diagnostic = _safe_runtime_diagnostic(stdout, stderr, 1)
+    rendered = json.dumps(diagnostic, sort_keys=True)
+
+    assert diagnostic["exit_code"] == 1
+    assert diagnostic["raw_output_included"] is False
+    assert diagnostic["stderr_exception_type"] == "RuntimeError"
+    assert diagnostic["stderr_traceback_frames"] == [
+        {"file": "worker.py", "line": 42, "function": "execute"}
+    ]
+    assert len(diagnostic["stdout_markers"]) == 2
+    assert "ghp_supersecret" not in rendered
+    assert "hunter2" not in rendered
+    assert "secret-value" not in rendered
+    assert "/runner/work" not in rendered
+
+
+def test_safe_runtime_diagnostic_rejects_invalid_exit_code(tmp_path):
+    import pytest
+    from scripts.goal_runtime_bridge import _safe_runtime_diagnostic
+
+    with pytest.raises(ValueError, match="runtime_diagnostic_exit_code_invalid"):
+        _safe_runtime_diagnostic(tmp_path / "stdout", tmp_path / "stderr", "1")
+
+
+def test_safe_runtime_diagnostic_does_not_treat_plain_stderr_as_exception_type(tmp_path):
+    from scripts.goal_runtime_bridge import _safe_runtime_diagnostic
+
+    stdout = tmp_path / "child.stdout"
+    stderr = tmp_path / "child.stderr"
+    stdout.write_text("ordinary output\n", encoding="utf-8")
+    stderr.write_text("SecretSentinel\npassword=do-not-store\n", encoding="utf-8")
+
+    diagnostic = _safe_runtime_diagnostic(stdout, stderr, 1)
+
+    assert diagnostic["stderr_exception_type"] is None
+    assert diagnostic["stderr_traceback_frames"] == []
+    assert "SecretSentinel" not in json.dumps(diagnostic)
+    assert "do-not-store" not in json.dumps(diagnostic)
