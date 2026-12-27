@@ -242,3 +242,74 @@ def test_orca_ed25519_approval_is_accepted_as_task_bound_execution_approval(monk
     monkeypatch.setenv("ORCA_SIGNED_TASK_APPROVAL_JSON", json.dumps({**approval, "base_sha": "b" * 40}))
     rejected = guarded_runtime._verify_execution_approval(base_sha, instruction)
     assert rejected["execution_authorized"] is False
+
+
+def test_issue_comment_task_approval_accepts_normal_issue_and_pr(tmp_path, monkeypatch):
+    import json
+
+    task_id = "review-coverage-gap-b355e388aa"
+    base_sha = "a" * 40
+    instruction = "Append exactly one bounded pytest test."
+    allowed_paths = ["tests/test_english_core_image_auto_batch.py"]
+    event_path = tmp_path / "event.json"
+
+    for issue in ({"number": 2078}, {"number": 2492, "pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2492"}}):
+        event_path.write_text(json.dumps({
+            "sender": {"login": "nonkun12"},
+            "repository": {"full_name": "nonkun12/line-bot"},
+            "issue": issue,
+            "comment": {
+                "body": f"/distributed-loop execute_task_id={task_id} confirm_execution=true reviewed=true",
+                "author_association": "OWNER",
+                "user": {"login": "nonkun12"},
+            },
+        }), encoding="utf-8")
+        monkeypatch.setenv("GITHUB_EVENT_NAME", "issue_comment")
+        monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_path))
+        monkeypatch.setenv("GITHUB_ACTOR", "nonkun12")
+        monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
+        monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
+        monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
+        monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps(allowed_paths))
+        monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_POLICY", "false")
+        monkeypatch.delenv("ORCA_SIGNED_TASK_APPROVAL_JSON", raising=False)
+
+        evidence = guarded_runtime._verify_execution_approval(base_sha, instruction)
+
+        assert evidence["gate"] == "PASS"
+        assert evidence["execution_authorized"] is True
+        assert evidence["task_id"] == task_id
+        assert evidence["base_sha"] == base_sha
+
+
+def test_issue_comment_task_approval_rejects_non_owner_and_wrong_task(tmp_path, monkeypatch):
+    import json
+
+    task_id = "review-coverage-gap-b355e388aa"
+    event_path = tmp_path / "event.json"
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "issue_comment")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_path))
+    monkeypatch.setenv("GITHUB_ACTOR", "nonkun12")
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
+    monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps(["tests/test_english_core_image_auto_batch.py"]))
+    monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_POLICY", "false")
+    monkeypatch.delenv("ORCA_SIGNED_TASK_APPROVAL_JSON", raising=False)
+
+    for association, comment_task in (("MEMBER", task_id), ("OWNER", "different-task")):
+        event_path.write_text(json.dumps({
+            "sender": {"login": "nonkun12"},
+            "repository": {"full_name": "nonkun12/line-bot"},
+            "issue": {"number": 2078},
+            "comment": {
+                "body": f"/distributed-loop execute_task_id={comment_task} confirm_execution=true reviewed=true",
+                "author_association": association,
+                "user": {"login": "nonkun12"},
+            },
+        }), encoding="utf-8")
+
+        evidence = guarded_runtime._verify_execution_approval("a" * 40, "Append exactly one bounded pytest test.")
+
+        assert evidence["gate"] == "BLOCKED"
+        assert evidence["execution_authorized"] is False
