@@ -210,8 +210,12 @@ jobs:
                   raise SystemExit(
                       f"AI_REVIEW_HOLD: Gemma chunk {index} returned invalid JSON: {exc}"
                   ) from exc
-              if not isinstance(review, dict) or set(review) != {"approved", "findings", "blockers"}:
-                  raise SystemExit(f"AI_REVIEW_HOLD: Gemma chunk {index} returned invalid schema")
+              required_keys = {"approved", "findings", "blockers"}
+              if not isinstance(review, dict) or not required_keys.issubset(review):
+                  present = sorted(review) if isinstance(review, dict) else []
+                  raise SystemExit(
+                      f"AI_REVIEW_HOLD: Gemma chunk {index} missing required schema keys; present={present}"
+                  )
               if type(review["approved"]) is not bool:
                   raise SystemExit(f"AI_REVIEW_HOLD: Gemma chunk {index} approved must be boolean")
               for key in ("findings", "blockers"):
