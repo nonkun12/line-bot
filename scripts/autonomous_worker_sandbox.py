@@ -288,7 +288,7 @@ def _delete_private_network_namespace(namespace: tuple[str, str, str, str, str])
 def probe_worker_sandbox(
     repository: str | Path, *, python: str = sys.executable, timeout: int = 45,
 ) -> dict[str, object]:
-    """Probe production bwrap isolation inside a coordinator-owned network namespace."""
+    """Probe bwrap isolation inside a coordinator-owned network namespace."""
     root = Path(repository).resolve(strict=True)
     host_pid = os.getpid()
     host_uid = os.getuid()
@@ -297,46 +297,51 @@ def probe_worker_sandbox(
     probe_file = root / probe_name
     if probe_file.exists():
         raise WorkerSandboxError("worker_sandbox_probe_path_exists")
-    code = "\n".join([
-        "import os, socket",
-        "from pathlib import Path",
-        f"host_pid = {host_pid}",
-        f"host_uid = {host_uid}",
-        f"host_gid = {host_gid}",
-        f"probe_name = {probe_name!r}",
-        "assert os.getuid() == 0 and os.geteuid() == 0, 'worker_namespace_uid_invalid'",
-        "assert os.getgid() == 0 and os.getegid() == 0, 'worker_namespace_gid_invalid'",
-        "uid_map = Path('/proc/self/uid_map').read_text(encoding='utf-8').split()",
-        "gid_map = Path('/proc/self/gid_map').read_text(encoding='utf-8').split()",
-        "assert uid_map == ['0', str(host_uid), '1'], 'worker_uid_mapping_invalid'",
-        "assert gid_map == ['0', str(host_gid), '1'], 'worker_gid_mapping_invalid'",
-        "status = Path('/proc/self/status').read_text(encoding='utf-8')",
-        "no_new_privs = next((line.split()[1] for line in status.splitlines() if line.startswith('NoNewPrivs:')), '0')",
-        "assert no_new_privs == '1', 'worker_no_new_privs_missing'",
-        "assert 0 not in os.getgroups(), 'worker_root_supplementary_group_present'",
-        "try: os.setuid(1)",
-        "except PermissionError: pass",
-        "else: raise SystemExit('worker_can_change_uid_mapping')",
-        "try: os.setgid(1)",
-        "except PermissionError: pass",
-        "else: raise SystemExit('worker_can_change_gid_mapping')",
-        "assert not os.path.exists(f'/proc/{host_pid}'), 'host_pid_visible'",
-        "assert 'GITHUB_TOKEN' not in os.environ and 'GH_TOKEN' not in os.environ, 'credential_env_visible'",
-        "assert {name for _, name in socket.if_nameindex()} <= {'lo'}, 'host_network_visible'",
-        "sock = socket.socket(); sock.settimeout(1)",
-        "try:",
-        "    sock.connect(('1.1.1.1', 53))",
-        "except OSError:",
-        "    pass",
-        "else:",
-        "    raise SystemExit('worker_network_reachable')",
-        "finally:",
-        "    sock.close()",
-        "Path(probe_name).write_text('worker-owned', encoding='utf-8')",
-        "print('WORKER_SANDBOX_PROBE_OK')",
-    ])
     namespace = _create_private_network_namespace()
     try:
+        code = "\n".join([
+            "import os, socket, subprocess",
+            "from pathlib import Path",
+            f"host_pid = {host_pid}",
+            f"host_uid = {host_uid}",
+            f"host_gid = {host_gid}",
+            f"probe_name = {probe_name!r}",
+            f"ip_path = {namespace[2]!r}",
+            "assert os.getuid() == 0 and os.geteuid() == 0, 'worker_namespace_uid_invalid'",
+            "assert os.getgid() == 0 and os.getegid() == 0, 'worker_namespace_gid_invalid'",
+            "uid_map = Path('/proc/self/uid_map').read_text(encoding='utf-8').split()",
+            "gid_map = Path('/proc/self/gid_map').read_text(encoding='utf-8').split()",
+            "assert uid_map == ['0', str(host_uid), '1'], 'worker_uid_mapping_invalid'",
+            "assert gid_map == ['0', str(host_gid), '1'], 'worker_gid_mapping_invalid'",
+            "status = Path('/proc/self/status').read_text(encoding='utf-8')",
+            "no_new_privs = next((line.split()[1] for line in status.splitlines() if line.startswith('NoNewPrivs:')), '0')",
+            "assert no_new_privs == '1', 'worker_no_new_privs_missing'",
+            "assert 0 not in os.getgroups(), 'worker_root_supplementary_group_present'",
+            "try: os.setuid(1)",
+            "except OSError: pass",
+            "else: raise SystemExit('worker_can_change_uid_mapping')",
+            "try: os.setgid(1)",
+            "except OSError: pass",
+            "else: raise SystemExit('worker_can_change_gid_mapping')",
+            "assert not os.path.exists(f'/proc/{host_pid}'), 'host_pid_visible'",
+            "assert 'GITHUB_TOKEN' not in os.environ and 'GH_TOKEN' not in os.environ, 'credential_env_visible'",
+            "assert {name for _, name in socket.if_nameindex()} <= {'lo'}, 'host_network_visible'",
+            "assert Path(ip_path).exists(), 'iproute2_missing_inside_sandbox'",
+            "network_change = subprocess.run([ip_path, 'link', 'add', 'worker-probe0', 'type', 'dummy'], capture_output=True, text=True)",
+            "assert network_change.returncode != 0 and 'Operation not permitted' in network_change.stderr, 'worker_can_modify_network_namespace'",
+            "assert {name for _, name in socket.if_nameindex()} <= {'lo'}, 'worker_created_network_interface'",
+            "sock = socket.socket(); sock.settimeout(1)",
+            "try:",
+            "    sock.connect(('1.1.1.1', 53))",
+            "except OSError:",
+            "    pass",
+            "else:",
+            "    raise SystemExit('worker_network_reachable')",
+            "finally:",
+            "    sock.close()",
+            "Path(probe_name).write_text('worker-owned', encoding='utf-8')",
+            "print('WORKER_SANDBOX_PROBE_OK')",
+        ])
         command = build_worker_sandbox_command(root, ["-c", code], python=python)
         wrapped = _private_network_namespace_command(namespace, command)
         result = subprocess.run(
@@ -370,13 +375,14 @@ def probe_worker_sandbox(
         "namespace_uid": 0,
         "namespace_gid": 0,
         "namespace_root_mapped_to_runner": True,
-        "worker_no_new_privs": True,
-        "worker_supplementary_groups_cleared": True,
-        "uid_gid_mapping_restricted_to_runner": True,
         "host_pid_hidden": True,
         "credential_environment_hidden": True,
         "network_isolated": True,
+        "network_namespace_mutation_blocked": True,
         "host_file_ownership_preserved": True,
+        "worker_no_new_privs": True,
+        "worker_supplementary_groups_cleared": True,
+        "uid_gid_mapping_restricted_to_runner": True,
     }
 
 
