@@ -252,7 +252,7 @@ jobs:
                           raise SystemExit(
                               f"AI_REVIEW_HOLD: Gemma chunk {index} invalid {key} item type"
                           )
-                      if not value or len(value) > 1000:
+                      if not value or len(value) > 4000:
                           raise SystemExit(
                               f"AI_REVIEW_HOLD: Gemma chunk {index} invalid {key} item length"
                           )
