@@ -58,7 +58,7 @@ jobs:
           diff_path = Path(os.environ["RUNNER_TEMP"]) / "pr.diff"
           raw_diff = diff_path.read_text(encoding="utf-8", errors="replace")
           if len(raw_diff) > 24000:
-              raw_diff = raw_diff[:24000] + "\\n[DIFF TRUNCATED AT 24000 CHARACTERS]"
+              raw_diff = raw_diff[:24000] + "\n[DIFF TRUNCATED AT 24000 CHARACTERS]"
           diff_sha256 = hashlib.sha256(diff_path.read_bytes()).hexdigest()
           model_path = hf_hub_download(
               repo_id=os.environ["MODEL_REPO"],
@@ -133,19 +133,19 @@ jobs:
               "merge_or_deploy_authorized": False,
           }
           output_path = Path("ai-review-receipt.json")
-          output_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+          output_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
           summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
           with summary.open("a", encoding="utf-8") as stream:
-              stream.write("## Local AI Code Review\\n\\n")
-              stream.write(f"- Model: `{receipt['model_repo']} / {receipt['model_file']}`\\n")
-              stream.write(f"- Reviewed HEAD: `{receipt['head_sha']}`\\n")
-              stream.write(f"- Diff SHA-256: `{diff_sha256}`\\n")
-              stream.write(f"- Decision: **{'APPROVED' if receipt['approved'] and not receipt['blockers'] else 'HOLD'}**\\n")
-              stream.write("- Tests executed by this review: no (separate CI gates apply)\\n")
+              stream.write("## Local AI Code Review\n\n")
+              stream.write(f"- Model: `{receipt['model_repo']} / {receipt['model_file']}`\n")
+              stream.write(f"- Reviewed HEAD: `{receipt['head_sha']}`\n")
+              stream.write(f"- Diff SHA-256: `{diff_sha256}`\n")
+              stream.write(f"- Decision: **{'APPROVED' if receipt['approved'] and not receipt['blockers'] else 'HOLD'}**\n")
+              stream.write("- Tests executed by this review: no (separate CI gates apply)\n")
               for item in review["findings"]:
-                  stream.write(f"- Finding: {item}\\n")
+                  stream.write(f"- Finding: {item}\n")
               for item in review["blockers"]:
-                  stream.write(f"- Blocker: {item}\\n")
+                  stream.write(f"- Blocker: {item}\n")
           print(json.dumps(receipt, ensure_ascii=False, indent=2))
           if not review["approved"] or review["blockers"]:
               print("AI_REVIEW_HOLD: model did not approve this change", file=sys.stderr)
