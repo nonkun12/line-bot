@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 
+import pytest
+
 from scripts.orca_queue_runtime import OrcaQueueRuntime
 
 
