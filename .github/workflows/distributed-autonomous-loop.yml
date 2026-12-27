@@ -1102,7 +1102,7 @@ jobs:
           if task_id and not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", task_id):
               raise SystemExit("invalid_exact_orca_task_id")
           with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as stream:
-              stream.write(f"ORCA_EXPECTED_TASK_ID={task_id}\\n")
+              stream.write(f"ORCA_EXPECTED_TASK_ID={task_id}\n")
           print("ORCA_EXPECTED_TASK_ID=SET" if task_id else "ORCA_EXPECTED_TASK_ID=EMPTY")
           PY
 
