@@ -2135,7 +2135,7 @@ def test_run_task_preserves_safe_child_failure_code_without_raw_output(monkeypat
     def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
         marker = "GOAL_WORKER_SANDBOX=CHILD_STDERR " + json.dumps(
             "RuntimeError: existing_test_missing token=" + secret
-        ) + "\\n"
+        ) + "\n"
         kwargs["stdout"].write(marker)
         Path(env["AUTONOMOUS_SUMMARY_PATH"]).write_text(json.dumps({
             "timestamp": datetime.now(timezone.utc).isoformat(),
