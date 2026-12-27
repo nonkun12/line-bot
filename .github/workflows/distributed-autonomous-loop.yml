@@ -157,13 +157,18 @@ jobs:
          github.event.comment.body == '/distributed-loop max_tasks=2' ||
          github.event.comment.body == '/distributed-loop max_tasks=3' ||
          github.event.comment.body == '/distributed-loop max_tasks=4' ||
-         startsWith(github.event.comment.body, '/distributed-loop task_id=') ||
-         startsWith(github.event.comment.body, '/distributed-loop execute_task_id=')) &&
+         startsWith(github.event.comment.body, '/distributed-loop task_id=')) &&
         (
           github.event.comment.author_association == 'OWNER' ||
           github.event.comment.author_association == 'MEMBER' ||
           github.event.comment.author_association == 'COLLABORATOR'
         )
+      ) ||
+      (
+        github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request &&
+        startsWith(github.event.comment.body, '/distributed-loop execute_task_id=') &&
+        github.event.comment.author_association == 'OWNER'
       ) ||
       (
         github.event_name == 'issue_comment' &&
@@ -1070,6 +1075,37 @@ jobs:
           fi
           cat /tmp/opencode-task-admission.json >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Resolve exact single-task dispatch identity
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_TASK_ID: ${{ inputs.orca_task_id || '' }}
+          COMMENT_BODY: ${{ github.event.comment.body || '' }}
+          COMMENT_AUTHOR_ASSOCIATION: ${{ github.event.comment.author_association || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          event = os.environ.get("EVENT_NAME", "")
+          task_id = ""
+          if event == "workflow_dispatch":
+              task_id = os.environ.get("DISPATCH_TASK_ID", "")
+          elif event == "issue_comment":
+              body = os.environ.get("COMMENT_BODY", "")
+              association = os.environ.get("COMMENT_AUTHOR_ASSOCIATION", "")
+              prefix = "/distributed-loop execute_task_id="
+              if body.startswith(prefix) and association == "OWNER":
+                  task_id = body[len(prefix):]
+          if task_id and not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", task_id):
+              raise SystemExit("invalid_exact_orca_task_id")
+          with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as stream:
+              stream.write(f"ORCA_EXPECTED_TASK_ID={task_id}\\n")
+          print("ORCA_EXPECTED_TASK_ID=SET" if task_id else "ORCA_EXPECTED_TASK_ID=EMPTY")
+          PY
+
       - name: Run one bounded autonomous task
         id: run_task
         env:
@@ -1082,7 +1118,6 @@ jobs:
           ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
           ORCA_STATE_BRANCH: orca-state
           ORCA_STATE_PATH: state/queue.json
-          ORCA_EXPECTED_TASK_ID: ${{ inputs.orca_task_id || '' }}
           FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED || 'false' }}
           RUNNER_LABEL: ubuntu-24.04
           RSI_MODEL_PROVIDER: litert-lm
