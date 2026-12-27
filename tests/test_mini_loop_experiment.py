@@ -565,8 +565,6 @@ def test_generate_test_reports_malformed_json_after_bounded_retry(monkeypatch):
 
 def test_build_fixed_test_wraps_expression_with_host_owned_assert():
     from scripts.mini_loop_experiment import build_fixed_test
-    from scripts.free_deterministic_loop import ast_test_signatures
-    import scripts.mini_loop_experiment as mini
 
     original = (
         "import scripts.free_deterministic_loop as runner\n"
@@ -574,7 +572,7 @@ def test_build_fixed_test_wraps_expression_with_host_owned_assert():
     )
     source = "def ast_test_signatures(source, path):\n    return []\n"
     expression = 'runner.ast_test_signatures("", "fixture.py") == []'
-    generated = build_fixed_test(expression, original)
+    generated = build_fixed_test(expression, original, source)
     assert generated.startswith("def test_mini_loop_boundary_")
     assert "    assert " + expression in generated
     candidate = validate_append(original, generated, source)
@@ -591,4 +589,4 @@ def test_build_fixed_test_wraps_expression_with_host_owned_assert():
 def test_build_fixed_test_rejects_non_boolean_or_unsafe_expression(expression):
     from scripts.mini_loop_experiment import build_fixed_test
     with pytest.raises(MiniLoopError):
-        build_fixed_test(expression, ORIGINAL)
+        build_fixed_test(expression, ORIGINAL, "def ast_test_signatures(source, path):\n    return []\n")
