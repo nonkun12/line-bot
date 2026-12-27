@@ -152,16 +152,14 @@ def build_worker_sandbox_command(
         str(Path("/python-runtime") / interpreter.relative_to(prefix))
         if use_prefix else str(interpreter)
     )
-    # The network namespace is created separately by the trusted coordinator
-    # and inherited after it brings loopback up. The worker cannot create or
-    # alter that namespace; bwrap remains unprivileged and maps namespace root
-    # to the runner UID/GID.
+    # The coordinator creates the private network namespace first. bwrap
+    # runs as root only to establish mount/PID/IPC/UTS/cgroup isolation, then
+    # drops the worker to the runner UID/GID before executing untrusted code.
     args = [
         prlimit, "--cpu=180", "--fsize=1048576",
         "--as=4294967296", "--", bwrap, "--die-with-parent", "--new-session",
-        "--unshare-user", "--unshare-pid", "--unshare-ipc",
-        "--unshare-uts", "--unshare-cgroup",
-        "--uid", "0", "--gid", "0",
+        "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup",
+        "--uid", str(os.getuid()), "--gid", str(os.getgid()),
         "--tmpfs", "/", "--dir", "/proc", "--proc", "/proc",
         "--dev", "/dev", "--dir", "/tmp", "--tmpfs", "/tmp",
         "--chmod", "1777", "/tmp", "--dir", "/run", "--tmpfs", "/run",
@@ -218,17 +216,17 @@ def build_worker_sandbox_command(
     return args
 
 
-def _network_namespace_tools() -> tuple[str, str, str, str]:
-    sudo, ip, setpriv = (shutil.which(name) for name in ("sudo", "ip", "setpriv"))
-    if not sudo or not ip or not setpriv:
+def _network_namespace_tools() -> tuple[str, str]:
+    sudo, ip = (shutil.which(name) for name in ("sudo", "ip"))
+    if not sudo or not ip:
         raise WorkerSandboxError("worker_network_namespace_runtime_unavailable")
-    return sudo, ip, setpriv, os.defpath
+    return sudo, ip
 
 
-def _create_private_network_namespace() -> tuple[str, str, str, str]:
-    sudo, ip, setpriv, path = _network_namespace_tools()
+def _create_private_network_namespace() -> tuple[str, str, str]:
+    sudo, ip = _network_namespace_tools()
     name = f"goal-worker-{os.getpid()}-{uuid.uuid4().hex[:8]}"
-    env = {"PATH": path, "LANG": "C"}
+    env = {"PATH": os.defpath, "LANG": "C"}
     try:
         created = subprocess.run(
             [sudo, "-n", ip, "netns", "add", name],
@@ -255,22 +253,18 @@ def _create_private_network_namespace() -> tuple[str, str, str, str]:
             text=True, capture_output=True, timeout=20, env=env,
         )
         raise WorkerSandboxError("worker_network_namespace_loopback_failed")
-    return name, sudo, ip, setpriv
+    return name, sudo, ip
 
 
 def _private_network_namespace_command(
-    namespace: tuple[str, str, str, str], command: Sequence[str],
+    namespace: tuple[str, str, str], command: Sequence[str],
 ) -> list[str]:
-    name, sudo, ip, setpriv = namespace
-    return [
-        sudo, "-n", ip, "netns", "exec", name, setpriv,
-        "--reuid", str(os.getuid()), "--regid", str(os.getgid()),
-        "--clear-groups", "--", *command,
-    ]
+    name, sudo, ip = namespace
+    return [sudo, "-n", ip, "netns", "exec", name, *command]
 
 
-def _delete_private_network_namespace(namespace: tuple[str, str, str, str]) -> None:
-    name, sudo, ip, _setpriv = namespace
+def _delete_private_network_namespace(namespace: tuple[str, str, str]) -> None:
+    name, sudo, ip = namespace
     try:
         result = subprocess.run(
             [sudo, "-n", ip, "netns", "delete", name],
@@ -302,12 +296,11 @@ def probe_worker_sandbox(
         f"host_uid = {host_uid}",
         f"host_gid = {host_gid}",
         f"probe_name = {probe_name!r}",
-        "assert os.getuid() == 0 and os.geteuid() == 0, 'worker_namespace_uid_invalid'",
-        "assert os.getgid() == 0 and os.getegid() == 0, 'worker_namespace_gid_invalid'",
-        "uid_map = Path('/proc/self/uid_map').read_text(encoding='utf-8').split()",
-        "gid_map = Path('/proc/self/gid_map').read_text(encoding='utf-8').split()",
-        "assert len(uid_map) >= 3 and uid_map[0] == '0' and uid_map[1] == str(host_uid), 'worker_uid_mapping_invalid'",
-        "assert len(gid_map) >= 3 and gid_map[0] == '0' and gid_map[1] == str(host_gid), 'worker_gid_mapping_invalid'",
+        "assert os.getuid() == host_uid and os.geteuid() == host_uid, 'worker_uid_mismatch'",
+        "assert os.getgid() == host_gid and os.getegid() == host_gid, 'worker_gid_mismatch'",
+        "status = Path('/proc/self/status').read_text(encoding='utf-8')",
+        "caps = {line.split(':', 1)[0]: int(line.split()[1], 16) for line in status.splitlines() if line.startswith(('CapEff:', 'CapPrm:'))}",
+        "assert caps.get('CapEff') == 0 and caps.get('CapPrm') == 0, 'worker_capabilities_not_dropped'",
         "assert not os.path.exists(f'/proc/{host_pid}'), 'host_pid_visible'",
         "assert 'GITHUB_TOKEN' not in os.environ and 'GH_TOKEN' not in os.environ, 'credential_env_visible'",
         "assert {name for _, name in socket.if_nameindex()} <= {'lo'}, 'host_network_visible'",
@@ -355,9 +348,9 @@ def probe_worker_sandbox(
         _delete_private_network_namespace(namespace)
     return {
         "status": "PASS",
-        "namespace_uid": 0,
-        "namespace_gid": 0,
-        "namespace_root_mapped_to_runner": True,
+        "worker_uid": host_uid,
+        "worker_gid": host_gid,
+        "worker_capabilities_dropped": True,
         "host_pid_hidden": True,
         "credential_environment_hidden": True,
         "network_isolated": True,
