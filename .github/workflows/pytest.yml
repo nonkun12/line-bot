@@ -26,7 +26,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout exact tested commit
         uses: actions/checkout@v4
@@ -71,6 +71,11 @@ jobs:
           command -v prlimit
           sudo -n true
           python -m pytest -q -rs tests/test_autonomous_worker_sandbox.py
+
+      - name: Verify exact unprivileged Goal worker readiness probe
+        run: |
+          set -euo pipefail
+          python scripts/autonomous_worker_sandbox_probe.py
 
       - name: Generate offline RAG retrieval benchmark
         run: |
