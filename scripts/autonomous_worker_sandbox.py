@@ -235,7 +235,11 @@ def probe_worker_sandbox(
         f"host_uid = {host_uid}",
         f"host_gid = {host_gid}",
         f"probe_name = {probe_name!r}",
-        "assert os.getuid() == host_uid and os.getgid() == host_gid, 'worker_identity_mismatch'",
+        "assert os.getuid() == host_uid and os.geteuid() == host_uid, 'worker_uid_mismatch'",
+        "assert os.getgid() == host_gid and os.getegid() == host_gid, 'worker_gid_mismatch'",
+        "status = Path('/proc/self/status').read_text(encoding='utf-8')",
+        "caps = {line.split(':', 1)[0]: int(line.split()[1], 16) for line in status.splitlines() if line.startswith(('CapEff:', 'CapPrm:'))}",
+        "assert caps.get('CapEff') == 0 and caps.get('CapPrm') == 0, 'worker_capabilities_not_dropped'",
         "assert not os.path.exists(f'/proc/{host_pid}'), 'host_pid_visible'",
         "assert 'GITHUB_TOKEN' not in os.environ and 'GH_TOKEN' not in os.environ, 'credential_env_visible'",
         "assert {name for _, name in socket.if_nameindex()} <= {'lo'}, 'host_network_visible'",
@@ -286,6 +290,7 @@ def probe_worker_sandbox(
         "credential_environment_hidden": True,
         "network_isolated": True,
         "host_file_ownership_preserved": True,
+        "worker_capabilities_dropped": True,
     }
 
 
