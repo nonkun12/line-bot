@@ -722,6 +722,15 @@ def test_failure_evidence_extracts_canonical_safe_failure_code():
     assert evidence["failure_code"] == "invalid_change"
 
 
+def test_failure_evidence_uses_only_allowlisted_worker_diagnostic_codes():
+    evidence = bridge._failure_evidence(
+        1,
+        {"task_id": "approved-test-task", "status": "FAIL", "exit_code": 1},
+        {"worker_failure_codes": ["invalid_change", "provider_network_transient"]},
+    )
+    assert evidence["failure_code"] == "invalid_change"
+
+
 def test_child_halt_marker_is_fixed_and_secret_free():
     from scripts.goal_runtime_bridge import _child_halt_marker
 
@@ -750,7 +759,8 @@ def test_safe_runtime_diagnostic_keeps_traceback_shape_but_redacts_raw_output(tm
     stdout.write_text(
         "ordinary output with token=ghp_supersecret\n"
         "GOAL_AUTOPILOT=BLOCKED reason=rea_preflight_failed\n"
-        "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=1\n",
+        "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=1\n"
+        'GOAL_WORKER_SANDBOX=CHILD_STDERR "invalid_change"\n',
         encoding="utf-8",
     )
     stderr.write_text(
@@ -770,6 +780,7 @@ def test_safe_runtime_diagnostic_keeps_traceback_shape_but_redacts_raw_output(tm
         {"file": "worker.py", "line": 42, "function": "execute"}
     ]
     assert len(diagnostic["stdout_markers"]) == 2
+    assert diagnostic["worker_failure_codes"] == ["invalid_change"]
     assert "ghp_supersecret" not in rendered
     assert "hunter2" not in rendered
     assert "secret-value" not in rendered
