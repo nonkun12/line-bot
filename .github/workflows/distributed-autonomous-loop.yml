@@ -776,7 +776,7 @@ jobs:
         if: success() && env.TRIGGER_MODE == 'normal' && (steps.runtime_queue.outputs.has_tasks == 'true' || env.TASK_DISCOVERY_ENABLED == 'true' || env.WORK_FINDER_ENABLED == 'true')
         run: |
           set -euo pipefail
-          if ! command -v bwrap >/dev/null 2>&1 || ! command -v prlimit >/dev/null 2>&1 || ! command -v ip >/dev/null 2>&1 || ! command -v setpriv >/dev/null 2>&1; then
+          if ! command -v bwrap >/dev/null 2>&1 || ! command -v prlimit >/dev/null 2>&1 || ! command -v ip >/dev/null 2>&1 || ! command -v setpriv >/dev/null 2>&1 || ! command -v nsenter >/dev/null 2>&1; then
             if ! command -v sudo >/dev/null 2>&1 || ! sudo apt-get update -qq || ! sudo apt-get install -y bubblewrap iproute2 util-linux; then
               echo "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY=false" >> "$GITHUB_ENV"
               echo "ready=false" >> "$GITHUB_OUTPUT"
@@ -784,7 +784,7 @@ jobs:
               exit 0
             fi
           fi
-          if ! command -v sudo >/dev/null 2>&1 || ! command -v ip >/dev/null 2>&1 || ! command -v setpriv >/dev/null 2>&1 || ! command -v bwrap >/dev/null 2>&1 || ! command -v prlimit >/dev/null 2>&1; then
+          if ! command -v sudo >/dev/null 2>&1 || ! command -v ip >/dev/null 2>&1 || ! command -v setpriv >/dev/null 2>&1 || ! command -v nsenter >/dev/null 2>&1 || ! command -v bwrap >/dev/null 2>&1 || ! command -v prlimit >/dev/null 2>&1; then
             echo "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY=false" >> "$GITHUB_ENV"
             echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "POLICY_SANDBOX=BLOCKED reason=worker_sandbox_runtime_unavailable" >> "$GITHUB_STEP_SUMMARY"
