@@ -383,6 +383,7 @@ def test_orca_claim_hands_exact_task_to_goal_runtime_and_completes_from_its_row(
         run_id="goal-run-1",
         expected_base_sha=BASE_SHA,
         catalog=catalog,
+        expected_task_id="catalog-task-001",
         now=NOW,
     )
     assert result["status"] == "COMPLETED"
