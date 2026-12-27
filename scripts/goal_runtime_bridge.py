@@ -377,7 +377,7 @@ def _safe_runtime_diagnostic(stdout_path: Path, stderr_path: Path, exit_code: in
 
     frames: list[dict[str, Any]] = []
     exception_type = None
-    frame_pattern = re.compile(r"^\\s*File \"([^\"]+)\", line ([0-9]{1,7}), in ([A-Za-z0-9_< >.-]{1,100})$")
+    frame_pattern = re.compile(r"^\s*File \"([^\"]+)\", line ([0-9]{1,7}), in ([A-Za-z0-9_< >.-]{1,100})$")
     exception_pattern = re.compile(r"^([A-Za-z_][A-Za-z0-9_.]{0,119})(?::.*)?$")
     for line in _read_tail(stderr_path).splitlines()[-200:]:
         match = frame_pattern.fullmatch(line.rstrip())
