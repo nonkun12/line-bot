@@ -380,6 +380,8 @@ def _safe_runtime_diagnostic(stdout_path: Path, stderr_path: Path, exit_code: in
     stdout_markers: list[dict[str, str]] = []
     worker_failure_codes: list[str] = []
     guarded_runtime_exit_codes: list[int] = []
+    worker_exit_codes: list[int] = []
+    worker_exit_pattern = re.compile(r"^GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=(-?[0-9]{1,3})$")
     marker_patterns = (
         re.compile(r"^GOAL_AUTOPILOT=(PASS|BLOCKED) reason=([a-z0-9_]{1,80})$"),
         re.compile(r"^REA_PREFLIGHT=(PASS|BLOCKED) reason=([a-z0-9_]{1,80})$"),
@@ -408,6 +410,13 @@ def _safe_runtime_diagnostic(stdout_path: Path, stderr_path: Path, exit_code: in
                     }
                 ):
                     worker_failure_codes.append(code)
+        worker_exit_match = worker_exit_pattern.fullmatch(candidate)
+        if worker_exit_match:
+            worker_exit_code = int(worker_exit_match.group(1))
+            if -255 <= worker_exit_code <= 255:
+                worker_exit_codes.append(worker_exit_code)
+                stdout_markers.append({"marker": "GOAL_WORKER_SANDBOX:CHILD_EXIT", "values": str(worker_exit_code)})
+            continue
         for pattern in marker_patterns:
             match = pattern.fullmatch(candidate)
             if match:
@@ -445,6 +454,7 @@ def _safe_runtime_diagnostic(stdout_path: Path, stderr_path: Path, exit_code: in
         "exit_code": exit_code,
         "stdout_markers": stdout_markers[-40:],
         "guarded_runtime_exit_codes": sorted(set(guarded_runtime_exit_codes))[-10:],
+        "worker_exit_codes": sorted(set(worker_exit_codes))[-10:],
         "worker_failure_codes": sorted(
             set(worker_failure_codes),
             key=lambda code: (
