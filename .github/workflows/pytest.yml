@@ -67,9 +67,11 @@ jobs:
         run: |
           set -euo pipefail
           command -v sudo
+          sudo -n true
+          sudo apt-get update -qq
+          sudo apt-get install -y bubblewrap
           command -v bwrap
           command -v prlimit
-          sudo -n true
           python -m pytest -q -rs tests/test_autonomous_worker_sandbox.py
 
       - name: Verify exact unprivileged Goal worker readiness probe
