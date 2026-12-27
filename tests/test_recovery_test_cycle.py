@@ -82,7 +82,12 @@ def test_cycle_retests_candidate_in_disposable_worktree_and_runs_rea(tmp_path: P
     assert record["pytest"] == "PASS"
     assert record["rea"] == "PASS"
     assert record["execution_authorized"] is False
+    assert record["retry_authorized"] is False
+    assert record["resume_authorized"] is False
     assert record["patch_authorized"] is False
+    assert record["hold_clear_authorized"] is False
+    assert record["task_completion_authorized"] is False
+    assert record["dispatch_authorized"] is False
     assert record["merge_deploy_authorized"] is False
     assert json.loads(output.read_text(encoding="utf-8")) == record
     assert _git(repo, "rev-parse", "HEAD") == base_sha
