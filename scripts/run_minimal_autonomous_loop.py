@@ -1295,7 +1295,11 @@ def run_task(
         failure_reason = failure_reason or "no_change"
         status = "NO_CHANGE"
     elif exit_code != 0 and not failure_reason and exit_code not in {80, 81, 82, 83}:
-        failure_reason = child_failure_code or "task_runtime_failed"
+        runtime_error_code = payload.get("runtime_error_code")
+        if isinstance(runtime_error_code, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,79}", runtime_error_code):
+            failure_reason = runtime_error_code
+        else:
+            failure_reason = child_failure_code or "task_runtime_failed"
 
     if exit_code == 0 and not failure_reason:
         verified, reason = _verify_produced_head(base_sha, produced_sha, task["allowed_paths"])
