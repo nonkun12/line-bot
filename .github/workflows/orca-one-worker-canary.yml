@@ -561,6 +561,19 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: python scripts/orca_multi_lease_goal_runtime_adapter.py
 
+      - name: Retest the recovered patch in a disposable worktree and verify REA
+        if: always() && steps.execute.outcome != 'skipped'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/recovery_test_cycle.py \
+            --results /tmp/orca-multi-lease-results.json \
+            --catalog .github/autonomous-loop-task-catalog.json \
+            --output /tmp/recovery-test-cycle.json \
+            --base-sha "$GITHUB_SHA" \
+            --pytest-timeout 600
+
       - name: Build Recovery AI HOLD evidence from this workflow's queue receipts
         if: always() && steps.execute.outcome != 'skipped'
         env:
@@ -598,6 +611,16 @@ jobs:
               out.write(f"- Runtime status: **{data.get('status')}**\n")
               out.write(f"- Claimed workers: **{data.get('claimed')}**\n")
               out.write("- Patch application / merge / deploy: **disabled**\n")
+              cycle_path = Path("/tmp/recovery-test-cycle.json")
+              if cycle_path.is_file():
+                  try:
+                      cycle = json.loads(cycle_path.read_text(encoding="utf-8"))
+                  except (OSError, UnicodeError, ValueError):
+                      cycle = {"status": "BLOCKED", "phase": "READBACK", "reason_code": "cycle_artifact_invalid"}
+                  out.write(f"- Recovery test cycle: **{cycle.get('status')}** (phase: {cycle.get('phase')})\\n")
+                  out.write(f"- Candidate pytest: **{cycle.get('pytest')}**; post-generation REA: **{cycle.get('rea')}**\\n")
+                  if isinstance(cycle.get("reason_code"), str):
+                      out.write(f"- Recovery test cycle reason: **{cycle['reason_code'][:100]}**\\n")
               for task_id, result in sorted(data.get("workers", {}).items()):
                   reason = result.get("failure_reason_code")
                   suffix = f" (reason: {reason})" if reason else ""
@@ -639,6 +662,7 @@ jobs:
           name: orca-one-worker-results-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             /tmp/orca-multi-lease-results.json
+            /tmp/recovery-test-cycle.json
             /tmp/orca-multi-lease-queue.json
             /tmp/goal-worker-*.patch
             /tmp/goal-worker-*.patch.json
