@@ -28,9 +28,9 @@ concurrency:
 
 permissions:
   actions: read
-  contents: read
+  contents: write
   issues: read
-  pull-requests: read
+  pull-requests: write
 
 jobs:
   bounded-auto-recovery:
@@ -268,25 +268,115 @@ jobs:
           echo "Multi-lease failure receipts were matched against the immutable queue commit snapshot and exposed to Recovery AI as read-only HOLD evidence." >> "$GITHUB_STEP_SUMMARY"
           echo "Retry / resume / HOLD clear / execution / patch / merge / deploy remain unauthorized." >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Fail closed until signed Retry Admission is integrated
+      - name: Admit exact single-task REPAIR_ONCE or hold multi-lease retry
         id: retry_admission
+        env:
+          RECOVERY_EVIDENCE_DIR: ${{ runner.temp }}/recovery-evidence
         run: |
           set -euo pipefail
-          # The multi-lease evidence bridge supplies exact-run, task/lease-bound
-          # failure receipts as read-only HOLD input. It is not a signed retry
-          # approval and must never be promoted into execution authority.
+          # Multi-lease retry remains a separate signed-admission protocol.
+          # This branch admits only the existing, catalog-preapproved single-task
+          # REPAIR_ONCE path; the downstream repair executor consumes its own
+          # one-shot authorization and still requires independent REA.
           bridge_status="${{ steps.multi_lease_recovery_bridge.outputs.status }}"
           if [ "$bridge_status" = "REVIEW_REQUIRED" ]; then
             echo "reason=multi_lease_failure_receipt_requires_signed_retry_admission" >> "$GITHUB_OUTPUT"
+            echo "authorized=false" >> "$GITHUB_OUTPUT"
             echo "RETRY_ADMISSION=HOLD reason=multi_lease_failure_receipt_requires_signed_retry_admission"
-          elif [ "$bridge_status" = "NO_FAILURE_RECEIPTS" ]; then
-            echo "reason=no_multi_lease_failure_receipts" >> "$GITHUB_OUTPUT"
-            echo "RETRY_ADMISSION=HOLD reason=no_multi_lease_failure_receipts"
-          else
-            echo "reason=signed_failure_evidence_gate_not_integrated" >> "$GITHUB_OUTPUT"
-            echo "RETRY_ADMISSION=HOLD reason=signed_failure_evidence_gate_not_integrated"
+            exit 0
           fi
-          echo "authorized=false" >> "$GITHUB_OUTPUT"
+          if [ "$bridge_status" != "NOT_PRESENT" ] && [ "$bridge_status" != "NO_FAILURE_RECEIPTS" ]; then
+            echo "reason=multi_lease_bridge_not_verified" >> "$GITHUB_OUTPUT"
+            echo "authorized=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          def block(reason):
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                  output.write("authorized=false\\n")
+                  output.write("reason=" + reason + "\\n")
+              print("RETRY_ADMISSION=HOLD reason=" + reason)
+              raise SystemExit(0)
+
+          evidence_dir = Path(os.environ["RECOVERY_EVIDENCE_DIR"])
+          results_path = evidence_dir / "minimal-autonomous-loop.jsonl"
+          state_path = evidence_dir / "recovery-ai-state.json"
+          if not results_path.is_file() or not state_path.is_file():
+              block("single_task_evidence_missing")
+          try:
+              rows = [
+                  json.loads(line)
+                  for line in results_path.read_text(encoding="utf-8").splitlines()
+                  if line.strip()
+              ]
+              state = json.loads(state_path.read_text(encoding="utf-8"))
+              catalog = json.loads(Path(".github/autonomous-loop-task-catalog.json").read_text(encoding="utf-8"))
+          except (OSError, UnicodeError, json.JSONDecodeError):
+              block("single_task_evidence_unreadable")
+          if len(rows) != 1 or not isinstance(rows[0], dict):
+              block("single_task_failure_required")
+          row = rows[0]
+          if (
+              row.get("status") not in {"FAIL", "TIMEOUT"}
+              or type(row.get("exit_code")) is not int
+              or row["exit_code"] == 0
+              or row.get("base_sha") != os.environ["SOURCE_SHA"]
+              or not re.fullmatch(r"[0-9a-f]{40}", str(row.get("base_sha", "")))
+          ):
+              block("single_task_source_failure_identity_invalid")
+          task_id = row.get("task_id")
+          if not isinstance(task_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", task_id):
+              block("single_task_identity_invalid")
+          recovery = state.get("recovery_ai", state) if isinstance(state, dict) else {}
+          records = recovery.get("tasks") if isinstance(recovery, dict) else None
+          record = records.get(task_id) if isinstance(records, dict) else None
+          if (
+              not isinstance(record, dict)
+              or record.get("last_decision_action") != "REPAIR_ONCE"
+              or record.get("held") is not False
+              or record.get("resume_requires_review", False) is not False
+              or record.get("last_category") not in {"test_regression", "timeout", "process_crash"}
+              or type(record.get("same_fingerprint_attempts")) is not int
+              or record.get("same_fingerprint_attempts") != 1
+              or not isinstance(record.get("last_fingerprint"), str)
+              or not re.fullmatch(r"[0-9a-f]{64}", record["last_fingerprint"])
+          ):
+              block("recovery_ai_single_repair_not_authorized")
+          if row.get("failure_code") is not None and row.get("failure_code") != record.get("last_failure_code"):
+              block("single_task_failure_code_mismatch")
+          tasks = catalog.get("tasks") if isinstance(catalog, dict) else None
+          matches = [
+              item for item in tasks
+              if isinstance(item, dict) and item.get("id") == task_id
+          ] if isinstance(tasks, list) else []
+          if len(matches) != 1:
+              block("catalog_task_identity_invalid")
+          task = matches[0]
+          patch = task.get("repair_patch")
+          patch_sha = task.get("repair_patch_sha256")
+          paths = task.get("allowed_paths")
+          if (
+              task.get("execution_approved") is not True
+              or task.get("repair_approved") is not True
+              or not isinstance(paths, list) or not paths
+              or not all(isinstance(path, str) and path.startswith("tests/") and path.endswith(".py") for path in paths)
+              or not isinstance(patch, str)
+              or not isinstance(patch_sha, str)
+              or hashlib.sha256(patch.encode("utf-8")).hexdigest() != patch_sha
+          ):
+              block("catalog_static_repair_approval_or_patch_hash_invalid")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("authorized=true\\n")
+              output.write("mode=single_task_repair_once\\n")
+              output.write("reason=exact_task_and_catalog_repair_approval_verified\\n")
+          print("RETRY_ADMISSION=PASS mode=single_task_repair_once task_id=" + task_id)
+          PY
 
       - name: Diagnose policy and catalog exhaustion (read-only)
         id: policy_diagnosis
@@ -638,6 +728,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "fix: apply one-shot verified recovery for $TASK_ID"
+          gh auth setup-git
           git push origin "$branch"
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
 
