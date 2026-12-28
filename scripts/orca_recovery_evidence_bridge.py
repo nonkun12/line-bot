@@ -11,7 +11,12 @@ import re
 from pathlib import Path
 from typing import Any
 
-from scripts.orca_multi_lease_queue import validate_state
+from scripts.orca_multi_lease_queue import (
+    consume_recovery_retry_approval, validate_state,
+)
+from scripts.orca_recovery_attestations import (
+    verify_recovery_retry_authorization, verify_signed_worker_receipt,
+)
 
 
 class RecoveryEvidenceBridgeError(ValueError):
@@ -150,3 +155,88 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+
+def admit_signed_recovery_retry(
+    *, store, approval: dict[str, Any], signed_worker_receipt: dict[str, Any],
+    public_keys: dict[str, str], now=None,
+) -> dict[str, Any]:
+    """Verify exact source evidence, then CAS-consume one human retry approval.
+
+    The returned task is merely queued. This function does not create a lease,
+    dispatch a workflow, clear HOLD, or authorize patch/merge/deploy.
+    """
+    ref_sha, state = store.load()
+    validate_state(state)
+    if not isinstance(approval, dict) or not isinstance(signed_worker_receipt, dict):
+        raise RecoveryEvidenceBridgeError("retry_attestation_input_invalid")
+    task_id = approval.get("task_id")
+    task = next((row for row in state["tasks"] if row.get("task_id") == task_id), None)
+    if not isinstance(task, dict):
+        raise RecoveryEvidenceBridgeError("retry_task_not_found")
+    receipt = next((row for row in reversed(state["results"])
+                    if row.get("task_id") == task_id), None)
+    if not isinstance(receipt, dict):
+        raise RecoveryEvidenceBridgeError("retry_failure_receipt_not_found")
+    if receipt.get("status") not in {"failed", "expired"}:
+        raise RecoveryEvidenceBridgeError("retry_source_receipt_not_failure")
+    expected_receipt = {
+        "repository": receipt.get("source_repository"),
+        "workflow": receipt.get("source_workflow"),
+        "source_run_id": receipt.get("source_run_id"),
+        "source_run_attempt": receipt.get("source_run_attempt"),
+        "task_id": task_id,
+        "lease_id": receipt.get("lease_id"),
+        "base_sha": receipt.get("base_sha"),
+        "instruction_sha256": task.get("instruction_sha256"),
+        "allowed_paths": task.get("allowed_paths"),
+    }
+    if any(value is None for value in expected_receipt.values()):
+        raise RecoveryEvidenceBridgeError("retry_source_provenance_incomplete")
+    try:
+        verify_signed_worker_receipt(
+            signed_worker_receipt, public_keys, expected=expected_receipt, now=now,
+        )
+        if (signed_worker_receipt.get("result_status") != receipt.get("status")
+                or signed_worker_receipt.get("evidence_sha256") != receipt.get("evidence_sha256")):
+            raise RecoveryEvidenceBridgeError("retry_signed_receipt_content_mismatch")
+        expected_approval = {
+            "repository": expected_receipt["repository"],
+            "workflow": expected_receipt["workflow"],
+            "source_run_id": expected_receipt["source_run_id"],
+            "source_run_attempt": expected_receipt["source_run_attempt"],
+            "task_id": task_id,
+            "failed_receipt_sha256": receipt["evidence_sha256"],
+            "proposed_retry_attempt": task["attempts"] + 1,
+            "base_sha": task["base_sha"],
+            "allowed_paths": task.get("allowed_paths"),
+        }
+        verify_recovery_retry_authorization(
+            approval, public_keys, expected=expected_approval, now=now,
+        )
+        updated = consume_recovery_retry_approval(
+            state, expected_revision=state["revision"], approval=approval,
+            failed_receipt=receipt, approval_verifier=lambda _a, _r: True,
+            receipt_verifier=lambda _r: True, now=now,
+        )
+        commit_sha = store.commit(expected_ref_sha=ref_sha, new_state=updated)
+    except RecoveryEvidenceBridgeError:
+        raise
+    except Exception as exc:
+        code = str(exc)
+        if not re.fullmatch(r"[a-z][a-z0-9_]{2,79}", code):
+            code = "retry_admission_blocked"
+        raise RecoveryEvidenceBridgeError(code) from None
+    return {
+        "status": "RETRY_APPROVAL_CONSUMED",
+        "task_id": task_id,
+        "queue_revision": updated["revision"],
+        "queue_commit_sha": commit_sha,
+        "retry_attempt": approval["proposed_retry_attempt"],
+        "workers_started": False,
+        "execution_authorized": False,
+        "hold_clear_authorized": False,
+        "patch_authorized": False,
+        "merge_deploy_authorized": False,
+    }
