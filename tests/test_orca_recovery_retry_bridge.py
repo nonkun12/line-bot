@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from scripts.orca_recovery_attestations import _RECEIPT_FIELDS, _RETRY_FIELDS
 from scripts.orca_recovery_evidence_bridge import admit_signed_recovery_retry
-from scripts.orca_multi_lease_queue import new_state
+from scripts.orca_multi_lease_queue import MultiLeaseError, claim_batch, new_state
 
 
 NOW = datetime(2026, 12, 28, 1, 0, tzinfo=timezone.utc)
@@ -36,7 +36,7 @@ def _signed(fields, private, row):
     return {**row, "signature": base64.b64encode(private.sign(payload)).decode()}
 
 
-def test_signed_retry_bridge_verifies_both_signatures_and_cas_requeues():
+def test_signed_retry_bridge_verifies_both_signatures_and_quarantines_for_review():
     private = Ed25519PrivateKey.generate()
     public = private.public_key().public_bytes(
         encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
@@ -83,8 +83,17 @@ def test_signed_retry_bridge_verifies_both_signatures_and_cas_requeues():
     )
     assert result["status"] == "RETRY_APPROVAL_CONSUMED"
     assert result["workers_started"] is False
+    assert result["queued_for_execution"] is False
+    assert result["review_pending"] is True
     assert result["execution_authorized"] is False
-    assert store.state["tasks"][0]["status"] == "queued"
+    assert store.state["tasks"][0]["status"] == "review_pending"
+    with __import__("pytest").raises(MultiLeaseError, match="queue_empty"):
+        claim_batch(
+            store.state, expected_revision=1,
+            workers=[{"owner": "worker-2", "run_id": "9002"}],
+            approval_verifier=lambda _a, _t: True,
+            task_validator=lambda _t: True, max_claims=1, now=NOW,
+        )
     assert store.state["consumed_retry_approvals"][0]["approval_id"] == "approval-retry-1"
     assert store.state["revision"] == 1
 
