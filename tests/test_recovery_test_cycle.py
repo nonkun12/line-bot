@@ -9,6 +9,7 @@ from pathlib import Path
 from scripts.recovery_test_cycle import (
     RecoveryTestCycleError,
     _find_patch_row,
+    _pytest_args,
     run_cycle,
     validate_candidate_patch,
 )
@@ -130,3 +131,18 @@ def test_failed_worker_patch_artifact_is_recovered_by_digest_and_base_sha(tmp_pa
     )
     assert verified == patch
     assert paths == ["tests/test_candidate.py"]
+
+
+def test_pytest_args_targets_changed_test_files_only_for_test_patches(tmp_path: Path) -> None:
+    target = tmp_path / "tests" / "test_example.py"
+    target.parent.mkdir()
+    target.write_text("def test_example(): pass\\n", encoding="utf-8")
+
+    assert _pytest_args(tmp_path, ["tests/test_example.py"]) == [
+        "-m", "pytest", "-q", "tests/test_example.py",
+    ]
+
+
+def test_pytest_args_keeps_full_suite_for_production_or_missing_test_paths(tmp_path: Path) -> None:
+    assert _pytest_args(tmp_path, ["scripts/example.py"]) == ["-m", "pytest", "-q"]
+    assert _pytest_args(tmp_path, ["tests/test_missing.py"]) == ["-m", "pytest", "-q"]

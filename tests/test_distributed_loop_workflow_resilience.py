@@ -56,13 +56,15 @@ def test_exact_task_comment_dispatch_is_bounded_and_preserves_task_identity():
     assert 'SELECTED_TASK_ID="${BASH_REMATCH[1]}"' in text
     assert 'refill_args+=(--task-id "$SELECTED_TASK_ID")' in text
 
-def test_queue_progress_preflight_diagnostic_uses_real_newline_for_grep():
+def test_queue_progress_runs_once_with_real_inputs_without_help_preflight():
     text = WORKFLOW.read_text(encoding="utf-8")
-    start = text.index('if [ -n "$progress_preflight_diagnostic" ]; then')
-    end = text.index("progress_exit=2", start)
-    step = text[start:end]
-    assert "printf '%s\\n'" in step
-    assert "printf '%s\\\\n'" not in step
+    assert "scripts/distributed_loop_queue_progress.py --help" not in text
+    assert 'scripts/distributed_loop_queue_progress.py \\' in text
+    assert '--queue "$progress_queue"' in text
+    assert '--state /tmp/autonomous-loop-state.json' in text
+    assert '--results /tmp/minimal-autonomous-loop.jsonl' in text
+    assert 'QUEUE_PROGRESS_BLOCKED: cli_script_missing' in text
+    assert 'QUEUE_PROGRESS_BLOCKED: queue_unreadable' in text
 
 
 

@@ -67,6 +67,8 @@ def _valid():
         "failure_log": f"MINIMAL_LOOP:HALT task={TASK_ID}",
         "durable_state": {"recovery_ai": {"tasks": {TASK_ID: {
             "held": True, "last_category": "invalid_task",
+            "last_decision_action": "HOLD",
+            "last_decision_reason": "non_repairable_failure",
             "last_fingerprint": FINGERPRINT,
         }}}},
     }
@@ -123,4 +125,82 @@ def test_runtime_task_identity_rejects_catalog_bytes_substitution():
     data = _valid()
     data["runtime_catalog_bytes"] += b" "
     with pytest.raises(ValueError, match="policy admission receipt"):
+        verify_runtime_task_identity(**data)
+
+
+def _valid_catalog_preapproved():
+    data = _valid()
+    admission = {
+        "version": 1,
+        "status": "POLICY_SKIPPED",
+        "reason": "existing_approved_queue_has_priority",
+        "execution_queue_cleared": False,
+        "max_tasks_per_cycle": 1,
+        "persistent_catalog_modified": False,
+        "durable_state_modified": False,
+        "held_tasks_resumed": False,
+        "admitted_task_id": None,
+    }
+    result = data["result_rows"][0]
+    result.pop("failure_code")
+    result["failure_reason"] = "task_runtime_failed"
+    result["execution_approval"].update({
+        "scope": "catalog_preapproved_execution",
+        "actor": "catalog-preapproved",
+        "consumption": {
+            "gate": "PASS",
+            "reason_code": "approval_consumed_once",
+            "marker_ref": "refs/heads/rsi-approval-consumed/" + "c" * 64,
+            "marker_sha": BASE_SHA,
+        },
+    })
+    result["recovery_ai"]["decision"].update({
+        "reason": "repair_budget_exhausted",
+    })
+    result["rea"] = {
+        "gate": "PASS", "mode": "OBSERVE_ONLY", "target_sha": BASE_SHA,
+        "scanner_status": "PASS", "finding_count": 0,
+        "execution_authorized": False, "patch_authorized": False,
+        "hold_clear_authorized": False, "merge_deploy_authorized": False,
+    }
+    result["control_tower"] = {"orchestration": {
+        "phase": "HOLD", "next_action": "HOLD_FOR_REVIEW",
+        "reason_code": "recovery_ai_requires_hold", "allow_continue": False,
+        "repair_executed": False,
+    }}
+    data["admission"] = admission
+    data["failure_log"] = "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=1"
+    data["durable_state"]["recovery_ai"]["tasks"][TASK_ID].update({
+        "last_category": "unknown",
+        "last_decision_action": "HOLD",
+        "last_decision_reason": "repair_budget_exhausted",
+    })
+    return data
+
+
+def test_catalog_preapproved_task_identity_is_verified_without_authority():
+    result = verify_runtime_task_identity(**_valid_catalog_preapproved())
+    assert result["status"] == "RUNTIME_TASK_IDENTITY_VERIFIED_NO_RESUME_AUTHORITY"
+    assert result["policy_version"] == "catalog-preapproved"
+    assert result["hold_preserved"] is True
+    assert result["execution_authorized"] is False
+    assert result["hold_clear_authorized"] is False
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda d: d["admission"].update(reason="different_skip"), "catalog preapproval skip receipt"),
+        (lambda d: d["result_rows"][0]["execution_approval"]["consumption"].update(marker_sha="0" * 40),
+         "catalog-preapproved failed task evidence"),
+        (lambda d: d["result_rows"][0]["rea"].update(hold_clear_authorized=True),
+         "catalog-preapproved failed task evidence"),
+        (lambda d: d["durable_state"]["recovery_ai"]["tasks"][TASK_ID].update(held=False),
+         "durable Recovery AI HOLD"),
+    ],
+)
+def test_catalog_preapproved_resume_evidence_rejects_mismatch(mutate, message):
+    data = _valid_catalog_preapproved()
+    mutate(data)
+    with pytest.raises(ValueError, match=message):
         verify_runtime_task_identity(**data)
