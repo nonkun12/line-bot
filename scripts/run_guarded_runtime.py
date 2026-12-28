@@ -1024,10 +1024,13 @@ def _run_sandboxed_goal_worker(
                     + json.dumps(tail, ensure_ascii=False),
                     flush=True,
                 )
-        print(
-            f"GOAL_WORKER_SANDBOX=CHILD_EXIT returncode={result.returncode}",
-            flush=True,
-        )
+    # Always record the isolated worker's exit code, including zero: a zero
+    # exit can still violate the patch-ready contract (for example, a non-empty
+    # patch with a success exit), and the coordinator must retain that evidence.
+    print(
+        f"GOAL_WORKER_SANDBOX=CHILD_EXIT returncode={result.returncode}",
+        flush=True,
+    )
     if result.returncode == 82:
         raise WorkerSandboxError("worker_stopped_by_trusted_supervisor")
     metadata_path = patch_path.with_suffix(patch_path.suffix + ".json")
