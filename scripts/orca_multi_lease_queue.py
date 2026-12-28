@@ -386,7 +386,7 @@ def consume_recovery_retry_approval(
     state, *, expected_revision, approval, failed_receipt,
     approval_verifier, receipt_verifier, now=None,
 ):
-    """CAS-consume one signed task retry approval; requeue but never dispatch."""
+    """CAS-consume one signed retry approval and quarantine the task for review."""
     current = _time(now)
     result = _cas(state, expected_revision)
     if not isinstance(approval, dict) or not isinstance(failed_receipt, dict):
@@ -453,7 +453,9 @@ def consume_recovery_retry_approval(
         "proposed_retry_attempt": approval["proposed_retry_attempt"],
         "consumed_at": _iso(current),
     })
-    task["status"] = "queued"
+    # Do not make this task claimable: no worker dispatch is part of approval consumption.
+    # A separate reviewed admission must explicitly move it back to queued.
+    task["status"] = "review_pending"
     task["updated_at"] = _iso(current)
     result["revision"] += 1
     validate_state(result)
