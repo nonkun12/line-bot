@@ -38,6 +38,7 @@ _SHA64 = re.compile(r"[0-9a-f]{64}")
 _NONCE = re.compile(r"[0-9a-f]{32}")
 _SAFE_CODE = re.compile(r"[a-z][a-z0-9_]{2,79}")
 _ALLOWED_STATUSES = {"completed", "failed", "expired"}
+_ALLOWED_REASON_CODES = {"worker_failure_receipt", "worker_lease_expired"}
 
 
 def _canonical(envelope: dict[str, Any], fields: tuple[str, ...]) -> bytes:
