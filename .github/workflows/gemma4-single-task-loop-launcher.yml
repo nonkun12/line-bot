@@ -1,0 +1,91 @@
+name: Gemma 4 Single-Task Loop Launcher
+run-name: Gemma 4 single-task launcher (launcher_run_id=${{ github.run_id }})
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: gemma4-single-task-loop-launcher
+  cancel-in-progress: false
+
+jobs:
+  launch-and-track:
+    if: github.repository == 'nonkun12/line-bot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - name: Dispatch the existing gated Gemma 4 single-task workflow
+        id: dispatch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          started_epoch="$(date -u +%s)"
+          gh workflow run gemma4-minimal-single-task-loop.yml --repo "$REPOSITORY" --ref main
+          echo "Dispatched the existing read-only Gemma 4 single-task workflow on main."
+
+          child_run_id=""
+          for attempt in $(seq 1 30); do
+            runs="$(gh api "repos/$REPOSITORY/actions/workflows/gemma4-minimal-single-task-loop.yml/runs?event=workflow_dispatch&branch=main&per_page=50")"
+            child_run_id="$(jq -r --arg sha "$SOURCE_SHA" --argjson started "$started_epoch" '
+              [.workflow_runs[]
+               | select(.head_sha == $sha)
+               | select((.created_at | fromdateiso8601) >= $started)]
+              | sort_by(.created_at) | last | .id // empty
+            ' <<< "$runs")"
+            if [[ "$child_run_id" =~ ^[0-9]+$ ]]; then
+              break
+            fi
+            sleep 2
+          done
+          if [[ ! "$child_run_id" =~ ^[0-9]+$ ]]; then
+            echo "::error::Dispatched child run could not be resolved; outcome is unknown."
+            exit 1
+          fi
+
+          child_url="https://github.com/$REPOSITORY/actions/runs/$child_run_id"
+          echo "child_run_id=$child_run_id" >> "$GITHUB_OUTPUT"
+          echo "child_url=$child_url" >> "$GITHUB_OUTPUT"
+          echo "Child run: $child_url" >> "$GITHUB_STEP_SUMMARY"
+
+          for attempt in $(seq 1 180); do
+            run="$(gh api "repos/$REPOSITORY/actions/runs/$child_run_id")"
+            status="$(jq -r '.status' <<< "$run")"
+            conclusion="$(jq -r '.conclusion // empty' <<< "$run")"
+            if [[ "$status" == "completed" ]]; then
+              echo "child_conclusion=$conclusion" >> "$GITHUB_OUTPUT"
+              echo "Child conclusion: $conclusion" >> "$GITHUB_STEP_SUMMARY"
+              if [[ "$conclusion" != "success" ]]; then
+                echo "::error::Gemma 4 single-task workflow did not pass; inspect $child_url"
+                exit 1
+              fi
+              echo "Gemma 4 single-task Loop and independent REA completed successfully: $child_url"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::Timed out waiting for the child run; no success is claimed."
+          exit 1
+
+      - name: Publish launcher result
+        if: always()
+        env:
+          CHILD_RUN_ID: ${{ steps.dispatch.outputs.child_run_id }}
+          CHILD_URL: ${{ steps.dispatch.outputs.child_url }}
+          CHILD_CONCLUSION: ${{ steps.dispatch.outputs.child_conclusion }}
+          JOB_RESULT: ${{ job.status }}
+        run: |
+          {
+            echo "## Gemma 4 single-task Loop"
+            echo "- Launcher result: $JOB_RESULT"
+            echo "- Child run: ${CHILD_URL:-unresolved}"
+            echo "- Child conclusion: ${CHILD_CONCLUSION:-unknown}"
+            echo "- Patch / merge / deploy authority: none"
+          } >> "$GITHUB_STEP_SUMMARY"
