@@ -3121,9 +3121,9 @@ jobs:
           # Only an exact failed task with a validated Recovery AI record may
           # dispatch the Recovery workflow. Empty queues and pre-task/policy
           # diagnostics remain local read-only evidence; they are never retries.
-          if [ "$decision" != "ELIGIBLE" ] && [ "$decision" != "ELIGIBLE_MULTI_LEASE" ]; then
+          if [ "$decision" != "ELIGIBLE" ] && [ "$decision" != "ELIGIBLE_MULTI_LEASE" ] && [ "$decision" != "ELIGIBLE_POLICY_DIAGNOSTIC" ]; then
             echo "RECOVERY_DISPATCH=SKIPPED_$decision" >> "$GITHUB_STEP_SUMMARY"
-            echo "Recovery AI dispatch skipped (no exact failed task): $decision"
+            echo "Recovery AI dispatch skipped (no validated recovery evidence): $decision"
             exit 0
           fi
           echo "RECOVERY_DISPATCH=$decision" >> "$GITHUB_STEP_SUMMARY"
