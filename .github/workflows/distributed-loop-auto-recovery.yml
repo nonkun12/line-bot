@@ -339,7 +339,7 @@ jobs:
                   raise SystemExit("no validated source evidence available for read-only Recovery AI diagnosis")
               reason_code = "signed_retry_admission_required"
               source_stage = "failed_loop_evidence"
-                    result = {
+          result = {
               "status": "BLOCKED",
               "reason_code": reason_code,
               "source_stage": source_stage,
@@ -358,7 +358,7 @@ jobs:
           (evidence_dir / "auto-recovery-result.json").write_text(
               json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
           )
-          print("POLICY_DIAGNOSIS=RECORDED reason=" + reason)
+          print("POLICY_DIAGNOSIS=RECORDED reason=" + reason_code)
           PY
 
       - name: Start and verify provider-free local LFM3 repair runtime
