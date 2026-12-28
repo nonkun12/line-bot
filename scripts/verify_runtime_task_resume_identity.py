@@ -48,7 +48,12 @@ def verify_runtime_task_identity(
     failure_log: str,
     durable_state: dict[str, Any],
 ) -> dict[str, Any]:
-    """Bind one run-local policy task to its failed run and durable HOLD record."""
+    """Verify one exact failed task from either supported admission lane.
+
+    Verification is read-only: a successful result carries no authority to clear
+    HOLD or execute the task. The catalog-preapproved lane is distinct from the
+    run-local policy lane and must prove its one-time, task-bound approval.
+    """
     if not TASK_ID_RE.fullmatch(task_id):
         raise ValueError("runtime task ID is outside the admitted task class")
     if type(failure_run_id) is not int or failure_run_id < 1:
@@ -85,70 +90,142 @@ def verify_runtime_task_identity(
             or catalog_task.get("allowed_paths") != queue_task.get("allowed_paths")):
         raise ValueError("runtime queue differs from its admitted catalog identity")
 
-    catalog_digest = hashlib.sha256(runtime_catalog_bytes).hexdigest()
-    if (admission.get("version") != 1
-            or admission.get("status") != "POLICY_ADMITTED"
-            or admission.get("policy_version") != "test-only-append-v1"
-            or admission.get("execution_scope") != "one_test_file_append_only"
-            or admission.get("admitted_task_id") != task_id
-            or admission.get("base_sha") != base_sha
-            or admission.get("admitted_catalog_sha256") != catalog_digest
-            or admission.get("admitted_allowed_path") != "tests/test_line_development_worker_v2.py"
-            or admission.get("persistent_catalog_modified") is not False
-            or admission.get("durable_state_modified") is not False
-            or admission.get("held_tasks_resumed") is not False):
-        raise ValueError("policy admission receipt does not bind this run and catalog")
     paths = queue_task.get("allowed_paths")
-    if paths != ["tests/test_line_development_worker_v2.py"]:
-        raise ValueError("runtime task path scope is not the exact admitted test file")
     instruction = queue_task.get("instruction")
-    if not isinstance(instruction, str) or not instruction.startswith(
-        "自律ポリシー test-only-append-v1 による限定テストタスクです。"
-    ):
-        raise ValueError("runtime task instruction is not the admitted policy contract")
-
-    if len(result_rows) != 1:
-        raise ValueError("failed run must contain exactly one task result")
-    result = result_rows[0]
+    if (not isinstance(paths, list) or len(paths) != 1
+            or not isinstance(paths[0], str)
+            or not paths[0].startswith("tests/")
+            or ".." in Path(paths[0]).parts
+            or not isinstance(instruction, str) or not instruction.strip()):
+        raise ValueError("runtime task scope is not one bounded test file")
     instruction_digest = hashlib.sha256(instruction.encode("utf-8")).hexdigest()
     paths_digest = hashlib.sha256(
         json.dumps(paths, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
+
+    if len(result_rows) != 1:
+        raise ValueError("failed run must contain exactly one task result")
+    result = result_rows[0]
     approval = result.get("execution_approval")
     recovery = result.get("recovery_ai")
     decision = recovery.get("decision") if isinstance(recovery, dict) else None
     fingerprint = decision.get("fingerprint") if isinstance(decision, dict) else None
-    if (result.get("task_id") != task_id
-            or result.get("status") != "FAIL"
-            or result.get("failure_code") != "invalid_task"
-            or result.get("base_sha") != base_sha
-            or result.get("instruction_sha256") != instruction_digest
-            or result.get("allowed_paths_sha256") != paths_digest
-            or not isinstance(approval, dict)
-            or approval.get("gate") != "PASS"
-            or approval.get("scope") != "run_local_test_policy"
-            or approval.get("actor") != "policy-admission"
-            or approval.get("task_id") != task_id
-            or approval.get("instruction_sha256") != instruction_digest
-            or approval.get("allowed_paths_sha256") != paths_digest
-            or approval.get("base_sha") != base_sha
-            or approval.get("execution_authorized") is not True
-            or not isinstance(decision, dict)
-            or decision.get("action") != "HOLD"
-            or decision.get("reason") != "non_repairable_failure"
-            or decision.get("task_id") != task_id
-            or not isinstance(fingerprint, str)
-            or not DIGEST_RE.fullmatch(fingerprint)):
-        raise ValueError("failed task result does not bind the admitted task identity")
 
-    if f"MINIMAL_LOOP:HALT task={task_id}" not in failure_log:
-        raise ValueError("failed run log does not identify the exact halted task")
+    if admission.get("status") == "POLICY_ADMITTED":
+        catalog_digest = hashlib.sha256(runtime_catalog_bytes).hexdigest()
+        if (admission.get("version") != 1
+                or admission.get("policy_version") != "test-only-append-v1"
+                or admission.get("execution_scope") != "one_test_file_append_only"
+                or admission.get("admitted_task_id") != task_id
+                or admission.get("base_sha") != base_sha
+                or admission.get("admitted_catalog_sha256") != catalog_digest
+                or admission.get("admitted_allowed_path") != paths[0]
+                or admission.get("persistent_catalog_modified") is not False
+                or admission.get("durable_state_modified") is not False
+                or admission.get("held_tasks_resumed") is not False):
+            raise ValueError("policy admission receipt does not bind this run and catalog")
+        if (paths != ["tests/test_line_development_worker_v2.py"]
+                or not instruction.startswith(
+                    "自律ポリシー test-only-append-v1 による限定テストタスクです。"
+                )):
+            raise ValueError("runtime task path scope is not the exact admitted test file")
+        if (result.get("status") != "FAIL"
+                or result.get("failure_code") != "invalid_task"
+                or not isinstance(approval, dict)
+                or approval.get("gate") != "PASS"
+                or approval.get("scope") != "run_local_test_policy"
+                or approval.get("actor") != "policy-admission"
+                or approval.get("task_id") != task_id
+                or approval.get("instruction_sha256") != instruction_digest
+                or approval.get("allowed_paths_sha256") != paths_digest
+                or approval.get("base_sha") != base_sha
+                or approval.get("execution_authorized") is not True
+                or not isinstance(decision, dict)
+                or decision.get("action") != "HOLD"
+                or decision.get("reason") != "non_repairable_failure"
+                or decision.get("task_id") != task_id):
+            raise ValueError("failed task result does not bind the admitted task identity")
+        expected_category = "invalid_task"
+        expected_reason = "non_repairable_failure"
+        policy_version = "test-only-append-v1"
+        if f"MINIMAL_LOOP:HALT task={task_id}" not in failure_log:
+            raise ValueError("failed run log does not identify the exact halted task")
+    elif admission.get("status") == "POLICY_SKIPPED":
+        # Existing reviewed catalog work has priority over the optional
+        # run-local policy lane. A skip is acceptable only when it explicitly
+        # preserves the pre-existing one-task queue without mutating state.
+        if (admission.get("version") != 1
+                or admission.get("reason") != "existing_approved_queue_has_priority"
+                or admission.get("execution_queue_cleared") is not False
+                or admission.get("persistent_catalog_modified") is not False
+                or admission.get("durable_state_modified") is not False
+                or admission.get("held_tasks_resumed") is not False
+                or admission.get("admitted_task_id") is not None
+                or admission.get("max_tasks_per_cycle") != 1):
+            raise ValueError("catalog preapproval skip receipt is invalid")
+        consumption = approval.get("consumption") if isinstance(approval, dict) else None
+        rea = result.get("rea")
+        tower = result.get("control_tower")
+        orchestration = tower.get("orchestration") if isinstance(tower, dict) else None
+        if (result.get("status") != "FAIL"
+                or result.get("failure_reason") != "task_runtime_failed"
+                or result.get("base_sha") != base_sha
+                or result.get("instruction_sha256") != instruction_digest
+                or result.get("allowed_paths_sha256") != paths_digest
+                or not isinstance(approval, dict)
+                or approval.get("gate") != "PASS"
+                or approval.get("scope") != "catalog_preapproved_execution"
+                or approval.get("actor") != "catalog-preapproved"
+                or approval.get("task_id") != task_id
+                or approval.get("instruction_sha256") != instruction_digest
+                or approval.get("allowed_paths_sha256") != paths_digest
+                or approval.get("base_sha") != base_sha
+                or approval.get("execution_authorized") is not True
+                or not isinstance(consumption, dict)
+                or consumption.get("gate") != "PASS"
+                or consumption.get("reason_code") != "approval_consumed_once"
+                or not isinstance(consumption.get("marker_ref"), str)
+                or not consumption["marker_ref"].startswith("refs/heads/rsi-approval-consumed/")
+                or consumption.get("marker_sha") != base_sha
+                or not isinstance(decision, dict)
+                or decision.get("action") != "HOLD"
+                or decision.get("reason") != "repair_budget_exhausted"
+                or decision.get("task_id") != task_id
+                or not isinstance(rea, dict)
+                or rea.get("gate") != "PASS"
+                or rea.get("mode") != "OBSERVE_ONLY"
+                or rea.get("target_sha") != base_sha
+                or rea.get("scanner_status") != "PASS"
+                or rea.get("finding_count") != 0
+                or rea.get("execution_authorized") is not False
+                or rea.get("patch_authorized") is not False
+                or rea.get("hold_clear_authorized") is not False
+                or rea.get("merge_deploy_authorized") is not False
+                or not isinstance(orchestration, dict)
+                or orchestration.get("phase") != "HOLD"
+                or orchestration.get("next_action") != "HOLD_FOR_REVIEW"
+                or orchestration.get("reason_code") != "recovery_ai_requires_hold"
+                or orchestration.get("allow_continue") is not False
+                or orchestration.get("repair_executed") is not False):
+            raise ValueError("catalog-preapproved failed task evidence does not bind the exact task")
+        expected_category = "unknown"
+        expected_reason = "repair_budget_exhausted"
+        policy_version = "catalog-preapproved"
+        if "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit" not in failure_log:
+            raise ValueError("failed run log does not identify the catalog task runtime failure")
+    else:
+        raise ValueError("unsupported runtime task admission lane")
+
+    if not isinstance(fingerprint, str) or not DIGEST_RE.fullmatch(fingerprint):
+        raise ValueError("failed task result has an invalid Recovery AI fingerprint")
     recovery_state = durable_state.get("recovery_ai")
     records = recovery_state.get("tasks") if isinstance(recovery_state, dict) else None
     record = records.get(task_id) if isinstance(records, dict) else None
     if (not isinstance(record, dict)
             or record.get("held") is not True
-            or record.get("last_category") != "invalid_task"
+            or record.get("last_category") != expected_category
+            or record.get("last_decision_action") != "HOLD"
+            or record.get("last_decision_reason") != expected_reason
             or record.get("last_fingerprint") != fingerprint):
         raise ValueError("durable Recovery AI HOLD does not match failed-run fingerprint")
 
@@ -157,7 +234,7 @@ def verify_runtime_task_identity(
         "task_id": task_id,
         "failure_run_id": failure_run_id,
         "base_sha": base_sha,
-        "policy_version": "test-only-append-v1",
+        "policy_version": policy_version,
         "instruction_sha256": instruction_digest,
         "allowed_paths_sha256": paths_digest,
         "failure_fingerprint": fingerprint,
@@ -165,7 +242,6 @@ def verify_runtime_task_identity(
         "execution_authorized": False,
         "hold_clear_authorized": False,
     }
-
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
