@@ -266,7 +266,17 @@ def test_workflow_is_main_only_and_keeps_all_control_gates():
     assert "evaluate_global_hold_issue" in workflow
     assert "get_status(" in workflow
     assert "local_stop_active(" in workflow
+    assert "RETRY_ADMISSION=PASS mode=single_task_repair_once" in workflow
+    assert 'record.get("last_decision_action") != "REPAIR_ONCE"' in workflow
+    assert 'record.get("held") is not False' in workflow
+    assert 'task.get("repair_approved") is not True' in workflow
+    assert 'hashlib.sha256(patch.encode("utf-8")).hexdigest() != patch_sha' in workflow
+    assert 'bridge_status" = "REVIEW_REQUIRED"' in workflow
+    assert "contents: write" in workflow
+    assert "pull-requests: write" in workflow
+    assert "gh auth setup-git" in workflow
     assert "Persist mandatory post-repair review barrier" in workflow
+    assert "auto-merge/deploy: not performed" in workflow
     assert "Open a PR for the independently verified repair" in workflow
     assert "auto-merge/deploy: not performed" in workflow
     assert "Recovery AI outcome" in workflow
