@@ -3,6 +3,8 @@ run-name: Gemma 4 single-task launcher (launcher_run_id=${{ github.run_id }})
 
 on:
   workflow_dispatch:
+  issue_comment:
+    types: [created]
 
 permissions:
   actions: write
@@ -14,7 +16,14 @@ concurrency:
 
 jobs:
   launch-and-track:
-    if: github.repository == 'nonkun12/line-bot'
+    if: >-
+      ${{ github.repository == 'nonkun12/line-bot' &&
+          (github.event_name == 'workflow_dispatch' ||
+           (github.event_name == 'issue_comment' &&
+            github.event.issue.number == 2525 &&
+            github.event.issue.pull_request != null &&
+            github.event.comment.body == '/run-gemma4-loop' &&
+            github.actor == 'nonkun12')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
