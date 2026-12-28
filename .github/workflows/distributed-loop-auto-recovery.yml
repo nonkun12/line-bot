@@ -304,29 +304,47 @@ jobs:
 
           evidence_dir = Path(os.environ["RECOVERY_EVIDENCE_DIR"])
           policy_path = evidence_dir / "autonomous-loop-policy-admission.json"
-          if not policy_path.is_file():
-              print("POLICY_DIAGNOSIS=SKIPPED reason=policy_admission_evidence_missing")
-              raise SystemExit(0)
-          raw = policy_path.read_bytes()
-          policy = json.loads(raw.decode("utf-8"))
-          reason = policy.get("reason")
-          if (
-              policy.get("status") not in {"POLICY_SKIPPED", "POLICY_BLOCKED"}
-              or not isinstance(reason, str)
-              or not re.fullmatch(r"[a-z0-9_]{1,100}", reason)
-              or policy.get("held_tasks_resumed") is not False
-              or policy.get("execution_queue_cleared") is not False
-              or policy.get("durable_state_modified") is not False
-              or policy.get("persistent_catalog_modified") is not False
-          ):
-              raise SystemExit("policy admission evidence failed strict read-only validation")
+          policy_digest = None
           catalog_path = evidence_dir / "catalog-exhaustion-report.json"
           catalog_digest = hashlib.sha256(catalog_path.read_bytes()).hexdigest() if catalog_path.is_file() else None
-          result = {
+          evidence_digests = {}
+          for name in (
+              "minimal-autonomous-loop.jsonl",
+              "work-finder-discovery-failed.json",
+              "orca-multi-lease-queue.json",
+              "catalog-exhaustion-report.json",
+          ):
+              path = evidence_dir / name
+              if path.is_file():
+                  evidence_digests[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+          if policy_path.is_file():
+              raw = policy_path.read_bytes()
+              policy = json.loads(raw.decode("utf-8"))
+              reason = policy.get("reason")
+              if (
+                  policy.get("status") not in {"POLICY_SKIPPED", "POLICY_BLOCKED"}
+                  or not isinstance(reason, str)
+                  or not re.fullmatch(r"[a-z0-9_]{1,100}", reason)
+                  or policy.get("held_tasks_resumed") is not False
+                  or policy.get("execution_queue_cleared") is not False
+                  or policy.get("durable_state_modified") is not False
+                  or policy.get("persistent_catalog_modified") is not False
+              ):
+                  raise SystemExit("policy admission evidence failed strict read-only validation")
+              policy_digest = hashlib.sha256(raw).hexdigest()
+              reason_code = "policy_admission_" + reason
+              source_stage = "task_admission"
+          else:
+              if not evidence_digests:
+                  raise SystemExit("no validated source evidence available for read-only Recovery AI diagnosis")
+              reason_code = "signed_retry_admission_required"
+              source_stage = "failed_loop_evidence"
+                    result = {
               "status": "BLOCKED",
-              "reason_code": "policy_admission_" + reason,
-              "source_stage": "task_admission",
-              "source_policy_sha256": hashlib.sha256(raw).hexdigest(),
+              "reason_code": reason_code,
+              "source_stage": source_stage,
+              "source_policy_sha256": policy_digest,
+              "source_evidence_sha256": evidence_digests,
               "catalog_exhaustion_report_sha256": catalog_digest,
               "diagnosis_mode": "READ_ONLY",
               "repair_executed": False,
