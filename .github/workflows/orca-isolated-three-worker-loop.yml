@@ -1,0 +1,119 @@
+name: Orca Isolated Loop Fleet
+run-name: isolated-loop-fleet-${{ github.run_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_isolated_trial:
+        description: Explicitly start three isolated loops (nine read-only smoke workers)
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  isolated-loop-fleet:
+    if: github.repository == 'nonkun12/line-bot' && github.ref != 'refs/heads/main' && inputs.confirm_isolated_trial == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      BRANCH: ${{ github.ref_name }}
+      PARENT_RUN_ID: ${{ github.run_id }}
+    steps:
+      - name: Checkout isolated branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Dispatch three independent loops with three workers each
+        shell: bash
+        run: |
+          set -euo pipefail
+          for loop_id in loop-a loop-b loop-c; do
+            correlation_id="$PARENT_RUN_ID-$loop_id"
+            for worker in worker-1 worker-2 worker-3; do
+              gh api --method POST "repos/$REPOSITORY/actions/workflows/orca-isolated-worker.yml/dispatches" \
+                -f "ref=$BRANCH" \
+                -f "inputs[loop_id]=$loop_id" \
+                -f "inputs[worker_id]=$worker" \
+                -f "inputs[correlation_id]=$correlation_id"
+              echo "DISPATCHED loop=$loop_id worker=$worker"
+            done
+          done
+      - name: Correlate and verify all nine independent worker runs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/isolated-results"
+          all_run_ids=()
+          for loop_id in loop-a loop-b loop-c; do
+            correlation_id="$PARENT_RUN_ID-$loop_id"
+            for worker in worker-1 worker-2 worker-3; do
+              run_id=""
+              for attempt in $(seq 1 30); do
+                runs="$(gh api "repos/$REPOSITORY/actions/workflows/orca-isolated-worker.yml/runs?branch=$BRANCH&event=workflow_dispatch&per_page=100")"
+                run_id="$(jq -r --arg loop "$loop_id" --arg worker "$worker" --arg corr "$correlation_id" '
+                  [.workflow_runs[]
+                   | select((.display_title // .name // "") | contains("isolated-" + $loop + "-" + $worker))
+                   | select((.display_title // .name // "") | contains("correlation-" + $corr))]
+                  | sort_by(.created_at) | last | .id // empty' <<< "$runs")"
+                if [[ "$run_id" =~ ^[0-9]+$ ]]; then break; fi
+                sleep 4
+              done
+              if ! [[ "$run_id" =~ ^[0-9]+$ ]]; then
+                echo "::error::worker_run_not_found:$loop_id:$worker"
+                exit 1
+              fi
+              echo "FOUND loop=$loop_id worker=$worker run_id=$run_id"
+              conclusion=""
+              for attempt in $(seq 1 90); do
+                run="$(gh api "repos/$REPOSITORY/actions/runs/$run_id")"
+                status="$(jq -r '.status' <<< "$run")"
+                conclusion="$(jq -r '.conclusion // empty' <<< "$run")"
+                if [ "$status" = completed ]; then break; fi
+                sleep 5
+              done
+              if [ "$conclusion" != success ]; then
+                echo "::error::worker_failed:$loop_id:$worker:$run_id:$conclusion"
+                exit 1
+              fi
+              run_attempt="$(gh api "repos/$REPOSITORY/actions/runs/$run_id" --jq .run_attempt)"
+              artifact_name="isolated-$loop_id-$worker-$run_id-$run_attempt"
+              dest="$RUNNER_TEMP/isolated-results/$loop_id/$worker"
+              mkdir -p "$dest"
+              gh run download "$run_id" --repo "$REPOSITORY" --name "$artifact_name" --dir "$dest"
+              python - "$loop_id" "$worker" "$correlation_id" "$run_id" "$dest/isolated-worker-result.json" <<'PY'
+          import json, pathlib, sys
+          loop_id, worker, corr, run_id, path = sys.argv[1:]
+          data = json.loads(pathlib.Path(path).read_text())
+          assert data["status"] == "PASS"
+          assert data["loop_id"] == loop_id
+          assert data["worker_id"] == worker
+          assert data["correlation_id"] == corr
+          assert data["run_id"] == int(run_id)
+          assert data["execution_scope"] == "isolated-read-only-smoke"
+          assert data["production_queue_touched"] is False
+          assert data["secrets_used"] is False
+          assert data["patch_authorized"] is False
+          assert data["merge_deploy_authorized"] is False
+          print(f"VERIFIED loop={loop_id} worker={worker} run_id={run_id} task={data['task_id']}")
+          PY
+              all_run_ids+=("$run_id")
+            done
+          done
+          test "${#all_run_ids[@]}" -eq 9
+          test "$(printf "%s\n" "${all_run_ids[@]}" | sort -u | wc -l | tr -d " ")" -eq 9
+          {
+            echo "## Isolated loop fleet"
+            echo "- Parent run: $PARENT_RUN_ID"
+            echo "- Independent loops: 3 (loop-a, loop-b, loop-c)"
+            echo "- Workers per loop: 3"
+            echo "- Distinct child run IDs: ${#all_run_ids[@]}"
+            for i in "${!all_run_ids[@]}"; do echo "- Child $((i+1)): ${all_run_ids[$i]}"; done
+            echo "- Production queue / secrets / patches / merge / deploy: untouched / disabled"
+          } >> "$GITHUB_STEP_SUMMARY"

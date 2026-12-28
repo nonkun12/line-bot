@@ -1,0 +1,65 @@
+name: Isolated LFM3 Inference Verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: isolated-lfm3-inference-verification
+  cancel-in-progress: false
+
+jobs:
+  verify-lfm3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Cache local LFM3 model
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama/models
+          key: ollama-lfm3-1.7b-qad-q4_0-${{ runner.os }}
+
+      - name: Install and start local Ollama
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://ollama.com/install.sh | sh
+          if command -v systemctl >/dev/null 2>&1; then
+            sudo systemctl stop ollama 2>/dev/null || true
+            sudo systemctl disable ollama 2>/dev/null || true
+          fi
+          mkdir -p "$HOME/.ollama/models"
+          export OLLAMA_HOST=127.0.0.1:11434
+          export OLLAMA_MODELS="$HOME/.ollama/models"
+          nohup ollama serve >/tmp/ollama-serve.log 2>&1 &
+          ready=false
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then
+            cat /tmp/ollama-serve.log
+            echo "::error::Local Ollama endpoint did not become ready."
+            exit 1
+          fi
+
+      - name: Pull and verify local LFM3 inference
+        shell: bash
+        env:
+          OLLAMA_HOST: 127.0.0.1:11434
+        run: |
+          set -euo pipefail
+          ollama pull lfm3:1.7b-qad-q4_0
+          ollama show lfm3:1.7b-qad-q4_0 >/dev/null
+          inference_output="$(timeout 120 ollama run lfm3:1.7b-qad-q4_0 "Reply exactly READY.")"
+          printf '%s\\n' "$inference_output"
+          if ! grep -q "READY" <<< "$inference_output"; then
+            echo "::error::LFM3 response did not contain READY."
+            exit 1
+          fi
+          echo "ISOLATED_LFM3_INFERENCE=PASS"

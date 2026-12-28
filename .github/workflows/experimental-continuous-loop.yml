@@ -1,0 +1,23 @@
+name: Retired Experimental Continuous Distributed Loop
+
+# Retired in favor of distributed-loop-v3-30m-scheduler.yml as the sole
+# scheduled root owner. Keep a manual no-op entry for historical discoverability.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: retired-experimental-loop-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  retired:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Explain retirement
+        run: |
+          echo "This legacy scheduler is retired."
+          echo "Use distributed-loop-v3-30m-scheduler.yml for approved Loop scheduling."
+          echo "No child workflow, task, retry, patch, merge, or deployment was dispatched."

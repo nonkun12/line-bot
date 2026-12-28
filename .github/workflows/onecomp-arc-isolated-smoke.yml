@@ -1,0 +1,45 @@
+name: OneComp ARC isolated smoke
+
+on:
+  pull_request:
+    paths:
+      - "scripts/onecomp_arc_smoke.py"
+      - "scripts/onecomp_arc_loop_benchmark.py"
+      - "scripts/onecomp_arc_actual_log_benchmark.py"
+      - "scripts/onecomp_arc_cli_boundary.py"
+      - "scripts/onecomp_arc_integration_boundary.py"
+      - "scripts/requirements-onecomp-arc.txt"
+      - "docs/rea/onecomp-arc-evaluation.md"
+      - ".github/workflows/onecomp-arc-isolated-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  arc-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout exact tested commit
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install OneComp ARC only
+        run: |
+          python -m venv .venv-onecomp-arc
+          .venv-onecomp-arc/bin/python -m pip install --no-deps -r scripts/requirements-onecomp-arc.txt
+      - name: Verify exact archive and recall without quantization stack
+        run: .venv-onecomp-arc/bin/python scripts/onecomp_arc_smoke.py
+      - name: Benchmark redacted Loop-shaped observations
+        run: .venv-onecomp-arc/bin/python scripts/onecomp_arc_loop_benchmark.py
+      - name: Benchmark sanitized excerpt from real failed Loop run
+        run: .venv-onecomp-arc/bin/python scripts/onecomp_arc_actual_log_benchmark.py
+      - name: Verify standalone CLI fail-open and exit-code boundary
+        run: .venv-onecomp-arc/bin/python scripts/onecomp_arc_cli_boundary.py
+      - name: Verify isolated Loop safety-state boundary contract
+        run: .venv-onecomp-arc/bin/python scripts/onecomp_arc_integration_boundary.py
