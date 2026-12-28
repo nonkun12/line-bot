@@ -44,7 +44,7 @@ def test_dispatch_never_attempts_local_model_from_hosted_runner():
         repair_runner=lambda *_args: called.append(True),
     )
     assert result["status"] == "BLOCKED"
-    assert result["reason_code"] == "hosted_local_repair_runtime_not_verified"
+    assert result["reason_code"] == "hosted_catalog_repair_patch_required"
     assert called == []
 
 
@@ -65,7 +65,6 @@ def test_dispatch_invokes_one_repair_only_after_all_gates_pass():
     assert result["merge_deploy_authorized"] is False
 
 
-
 def test_dispatch_allows_only_preapproved_catalog_patch_on_hosted_runner():
     calls = []
     task = _catalog()[0]
@@ -80,8 +79,7 @@ def test_dispatch_allows_only_preapproved_catalog_patch_on_hosted_runner():
     assert calls == [("task-1", "/tmp/recovery.json", "token")]
 
 
-
-def test_dispatch_allows_hosted_repair_only_after_local_model_smoke_proof():
+def test_hosted_smoke_flag_cannot_substitute_for_runner_local_model():
     calls = []
     result = maybe_run_repair(
         "task-1", _recovery(), _catalog(), "/tmp/recovery.json",
@@ -89,11 +87,9 @@ def test_dispatch_allows_hosted_repair_only_after_local_model_smoke_proof():
              "GITHUB_TOKEN": "token"},
         repair_runner=lambda *args: calls.append(args) or {"status": "REPAIR_VERIFIED"},
     )
-    assert result["status"] == "REPAIR_VERIFIED"
-    assert calls == [("task-1", "/tmp/recovery.json", "token")]
-    assert result["hold_clear_authorized"] is False
-    assert result["resume_authorized"] is False
-    assert result["merge_deploy_authorized"] is False
+    assert result["status"] == "BLOCKED"
+    assert result["reason_code"] == "hosted_catalog_repair_patch_required"
+    assert calls == []
 
 
 def test_dispatch_still_requires_separate_repair_approval_with_local_model():
