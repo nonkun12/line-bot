@@ -288,7 +288,14 @@ class RecoveryRetryAdmissionTests(unittest.TestCase):
             failed_receipt=receipt, approval_verifier=lambda _a, _r: True,
             receipt_verifier=lambda _r: True, now=NOW,
         )
-        self.assertEqual(updated["tasks"][0]["status"], "queued")
+        self.assertEqual(updated["tasks"][0]["status"], "review_pending")
+        with self.assertRaisesRegex(MultiLeaseError, "queue_empty"):
+            claim_batch(
+                updated, expected_revision=updated["revision"],
+                workers=[{"owner": "retry-worker", "run_id": "retry-run"}],
+                approval_verifier=lambda _a, _t: True,
+                task_validator=lambda _t: True, max_claims=1, now=NOW,
+            )
         self.assertIsNone(updated["tasks"][0]["active_lease_id"])
         self.assertEqual(updated["revision"], state["revision"] + 1)
         self.assertEqual(len(updated["consumed_retry_approvals"]), 1)
