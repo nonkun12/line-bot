@@ -35,13 +35,14 @@ def maybe_run_repair(
     runtime_env = os.environ if env is None else env
     hosted = str(runtime_env.get("GITHUB_ACTIONS", "")).casefold() == "true"
     if hosted:
+        # A smoke-test flag cannot prove a loopback model is available on this
+        # hosted runner. Hosted repair must use an exact, hash-verified catalog patch.
         catalog_patch_ready = (
             isinstance(task.get("repair_patch"), str)
             and isinstance(task.get("repair_patch_sha256"), str)
         )
-        local_model_ready = str(runtime_env.get("LOCAL_MODEL_INFERENCE_VERIFIED", "")).casefold() == "true"
-        if not (catalog_patch_ready or local_model_ready):
-            return {"status": "BLOCKED", "reason_code": "hosted_local_repair_runtime_not_verified"}
+        if not catalog_patch_ready:
+            return {"status": "BLOCKED", "reason_code": "hosted_catalog_repair_patch_required"}
     token = str(runtime_env.get("GITHUB_TOKEN") or runtime_env.get("GH_TOKEN") or "").strip()
     if not token:
         return {"status": "BLOCKED", "reason_code": "github_repair_ledger_token_missing"}
