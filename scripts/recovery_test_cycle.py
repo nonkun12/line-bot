@@ -51,6 +51,19 @@ def _safe_scope(scope: Any) -> bool:
     return _safe_path(normalized)
 
 
+def _pytest_args(worktree: Path, changed_paths: list[str]) -> list[str]:
+    """Run changed test files for test-only patches; retain the full suite for code patches."""
+    test_only = bool(changed_paths) and all(
+        path.startswith("tests/test_")
+        and path.endswith(".py")
+        and (worktree / path).is_file()
+        for path in changed_paths
+    )
+    if test_only:
+        return ["-m", "pytest", "-q", *sorted(changed_paths)]
+    return ["-m", "pytest", "-q"]
+
+
 def validate_candidate_patch(
     row: dict[str, Any], *, task_id: str, base_sha: str, allowed_paths: list[str],
 ) -> tuple[bytes, list[str]]:
@@ -209,10 +222,13 @@ def run_cycle(
             raise RecoveryTestCycleError("candidate_temporary_head_invalid")
 
         record["phase"] = "PYTEST"
+        pytest_args = _pytest_args(worktree, changed)
+        record["pytest_scope"] = "changed_test_files" if len(pytest_args) > 3 else "full_suite"
+        record["pytest_targets"] = pytest_args[3:] if len(pytest_args) > 3 else ["<full-suite>"]
         from scripts.autonomous_worker_sandbox import WorkerSandboxError, run_sandboxed_worker
         try:
             test = run_sandboxed_worker(
-                worktree, ["-m", "pytest", "-q"],
+                worktree, pytest_args,
                 environment={}, timeout=pytest_timeout,
             )
         except WorkerSandboxError as exc:
