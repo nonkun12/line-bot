@@ -67,7 +67,7 @@ def _signed(fields, private, **overrides):
     payload = json.dumps(
         unsigned, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     ).encode("utf-8")
-    return {**row, "signature": base64.b64encode(private.sign(payload)).decode("ascii")}
+    return {**unsigned, "signature": base64.b64encode(private.sign(payload)).decode("ascii")}
 
 
 def test_signed_worker_receipt_verifies_exact_identity():
@@ -143,7 +143,6 @@ def test_retry_approval_rejects_wrong_scope_action_and_replayable_expiry():
         verify_recovery_retry_authorization(
             expired, keys, expected=_retry_expected(), now=NOW
         )
-
 
 
 def test_worker_receipt_rejects_non_allowlisted_reason_code():
