@@ -122,7 +122,9 @@ def consume_workflow_retry(
 ) -> dict[str, Any]:
     """Sign a protected-environment RETRY approval, verify it, and CAS-consume it."""
     _key_matches(private, public_keys, key_id)
-    source = signed_receipt_bundle.get("source") if isinstance(signed_receipt_bundle, dict) else None
+    if not isinstance(signed_receipt_bundle, dict) or signed_receipt_bundle.get("schema_version") != 1:
+        raise ValueError("signed_receipt_bundle_schema_invalid")
+    source = signed_receipt_bundle.get("source")
     if source != {
         "repository": repository, "workflow": workflow,
         "source_run_id": source_run_id, "source_run_attempt": source_run_attempt,
@@ -145,6 +147,12 @@ def consume_workflow_retry(
         raise ValueError("retry_task_not_eligible")
     current = now or datetime.now(timezone.utc)
     receipt = matches[0]
+    if any(receipt.get(field) != expected for field, expected in (
+        ("repository", repository), ("workflow", workflow),
+        ("source_run_id", source_run_id), ("source_run_attempt", source_run_attempt),
+        ("base_sha", source_sha), ("task_id", task_id),
+    )):
+        raise ValueError("signed_failed_receipt_source_binding_mismatch")
     approval_row = {
         "schema_version": 1,
         "approval_id": uuid.uuid4().hex,
