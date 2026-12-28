@@ -67,6 +67,8 @@ def _valid():
         "failure_log": f"MINIMAL_LOOP:HALT task={TASK_ID}",
         "durable_state": {"recovery_ai": {"tasks": {TASK_ID: {
             "held": True, "last_category": "invalid_task",
+            "last_decision_action": "HOLD",
+            "last_decision_reason": "non_repairable_failure",
             "last_fingerprint": FINGERPRINT,
         }}}},
     }
