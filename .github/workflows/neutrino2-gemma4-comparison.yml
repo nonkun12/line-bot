@@ -69,7 +69,7 @@ jobs:
           set -euo pipefail
           gemma_ready=false
           neutrino_ready=false
-          for attempt in $(seq 1 900); do
+          for attempt in $(seq 1 150); do
             if [ "$gemma_ready" != true ] && curl --connect-timeout 2 --max-time 5 --fail --silent http://127.0.0.1:9379/v1/models >/dev/null; then
               gemma_ready=true
               echo "GEMMA_SERVER_READY"
