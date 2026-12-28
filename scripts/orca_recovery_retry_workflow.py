@@ -209,12 +209,16 @@ def main() -> int:
         )
     else:
         from scripts.orca_github_multi_lease_store import GitHubMultiLeaseStateStore
+        from scripts.orca_state_branch_guard import require_protected_branch
         if not args.task_id:
             raise SystemExit("task_id_required")
         bundle = json.loads(args.input.read_text(encoding="utf-8"))
+        branch = os.environ.get("ORCA_STATE_BRANCH", "orca-state")
+        require_protected_branch(
+            repository=repository, branch=branch, token=os.environ["GITHUB_TOKEN"])
         store = GitHubMultiLeaseStateStore(
             token=os.environ["GITHUB_TOKEN"], repository=repository,
-            branch=os.environ.get("ORCA_STATE_BRANCH", "orca-state"),
+            branch=branch,
             path=os.environ.get("ORCA_MULTI_LEASE_STATE_PATH", "state/multi-lease-queue.json"),
         )
         result = consume_workflow_retry(
