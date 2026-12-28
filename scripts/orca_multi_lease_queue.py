@@ -437,8 +437,14 @@ def consume_recovery_retry_approval(
             or len(latest["evidence_sha256"]) != 64
             or any(ch not in "0123456789abcdef" for ch in latest["evidence_sha256"])):
         raise MultiLeaseError("retry_failed_receipt_digest_mismatch")
-    for field in ("source_run_id", "source_run_attempt", "source_workflow", "source_repository"):
-        if field in latest and approval.get(field) != latest.get(field):
+    provenance_fields = (
+        ("source_run_id", "source_run_id"),
+        ("source_run_attempt", "source_run_attempt"),
+        ("source_workflow", "workflow"),
+        ("source_repository", "repository"),
+    )
+    for receipt_field, approval_field in provenance_fields:
+        if receipt_field in latest and approval.get(approval_field) != latest.get(receipt_field):
             raise MultiLeaseError("retry_source_provenance_mismatch")
 
     consumed.append({
