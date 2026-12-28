@@ -132,7 +132,7 @@ def verify_signed_worker_receipt(
         raise RecoveryAttestationError("source_run_attempt_invalid")
     if envelope["result_status"] not in _ALLOWED_STATUSES:
         raise RecoveryAttestationError("receipt_result_status_invalid")
-    if not isinstance(envelope["reason_code"], str) or not _SAFE_CODE.fullmatch(envelope["reason_code"]):
+    if envelope["reason_code"] not in _ALLOWED_REASON_CODES:
         raise RecoveryAttestationError("receipt_reason_code_invalid")
     identity_fields = (
         "repository", "workflow", "source_run_id", "source_run_attempt",
