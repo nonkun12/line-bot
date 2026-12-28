@@ -299,8 +299,8 @@ jobs:
 
           def block(reason):
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                  output.write("authorized=false\\n")
-                  output.write("reason=" + reason + "\\n")
+                  output.write("authorized=false\n")
+                  output.write("reason=" + reason + "\n")
               print("RETRY_ADMISSION=HOLD reason=" + reason)
               raise SystemExit(0)
 
@@ -372,9 +372,9 @@ jobs:
           ):
               block("catalog_static_repair_approval_or_patch_hash_invalid")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("authorized=true\\n")
-              output.write("mode=single_task_repair_once\\n")
-              output.write("reason=exact_task_and_catalog_repair_approval_verified\\n")
+              output.write("authorized=true\n")
+              output.write("mode=single_task_repair_once\n")
+              output.write("reason=exact_task_and_catalog_repair_approval_verified\n")
           print("RETRY_ADMISSION=PASS mode=single_task_repair_once task_id=" + task_id)
           PY
 
@@ -462,7 +462,7 @@ jobs:
             gemma-4-E2B-it.litertlm \
             gemma4-e2b
           mkdir -p "$HOME/.litert-lm"
-          printf '%s\\n' '{"default":{"backend":"cpu"},"models":{"gemma4-e2b":{"backend":"cpu"}}}' > "$HOME/.litert-lm/config.json"
+          printf '%s\n' '{"default":{"backend":"cpu"},"models":{"gemma4-e2b":{"backend":"cpu"}}}' > "$HOME/.litert-lm/config.json"
           litert-lm serve --host 127.0.0.1 --port 9379 > "$RUNNER_TEMP/recovery-litert-lm.log" 2>&1 < /dev/null &
           echo $! > "$RUNNER_TEMP/recovery-litert-lm.pid"
           ready=false
