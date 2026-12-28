@@ -43,6 +43,7 @@ def new_state(*, tasks=None, global_hold=False, emergency_stop=False):
         "schema_version": 1, "revision": 0,
         "global_hold": global_hold, "emergency_stop": emergency_stop,
         "tasks": copy.deepcopy(tasks or []), "leases": {}, "results": [],
+        "consumed_retry_approvals": [],
     }
 
 
@@ -57,6 +58,20 @@ def validate_state(state):
         raise MultiLeaseError("queue_collections_invalid")
     if not isinstance(state.get("results"), list):
         raise MultiLeaseError("append_only_results_invalid")
+    consumed = state.get("consumed_retry_approvals", [])
+    if not isinstance(consumed, list):
+        raise MultiLeaseError("retry_approval_consumption_invalid")
+    consumed_ids, consumed_nonces = set(), set()
+    for row in consumed:
+        if not isinstance(row, dict):
+            raise MultiLeaseError("retry_approval_consumption_invalid")
+        approval_id, nonce = row.get("approval_id"), row.get("nonce")
+        if (not isinstance(approval_id, str) or not approval_id
+                or not isinstance(nonce, str) or not nonce
+                or approval_id in consumed_ids or nonce in consumed_nonces):
+            raise MultiLeaseError("retry_approval_replay_record_invalid")
+        consumed_ids.add(approval_id)
+        consumed_nonces.add(nonce)
     task_ids, active = set(), set()
     for task in state["tasks"]:
         if not isinstance(task, dict):
@@ -361,6 +376,87 @@ def expire_leases(state, *, expected_revision, now=None):
             if key in lease:
                 receipt[key] = lease[key]
         result["results"].append(receipt)
+    result["revision"] += 1
+    validate_state(result)
+    return result
+
+
+
+def consume_recovery_retry_approval(
+    state, *, expected_revision, approval, failed_receipt,
+    approval_verifier, receipt_verifier, now=None,
+):
+    """CAS-consume one signed retry approval and quarantine the task for review."""
+    current = _time(now)
+    result = _cas(state, expected_revision)
+    if not isinstance(approval, dict) or not isinstance(failed_receipt, dict):
+        raise MultiLeaseError("retry_authorization_input_invalid")
+    if not callable(approval_verifier) or not callable(receipt_verifier):
+        raise MultiLeaseError("retry_authorization_verifiers_required")
+    approval_id, nonce = approval.get("approval_id"), approval.get("nonce")
+    if not isinstance(approval_id, str) or not approval_id or not isinstance(nonce, str) or not nonce:
+        raise MultiLeaseError("retry_authorization_identity_invalid")
+    consumed = result.setdefault("consumed_retry_approvals", [])
+    if any(row.get("approval_id") == approval_id or row.get("nonce") == nonce for row in consumed):
+        raise MultiLeaseError("retry_authorization_replayed")
+    try:
+        if approval_verifier(copy.deepcopy(approval), copy.deepcopy(failed_receipt)) is not True:
+            raise MultiLeaseError("retry_approval_signature_rejected")
+        if receipt_verifier(copy.deepcopy(failed_receipt)) is not True:
+            raise MultiLeaseError("retry_receipt_signature_rejected")
+    except MultiLeaseError:
+        raise
+    except Exception:
+        raise MultiLeaseError("retry_authorization_verification_failed") from None
+
+    task_id = approval.get("task_id")
+    task = next((row for row in result["tasks"] if row.get("task_id") == task_id), None)
+    if not isinstance(task, dict) or task.get("status") != "failed":
+        raise MultiLeaseError("retry_task_not_failed")
+    if task.get("active_lease_id") is not None:
+        raise MultiLeaseError("retry_task_has_active_lease")
+    if task["attempts"] >= task["max_attempts"]:
+        raise MultiLeaseError("retry_attempt_limit_reached")
+    if approval.get("proposed_retry_attempt") != task["attempts"] + 1:
+        raise MultiLeaseError("retry_attempt_sequence_mismatch")
+    if approval.get("base_sha") != task.get("base_sha"):
+        raise MultiLeaseError("retry_base_sha_mismatch")
+    if approval.get("allowed_paths") != task.get("allowed_paths"):
+        raise MultiLeaseError("retry_allowed_paths_mismatch")
+
+    latest = next((row for row in reversed(result["results"])
+                   if row.get("task_id") == task_id), None)
+    if (latest is None or latest.get("lease_id") != failed_receipt.get("lease_id")
+            or latest.get("evidence_sha256") != failed_receipt.get("evidence_sha256")
+            or latest.get("status") != failed_receipt.get("status")):
+        raise MultiLeaseError("retry_receipt_not_latest")
+    if latest.get("status") not in {"failed", "expired"}:
+        raise MultiLeaseError("retry_receipt_not_failure")
+    if (approval.get("failed_receipt_sha256") != latest.get("evidence_sha256")
+            or not isinstance(latest.get("evidence_sha256"), str)
+            or len(latest["evidence_sha256"]) != 64
+            or any(ch not in "0123456789abcdef" for ch in latest["evidence_sha256"])):
+        raise MultiLeaseError("retry_failed_receipt_digest_mismatch")
+    provenance_fields = (
+        ("source_run_id", "source_run_id"),
+        ("source_run_attempt", "source_run_attempt"),
+        ("source_workflow", "workflow"),
+        ("source_repository", "repository"),
+    )
+    for receipt_field, approval_field in provenance_fields:
+        if receipt_field in latest and approval.get(approval_field) != latest.get(receipt_field):
+            raise MultiLeaseError("retry_source_provenance_mismatch")
+
+    consumed.append({
+        "approval_id": approval_id, "nonce": nonce, "task_id": task_id,
+        "failed_receipt_sha256": latest["evidence_sha256"],
+        "proposed_retry_attempt": approval["proposed_retry_attempt"],
+        "consumed_at": _iso(current),
+    })
+    # Do not make this task claimable: no worker dispatch is part of approval consumption.
+    # A separate reviewed admission must explicitly move it back to queued.
+    task["status"] = "review_pending"
+    task["updated_at"] = _iso(current)
     result["revision"] += 1
     validate_state(result)
     return result

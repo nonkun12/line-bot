@@ -244,3 +244,104 @@ class MultiLeaseQueueTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RecoveryRetryAdmissionTests(unittest.TestCase):
+    def _failed_state(self):
+        row = task(91)
+        row["allowed_paths"] = ["tests/"]
+        state = new_state(tasks=[row])
+        claimed, leases = claim_batch(
+            state, expected_revision=0, workers=[{
+                "owner": "worker-91", "run_id": "run-91",
+                "source_run_id": "700091", "source_run_attempt": 1,
+                "source_workflow": "worker.yml", "source_repository": "nonkun12/line-bot",
+            }],
+            approval_verifier=lambda _a, _t: True,
+            task_validator=lambda _t: True, max_claims=1, now=NOW,
+        )
+        lease = leases[0]
+        failed = fail_lease(
+            claimed, expected_revision=claimed["revision"],
+            lease_id=lease["lease_id"], owner=lease["owner"], run_id=lease["run_id"],
+            base_sha=BASE, evidence_sha256=DIGEST, retryable=False, now=NOW,
+        )
+        return failed, failed["results"][-1]
+
+    def _approval(self, receipt):
+        return {
+            "approval_id": "retry-approval-91", "nonce": "c" * 32,
+            "action": "RETRY", "task_id": "task-91",
+            "repository": "nonkun12/line-bot", "workflow": "worker.yml",
+            "source_run_id": "700091", "source_run_attempt": 1,
+            "failed_receipt_sha256": receipt["evidence_sha256"],
+            "proposed_retry_attempt": 2, "base_sha": BASE,
+            "allowed_paths": ["tests/"],
+        }
+
+    def test_signed_retry_is_consumed_once_and_only_requeues(self):
+        from scripts.orca_multi_lease_queue import consume_recovery_retry_approval
+        state, receipt = self._failed_state()
+        approval = self._approval(receipt)
+        updated = consume_recovery_retry_approval(
+            state, expected_revision=state["revision"], approval=approval,
+            failed_receipt=receipt, approval_verifier=lambda _a, _r: True,
+            receipt_verifier=lambda _r: True, now=NOW,
+        )
+        self.assertEqual(updated["tasks"][0]["status"], "review_pending")
+        with self.assertRaisesRegex(MultiLeaseError, "queue_empty"):
+            claim_batch(
+                updated, expected_revision=updated["revision"],
+                workers=[{"owner": "retry-worker", "run_id": "retry-run"}],
+                approval_verifier=lambda _a, _t: True,
+                task_validator=lambda _t: True, max_claims=1, now=NOW,
+            )
+        self.assertIsNone(updated["tasks"][0]["active_lease_id"])
+        self.assertEqual(updated["revision"], state["revision"] + 1)
+        self.assertEqual(len(updated["consumed_retry_approvals"]), 1)
+        self.assertFalse(updated["leases"])
+        with self.assertRaisesRegex(MultiLeaseError, "retry_authorization_replayed"):
+            consume_recovery_retry_approval(
+                updated, expected_revision=updated["revision"], approval=approval,
+                failed_receipt=receipt, approval_verifier=lambda _a, _r: True,
+                receipt_verifier=lambda _r: True, now=NOW,
+            )
+
+    def test_retry_rejects_bad_signature_or_stale_receipt_without_mutation(self):
+        from scripts.orca_multi_lease_queue import consume_recovery_retry_approval
+        state, receipt = self._failed_state()
+        approval = self._approval(receipt)
+        with self.assertRaisesRegex(MultiLeaseError, "retry_approval_signature_rejected"):
+            consume_recovery_retry_approval(
+                state, expected_revision=state["revision"], approval=approval,
+                failed_receipt=receipt, approval_verifier=lambda _a, _r: False,
+                receipt_verifier=lambda _r: True, now=NOW,
+            )
+        self.assertEqual(state["tasks"][0]["status"], "failed")
+        with self.assertRaisesRegex(MultiLeaseError, "retry_failed_receipt_digest_mismatch"):
+            consume_recovery_retry_approval(
+                state, expected_revision=state["revision"], approval={
+                    **approval, "failed_receipt_sha256": "e" * 64,
+                }, failed_receipt=receipt, approval_verifier=lambda _a, _r: True,
+                receipt_verifier=lambda _r: True, now=NOW,
+            )
+        self.assertEqual(state["tasks"][0]["status"], "failed")
+
+    def test_retry_respects_attempt_limit_and_global_hold(self):
+        from scripts.orca_multi_lease_queue import consume_recovery_retry_approval
+        state, receipt = self._failed_state()
+        state["tasks"][0]["max_attempts"] = 1
+        with self.assertRaisesRegex(MultiLeaseError, "retry_attempt_limit_reached"):
+            consume_recovery_retry_approval(
+                state, expected_revision=state["revision"], approval=self._approval(receipt),
+                failed_receipt=receipt, approval_verifier=lambda _a, _r: True,
+                receipt_verifier=lambda _r: True, now=NOW,
+            )
+        held, receipt = self._failed_state()
+        held["global_hold"] = True
+        with self.assertRaisesRegex(MultiLeaseError, "global_hold_active"):
+            consume_recovery_retry_approval(
+                held, expected_revision=held["revision"], approval=self._approval(receipt),
+                failed_receipt=receipt, approval_verifier=lambda _a, _r: True,
+                receipt_verifier=lambda _r: True, now=NOW,
+            )
