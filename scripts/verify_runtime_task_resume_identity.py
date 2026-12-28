@@ -131,6 +131,9 @@ def verify_runtime_task_identity(
             raise ValueError("runtime task path scope is not the exact admitted test file")
         if (result.get("status") != "FAIL"
                 or result.get("failure_code") != "invalid_task"
+                or result.get("base_sha") != base_sha
+                or result.get("instruction_sha256") != instruction_digest
+                or result.get("allowed_paths_sha256") != paths_digest
                 or not isinstance(approval, dict)
                 or approval.get("gate") != "PASS"
                 or approval.get("scope") != "run_local_test_policy"
