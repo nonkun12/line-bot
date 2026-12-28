@@ -31,7 +31,6 @@ jobs:
       RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
       RSI_LOCAL_MODEL_NAME: gemma4-e2b
       RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
-      RSI_LOCAL_MODEL_TIMEOUT: "240"
       HF_HUB_DOWNLOAD_TIMEOUT: "600"
       HF_HUB_ETAG_TIMEOUT: "60"
     steps:
