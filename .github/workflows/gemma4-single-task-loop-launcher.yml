@@ -27,74 +27,105 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
-      - name: Dispatch the existing gated Gemma 4 single-task workflow
+      - name: Dispatch three independent instances of the proven single-task Loop
         id: dispatch
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-          SOURCE_SHA: ${{ github.sha }}
+          LAUNCH_BATCH: ${{ github.run_id }}
         shell: bash
         run: |
           set -euo pipefail
-          started_epoch="$(date -u +%s)"
-          gh workflow run gemma4-minimal-single-task-loop.yml --repo "$REPOSITORY" --ref main
-          echo "Dispatched the existing read-only Gemma 4 single-task workflow on main."
+          for slot in 1 2 3; do
+            gh workflow run gemma4-minimal-single-task-loop.yml \
+              --repo "$REPOSITORY" --ref main \
+              -f "launch_batch=$LAUNCH_BATCH" -f "parallel_slot=$slot"
+            echo "Dispatched Gemma 4 single-task instance $slot/3."
+          done
 
-          child_run_id=""
+          declare -A CHILD_IDS
+          for slot in 1 2 3; do CHILD_IDS[$slot]=""; done
           for attempt in $(seq 1 30); do
-            runs="$(gh api "repos/$REPOSITORY/actions/workflows/gemma4-minimal-single-task-loop.yml/runs?event=workflow_dispatch&branch=main&per_page=50")"
-            child_run_id="$(jq -r --arg sha "$SOURCE_SHA" --argjson started "$started_epoch" '
-              [.workflow_runs[]
-               | select(.head_sha == $sha)
-               | select((.created_at | fromdateiso8601) >= $started)]
-              | sort_by(.created_at) | last | .id // empty
-            ' <<< "$runs")"
-            if [[ "$child_run_id" =~ ^[0-9]+$ ]]; then
+            runs="$(gh api "repos/$REPOSITORY/actions/workflows/gemma4-minimal-single-task-loop.yml/runs?event=workflow_dispatch&branch=main&per_page=100")"
+            for slot in 1 2 3; do
+              if [[ -z "${CHILD_IDS[$slot]}" ]]; then
+                CHILD_IDS[$slot]="$(jq -r --arg batch "$LAUNCH_BATCH" --arg slot "$slot" '
+                  [.workflow_runs[]
+                   | select((.display_title // "") | contains("batch=" + $batch))
+                   | select((.display_title // "") | contains("slot=" + $slot))]
+                  | sort_by(.created_at) | last | .id // empty
+                ' <<< "$runs")"
+              fi
+            done
+            if [[ -n "${CHILD_IDS[1]}" && -n "${CHILD_IDS[2]}" && -n "${CHILD_IDS[3]}" ]]; then
               break
             fi
             sleep 2
           done
-          if [[ ! "$child_run_id" =~ ^[0-9]+$ ]]; then
-            echo "::error::Dispatched child run could not be resolved; outcome is unknown."
+
+          if [[ -z "${CHILD_IDS[1]}" || -z "${CHILD_IDS[2]}" || -z "${CHILD_IDS[3]}" ]]; then
+            echo "::error::Could not resolve all three child runs. No overall success is claimed."
             exit 1
           fi
 
-          child_url="https://github.com/$REPOSITORY/actions/runs/$child_run_id"
-          echo "child_run_id=$child_run_id" >> "$GITHUB_OUTPUT"
-          echo "child_url=$child_url" >> "$GITHUB_OUTPUT"
-          echo "Child run: $child_url" >> "$GITHUB_STEP_SUMMARY"
+          for slot in 1 2 3; do
+            url="https://github.com/$REPOSITORY/actions/runs/${CHILD_IDS[$slot]}"
+            echo "child_${slot}_run_id=${CHILD_IDS[$slot]}" >> "$GITHUB_OUTPUT"
+            echo "child_${slot}_url=$url" >> "$GITHUB_OUTPUT"
+            echo "- Loop $slot: $url" >> "$GITHUB_STEP_SUMMARY"
+          done
 
           for attempt in $(seq 1 180); do
-            run="$(gh api "repos/$REPOSITORY/actions/runs/$child_run_id")"
-            status="$(jq -r '.status' <<< "$run")"
-            conclusion="$(jq -r '.conclusion // empty' <<< "$run")"
-            if [[ "$status" == "completed" ]]; then
-              echo "child_conclusion=$conclusion" >> "$GITHUB_OUTPUT"
-              echo "Child conclusion: $conclusion" >> "$GITHUB_STEP_SUMMARY"
-              if [[ "$conclusion" != "success" ]]; then
-                echo "::error::Gemma 4 single-task workflow did not pass; inspect $child_url"
+            runs="$(gh api "repos/$REPOSITORY/actions/workflows/gemma4-minimal-single-task-loop.yml/runs?event=workflow_dispatch&branch=main&per_page=100")"
+            all_done=true
+            all_success=true
+            for slot in 1 2 3; do
+              run="$(jq -c --arg id "${CHILD_IDS[$slot]}" '[.workflow_runs[] | select((.id | tostring) == $id)] | first // empty' <<< "$runs")"
+              if [[ -z "$run" ]]; then
+                all_done=false
+                continue
+              fi
+              status="$(jq -r '.status' <<< "$run")"
+              conclusion="$(jq -r '.conclusion // empty' <<< "$run")"
+              if [[ "$status" != completed ]]; then
+                all_done=false
+              elif [[ "$conclusion" != success ]]; then
+                all_success=false
+              fi
+              if [[ "$status" == completed ]]; then
+                echo "child_${slot}_conclusion=$conclusion" >> "$GITHUB_OUTPUT"
+              fi
+            done
+            if [[ "$all_done" == true ]]; then
+              if [[ "$all_success" != true ]]; then
+                echo "::error::At least one of the three independent Gemma 4 Loops failed."
                 exit 1
               fi
-              echo "Gemma 4 single-task Loop and independent REA completed successfully: $child_url"
+              echo "All three Gemma 4 single-task Loops and their independent REA jobs passed."
               exit 0
             fi
             sleep 15
           done
-          echo "::error::Timed out waiting for the child run; no success is claimed."
+          echo "::error::Timed out waiting for all three child runs; no success is claimed."
           exit 1
 
       - name: Publish launcher result
         if: always()
         env:
-          CHILD_RUN_ID: ${{ steps.dispatch.outputs.child_run_id }}
-          CHILD_URL: ${{ steps.dispatch.outputs.child_url }}
-          CHILD_CONCLUSION: ${{ steps.dispatch.outputs.child_conclusion }}
+          CHILD_1_URL: ${{ steps.dispatch.outputs.child_1_url }}
+          CHILD_2_URL: ${{ steps.dispatch.outputs.child_2_url }}
+          CHILD_3_URL: ${{ steps.dispatch.outputs.child_3_url }}
+          CHILD_1_CONCLUSION: ${{ steps.dispatch.outputs.child_1_conclusion }}
+          CHILD_2_CONCLUSION: ${{ steps.dispatch.outputs.child_2_conclusion }}
+          CHILD_3_CONCLUSION: ${{ steps.dispatch.outputs.child_3_conclusion }}
           JOB_RESULT: ${{ job.status }}
         run: |
           {
-            echo "## Gemma 4 single-task Loop"
+            echo "## Three parallel Gemma 4 single-task Loops"
             echo "- Launcher result: $JOB_RESULT"
-            echo "- Child run: ${CHILD_URL:-unresolved}"
-            echo "- Child conclusion: ${CHILD_CONCLUSION:-unknown}"
+            echo "- Loop 1: ${CHILD_1_URL:-unresolved} (${CHILD_1_CONCLUSION:-unknown})"
+            echo "- Loop 2: ${CHILD_2_URL:-unresolved} (${CHILD_2_CONCLUSION:-unknown})"
+            echo "- Loop 3: ${CHILD_3_URL:-unresolved} (${CHILD_3_CONCLUSION:-unknown})"
+            echo "- Each child has its own run-bound receipt and independent REA."
             echo "- Patch / merge / deploy authority: none"
           } >> "$GITHUB_STEP_SUMMARY"

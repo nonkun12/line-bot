@@ -1,8 +1,19 @@
 name: Gemma 4 Minimal Single-Task Loop
-run-name: Gemma 4 minimal single-task loop (run_id=${{ github.run_id }})
+run-name: Gemma 4 minimal single-task loop (batch=${{ inputs.launch_batch || 'manual' }}, slot=${{ inputs.parallel_slot || '1' }}, run_id=${{ github.run_id }})
 
 on:
   workflow_dispatch:
+    inputs:
+      launch_batch:
+        description: Launcher batch identifier (tracking only)
+        required: false
+        type: string
+        default: manual
+      parallel_slot:
+        description: Parallel instance label (tracking only)
+        required: false
+        type: string
+        default: "1"
   pull_request:
     branches: [main]
     paths:
@@ -17,7 +28,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: gemma4-minimal-single-task-${{ github.event.pull_request.number || github.ref }}
+  group: gemma4-minimal-single-task-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: false
 
 jobs:
