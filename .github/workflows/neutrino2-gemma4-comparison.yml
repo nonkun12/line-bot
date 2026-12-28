@@ -56,7 +56,7 @@ jobs:
       - name: Start Neutrino-2 CPU server
         run: |
           set -euo pipefail
-          fermion serve neutrino-2 --backend cpu > "$RUNNER_TEMP/neutrino.log" 2>&1 < /dev/null &
+          fermion serve neutrino-2 --backend torch > "$RUNNER_TEMP/neutrino.log" 2>&1 < /dev/null &
           echo $! > "$RUNNER_TEMP/neutrino.pid"
 
       - name: Wait for both model servers
