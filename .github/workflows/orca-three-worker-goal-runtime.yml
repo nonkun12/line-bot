@@ -640,6 +640,15 @@ jobs:
             --source-sha "$GITHUB_SHA" \
             --workflow "$ORCA_SOURCE_WORKFLOW_PATH"
 
+      - name: Upload signed worker receipts for Recovery AI
+        if: always() && steps.execute.outcome != 'skipped'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: orca-three-worker-signed-receipts-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /tmp/orca-signed-worker-receipts.json
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Publish bounded worker and Recovery AI / REA result summary
         if: always()
         shell: bash
