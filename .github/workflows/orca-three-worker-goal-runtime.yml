@@ -243,6 +243,7 @@ jobs:
     timeout-minutes: 35
     environment: orca-admission
     permissions:
+      actions: write
       contents: write
     env:
       PYTHONPATH: ${{ github.workspace }}
@@ -716,3 +717,50 @@ jobs:
             /tmp/orca-signed-worker-receipts.json
           if-no-files-found: ignore
           retention-days: 14
+
+      - name: Dispatch protected Recovery AI admission for each failed task
+        if: always() && steps.execute.outcome == 'failure'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          path = Path("/tmp/orca-signed-worker-receipts.json")
+          if not path.is_file():
+              print("RECOVERY_AI_DISPATCH=SKIPPED reason=signed_receipt_artifact_missing")
+              raise SystemExit(0)
+          bundle = json.loads(path.read_text(encoding="utf-8"))
+          expected = {
+              "repository": os.environ["GITHUB_REPOSITORY"],
+              "workflow": os.environ["ORCA_SOURCE_WORKFLOW_PATH"],
+              "source_run_id": os.environ["GITHUB_RUN_ID"],
+              "source_run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
+              "source_sha": os.environ["GITHUB_SHA"],
+          }
+          if bundle.get("source") != expected or not isinstance(bundle.get("receipts"), list):
+              raise SystemExit("recovery_dispatch_source_bundle_mismatch")
+          receipts = bundle["receipts"]
+          task_ids = [row.get("task_id") for row in receipts if isinstance(row, dict)]
+          if len(task_ids) != len(set(task_ids)):
+              raise SystemExit("recovery_dispatch_task_ids_ambiguous")
+          for task_id in task_ids:
+              if not isinstance(task_id, str) or not task_id:
+                  raise SystemExit("recovery_dispatch_task_id_invalid")
+              subprocess.run([
+                  "gh", "workflow", "run",
+                  ".github/workflows/orca-recovery-signed-retry-admission.yml",
+                  "--ref", "main",
+                  "-f", "source_run_id=" + expected["source_run_id"],
+                  "-f", "source_run_attempt=" + str(expected["source_run_attempt"]),
+                  "-f", "source_sha=" + expected["source_sha"],
+                  "-f", "task_id=" + task_id,
+              ], check=True, capture_output=True, text=True, timeout=30)
+          print("RECOVERY_AI_DISPATCH=REQUESTED task_count=" + str(len(task_ids)))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("\n- Recovery AI protected admission workflows requested: **" + str(len(task_ids)) + "**\n")
+              summary.write("- Each requires approval in the protected `orca-admission` environment.\n")
+              summary.write("- No worker dispatch or repair authority is granted by this request.\n")
+          PY
