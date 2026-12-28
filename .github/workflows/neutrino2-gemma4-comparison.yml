@@ -2,6 +2,11 @@ name: Neutrino-2 vs Gemma 4 comparison
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/neutrino2-gemma4-comparison.yml
 
 permissions:
   contents: read
@@ -49,7 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.litert-lm"
-          printf '%s\n' '{"default":{"backend":"cpu"},"models":{"gemma4-e2b":{"backend":"cpu"}}}' > "$HOME/.litert-lm/config.json"
+          printf '%s\\n' '{"default":{"backend":"cpu"},"models":{"gemma4-e2b":{"backend":"cpu"}}}' > "$HOME/.litert-lm/config.json"
           litert-lm serve --host 127.0.0.1 --port 9379 > "$RUNNER_TEMP/gemma.log" 2>&1 < /dev/null &
           echo $! > "$RUNNER_TEMP/gemma.pid"
 
