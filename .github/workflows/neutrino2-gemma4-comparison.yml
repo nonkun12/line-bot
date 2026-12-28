@@ -67,20 +67,35 @@ jobs:
       - name: Wait for both model servers
         run: |
           set -euo pipefail
-          for endpoint in http://127.0.0.1:9379/v1/models http://127.0.0.1:8000/v1/models; do
-            ready=false
-            for attempt in $(seq 1 900); do
-              if curl --connect-timeout 2 --max-time 5 --fail --silent "$endpoint" >/dev/null; then
-                ready=true
-                break
-              fi
-              sleep 2
-            done
-            if [ "$ready" != true ]; then
-              echo "MODEL_SERVER_NOT_READY: $endpoint"
-              exit 1
+          gemma_ready=false
+          neutrino_ready=false
+          for attempt in $(seq 1 900); do
+            if [ "$gemma_ready" != true ] && curl --connect-timeout 2 --max-time 5 --fail --silent http://127.0.0.1:9379/v1/models >/dev/null; then
+              gemma_ready=true
+              echo "GEMMA_SERVER_READY"
             fi
+            if [ "$neutrino_ready" != true ] && curl --connect-timeout 2 --max-time 5 --fail --silent http://127.0.0.1:8000/v1/models >/dev/null; then
+              neutrino_ready=true
+              echo "NEUTRINO_SERVER_READY"
+            fi
+            if [ "$gemma_ready" = true ] && [ "$neutrino_ready" = true ]; then
+              exit 0
+            fi
+            if [ $((attempt % 30)) -eq 0 ]; then
+              echo "READINESS_WAIT attempt=$attempt gemma=$gemma_ready neutrino=$neutrino_ready"
+              echo "--- Gemma server log (tail) ---"
+              tail -n 40 "$RUNNER_TEMP/gemma.log" || true
+              echo "--- Neutrino server log (tail) ---"
+              tail -n 40 "$RUNNER_TEMP/neutrino.log" || true
+            fi
+            sleep 2
           done
+          echo "MODEL_SERVER_NOT_READY gemma=$gemma_ready neutrino=$neutrino_ready"
+          echo "--- Gemma server log (tail) ---"
+          tail -n 120 "$RUNNER_TEMP/gemma.log" || true
+          echo "--- Neutrino server log (tail) ---"
+          tail -n 120 "$RUNNER_TEMP/neutrino.log" || true
+          exit 1
 
       - name: Run identical bounded prompt suite
         run: |
