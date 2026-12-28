@@ -288,6 +288,61 @@ jobs:
           fi
           echo "authorized=false" >> "$GITHUB_OUTPUT"
 
+      - name: Diagnose policy and catalog exhaustion (read-only)
+        id: policy_diagnosis
+        if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.authorized != 'true'
+        env:
+          RECOVERY_EVIDENCE_DIR: ${{ runner.temp }}/recovery-evidence
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib
+          import json
+          import re
+          import os
+          from pathlib import Path
+
+          evidence_dir = Path(os.environ["RECOVERY_EVIDENCE_DIR"])
+          policy_path = evidence_dir / "autonomous-loop-policy-admission.json"
+          if not policy_path.is_file():
+              print("POLICY_DIAGNOSIS=SKIPPED reason=policy_admission_evidence_missing")
+              raise SystemExit(0)
+          raw = policy_path.read_bytes()
+          policy = json.loads(raw.decode("utf-8"))
+          reason = policy.get("reason")
+          if (
+              policy.get("status") not in {"POLICY_SKIPPED", "POLICY_BLOCKED"}
+              or not isinstance(reason, str)
+              or not re.fullmatch(r"[a-z0-9_]{1,100}", reason)
+              or policy.get("held_tasks_resumed") is not False
+              or policy.get("execution_queue_cleared") is not False
+              or policy.get("durable_state_modified") is not False
+              or policy.get("persistent_catalog_modified") is not False
+          ):
+              raise SystemExit("policy admission evidence failed strict read-only validation")
+          catalog_path = evidence_dir / "catalog-exhaustion-report.json"
+          catalog_digest = hashlib.sha256(catalog_path.read_bytes()).hexdigest() if catalog_path.is_file() else None
+          result = {
+              "status": "BLOCKED",
+              "reason_code": "policy_admission_" + reason,
+              "source_stage": "task_admission",
+              "source_policy_sha256": hashlib.sha256(raw).hexdigest(),
+              "catalog_exhaustion_report_sha256": catalog_digest,
+              "diagnosis_mode": "READ_ONLY",
+              "repair_executed": False,
+              "repair_authorized": False,
+              "execution_authorized": False,
+              "patch_authorized": False,
+              "hold_clear_authorized": False,
+              "resume_authorized": False,
+              "merge_deploy_authorized": False,
+          }
+          (evidence_dir / "auto-recovery-result.json").write_text(
+              json.dumps(result, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8"
+          )
+          print("POLICY_DIAGNOSIS=RECORDED reason=" + reason)
+          PY
+
       - name: Start and verify provider-free local LFM3 repair runtime
         if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.authorized == 'true'
         run: |
@@ -490,7 +545,7 @@ jobs:
 
       - name: Publish recovery decision outputs
         id: decision
-        if: always() && steps.recovery.outcome == 'success'
+        if: always() && (steps.recovery.outcome == 'success' || steps.policy_diagnosis.outcome == 'success')
         env:
           RECOVERY_EVIDENCE_DIR: ${{ runner.temp }}/recovery-evidence
         run: |
