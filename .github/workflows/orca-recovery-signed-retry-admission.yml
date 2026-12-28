@@ -26,7 +26,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: orca-recovery-signed-retry
+  group: orca-recovery-signed-retry-${{ inputs.task_id }}
   cancel-in-progress: false
 
 jobs:
