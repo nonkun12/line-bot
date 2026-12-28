@@ -2,6 +2,11 @@ name: Neutrino-2 vs Gemma 4 comparison
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/neutrino2-gemma4-comparison.yml
 
 permissions:
   contents: read
