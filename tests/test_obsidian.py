@@ -79,3 +79,10 @@ def test_search_notes_uses_unicode_casefold_for_matching(tmp_path: Path) -> None
     vault.write_note("unicode.md", "The German word is Straße.")
 
     assert vault.search_notes("STRASSE") == ["unicode.md"]
+
+def test_search_notes_accepts_max_keyword_length_and_minimum_limit(tmp_path: Path) -> None:
+    vault = ObsidianVault(tmp_path)
+    keyword = "x" * 200
+    vault.write_note("boundary.md", keyword)
+
+    assert vault.search_notes(keyword, limit=1) == ["boundary.md"]
