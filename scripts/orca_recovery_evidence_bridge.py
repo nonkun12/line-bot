@@ -164,8 +164,8 @@ def admit_signed_recovery_retry(
 ) -> dict[str, Any]:
     """Verify exact source evidence, then CAS-consume one human retry approval.
 
-    The returned task is merely queued. This function does not create a lease,
-    dispatch a workflow, clear HOLD, or authorize patch/merge/deploy.
+    The task is moved to review_pending so no worker can claim it. This function
+    does not create a lease, dispatch a workflow, clear HOLD, or authorize patch/merge/deploy.
     """
     ref_sha, state = store.load()
     validate_state(state)
@@ -235,6 +235,8 @@ def admit_signed_recovery_retry(
         "queue_commit_sha": commit_sha,
         "retry_attempt": approval["proposed_retry_attempt"],
         "workers_started": False,
+        "queued_for_execution": False,
+        "review_pending": True,
         "execution_authorized": False,
         "hold_clear_authorized": False,
         "patch_authorized": False,
