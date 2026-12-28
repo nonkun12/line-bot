@@ -72,6 +72,9 @@ def sign_failed_worker_receipts(
         task = tasks.get(receipt.get("task_id"))
         if (not isinstance(task, dict) or task.get("status") != "failed"
                 or task.get("active_lease_id") is not None
+                or type(task.get("attempts")) is not int
+                or type(task.get("max_attempts")) is not int
+                or task["attempts"] >= task["max_attempts"]
                 or task.get("attempts") != receipt.get("attempt")
                 or task.get("base_sha") != source_sha
                 or not isinstance(task.get("instruction_sha256"), str)
