@@ -95,6 +95,13 @@ jobs:
           print("SOURCE_RUN_IDENTITY=PASS")
           PY
 
+      - name: Checkout trusted main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 1
+
       - name: Download signed worker receipts from the exact source run
         uses: actions/download-artifact@v4
         with:
