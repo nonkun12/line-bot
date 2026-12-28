@@ -6,7 +6,7 @@ LOOP = ROOT / ".github" / "workflows" / "distributed-autonomous-loop.yml"
 RECOVERY = ROOT / ".github" / "workflows" / "distributed-loop-auto-recovery.yml"
 
 
-def test_policy_skipped_loop_keeps_diagnosis_local_without_recovery_dispatch():
+def test_policy_skipped_loop_dispatches_read_only_diagnosis_only():
     workflow = LOOP.read_text(encoding="utf-8")
     start = workflow.index("- name: Dispatch bounded Recovery AI for failed Loop")
     next_step = workflow.find("\n      - name:", start + 10)
@@ -14,8 +14,8 @@ def test_policy_skipped_loop_keeps_diagnosis_local_without_recovery_dispatch():
     step = workflow[start:end]
     assert "autonomous-loop-policy-admission.json" in step
     assert "ELIGIBLE_POLICY_DIAGNOSTIC" in step
-    assert 'if [ "$decision" != "ELIGIBLE" ] && [ "$decision" != "ELIGIBLE_MULTI_LEASE" ]; then' in step
-    assert "no exact failed task" in step
+    assert 'if [ "$decision" != "ELIGIBLE" ] && [ "$decision" != "ELIGIBLE_MULTI_LEASE" ] && [ "$decision" != "ELIGIBLE_POLICY_DIAGNOSTIC" ]; then' in step
+    assert "no validated recovery evidence" in step
     assert "execution_approval_blocked_no_task_ran" not in step
     assert '"POLICY_SKIPPED", "POLICY_BLOCKED"' in step
     assert "candidate_id_valid" in step
@@ -64,12 +64,12 @@ def test_recovery_binds_dispatch_and_diagnostic_to_exact_source_attempt():
     assert 'minimal-autonomous-loop-${{ steps.source_identity.outputs.source_run_id }}-${{ steps.source_identity.outputs.source_run_attempt }}' in recovery
 
 
-def test_only_exact_failed_task_can_dispatch_recovery():
+def test_only_approved_recovery_decisions_can_dispatch():
     workflow = LOOP.read_text(encoding="utf-8")
     start = workflow.index("- name: Dispatch bounded Recovery AI for failed Loop")
     next_step = workflow.find("\n      - name:", start + 10)
     step = workflow[start:next_step if next_step >= 0 else len(workflow)]
-    assert 'if [ "$decision" != "ELIGIBLE" ] && [ "$decision" != "ELIGIBLE_MULTI_LEASE" ]; then' in step
+    assert 'if [ "$decision" != "ELIGIBLE" ] && [ "$decision" != "ELIGIBLE_MULTI_LEASE" ] && [ "$decision" != "ELIGIBLE_POLICY_DIAGNOSTIC" ]; then' in step
     assert 'gh workflow run distributed-loop-auto-recovery.yml' in step
     assert 'ELIGIBLE_PRE_TASK_DISCOVERY" ] &&' not in step
-    assert 'ELIGIBLE_POLICY_DIAGNOSTIC" ]; then' not in step
+    assert 'ELIGIBLE_POLICY_DIAGNOSTIC" ]; then' in step
