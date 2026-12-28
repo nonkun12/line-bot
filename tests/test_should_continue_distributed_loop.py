@@ -75,3 +75,30 @@ def test_stops_when_control_tower_evidence_missing(tmp_path):
 def test_stops_when_source_workflow_failed_even_if_result_says_pass(tmp_path):
     artifact = _artifact(tmp_path, [_row()])
     assert decide(artifact, "Distributed Loop (continuation_depth=0)", "failure")["reason"] == "source_run_not_success"
+
+def test_main_fails_closed_when_continuation_depth_is_missing(tmp_path, monkeypatch, capsys):
+    import sys
+
+    from scripts.should_continue_distributed_loop import main
+
+    output = tmp_path / "nested" / "decision.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "should_continue_distributed_loop",
+            "--artifact-dir",
+            str(tmp_path),
+            "--run-name",
+            "Distributed Loop",
+            "--conclusion",
+            "success",
+            "--output",
+            str(output),
+        ],
+    )
+
+    assert main() == 1
+    expected = {"continue": False, "reason": "continuation_depth_missing"}
+    assert json.loads(capsys.readouterr().out) == expected
+    assert json.loads(output.read_text(encoding="utf-8")) == expected
