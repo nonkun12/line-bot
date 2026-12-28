@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  single-task:
+  single_task:
     if: github.repository == 'nonkun12/line-bot'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -72,7 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.litert-lm"
-          printf '%s\\n' '{"default":{"backend":"cpu"},"models":{"gemma4-e2b":{"backend":"cpu"}}}' > "$HOME/.litert-lm/config.json"
+          printf '%s\n' '{"default":{"backend":"cpu"},"models":{"gemma4-e2b":{"backend":"cpu"}}}' > "$HOME/.litert-lm/config.json"
           litert-lm serve --host 127.0.0.1 --port 9379 > "$RUNNER_TEMP/litert-lm.log" 2>&1 < /dev/null &
           echo $! > "$RUNNER_TEMP/litert-lm.pid"
           ready=false
@@ -174,7 +174,7 @@ jobs:
 
   independent-rea:
     if: always() && github.repository == 'nonkun12/line-bot'
-    needs: [single-task]
+    needs: [single_task]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -192,7 +192,7 @@ jobs:
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           EXPECTED_RUN_ID: ${{ github.run_id }}
           EXPECTED_RUN_ATTEMPT: ${{ github.run_attempt }}
-          SINGLE_TASK_RESULT: ${{ needs.single-task.result }}
+          SINGLE_TASK_RESULT: ${{ needs.single_task.result }}
         run: |
           python - <<'PY'
           import json, os
