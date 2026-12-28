@@ -143,3 +143,11 @@ def test_retry_approval_rejects_wrong_scope_action_and_replayable_expiry():
         verify_recovery_retry_authorization(
             expired, keys, expected=_retry_expected(), now=NOW
         )
+
+
+
+def test_worker_receipt_rejects_non_allowlisted_reason_code():
+    private, keys = _keypair()
+    unsafe = _signed(_RECEIPT_FIELDS, private, reason_code="raw_exception_text")
+    with pytest.raises(RecoveryAttestationError, match="receipt_reason_code_invalid"):
+        verify_signed_worker_receipt(unsafe, keys, expected=EXPECTED, now=NOW)
