@@ -653,3 +653,42 @@ def test_unapproved_candidate_is_not_admitted_when_other_id_is_approved(tmp_path
     assert result["report"]["reason"] == "no_candidate_passed_current_source_and_state_validation"
     assert result["queue"]["tasks"] == []
     assert result["catalog"]["tasks"] == []
+
+
+def test_five_task_bound_approvals_are_accepted_but_only_one_candidate_is_admitted(tmp_path):
+    report, queue, catalog, state, task_id, test_path = _inputs(tmp_path)
+    approved_ids = [
+        task_id,
+        "review-coverage-gap-0000000001",
+        "review-coverage-gap-0000000002",
+        "review-coverage-gap-0000000003",
+        "review-coverage-gap-0000000004",
+    ]
+
+    result = build_policy_admission(
+        report, queue, catalog, state, tmp_path,
+        approved_candidate_ids=approved_ids,
+    )
+
+    assert result["report"]["status"] == "POLICY_ADMITTED"
+    assert result["report"]["admitted_task_id"] == task_id
+    assert result["report"]["max_tasks_per_cycle"] == 1
+    assert [item["id"] for item in result["queue"]["tasks"]] == [task_id]
+    assert result["report"]["persistent_catalog_modified"] is False
+    assert result["report"]["durable_state_modified"] is False
+
+
+def test_more_than_five_task_bound_approvals_are_rejected(tmp_path):
+    import pytest
+
+    report, queue, catalog, state, _, _ = _inputs(tmp_path)
+    approved_ids = [
+        f"review-coverage-gap-{index:010x}"
+        for index in range(6)
+    ]
+
+    with pytest.raises(ValueError, match="approved_candidate_ids_invalid"):
+        build_policy_admission(
+            report, queue, catalog, state, tmp_path,
+            approved_candidate_ids=approved_ids,
+        )
