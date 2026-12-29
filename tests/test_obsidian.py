@@ -79,3 +79,15 @@ def test_search_notes_uses_unicode_casefold_for_matching(tmp_path: Path) -> None
     vault.write_note("unicode.md", "The German word is Straße.")
 
     assert vault.search_notes("STRASSE") == ["unicode.md"]
+
+def test_search_notes_ignores_symlink_escape(tmp_path: Path) -> None:
+    vault = ObsidianVault(tmp_path / "vault")
+    vault.root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.md").write_text("needle", encoding="utf-8")
+    (vault.root / "linked").symlink_to(outside, target_is_directory=True)
+    vault.write_note("inside.md", "needle")
+
+    assert vault.search_notes("needle") == ["inside.md"]
+
