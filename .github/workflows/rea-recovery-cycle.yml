@@ -3,6 +3,8 @@ name: REA Recovery Cycle - Verified Fix to Fresh Loop
 on:
   pull_request:
     types: [closed]
+  issue_comment:
+    types: [created]
 
 permissions:
   actions: write
@@ -10,7 +12,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: rea-recovery-cycle-pr-${{ github.event.pull_request.number }}
+  group: rea-recovery-cycle-pr-${{ github.event.pull_request.number || github.event.issue.number }}
   cancel-in-progress: false
 
 jobs:
@@ -18,18 +20,53 @@ jobs:
     # Merging a specifically labelled recovery PR is the human approval boundary.
     # This workflow never approves a task, clears HOLD, merges, or deploys.
     if: >-
-      github.event.pull_request.merged == true &&
-      github.event.pull_request.base.ref == 'main' &&
-      github.event.pull_request.user.login == 'nonkun12' &&
-      contains(github.event.pull_request.labels.*.name, 'rea-recovery-approved')
+      (
+        github.event_name == 'pull_request' &&
+        github.event.pull_request.merged == true &&
+        github.event.pull_request.base.ref == 'main' &&
+        github.event.pull_request.user.login == 'nonkun12' &&
+        contains(github.event.pull_request.labels.*.name, 'rea-recovery-approved')
+      ) ||
+      (
+        github.event_name == 'issue_comment' &&
+        github.event.action == 'created' &&
+        github.event.issue.pull_request &&
+        github.event.comment.user.login == 'nonkun12' &&
+        github.event.comment.body == '/rea-recovery-dispatch'
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Resolve and verify merged recovery PR
+        id: recovery_pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}" > pr.json
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          pr = json.loads(Path("pr.json").read_text(encoding="utf-8"))
+          if (pr.get("merged") is not True
+                  or (pr.get("base") or {}).get("ref") != "main"
+                  or (pr.get("user") or {}).get("login") != "nonkun12"):
+              raise SystemExit("BLOCKED: recovery PR is not a merged owner PR targeting main")
+          sha = pr.get("merge_commit_sha")
+          if not isinstance(sha, str) or len(sha) != 40:
+              raise SystemExit("BLOCKED: merged recovery PR has no valid merge SHA")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"merge_sha={sha}\\n")
+          print("Verified merged owner PR targeting main.")
+          PY
+
       - name: Verify merged recovery PR checks
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          MERGE_SHA: ${{ steps.recovery_pr.outputs.merge_sha }}
         run: |
           set -euo pipefail
           gh api "repos/${REPOSITORY}/commits/${MERGE_SHA}/check-runs" > checks.json
@@ -76,8 +113,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-          MERGED_PR: ${{ github.event.pull_request.number }}
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          MERGED_PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+          MERGE_SHA: ${{ steps.recovery_pr.outputs.merge_sha }}
         run: |
           set -euo pipefail
           REQUEST_ID="$(python - <<'PY'
