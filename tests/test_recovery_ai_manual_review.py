@@ -1,0 +1,133 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from scripts.recovery_ai_manual_review import TASK_ID, review_held_catalog_task
+
+
+def _inputs(tmp_path):
+    fingerprint = "a" * 64
+    state = {
+        "version": 1,
+        "completed": [],
+        "recovery_ai": {
+            "schema_version": 1,
+            "tasks": {
+                TASK_ID: {
+                    "consecutive_failures": 1,
+                    "last_category": "unknown",
+                    "last_decision_action": "HOLD",
+                    "last_fingerprint": fingerprint,
+                    "same_fingerprint_attempts": 1,
+                    "held": True,
+                }
+            },
+            "checkpoint": None,
+        },
+    }
+    catalog = {
+        "version": 1,
+        "tasks": [{
+            "id": TASK_ID,
+            "instruction": "Add one focused refill regression test.",
+            "allowed_paths": ["tests/test_autonomous_task_refill.py"],
+            "execution_approved": True,
+        }],
+    }
+    state_path = tmp_path / ".autonomous-loop-state.json"
+    catalog_path = tmp_path / "catalog.json"
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    return state_path, catalog_path
+
+
+def test_owner_confirmed_review_clears_only_the_exact_held_task(tmp_path):
+    state_path, catalog_path = _inputs(tmp_path)
+
+    record = review_held_catalog_task(
+        state_path, catalog_path, TASK_ID,
+        actor="nonkun12", cause_fixed=True, reviewed=True,
+    )
+
+    persisted = json.loads(state_path.read_text(encoding="utf-8"))["recovery_ai"]["tasks"][TASK_ID]
+    assert record["held"] is False
+    assert record["resume_requires_review"] is False
+    assert "resumed_at" in record
+    assert "resume_reviewed_at" in record
+    assert persisted == record
+
+
+@pytest.mark.parametrize("actor", ["other-user", "", "NONKUN12"])
+def test_manual_review_rejects_non_owner(tmp_path, actor):
+    state_path, catalog_path = _inputs(tmp_path)
+    with pytest.raises(ValueError, match="owner-only"):
+        review_held_catalog_task(
+            state_path, catalog_path, TASK_ID,
+            actor=actor, cause_fixed=True, reviewed=True,
+        )
+
+
+@pytest.mark.parametrize(
+    "cause_fixed,reviewed",
+    [(False, True), (True, False), (False, False)],
+)
+def test_manual_review_requires_both_explicit_confirmations(tmp_path, cause_fixed, reviewed):
+    state_path, catalog_path = _inputs(tmp_path)
+    with pytest.raises(ValueError, match="confirmations"):
+        review_held_catalog_task(
+            state_path, catalog_path, TASK_ID,
+            actor="nonkun12", cause_fixed=cause_fixed, reviewed=reviewed,
+        )
+
+
+def test_manual_review_rejects_any_other_task_id(tmp_path):
+    state_path, catalog_path = _inputs(tmp_path)
+    with pytest.raises(ValueError, match="review target"):
+        review_held_catalog_task(
+            state_path, catalog_path, "another-task",
+            actor="nonkun12", cause_fixed=True, reviewed=True,
+        )
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        lambda task: task.update(execution_approved=False),
+        lambda task: task.update(allowed_paths=["tests/test_other.py"]),
+    ],
+)
+def test_manual_review_rejects_catalog_mismatch(tmp_path, mutation):
+    state_path, catalog_path = _inputs(tmp_path)
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    mutation(catalog["tasks"][0])
+    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    with pytest.raises(ValueError, match="catalog approval"):
+        review_held_catalog_task(
+            state_path, catalog_path, TASK_ID,
+            actor="nonkun12", cause_fixed=True, reviewed=True,
+        )
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        lambda record: record.update(held=False),
+        lambda record: record.update(last_category="timeout"),
+        lambda record: record.update(last_decision_action="REPAIR_ONCE"),
+        lambda record: record.update(last_fingerprint="bad"),
+        lambda record: record.update(same_fingerprint_attempts=2),
+        lambda record: record.update(resume_requires_review=True),
+    ],
+)
+def test_manual_review_fails_closed_on_durable_state_mismatch(tmp_path, mutation):
+    state_path, catalog_path = _inputs(tmp_path)
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    mutation(state["recovery_ai"]["tasks"][TASK_ID])
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    with pytest.raises(ValueError, match="durable Recovery AI HOLD"):
+        review_held_catalog_task(
+            state_path, catalog_path, TASK_ID,
+            actor="nonkun12", cause_fixed=True, reviewed=True,
+        )
