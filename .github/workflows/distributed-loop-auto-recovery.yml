@@ -74,12 +74,12 @@ jobs:
           git fetch --quiet origin autonomous-loop-state
           state_dir="$RUNNER_TEMP/recovery-review-state"
           git worktree add --detach "$state_dir" "origin/autonomous-loop-state"
-          python -m scripts.recovery_ai_manual_review \\
-            --state "$state_dir/.autonomous-loop-state.json" \\
-            --catalog ".github/autonomous-loop-task-catalog.json" \\
-            --task-id "$REVIEW_TASK_ID" \\
-            --actor "$REVIEW_ACTOR" \\
-            --cause-fixed "$CAUSE_FIXED" \\
+          python -m scripts.recovery_ai_manual_review \
+            --state "$state_dir/.autonomous-loop-state.json" \
+            --catalog ".github/autonomous-loop-task-catalog.json" \
+            --task-id "$REVIEW_TASK_ID" \
+            --actor "$REVIEW_ACTOR" \
+            --cause-fixed "$CAUSE_FIXED" \
             --reviewed "$REVIEWED"
           git -C "$state_dir" config user.name "github-actions[bot]"
           git -C "$state_dir" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
