@@ -135,4 +135,3 @@ def test_main_returns_success_and_writes_verified_continue_decision(tmp_path, mo
     assert main() == 0
     assert json.loads(capsys.readouterr().out) == expected
     assert json.loads(output.read_text(encoding="utf-8")) == expected
-
