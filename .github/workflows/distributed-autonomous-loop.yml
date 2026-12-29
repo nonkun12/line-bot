@@ -950,6 +950,7 @@ jobs:
           2207|review-coverage-gap-c9ae6f4a3e|tests/test_obsidian_mac_bridge.py|main
           2206|review-coverage-gap-90e348f039|tests/test_macos_kanban_obsidian_readiness.py|main
           2078|review-coverage-gap-b355e388aa|tests/test_english_core_image_auto_batch.py|main
+          2358|review-coverage-gap-4fe9868f3b|tests/test_universal_app_builder.py|run
           APPROVALS
             if ! python -m scripts.autonomous_test_task_admission \
               --repo-root . \
