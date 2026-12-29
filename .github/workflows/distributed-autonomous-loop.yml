@@ -1763,9 +1763,13 @@ jobs:
           catalog_path = Path(os.environ.get("AUTONOMOUS_LOOP_TASK_CATALOG", ".github/autonomous-loop-task-catalog.json"))
           catalog_data = json.loads(catalog_path.read_text(encoding="utf-8"))
           base_sha = os.environ["GITHUB_SHA"]
-          head_sha = subprocess.run(
-              ["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True
-          ).stdout.strip()
+          head_sha = rows[0].get("produced_sha")
+          if not isinstance(head_sha, str) or len(head_sha) != 40:
+              raise SystemExit("candidate evidence SHA is missing or invalid")
+          subprocess.run(
+              ["git", "cat-file", "-e", head_sha + "^{commit}"],
+              check=True, capture_output=True, text=True,
+          )
           subprocess.run(["git", "merge-base", "--is-ancestor", base_sha, head_sha], check=True)
           subprocess.run(["git", "diff", "--check", f"{base_sha}...{head_sha}"], check=True)
           changed_paths = subprocess.run(
@@ -1798,7 +1802,7 @@ jobs:
               ("x-access-token:" + token).encode("utf-8")
           ).decode("ascii")
           subprocess.run(
-              ["git", "push", f"https://github.com/{repo}.git", f"HEAD:refs/heads/{branch}"],
+              ["git", "push", f"https://github.com/{repo}.git", f"{head_sha}:refs/heads/{branch}"],
               env=push_env, check=True, capture_output=True, text=True,
           )
           print("REA_CANDIDATE=PUBLISHED branch=" + branch + " sha=" + head_sha)
