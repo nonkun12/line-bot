@@ -1589,6 +1589,40 @@ def test_registered_catalog_never_trusts_queue_entries(monkeypatch):
     assert len(calls) == 1
 
 
+def test_distributed_loop_candidate_publisher_pushes_the_evidence_sha_not_worktree_head():
+    from pathlib import Path
+
+    workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    candidate_step = workflow.split("      - name: Publish isolated REA candidate for independent verification", 1)[1]
+    candidate_step = candidate_step.split("\n      - name:", 1)[0]
+    assert 'head_sha = rows[0].get("produced_sha")' in candidate_step
+    assert '["git", "cat-file", "-e", head_sha + "^{commit}"]' in candidate_step
+    assert 'f"{head_sha}:refs/heads/{branch}"' in candidate_step
+    assert 'f"HEAD:refs/heads/{branch}"' not in candidate_step
+
+
+def test_isolated_candidate_commit_requires_exact_base_and_allowed_diff(monkeypatch):
+    calls = []
+
+    def fake_git_checked(*args):
+        calls.append(args)
+        if args[:2] == ("cat-file", "-e"):
+            return 0, ""
+        if args[:2] == ("rev-parse",):
+            return 0, "a" * 40
+        if args[:3] == ("diff", "--no-renames", "--name-only"):
+            return 0, "tests/test_one.py\n"
+        if args[:2] == ("diff", "--check"):
+            return 0, ""
+        raise AssertionError(args)
+
+    monkeypatch.setattr(loop, "_git_checked", fake_git_checked)
+    assert loop._verify_isolated_candidate_commit(
+        "a" * 40, "b" * 40, ["tests/test_one.py"]
+    ) == (True, "")
+    assert ("rev-parse", "b" * 40 + "^") in calls
+
+
 def test_distributed_loop_workflow_normalizes_empty_held_catalog_to_not_run():
     from pathlib import Path
 
