@@ -2796,6 +2796,36 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
             "changes": [{"file": chosen, "old": anchor, "new": replacement}],
         }, None
 
+    if task_id == "review-agent-events-task-id-validation-20261229" and chosen == "tests/test_agent_events.py":
+        target = worker.ROOT / chosen
+        text = target.read_text(encoding="utf-8")
+        name = "test_list_agent_events_rejects_invalid_task_ids"
+        if f"def {name}(" in text:
+            return {"no_change": True, "source": "deterministic_autonomous_task"}, None
+        anchor = "def test_payload_is_immutable_after_validation() -> None:\\n"
+        if text.count(anchor) != 1:
+            return None, f"deterministic_anchor_not_unique:agent_events_task_id:{text.count(anchor)}"
+        addition = (
+            '@pytest.mark.parametrize("task_id", ["", "   ", "x" * 201])\\n'
+            f"def {name}(task_id: str) -> None:\\n"
+            '    with pytest.raises(ValueError, match="task_id is required"):\\n'
+            '        list_agent_events(task_id)\\n'
+            "\\n\\n"
+        )
+        replacement = addition + anchor
+        if len(anchor) > 1200 or len(replacement) > 1800:
+            return None, f"deterministic_plan_too_large: old={len(anchor)}, new={len(replacement)}"
+        candidate = text.replace(anchor, replacement, 1)
+        try:
+            compile(candidate, chosen, "exec")
+        except (SyntaxError, IndentationError) as exc:
+            return None, f"deterministic_plan_invalid:{type(exc).__name__}:{exc.msg}"
+        return {
+            "no_change": False,
+            "source": "deterministic_autonomous_task",
+            "changes": [{"file": chosen, "old": anchor, "new": replacement}],
+        }, None
+
     return None, None
 
 class DevelopmentExecutor:
