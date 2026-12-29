@@ -61,12 +61,15 @@ def review_held_catalog_task(
         or not isinstance(record, dict)
         or record.get("held") is not True
         or record.get("last_category") != "unknown"
-        or record.get("last_decision_action") != "HOLD"
+        or record.get("last_decision_action", "HOLD") != "HOLD"
         or record.get("resume_requires_review", False) is not False
         or type(record.get("same_fingerprint_attempts")) is not int
         or record.get("same_fingerprint_attempts") != 1
         or not isinstance(record.get("last_fingerprint"), str)
         or not re.fullmatch(r"[0-9a-f]{64}", record["last_fingerprint"])
+        or not isinstance(record.get("fingerprints"), list)
+        or not record["fingerprints"]
+        or record["fingerprints"][-1] != record["last_fingerprint"]
     ):
         raise ValueError("durable Recovery AI HOLD record does not match the reviewed case")
 
