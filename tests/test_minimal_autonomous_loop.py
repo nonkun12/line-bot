@@ -384,6 +384,91 @@ def test_safe_child_worker_exit_code_accepts_only_trusted_bounded_marker(output,
     assert loop._safe_child_worker_exit_code(output) == expected
 
 
+def test_exit_84_carries_only_receipt_bound_isolated_candidate(monkeypatch, tmp_path: Path):
+    task = {
+        "id": "isolated-candidate-handoff",
+        "instruction": "run one bounded test",
+        "allowed_paths": ["tests/test_one.py"],
+    }
+    base_sha, target_sha = "a" * 40, "b" * 40
+    patch_sha, diff_sha = "c" * 64, "d" * 64
+    receipt_path = tmp_path / "candidate.receipt.json"
+    task_digest = hashlib.sha256(task["id"].encode()).hexdigest()
+    instruction_digest = hashlib.sha256(task["instruction"].encode()).hexdigest()
+    allowed_digest = hashlib.sha256(
+        json.dumps(task["allowed_paths"], ensure_ascii=False, separators=(",", ":")).encode()
+    ).hexdigest()
+    changed_paths = ["tests/test_one.py"]
+    receipt = {
+        "schema": "goal-worker-coordinator-receipt-v1",
+        "task_id_sha256": task_digest,
+        "instruction_sha256": instruction_digest,
+        "allowed_paths_sha256": allowed_digest,
+        "base_sha": base_sha,
+        "target_sha": target_sha,
+        "patch_sha256": patch_sha,
+        "changed_paths": changed_paths,
+        "rea_gate": "PASS",
+        "rea_diff_sha256": diff_sha,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+    receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+    goal_worker = {
+        "isolation": "PASS",
+        "stop_supervisor": "PASS",
+        "rea_gate": "PASS",
+        "task_id_sha256": task_digest,
+        "instruction_sha256": instruction_digest,
+        "allowed_paths_sha256": allowed_digest,
+        "base_sha": base_sha,
+        "target_sha": target_sha,
+        "patch_sha256": patch_sha,
+        "changed_paths": changed_paths,
+        "receipt_path": str(receipt_path),
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+    postgen = {
+        "status": "PASS",
+        "base_sha": base_sha,
+        "target_sha": target_sha,
+        "diff_sha256": diff_sha,
+        "diagnostic_only": False,
+        "gate_stage": "pre_publish",
+        "publish_gate_passed": False,
+    }
+    monkeypatch.setattr(loop, "_git_head", lambda: base_sha)
+    monkeypatch.setattr(loop, "_verify_isolated_candidate_commit", lambda *args: (True, ""))
+
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
+        Path(env["AUTONOMOUS_SUMMARY_PATH"]).write_text(json.dumps({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "status": "FAIL",
+            "exit_code": 84,
+            "base_sha": base_sha,
+            "produced_sha": base_sha,
+            "task_id": task["id"],
+            "run_nonce": env["AUTONOMOUS_RUN_NONCE"],
+            "goal_worker": goal_worker,
+            "post_generation_rea": postgen,
+        }), encoding="utf-8")
+        return _FakeProcess(env, lambda _: None, returncode=84)
+
+    monkeypatch.setattr(loop.subprocess, "Popen", fake_popen)
+    result = loop.run_task(task, 1, tmp_path / "stop", summary_dir=tmp_path)
+
+    assert result["status"] == "FAIL"
+    assert result["exit_code"] == 84
+    assert result["base_sha"] == base_sha
+    assert result["produced_sha"] == target_sha
+    assert result["goal_worker"] == goal_worker
+    assert result["post_generation_rea"] == postgen
+    assert result["failure_reason"] == "task_runtime_failed"
+
+
 def test_invalid_summary_halts(monkeypatch, tmp_path: Path):
     task = {"id": "invalid-summary-test", "instruction": "test", "allowed_paths": ["tests/test_one.py"]}
     monkeypatch.setattr(loop, "_git_head", lambda: "a" * 40)
@@ -1502,6 +1587,40 @@ def test_registered_catalog_never_trusts_queue_entries(monkeypatch):
     assert registered[0]["execution_approved"] is True
     assert queue_only_id not in {task["id"] for task in registered}
     assert len(calls) == 1
+
+
+def test_distributed_loop_candidate_publisher_pushes_the_evidence_sha_not_worktree_head():
+    from pathlib import Path
+
+    workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    candidate_step = workflow.split("      - name: Publish isolated REA candidate for independent verification", 1)[1]
+    candidate_step = candidate_step.split("\n      - name:", 1)[0]
+    assert 'head_sha = rows[0].get("produced_sha")' in candidate_step
+    assert '["git", "cat-file", "-e", head_sha + "^{commit}"]' in candidate_step
+    assert 'f"{head_sha}:refs/heads/{branch}"' in candidate_step
+    assert 'f"HEAD:refs/heads/{branch}"' not in candidate_step
+
+
+def test_isolated_candidate_commit_requires_exact_base_and_allowed_diff(monkeypatch):
+    calls = []
+
+    def fake_git_checked(*args):
+        calls.append(args)
+        if args[:2] == ("cat-file", "-e"):
+            return 0, ""
+        if args and args[0] == "rev-parse":
+            return 0, "a" * 40
+        if args[:3] == ("diff", "--no-renames", "--name-only"):
+            return 0, "tests/test_one.py\n"
+        if args[:2] == ("diff", "--check"):
+            return 0, ""
+        raise AssertionError(args)
+
+    monkeypatch.setattr(loop, "_git_checked", fake_git_checked)
+    assert loop._verify_isolated_candidate_commit(
+        "a" * 40, "b" * 40, ["tests/test_one.py"]
+    ) == (True, "")
+    assert ("rev-parse", "b" * 40 + "^") in calls
 
 
 def test_distributed_loop_workflow_normalizes_empty_held_catalog_to_not_run():

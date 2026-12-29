@@ -875,6 +875,42 @@ def reselect_registered_task(
     return queued, ""
 
 
+def _verify_isolated_candidate_commit(
+    base_sha: str, candidate_sha: str, allowed_paths: list[str],
+) -> tuple[bool, str]:
+    """Verify a fetched isolated candidate without requiring it to be the worktree HEAD."""
+    if not _valid_sha(base_sha) or not _valid_sha(candidate_sha) or base_sha == candidate_sha:
+        return False, "candidate_sha_invalid"
+    code, _ = _git_checked("cat-file", "-e", f"{candidate_sha}^{{commit}}")
+    if code != 0:
+        return False, "candidate_object_missing"
+    code, parent = _git_checked("rev-parse", f"{candidate_sha}^")
+    if code != 0 or parent.strip() != base_sha:
+        return False, "candidate_parent_mismatch"
+    allowed: set[str] = set()
+    for raw_path in allowed_paths:
+        if (
+            not isinstance(raw_path, str) or not raw_path or raw_path != raw_path.strip()
+            or raw_path.startswith("/") or "\\" in raw_path
+            or any(part in {"", ".", ".."} for part in raw_path.split("/"))
+            or (len(raw_path) >= 2 and raw_path[1] == ":")
+        ):
+            return False, "allowed_paths_invalid"
+        allowed.add(raw_path)
+    if not allowed:
+        return False, "allowed_paths_invalid"
+    code, diff = _git_checked("diff", "--no-renames", "--name-only", base_sha, candidate_sha)
+    if code != 0:
+        return False, "candidate_diff_unavailable"
+    changed = {line for line in diff.splitlines() if line}
+    if not changed or not changed.issubset(allowed):
+        return False, "candidate_diff_outside_allowed_paths"
+    code, _ = _git_checked("diff", "--check", base_sha, candidate_sha)
+    if code != 0:
+        return False, "candidate_diff_check_failed"
+    return True, ""
+
+
 def _verify_produced_head(base_sha: str, produced_sha: str, allowed_paths: list[str]) -> tuple[bool, str]:
     if not _valid_sha(base_sha) or not _valid_sha(produced_sha):
         return False, "sha_invalid"
@@ -1235,6 +1271,77 @@ def run_task(
     if payload:
         status = str(payload.get("status", "FAIL"))
 
+    goal_worker_candidate: dict[str, object] | None = None
+    if payload and exit_code == 84 and not failure_reason:
+        goal_worker = payload.get("goal_worker")
+        postgen = payload.get("post_generation_rea")
+        receipt_path_value = goal_worker.get("receipt_path") if isinstance(goal_worker, dict) else None
+        try:
+            receipt_path = Path(receipt_path_value) if isinstance(receipt_path_value, str) and receipt_path_value else None
+            receipt = json.loads(receipt_path.read_text(encoding="utf-8")) if receipt_path and receipt_path.is_file() else None
+        except (OSError, ValueError, TypeError):
+            receipt = None
+        task_digest = hashlib.sha256(str(task["id"]).encode("utf-8")).hexdigest()
+        instruction_digest = hashlib.sha256(instruction.encode("utf-8")).hexdigest()
+        allowed_digest = hashlib.sha256(
+            json.dumps(task["allowed_paths"], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        candidate_sha = goal_worker.get("target_sha") if isinstance(goal_worker, dict) else None
+        changed_paths = goal_worker.get("changed_paths") if isinstance(goal_worker, dict) else None
+        receipt_valid = (
+            isinstance(receipt, dict)
+            and receipt.get("schema") == "goal-worker-coordinator-receipt-v1"
+            and receipt.get("task_id_sha256") == task_digest
+            and receipt.get("instruction_sha256") == instruction_digest
+            and receipt.get("allowed_paths_sha256") == allowed_digest
+            and receipt.get("base_sha") == base_sha
+            and receipt.get("target_sha") == candidate_sha
+            and receipt.get("patch_sha256") == (goal_worker.get("patch_sha256") if isinstance(goal_worker, dict) else None)
+            and receipt.get("changed_paths") == changed_paths
+            and receipt.get("rea_gate") == "PASS"
+            and isinstance(receipt.get("rea_diff_sha256"), str)
+            and re.fullmatch(r"[0-9a-f]{64}", receipt["rea_diff_sha256"]) is not None
+            and all(receipt.get(key) is False for key in ("execution_authorized", "patch_authorized", "merge_deploy_authorized"))
+        )
+        postgen_valid = (
+            isinstance(postgen, dict)
+            and postgen.get("status") == "PASS"
+            and postgen.get("base_sha") == base_sha
+            and postgen.get("target_sha") == candidate_sha
+            and isinstance(postgen.get("diff_sha256"), str)
+            and re.fullmatch(r"[0-9a-f]{64}", postgen["diff_sha256"]) is not None
+            and postgen.get("diff_sha256") == (receipt.get("rea_diff_sha256") if isinstance(receipt, dict) else None)
+            and postgen.get("diagnostic_only") is False
+            and postgen.get("gate_stage") == "pre_publish"
+            and postgen.get("publish_gate_passed") is False
+        )
+        worker_valid = (
+            isinstance(goal_worker, dict)
+            and goal_worker.get("isolation") == "PASS"
+            and goal_worker.get("stop_supervisor") == "PASS"
+            and goal_worker.get("rea_gate") == "PASS"
+            and goal_worker.get("task_id_sha256") == task_digest
+            and goal_worker.get("instruction_sha256") == instruction_digest
+            and goal_worker.get("allowed_paths_sha256") == allowed_digest
+            and goal_worker.get("base_sha") == base_sha
+            and _valid_sha(candidate_sha)
+            and isinstance(goal_worker.get("patch_sha256"), str)
+            and re.fullmatch(r"[0-9a-f]{64}", goal_worker["patch_sha256"]) is not None
+            and isinstance(changed_paths, list) and bool(changed_paths)
+            and all(isinstance(path, str) and path in task["allowed_paths"] for path in changed_paths)
+            and len(changed_paths) == len(set(changed_paths))
+            and all(goal_worker.get(key) is False for key in ("execution_authorized", "patch_authorized", "merge_deploy_authorized"))
+        )
+        candidate_valid, _candidate_reason = (
+            _verify_isolated_candidate_commit(base_sha, candidate_sha, task["allowed_paths"])
+            if worker_valid and receipt_valid and postgen_valid else (False, "candidate_evidence_invalid")
+        )
+        if worker_valid and receipt_valid and postgen_valid and candidate_valid:
+            produced_sha = candidate_sha
+            goal_worker_candidate = goal_worker
+        else:
+            failure_reason = "goal_worker_candidate_evidence_invalid"
+
     # A successful exit code is not sufficient evidence: status and produced SHA
     # must agree with the observed repository state.
     if payload and exit_code == 0 and not failure_reason:
@@ -1362,6 +1469,7 @@ def run_task(
         **({"rea": payload["rea"]} if status == "BLOCKED" and isinstance(payload.get("rea"), dict) else {}),
         **({"gate_evidence": payload["gate_evidence"]} if status == "BLOCKED" and isinstance(payload.get("gate_evidence"), dict) else {}),
         **({"post_generation_rea": post_generation_rea} if isinstance(post_generation_rea, dict) else {}),
+        **({"goal_worker": goal_worker_candidate} if goal_worker_candidate is not None else {}),
     }
 
 

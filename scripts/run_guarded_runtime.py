@@ -1105,6 +1105,32 @@ def _run_sandboxed_goal_worker(
             review_repo, base_sha=expected_base_sha,
             target_sha=target.stdout.strip(), allowed_paths=allowed_paths,
         )
+        # Import only the verified candidate Git objects into the parent repo.
+        # This does not move HEAD, update a branch, apply the patch, or authorize
+        # publication; the later workflow publishes the exact SHA after its gates.
+        imported = subprocess.run(
+            ["git", "-C", str(ROOT), "fetch", "--no-tags", str(review_repo), "HEAD"],
+            text=True, capture_output=True, timeout=60,
+            env={"PATH": os.defpath, "LANG": "C"},
+        )
+        if imported.returncode:
+            raise WorkerSandboxError("coordinator_candidate_object_import_failed")
+        candidate_parent = subprocess.run(
+            ["git", "-C", str(ROOT), "rev-parse", target.stdout.strip() + "^"],
+            text=True, capture_output=True, timeout=15,
+            env={"PATH": os.defpath, "LANG": "C"},
+        )
+        candidate_object = subprocess.run(
+            ["git", "-C", str(ROOT), "cat-file", "-e", target.stdout.strip() + "^{commit}"],
+            text=True, capture_output=True, timeout=15,
+            env={"PATH": os.defpath, "LANG": "C"},
+        )
+        if (
+            candidate_object.returncode != 0
+            or candidate_parent.returncode != 0
+            or candidate_parent.stdout.strip() != expected_base_sha
+        ):
+            raise WorkerSandboxError("coordinator_candidate_object_identity_invalid")
     print(
         "GOAL_WORKER_SANDBOX=REA_PASS "
         f"base={expected_base_sha[:12]} target={target.stdout.strip()[:12]} "

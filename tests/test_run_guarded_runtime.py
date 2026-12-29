@@ -1439,7 +1439,8 @@ def test_goal_runtime_parent_launches_isolated_worker_and_rechecks_patch(monkeyp
             Path(command[-1]).mkdir()
             return guarded_runtime.subprocess.CompletedProcess(command, 0, "", "")
         if "rev-parse" in command:
-            return guarded_runtime.subprocess.CompletedProcess(command, 0, "d" * 40 + "\n", "")
+            output = base_sha if command[-1].endswith("^") else "d" * 40
+            return guarded_runtime.subprocess.CompletedProcess(command, 0, output + "\n", "")
         return guarded_runtime.subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(guarded_runtime.subprocess, "run", fake_git)
