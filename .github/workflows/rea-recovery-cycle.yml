@@ -58,7 +58,7 @@ jobs:
           if not isinstance(sha, str) or len(sha) != 40:
               raise SystemExit("BLOCKED: merged recovery PR has no valid merge SHA")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write(f"merge_sha={sha}\\n")
+              out.write(f"merge_sha={sha}\n")
           print("Verified merged owner PR targeting main.")
           PY
 
