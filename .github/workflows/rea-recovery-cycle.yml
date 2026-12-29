@@ -87,8 +87,7 @@ jobs:
           PY
           )"
           gh workflow run distributed-autonomous-loop.yml --repo "${REPOSITORY}" --ref main \
-            -f execution_approval=DENY \
             -f max_tasks=1 \
             -f request_id="${REQUEST_ID}"
-          echo "Dispatched one fresh Loop with execution_approval=DENY and max_tasks=1."
+          echo "Dispatched one fresh Loop with max_tasks=1; workflow defaults and task-level authorization remain in force."
           echo "The Loop's own task-level authorization and HOLD gates remain authoritative."
