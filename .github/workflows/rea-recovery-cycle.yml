@@ -67,26 +67,36 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           MERGE_SHA: ${{ steps.recovery_pr.outputs.merge_sha }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
           gh api "repos/${REPOSITORY}/commits/${MERGE_SHA}/check-runs" > checks.json
           python - <<'PY'
-          import json
+          import json, os
           from pathlib import Path
           data = json.loads(Path("checks.json").read_text(encoding="utf-8"))
           checks = data.get("check_runs", [])
           if not checks:
               raise SystemExit("BLOCKED: merged recovery PR has no check-run evidence")
+          # GitHub exposes this workflow's in-progress job as a check on the
+          # merge commit. Exclude only this run; all independent checks stay gated.
+          current_run_url = f"/actions/runs/{os.environ['CURRENT_RUN_ID']}"
+          independent = [
+              item for item in checks
+              if current_run_url not in (item.get("details_url") or "")
+          ]
+          if not independent:
+              raise SystemExit("BLOCKED: merged recovery PR has no independent check-run evidence")
           bad = [
               (item.get("name", "unknown"), item.get("status"), item.get("conclusion"))
-              for item in checks
+              for item in independent
               if item.get("status") != "completed"
               or item.get("conclusion") not in {"success", "skipped"}
           ]
-          successful = [item for item in checks if item.get("conclusion") == "success"]
+          successful = [item for item in independent if item.get("conclusion") == "success"]
           if bad or not successful:
               raise SystemExit(f"BLOCKED: recovery PR checks are not clean: {bad[:20]}")
-          print(f"Verified {len(checks)} completed check runs; {len(successful)} successful.")
+          print(f"Verified {len(independent)} independent check runs; {len(successful)} successful.")
           PY
 
       - name: Refuse duplicate or overlapping Loop runs
