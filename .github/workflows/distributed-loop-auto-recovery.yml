@@ -65,7 +65,7 @@ jobs:
 
       - name: Apply exact owner-approved Recovery AI review
         env:
-          GITHUB_ACTOR: ${{ github.actor }}
+          REVIEW_ACTOR: ${{ github.actor }}
           REVIEW_TASK_ID: ${{ inputs.review_task_id }}
           CAUSE_FIXED: ${{ inputs.cause_fixed }}
           REVIEWED: ${{ inputs.reviewed }}
@@ -78,7 +78,7 @@ jobs:
             --state "$state_dir/.autonomous-loop-state.json" \\
             --catalog ".github/autonomous-loop-task-catalog.json" \\
             --task-id "$REVIEW_TASK_ID" \\
-            --actor "$GITHUB_ACTOR" \\
+            --actor "$REVIEW_ACTOR" \\
             --cause-fixed "$CAUSE_FIXED" \\
             --reviewed "$REVIEWED"
           git -C "$state_dir" config user.name "github-actions[bot]"
