@@ -466,7 +466,7 @@ def test_exit_84_carries_only_receipt_bound_isolated_candidate(monkeypatch, tmp_
     assert result["produced_sha"] == target_sha
     assert result["goal_worker"] == goal_worker
     assert result["post_generation_rea"] == postgen
-    assert result["failure_reason"] == ""
+    assert result["failure_reason"] == "task_runtime_failed"
 
 
 def test_invalid_summary_halts(monkeypatch, tmp_path: Path):
