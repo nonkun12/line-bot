@@ -1608,7 +1608,7 @@ def test_isolated_candidate_commit_requires_exact_base_and_allowed_diff(monkeypa
         calls.append(args)
         if args[:2] == ("cat-file", "-e"):
             return 0, ""
-        if args[:2] == ("rev-parse",):
+        if args and args[0] == "rev-parse":
             return 0, "a" * 40
         if args[:3] == ("diff", "--no-renames", "--name-only"):
             return 0, "tests/test_one.py\n"
