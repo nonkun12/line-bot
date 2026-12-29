@@ -52,7 +52,7 @@ permissions:
 
 jobs:
   owner-approved-single-task-review:
-    if: github.event_name == 'workflow_dispatch' && inputs.review_task_id != ''
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.review_task_id != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
