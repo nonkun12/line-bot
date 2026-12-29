@@ -1040,6 +1040,43 @@ def test_refill_rejects_duplicate_goal_autopilot_task_ids_without_writing_output
     assert not output.exists()
 
 
+
+def test_refill_adds_independent_test_only_task_while_recovery_hold_and_review_remain_blocked(tmp_path: Path):
+    held = _task("recovery-held-test-only")
+    review = _task("recovery-review-required-test-only")
+    independent = _task("independent-test-only-ready")
+    for task in (held, review, independent):
+        task["allowed_paths"] = ["tests/test_autonomous_task_refill.py"]
+    queue, catalog, _ = _inputs(
+        tmp_path,
+        candidates=[held, review, independent],
+    )
+    state = _write(
+        tmp_path / "state.json",
+        {
+            "version": 1,
+            "completed": [],
+            "recovery_ai": {
+                "schema_version": 1,
+                "tasks": {
+                    held["id"]: {"held": True},
+                    review["id"]: {"held": False, "resume_requires_review": True},
+                },
+                "checkpoint": None,
+            },
+        },
+    )
+    output = tmp_path / "runtime.json"
+
+    report = build_queue(queue, catalog, state, output)
+    runtime = json.loads(output.read_text(encoding="utf-8"))
+
+    assert report["added_ids"] == [independent["id"]]
+    assert report["skipped_catalog_held_ids"] == [held["id"]]
+    assert report["skipped_catalog_review_ids"] == [review["id"]]
+    assert report["eligible_catalog_ids"] == [independent["id"]]
+    assert [task["id"] for task in runtime["tasks"]] == [independent["id"]]
+
 def test_refill_skips_goal_autopilot_in_progress_task_to_prevent_duplicate_execution(tmp_path: Path):
     active = _task("goal-in-progress-task")
     independent = _task("goal-independent-ready")
