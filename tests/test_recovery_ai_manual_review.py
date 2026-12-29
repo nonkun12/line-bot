@@ -20,6 +20,7 @@ def _inputs(tmp_path):
                     "last_category": "unknown",
                     "last_decision_action": "HOLD",
                     "last_fingerprint": fingerprint,
+                    "fingerprints": [fingerprint],
                     "same_fingerprint_attempts": 1,
                     "held": True,
                 }
