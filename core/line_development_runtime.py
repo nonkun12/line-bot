@@ -547,6 +547,7 @@ _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS = {
     "catalog-exhaustion-analyzer-main-fail-closed-20261105": "tests/test_catalog_exhaustion_analyzer.py",
     "proposal-generator-unknown-goal-status-exclusion-regression-20261125": "tests/test_autonomous_task_proposals.py",
     "scheduler-dispatch-missing-event-file-fail-closed-20261127": "tests/test_run_guarded_runtime.py",
+    "review-agent-events-task-id-validation-20261229": "tests/test_agent_events.py",
 }
 
 def _is_deterministic_autonomous_task(task_id: str, chosen: str | None) -> bool:
