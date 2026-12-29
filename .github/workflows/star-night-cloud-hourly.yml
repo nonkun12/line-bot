@@ -1,6 +1,8 @@
 name: Star Night Cloud Hourly Candidate
 
 on:
+  schedule:
+    - cron: "*/30 * * * *"
   workflow_dispatch:
   workflow_call:
 permissions:
