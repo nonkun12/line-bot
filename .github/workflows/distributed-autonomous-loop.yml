@@ -773,7 +773,7 @@ jobs:
 
       - name: Provision and verify network-isolated test sandbox
         id: sandbox
-        if: success() && env.TRIGGER_MODE == 'normal' && (steps.runtime_queue.outputs.has_tasks == 'true' || env.TASK_DISCOVERY_ENABLED == 'true' || env.WORK_FINDER_ENABLED == 'true')
+        if: success() && env.TRIGGER_MODE == 'normal'
         run: |
           set -euo pipefail
           if ! command -v bwrap >/dev/null 2>&1 || ! command -v prlimit >/dev/null 2>&1 || ! command -v ip >/dev/null 2>&1 || ! command -v setpriv >/dev/null 2>&1 || ! command -v nsenter >/dev/null 2>&1; then

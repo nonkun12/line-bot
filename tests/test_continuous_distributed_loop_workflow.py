@@ -227,9 +227,10 @@ def test_scheduled_loop_keeps_task_discovery_out_of_the_execution_lane():
 
     assert "WORK_FINDER_ENABLED:" in source
     sandbox = source.split("      - name: Provision and verify network-isolated test sandbox", 1)[1].split("      - name:", 1)[0]
-    assert "steps.runtime_queue.outputs.has_tasks == 'true'" in sandbox
-    assert "env.TASK_DISCOVERY_ENABLED == 'true'" in sandbox
-    assert "env.WORK_FINDER_ENABLED == 'true'" in sandbox
+    assert "if: success() && env.TRIGGER_MODE == 'normal'" in sandbox
+    assert "steps.runtime_queue.outputs.has_tasks == 'true'" not in sandbox
+    assert "env.TASK_DISCOVERY_ENABLED == 'true'" not in sandbox
+    assert "env.WORK_FINDER_ENABLED == 'true'" not in sandbox
 
     assert "      - name: Run one bounded autonomous task" in source
     scheduler = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "distributed-loop-v3-30m-scheduler.yml").read_text(encoding="utf-8")

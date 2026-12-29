@@ -38,6 +38,7 @@ def test_discovery_does_not_grant_execution_or_bypass_sandbox():
     assert "AUTO_DEPLOY: 'false'" in source
     assert "AUTONOMOUS_LOOP_EXECUTION_ENABLED: ${{ vars.AUTONOMOUS_LOOP_EXECUTION_ENABLED || 'false' }}" in source
     sandbox = source.split("      - name: Provision and verify network-isolated test sandbox", 1)[1].split("      - name:", 1)[0]
-    assert "env.TASK_DISCOVERY_ENABLED == 'true'" in sandbox
-    assert "env.WORK_FINDER_ENABLED == 'true'" in sandbox
+    assert "if: success() && env.TRIGGER_MODE == 'normal'" in sandbox
+    assert "env.TASK_DISCOVERY_ENABLED == 'true'" not in sandbox
+    assert "env.WORK_FINDER_ENABLED == 'true'" not in sandbox
     assert "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY=true" in sandbox
