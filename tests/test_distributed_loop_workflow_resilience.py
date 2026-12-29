@@ -59,7 +59,7 @@ def test_exact_task_comment_dispatch_is_bounded_and_preserves_task_identity():
 def test_queue_progress_runs_once_with_real_inputs_without_help_preflight():
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "scripts/distributed_loop_queue_progress.py --help" not in text
-    assert 'scripts/distributed_loop_queue_progress.py \\' in text
+    assert 'scripts/distributed_loop_queue_progress.py --queue "$progress_queue" --state /tmp/autonomous-loop-state.json --results /tmp/minimal-autonomous-loop.jsonl' in text
     assert '--queue "$progress_queue"' in text
     assert '--state /tmp/autonomous-loop-state.json' in text
     assert '--results /tmp/minimal-autonomous-loop.jsonl' in text

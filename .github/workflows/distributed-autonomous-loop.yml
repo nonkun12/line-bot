@@ -2640,11 +2640,7 @@ jobs:
             progress_exit=2
           else
             # Execute the real CLI once with its required inputs; avoid a redundant --help preflight.
-            PYTHONPATH=. python scripts/distributed_loop_queue_progress.py \\
-              --queue "$progress_queue" \\
-              --state /tmp/autonomous-loop-state.json \\
-              --results /tmp/minimal-autonomous-loop.jsonl \\
-              >"$progress_output_file" 2>"$progress_error_file" || progress_exit=$?
+            PYTHONPATH=. python scripts/distributed_loop_queue_progress.py --queue "$progress_queue" --state /tmp/autonomous-loop-state.json --results /tmp/minimal-autonomous-loop.jsonl >"$progress_output_file" 2>"$progress_error_file" || progress_exit=$?
           fi
           if [ "$progress_exit" -ne 0 ]; then
             progress_diagnostic="$(grep -hE '^QUEUE_PROGRESS_BLOCKED: [A-Za-z][A-Za-z0-9_]*$' "$progress_output_file" "$progress_error_file" | tail -n 1 || true)"
