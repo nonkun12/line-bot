@@ -18,7 +18,6 @@ def _inputs(tmp_path):
                 TASK_ID: {
                     "consecutive_failures": 1,
                     "last_category": "unknown",
-                    "last_decision_action": "HOLD",
                     "last_fingerprint": fingerprint,
                     "fingerprints": [fingerprint],
                     "same_fingerprint_attempts": 1,
