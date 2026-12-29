@@ -86,14 +86,35 @@ jobs:
           git -C "$state_dir" add .autonomous-loop-state.json
           git -C "$state_dir" commit -m "chore(recovery): record owner-approved task review"
           git -C "$state_dir" push origin HEAD:refs/heads/autonomous-loop-state
+          git -C "$state_dir" fetch --quiet origin autonomous-loop-state
+          local_sha="$(git -C "$state_dir" rev-parse HEAD)"
+          remote_sha="$(git -C "$state_dir" rev-parse FETCH_HEAD)"
+          test "$local_sha" = "$remote_sha"
+          git -C "$state_dir" show FETCH_HEAD:.autonomous-loop-state.json > "$RUNNER_TEMP/recovery-review-readback.json"
+          python - "$RUNNER_TEMP/recovery-review-readback.json" "$REVIEW_TASK_ID" <<'PY'
+          import json, sys
+          from pathlib import Path
+          state = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          recovery = state.get("recovery_ai")
+          record = recovery.get("tasks", {}).get(sys.argv[2]) if isinstance(recovery, dict) else None
+          if (
+              not isinstance(record, dict)
+              or record.get("held") is not False
+              or record.get("resume_requires_review") is not False
+              or not isinstance(record.get("resumed_at"), str)
+              or not isinstance(record.get("resume_reviewed_at"), str)
+          ):
+              raise SystemExit("durable Recovery AI review readback mismatch")
+          print("RECOVERY_AI_REVIEW_READBACK=PASS")
+          PY
           {
             echo "### Recovery AI explicit review"
             echo
             echo "- Exact catalog task: $REVIEW_TASK_ID"
-            echo "- Owner: $GITHUB_ACTOR"
+            echo "- Owner: $REVIEW_ACTOR"
             echo "- Cause-fixed confirmation: $CAUSE_FIXED"
             echo "- Post-resume review confirmation: $REVIEWED"
-            echo "- Durable state updated by a non-force push."
+            echo "- Durable state commit: $remote_sha (readback PASS)."
             echo "- Task execution, patch, merge, and deploy were not performed."
           } >> "$GITHUB_STEP_SUMMARY"
 
