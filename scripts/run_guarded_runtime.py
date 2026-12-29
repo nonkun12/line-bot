@@ -1291,8 +1291,20 @@ def main() -> int:
         )
         return exit_code
     except Exception as exc:
-        os.environ["AUTONOMOUS_RUNTIME_ERROR_CODE"] = _safe_runtime_error_code(exc)
-        os.environ["AUTONOMOUS_RUNTIME_ERROR_CLASS"] = type(exc).__name__
+        error_code = _safe_runtime_error_code(exc)
+        error_class = type(exc).__name__
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,79}", error_code):
+            error_code = "guarded_runtime_exception"
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,79}", error_class):
+            error_class = "Exception"
+        os.environ["AUTONOMOUS_RUNTIME_ERROR_CODE"] = error_code
+        os.environ["AUTONOMOUS_RUNTIME_ERROR_CLASS"] = error_class
+        # Emit only allowlisted metadata; the bridge captures this marker even
+        # when the minimal-loop wrapper suppresses the original traceback.
+        print(
+            f"MINIMAL_LOOP:GUARDED_RUNTIME_ERROR code={error_code} class={error_class}",
+            flush=True,
+        )
         raise
     finally:
         worker.ask = original_worker_ask
