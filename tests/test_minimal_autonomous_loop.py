@@ -373,7 +373,7 @@ class _FakeProcess:
     "output,expected",
     [
         ("GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=84", 84),
-        ("noise\\nGOAL_WORKER_SANDBOX=CHILD_EXIT returncode=1\\n", 1),
+        ("noise" + chr(10) + "GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=1" + chr(10), 1),
         ("GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=999", None),
         ("GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=abc", None),
         ("untrusted text mentioning returncode=1", None),
