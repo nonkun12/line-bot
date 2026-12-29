@@ -1328,8 +1328,8 @@ def run_task(
             and isinstance(goal_worker.get("patch_sha256"), str)
             and re.fullmatch(r"[0-9a-f]{64}", goal_worker["patch_sha256"]) is not None
             and isinstance(changed_paths, list) and bool(changed_paths)
-            and len(changed_paths) == len(set(changed_paths))
             and all(isinstance(path, str) and path in task["allowed_paths"] for path in changed_paths)
+            and len(changed_paths) == len(set(changed_paths))
             and all(goal_worker.get(key) is False for key in ("execution_authorized", "patch_authorized", "merge_deploy_authorized"))
         )
         candidate_valid, _candidate_reason = (
