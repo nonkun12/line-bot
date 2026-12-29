@@ -102,3 +102,36 @@ def test_main_fails_closed_when_continuation_depth_is_missing(tmp_path, monkeypa
     expected = {"continue": False, "reason": "continuation_depth_missing"}
     assert json.loads(capsys.readouterr().out) == expected
     assert json.loads(output.read_text(encoding="utf-8")) == expected
+
+def test_main_returns_success_and_writes_verified_continue_decision(tmp_path, monkeypatch, capsys):
+    import sys
+
+    from scripts.should_continue_distributed_loop import main
+
+    artifact = _artifact(tmp_path, [_row()])
+    output = tmp_path / "nested" / "decision.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "should_continue_distributed_loop",
+            "--artifact-dir",
+            str(artifact),
+            "--run-name",
+            "Distributed Loop (continuation_depth=1)",
+            "--conclusion",
+            "success",
+            "--output",
+            str(output),
+        ],
+    )
+
+    expected = {
+        "continue": True,
+        "reason": "verified_pass",
+        "depth": 1,
+        "next_depth": 2,
+    }
+    assert main() == 0
+    assert json.loads(capsys.readouterr().out) == expected
+    assert json.loads(output.read_text(encoding="utf-8")) == expected
