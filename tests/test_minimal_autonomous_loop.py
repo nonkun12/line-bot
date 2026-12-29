@@ -369,6 +369,21 @@ class _FakeProcess:
         return self.returncode
 
 
+@pytest.mark.parametrize(
+    "output,expected",
+    [
+        ("GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=84", 84),
+        ("noise" + chr(10) + "GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=1" + chr(10), 1),
+        ("GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=999", None),
+        ("GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=abc", None),
+        ("untrusted text mentioning returncode=1", None),
+        ("", None),
+    ],
+)
+def test_safe_child_worker_exit_code_accepts_only_trusted_bounded_marker(output, expected):
+    assert loop._safe_child_worker_exit_code(output) == expected
+
+
 def test_invalid_summary_halts(monkeypatch, tmp_path: Path):
     task = {"id": "invalid-summary-test", "instruction": "test", "allowed_paths": ["tests/test_one.py"]}
     monkeypatch.setattr(loop, "_git_head", lambda: "a" * 40)

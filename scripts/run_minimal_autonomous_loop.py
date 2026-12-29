@@ -155,6 +155,18 @@ def _safe_child_worker_failure_code(output: str) -> str | None:
     }
     return min(matches, key=lambda code: (-severity.get(failure_code_category(code) or "", -1), -len(code), code))
 
+def _safe_child_worker_exit_code(output: str) -> int | None:
+    """Extract only the bounded numeric exit code from the trusted sandbox marker."""
+    if not isinstance(output, str) or not output:
+        return None
+    for line in reversed(output.splitlines()[-80:]):
+        match = re.fullmatch(r"GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=(-?\d{1,3})", line)
+        if match is not None:
+            code = int(match.group(1))
+            return code if -255 <= code <= 255 else None
+    return None
+
+
 def transient_retry_code(result: dict[str, object]) -> str | None:
     """Return only an explicitly recognized transient provider failure code."""
     if not isinstance(result, dict) or result.get("status") != "FAIL":
@@ -1178,6 +1190,7 @@ def run_task(
     finally:
         worker_output.close()
     child_failure_code = _safe_child_worker_failure_code(child_diagnostics)
+    child_exit_code = _safe_child_worker_exit_code(child_diagnostics)
     if exit_code != 0:
         # Trusted, bounded marker lets the outer bridge preserve the exact
         # guarded-runtime exit code without copying task-controlled output.
@@ -1336,6 +1349,7 @@ def run_task(
         "run_nonce": run_nonce,
         "status": status,
         "exit_code": exit_code,
+        **({"child_exit_code": child_exit_code} if child_exit_code is not None else {}),
         "base_sha": base_sha,
         "produced_sha": produced_sha,
         "instruction_sha256": hashlib.sha256(instruction.encode("utf-8")).hexdigest(),
