@@ -160,7 +160,7 @@ def _safe_child_worker_exit_code(output: str) -> int | None:
     if not isinstance(output, str) or not output:
         return None
     for line in reversed(output.splitlines()[-80:]):
-        match = re.fullmatch(r"GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=(-?\\d{1,3})", line)
+        match = re.fullmatch(r"GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=(-?\d{1,3})", line)
         if match is not None:
             code = int(match.group(1))
             return code if -255 <= code <= 255 else None
