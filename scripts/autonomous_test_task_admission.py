@@ -320,7 +320,7 @@ def build_policy_admission(
 ) -> dict[str, Any]:
     if approved_candidate_ids is not None and (
         not isinstance(approved_candidate_ids, list)
-        or len(approved_candidate_ids) > 4
+        or len(approved_candidate_ids) > 5
         or len(approved_candidate_ids) != len(set(approved_candidate_ids))
         or not all(isinstance(item, str) and TASK_ID.fullmatch(item) for item in approved_candidate_ids)
     ):
@@ -566,11 +566,11 @@ def main() -> int:
     args = parser.parse_args()
     if args.approved_candidate_id is not None:
         if (
-            len(args.approved_candidate_id) > 4
+            len(args.approved_candidate_id) > 5
             or len(args.approved_candidate_id) != len(set(args.approved_candidate_id))
             or not all(isinstance(item, str) and TASK_ID.fullmatch(item) for item in args.approved_candidate_id)
         ):
-            parser.error("--approved-candidate-id must contain up to four unique candidate IDs")
+            parser.error("--approved-candidate-id must contain up to five unique candidate IDs")
     try:
         analyzer = read_json(args.report)
         queue = read_json(args.queue)
