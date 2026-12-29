@@ -387,6 +387,10 @@ def _safe_runtime_diagnostic(stdout_path: Path, stderr_path: Path, exit_code: in
         re.compile(r"^REA_PREFLIGHT=(PASS|BLOCKED) reason=([a-z0-9_]{1,80})$"),
         re.compile(r"^MINIMAL_LOOP:HALT reason=([a-z0-9_]{1,80}) exit_code=([0-9]{1,3})$"),
         re.compile(r"^MINIMAL_LOOP:GUARDED_RUNTIME_EXIT exit_code=([0-9]{1,3})$"),
+        re.compile(
+            r"^MINIMAL_LOOP:GUARDED_RUNTIME_ERROR code=([a-z][a-z0-9_]{0,79}) "
+            r"class=([A-Za-z][A-Za-z0-9]{0,79})$"
+        ),
     )
     for line in _read_tail(stdout_path).splitlines()[-200:]:
         candidate = line.strip()
@@ -425,6 +429,15 @@ def _safe_runtime_diagnostic(stdout_path: Path, stderr_path: Path, exit_code: in
                     code = int(match.group(1))
                     if code <= 255:
                         guarded_runtime_exit_codes.append(code)
+                elif pattern.pattern.startswith("^MINIMAL_LOOP:GUARDED_RUNTIME_ERROR"):
+                    code = match.group(1)
+                    if (
+                        is_safe_failure_code(code)
+                        and failure_code_category(code) not in {
+                            "rate_limited", "service_unavailable", "network_transient",
+                        }
+                    ):
+                        worker_failure_codes.append(code)
                 break
 
     frames: list[dict[str, Any]] = []
