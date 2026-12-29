@@ -94,7 +94,7 @@ def review_held_catalog_task(
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as output:
                 json.dump(state, output, ensure_ascii=False, indent=2)
-                output.write("\\n")
+                output.write("\n")
             os.replace(state_temp_name, state_file)
         except Exception:
             try:
