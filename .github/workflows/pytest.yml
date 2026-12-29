@@ -20,6 +20,9 @@ on:
   # Stacked feature-branch PRs must also run the full suite.
   pull_request:
 
+  # Allow an exact commit ref to be re-tested and produce the existing SHA-bound receipt.
+  workflow_dispatch:
+
 permissions:
   actions: read
   contents: read
