@@ -658,6 +658,14 @@
         "tests/test_self_improvement_state.py"
       ],
       "execution_approved": true
+    },
+    {
+      "id": "review-agent-events-task-id-validation-20261229",
+      "instruction": "tests/test_agent_events.py のみに、list_agent_events が空文字・空白のみ・201文字の task_id を ValueError で拒否することを検証する回帰テストを1件追加してください。既存テストは変更せず、外部通信・シークレット参照・OS操作・マージ・デプロイは禁止。",
+      "allowed_paths": [
+        "tests/test_agent_events.py"
+      ],
+      "execution_approved": true
     }
   ]
 }
