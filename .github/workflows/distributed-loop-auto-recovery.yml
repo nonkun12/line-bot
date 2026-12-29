@@ -8,17 +8,35 @@ on:
   workflow_dispatch:
     inputs:
       source_run_id:
-        description: "Exact completed Distributed Loop run ID"
-        required: true
+        description: "Exact completed Distributed Loop run ID (normal recovery mode)"
+        required: false
         type: string
       source_sha:
-        description: "Exact source Loop commit SHA"
-        required: true
+        description: "Exact source Loop commit SHA (normal recovery mode)"
+        required: false
         type: string
       source_run_attempt:
-        description: "Exact source Loop run attempt"
-        required: true
+        description: "Exact source Loop run attempt (normal recovery mode)"
+        required: false
         type: string
+      review_task_id:
+        description: "Owner-only explicit review of the one approved refill test task"
+        required: false
+        type: string
+      cause_fixed:
+        description: "Confirm the held task's cause is fixed"
+        required: false
+        type: choice
+        options:
+          - "false"
+          - "true"
+      reviewed:
+        description: "Confirm the required post-resume review"
+        required: false
+        type: choice
+        options:
+          - "false"
+          - "true"
 
 # Serialize recovery with the 30-minute scheduler so a task cannot be picked
 # again while its verified repair is being recorded for human review.
@@ -33,6 +51,52 @@ permissions:
   pull-requests: write
 
 jobs:
+  owner-approved-single-task-review:
+    if: github.event_name == 'workflow_dispatch' && inputs.review_task_id != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout trusted workflow revision
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Apply exact owner-approved Recovery AI review
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          REVIEW_TASK_ID: ${{ inputs.review_task_id }}
+          CAUSE_FIXED: ${{ inputs.cause_fixed }}
+          REVIEWED: ${{ inputs.reviewed }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin autonomous-loop-state
+          state_dir="$RUNNER_TEMP/recovery-review-state"
+          git worktree add --detach "$state_dir" "origin/autonomous-loop-state"
+          python -m scripts.recovery_ai_manual_review \\
+            --state "$state_dir/.autonomous-loop-state.json" \\
+            --catalog ".github/autonomous-loop-task-catalog.json" \\
+            --task-id "$REVIEW_TASK_ID" \\
+            --actor "$GITHUB_ACTOR" \\
+            --cause-fixed "$CAUSE_FIXED" \\
+            --reviewed "$REVIEWED"
+          git -C "$state_dir" config user.name "github-actions[bot]"
+          git -C "$state_dir" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$state_dir" add .autonomous-loop-state.json
+          git -C "$state_dir" commit -m "chore(recovery): record owner-approved task review"
+          git -C "$state_dir" push origin HEAD:refs/heads/autonomous-loop-state
+          {
+            echo "### Recovery AI explicit review"
+            echo
+            echo "- Exact catalog task: $REVIEW_TASK_ID"
+            echo "- Owner: $GITHUB_ACTOR"
+            echo "- Cause-fixed confirmation: $CAUSE_FIXED"
+            echo "- Post-resume review confirmation: $REVIEWED"
+            echo "- Durable state updated by a non-force push."
+            echo "- Task execution, patch, merge, and deploy were not performed."
+          } >> "$GITHUB_STEP_SUMMARY"
+
   bounded-auto-recovery:
     if: >-
       github.event_name == 'workflow_dispatch' &&
