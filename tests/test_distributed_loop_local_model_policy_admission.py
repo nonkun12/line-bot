@@ -128,3 +128,20 @@ def test_postrun_guard_accepts_only_tmp_path_direct_writes_and_class_method_targ
         pass
     else:
         raise AssertionError("tmp_path parent write must remain blocked")
+
+
+def test_policy_task_comment_uses_goal_runtime_and_does_not_select_orca():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    resolver = text.index("- name: Resolve exact single-task dispatch identity")
+    runner = text.index("- name: Run one bounded autonomous task", resolver)
+    block = text[resolver:runner]
+    assert 'r"/orca-task task_id=([a-z0-9][a-z0-9._-]{2,99})"' in block
+    assert 'r"/distributed-loop task_id=' not in block
+    assert 'DISPATCH_TASK_ID: ${{ inputs.orca_task_id || \'\' }}' in block
+    assert 'ORCA_EXPECTED_TASK_ID=' in block
+    # The policy admission step remains the sole route for the exact task comment.
+    admission = text.index("- name: Policy-admit one verified test-only task")
+    admission_end = text.index("- name: Create bounded review-only task issues", admission)
+    policy_block = text[admission:admission_end]
+    assert '[[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]task_id=' in policy_block
+    assert 'status": "POLICY_ADMITTED"' in policy_block
