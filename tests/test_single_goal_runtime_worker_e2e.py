@@ -92,7 +92,7 @@ def test_single_goal_runtime_worker_executes_exactly_one_approved_task_end_to_en
     claimed: list[dict] = []
 
     def claim_one(state: dict) -> dict:
-        _, leases = claim_batch(
+        updated, leases = claim_batch(
             state,
             expected_revision=state["revision"],
             workers=[{
@@ -106,7 +106,7 @@ def test_single_goal_runtime_worker_executes_exactly_one_approved_task_end_to_en
             now=NOW,
         )
         claimed.extend(leases)
-        return state
+        return updated
 
     store.transact(expected_revision=snapshot["revision"], transition=claim_one)
     assert len(claimed) == 1
