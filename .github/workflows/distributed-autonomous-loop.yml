@@ -429,6 +429,7 @@ jobs:
           REQUESTED_TASK_LIMIT: ${{ env.MAX_TASKS || '1' }}
           EVENT_NAME: ${{ github.event_name }}
           COMMENT_BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || '' }}
+          COMMENT_AUTHOR_ASSOCIATION: ${{ github.event_name == 'issue_comment' && github.event.comment.author_association || '' }}
           DISPATCH_INPUT: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.max_tasks || '' }}
           RESUME_TASK_ID: ${{ github.event.inputs.resume_task_id || '' }}
           TRIGGER_MODE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.mode || 'normal' }}
@@ -450,15 +451,17 @@ jobs:
               "/distributed-loop max_tasks=3") expected="3" ;;
               "/distributed-loop max_tasks=4") expected="4" ;;
               *)
-                if [[ "${COMMENT_BODY}" =~ ^/distributed-loop[[:space:]]task_id=([a-z0-9][a-z0-9._-]{2,99})$ ]]; then
-                  expected="1"
-                elif [[ "${COMMENT_BODY}" =~ ^/distributed-loop[[:space:]]execute_task_id=([a-z0-9][a-z0-9._-]{2,99})[[:space:]]confirm_execution=true[[:space:]]reviewed=true$ ]]; then
-                  expected="1"
-                elif [[ "${COMMENT_BODY}" =~ ^/distributed-loop[[:space:]]resume_task_id=([A-Za-z0-9._-]{1,100})[[:space:]]confirm_cause_fixed=true[[:space:]]reviewed=true$ ]]; then
-                  expected="1"
-                else
-                  echo "::error::Unexpected issue-comment trigger"; exit 1
-                fi
+                parsed_command="$(python - "${COMMENT_BODY}" "${COMMENT_AUTHOR_ASSOCIATION}" <<'PY'
+          import sys
+          from core.distributed_loop_contract import parse_issue_comment
+          parsed = parse_issue_comment(sys.argv[1], sys.argv[2])
+          print(parsed["kind"] if parsed else "")
+          PY
+          )"
+                case "${parsed_command}" in
+                  catalog_admission|execution_approval|resume) expected="1" ;;
+                  *) echo "::error::Unexpected issue-comment trigger"; exit 1 ;;
+                esac
                 ;;
             esac
           elif [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
@@ -554,15 +557,21 @@ jobs:
           RSI_LOCAL_MODEL_TIMEOUT: "240"
         run: |
           set -euo pipefail
+          parsed_command="$(python - "$ISSUE_COMMENT_BODY" <<'PY'
+          import sys
+          from core.distributed_loop_contract import parse_command
+          parsed = parse_command(sys.argv[1])
+          print(f"{parsed['kind']}|{parsed['task_id']}" if parsed else "")
+          PY
+          )"
           RESUME_TASK_ID=""
-          if [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]resume_task_id=([A-Za-z0-9._-]{1,100})[[:space:]]confirm_cause_fixed=true[[:space:]]reviewed=true$ ]]; then
-            # Refill validates durable Recovery AI review and exact catalog approval.
-            RESUME_TASK_ID="${BASH_REMATCH[1]}"
-          fi
-          if [ -z "$SELECTED_TASK_ID" ] && [ -n "$ISSUE_COMMENT_BODY" ]; then
-            if [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]task_id=([a-z0-9][a-z0-9._-]{2,99})$ ]] ||
-               [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]execute_task_id=([a-z0-9][a-z0-9._-]{2,99})[[:space:]]confirm_execution=true[[:space:]]reviewed=true$ ]]; then
-              SELECTED_TASK_ID="${BASH_REMATCH[1]}"
+          if [ -n "$parsed_command" ]; then
+            IFS='|' read -r command_kind command_task_id <<< "$parsed_command"
+            if [ "$command_kind" = "resume" ]; then
+              # Refill validates durable Recovery AI review and exact catalog approval.
+              RESUME_TASK_ID="$command_task_id"
+            elif [ -z "$SELECTED_TASK_ID" ]; then
+              SELECTED_TASK_ID="$command_task_id"
             fi
           fi
           refill_args=()
