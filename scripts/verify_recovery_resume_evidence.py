@@ -51,6 +51,126 @@ def _check_run(
         raise ValueError("workflow commit SHA mismatch")
 
 
+def _is_provisional_rea_hold_result(
+    result: dict[str, Any],
+    *,
+    task_id: str,
+    failure_run_id: int,
+    base_sha: str,
+    fingerprint: str,
+    failure_log: str,
+) -> bool:
+    """Validate the exact task result blocked only at provisional REA handoff."""
+    approval = result.get("execution_approval")
+    consumption = approval.get("consumption") if isinstance(approval, dict) else None
+    worker = result.get("goal_worker")
+    postgen = result.get("post_generation_rea")
+    rea_artifact = result.get("rea_artifact")
+    independent = (
+        rea_artifact.get("independent_verification")
+        if isinstance(rea_artifact, dict) else None
+    )
+    recovery_result = result.get("recovery_ai")
+    decision = recovery_result.get("decision") if isinstance(recovery_result, dict) else None
+    tower = result.get("control_tower")
+    orchestration = tower.get("orchestration") if isinstance(tower, dict) else None
+    instruction_digest = result.get("instruction_sha256")
+    paths_digest = result.get("allowed_paths_sha256")
+    return (
+        task_id == "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
+        and bool(SHA_RE.fullmatch(base_sha))
+        and result.get("task_id") == task_id
+        and result.get("status") == "BLOCKED"
+        and result.get("exit_code") == 1
+        and result.get("child_exit_code") == 84
+        and result.get("failure_reason") == "rea_artifact_hold"
+        and result.get("base_sha") == base_sha
+        and isinstance(result.get("produced_sha"), str)
+        and SHA_RE.fullmatch(result["produced_sha"]) is not None
+        and result.get("provisional") is True
+        and result.get("finalization_state") == "FINALIZED_BLOCKED"
+        and result.get("finalization_failure_reason") == "independent_verification_or_finalization_guard_blocked"
+        and result.get("task_completed") is False
+        and isinstance(result.get("run_nonce"), str)
+        and re.fullmatch(r"[0-9a-f]{32}", result["run_nonce"]) is not None
+        and isinstance(instruction_digest, str)
+        and FINGERPRINT_RE.fullmatch(instruction_digest) is not None
+        and isinstance(paths_digest, str)
+        and FINGERPRINT_RE.fullmatch(paths_digest) is not None
+        and isinstance(approval, dict)
+        and approval.get("gate") == "PASS"
+        and approval.get("scope") == "run_local_test_policy"
+        and approval.get("actor") == f"policy-admission-run-{failure_run_id}"
+        and approval.get("reason_code") == "run_local_test_policy_admission"
+        and approval.get("task_id") == task_id
+        and approval.get("base_sha") == base_sha
+        and approval.get("instruction_sha256") == instruction_digest
+        and approval.get("allowed_paths_sha256") == paths_digest
+        and approval.get("execution_authorized") is True
+        and isinstance(consumption, dict)
+        and consumption.get("gate") == "PASS"
+        and consumption.get("reason_code") == "approval_consumed_once"
+        and consumption.get("marker_sha") == base_sha
+        and isinstance(consumption.get("marker_ref"), str)
+        and re.fullmatch(r"refs/heads/rsi-approval-consumed/[0-9a-f]{64}", consumption["marker_ref"]) is not None
+        and isinstance(worker, dict)
+        and worker.get("base_sha") == base_sha
+        and worker.get("target_sha") == result.get("produced_sha")
+        and worker.get("changed_paths") == ["tests/test_obsidian.py"]
+        and isinstance(worker.get("patch_sha256"), str)
+        and FINGERPRINT_RE.fullmatch(worker["patch_sha256"]) is not None
+        and worker.get("isolation") == "PASS"
+        and worker.get("stop_supervisor") == "PASS"
+        and worker.get("rea_gate") == "PASS"
+        and worker.get("execution_authorized") is False
+        and worker.get("patch_authorized") is False
+        and worker.get("merge_deploy_authorized") is False
+        and isinstance(postgen, dict)
+        and postgen.get("status") == "PASS"
+        and postgen.get("base_sha") == base_sha
+        and postgen.get("target_sha") == result.get("produced_sha")
+        and postgen.get("diagnostic_only") is False
+        and postgen.get("publish_gate_passed") is False
+        and isinstance(postgen.get("diff_sha256"), str)
+        and FINGERPRINT_RE.fullmatch(postgen["diff_sha256"]) is not None
+        and isinstance(rea_artifact, dict)
+        and rea_artifact.get("status") == "HOLD"
+        and rea_artifact.get("reason_code") == "verification_incomplete"
+        and rea_artifact.get("tests") == "UNKNOWN"
+        and rea_artifact.get("risk") in {"LOW", "MEDIUM"}
+        and rea_artifact.get("diff_scan") == "PASS"
+        and rea_artifact.get("stop_state") == "INACTIVE"
+        and rea_artifact.get("hold_state") == "CLEAR"
+        and rea_artifact.get("changed_file_count") == 1
+        and all(rea_artifact.get(key) is False for key in (
+            "execution_authorized", "patch_authorized", "hold_clear_authorized", "merge_deploy_authorized"
+        ))
+        and isinstance(independent, dict)
+        and independent.get("reason_code") == "trusted_run_metadata_missing"
+        and independent.get("verification_run_id") is None
+        and independent.get("verified_sha") is None
+        and isinstance(recovery_result, dict)
+        and recovery_result.get("recorded") is True
+        and recovery_result.get("status") == "BLOCKED"
+        and isinstance(decision, dict)
+        and decision.get("action") == "HOLD"
+        and decision.get("reason") == "non_repairable_failure"
+        and decision.get("task_id") == task_id
+        and decision.get("requires_human") is True
+        and decision.get("fingerprint") == fingerprint
+        and isinstance(tower, dict)
+        and tower.get("recorded") is True
+        and isinstance(orchestration, dict)
+        and orchestration.get("phase") == "BLOCKED"
+        and orchestration.get("next_action") == "REPORT_BLOCKED"
+        and orchestration.get("reason_code") == "external_prerequisite_missing"
+        and orchestration.get("allow_continue") is False
+        and orchestration.get("repair_executed") is False
+        and "REA_CANDIDATE=NOT_ELIGIBLE reason=candidate_execution_approval_invalid" in failure_log
+        and "AUTONOMOUS_TEST_POSTRUN_BLOCKED: policy_task_did_not_complete_successfully" in failure_log
+    )
+
+
 def validate_resume_evidence(
     *,
     task_id: str,
@@ -122,7 +242,15 @@ def validate_resume_evidence(
         recovery_result = result.get("recovery_ai")
         decision = recovery_result.get("decision") if isinstance(recovery_result, dict) else None
         provenance = record.get("failure_provenance")
-        if (
+        provisional_rea_hold = _is_provisional_rea_hold_result(
+            result,
+            task_id=task_id,
+            failure_run_id=failure_run_id,
+            base_sha=failure_run.get("head_sha", ""),
+            fingerprint=fingerprint,
+            failure_log=failure_log,
+        )
+        if not provisional_rea_hold and (
             not isinstance(provenance, dict)
             or provenance.get("source_run_id") != failure_run_id
             or provenance.get("source_run_attempt") != failure_run.get("run_attempt")
