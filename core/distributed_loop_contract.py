@@ -49,6 +49,16 @@ def task_target(task_id: str) -> str | None:
     value = load_contract()["task_targets"].get(task_id)
     return value if isinstance(value, str) else None
 
+def task_source(task_id: str) -> tuple[str, str] | None:
+    value = load_contract()["task_sources"].get(task_id)
+    if (
+        isinstance(value, list)
+        and len(value) == 2
+        and all(isinstance(part, str) and part for part in value)
+    ):
+        return value[0], value[1]
+    return None
+
 VALID_GATE_STATUSES = frozenset(load_contract()["gate_statuses"])
 VALID_NEXT_ACTIONS = frozenset(load_contract()["next_actions"])
 
