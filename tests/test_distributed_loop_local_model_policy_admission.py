@@ -78,9 +78,20 @@ def test_exact_catalog_task_admission_is_bound_and_discovery_still_requires_anal
     admission_env = block[env_start:run_start]
     assert "ISSUE_COMMENT_AUTHOR_ASSOCIATION:" in admission_env
     assert "github.event.comment.author_association || ''" in admission_env
-    assert '[[ "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "OWNER" || "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "MEMBER" || "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "COLLABORATOR" ]]' in block
-    assert "EXACT_TASK_ID" in block
-    assert "obsidian-search-notes-invalid-utf8-boundary-20261230-r2" in block
+    from core.distributed_loop_contract import parse_issue_comment, task_target, task_source
+
+    admission = "/distributed-loop task_id=obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
+    execution = "/distributed-loop execute_task_id=obsidian-search-notes-invalid-utf8-boundary-20261230-r2 confirm_execution=true reviewed=true"
+    assert parse_issue_comment(admission, "OWNER")["kind"] == "catalog_admission"
+    assert parse_issue_comment(admission, "MEMBER")["kind"] == "catalog_admission"
+    assert parse_issue_comment(admission, "COLLABORATOR")["kind"] == "catalog_admission"
+    assert parse_issue_comment(execution, "OWNER")["kind"] == "execution_approval"
+    assert parse_issue_comment(execution, "MEMBER") is None
+    assert task_target("obsidian-search-notes-invalid-utf8-boundary-20261230-r2") == "tests/test_obsidian.py"
+    assert task_source("obsidian-search-notes-invalid-utf8-boundary-20261230-r2") == ("core/obsidian.py", "ObsidianVault.search_notes")
+    assert "parse_issue_comment" in block
+    assert "task_target" in block
+    assert "task_source" in block
     assert 'registered.get("execution_approved") is not True' in block
     assert 'max_tasks != "1"' in block
     assert 'queue.get("max_tasks_per_run") != 1' in block
@@ -143,5 +154,9 @@ def test_policy_task_comment_uses_goal_runtime_and_does_not_select_orca():
     admission = text.index("- name: Policy-admit one verified test-only task")
     admission_end = text.index("- name: Create bounded review-only task issues", admission)
     policy_block = text[admission:admission_end]
-    assert '[[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]task_id=' in policy_block
+    from core.distributed_loop_contract import parse_issue_comment
+    assert parse_issue_comment("/distributed-loop task_id=obsidian-search-notes-invalid-utf8-boundary-20261230-r2", "OWNER")["kind"] == "catalog_admission"
+    assert parse_issue_comment("/distributed-loop task_id=obsidian-search-notes-invalid-utf8-boundary-20261230-r2", "MEMBER")["kind"] == "catalog_admission"
+    assert parse_issue_comment("/distributed-loop task_id=obsidian-search-notes-invalid-utf8-boundary-20261230-r2", "COLLABORATOR")["kind"] == "catalog_admission"
+    assert "parse_issue_comment" in policy_block
     assert 'status": "POLICY_ADMITTED"' in policy_block

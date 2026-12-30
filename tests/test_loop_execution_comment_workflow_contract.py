@@ -52,31 +52,31 @@ def test_owner_can_dispatch_exact_goal_task_from_issue_comment():
     assert "github.event.comment.author_association == 'OWNER'" in job_gate
 
 
-def test_exact_admission_requires_execute_confirmation_and_owner():
+def test_exact_admission_uses_canonical_contract_and_registered_task_allowlist():
     workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
     runtime = Path("scripts/run_guarded_runtime.py").read_text(encoding="utf-8")
     exact_gate = workflow.split('EXACT_TASK_ID=""', 1)[1].split(
         'if [ "${AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY', 1
     )[0]
 
-    # The legacy command remains a catalog-admission selector only.
-    assert (
-        r"/distributed-loop[[:space:]]task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2)$"
-        in exact_gate
-    )
-    assert 'ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "OWNER"' in exact_gate
-    assert 'ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "MEMBER"' in exact_gate
-    assert 'ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "COLLABORATOR"' in exact_gate
+    from core.distributed_loop_contract import parse_issue_comment, task_target
 
-    # Execution approval is a distinct exact command, with both confirmations
-    # and OWNER association required at the workflow admission boundary.
-    assert (
-        r"execute_task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2|agent-events-empty-payload-immutable-20261230-r1|agent-events-empty-payload-immutable-20261230-r2)"
-        r"[[:space:]]confirm_execution=true[[:space:]]reviewed=true$"
-    ) in exact_gate
-    assert 'ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "OWNER"' in exact_gate
+    admission = "/distributed-loop task_id=obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
+    execution = "/distributed-loop execute_task_id=agent-events-empty-payload-immutable-20261230-r2 confirm_execution=true reviewed=true"
+    assert parse_issue_comment(admission, "OWNER")["kind"] == "catalog_admission"
+    assert parse_issue_comment(admission, "MEMBER")["kind"] == "catalog_admission"
+    assert parse_issue_comment(admission, "COLLABORATOR")["kind"] == "catalog_admission"
+    assert parse_issue_comment(execution, "OWNER")["kind"] == "execution_approval"
+    assert parse_issue_comment(execution, "MEMBER") is None
+    assert task_target("obsidian-search-notes-invalid-utf8-boundary-20261230-r2") == "tests/test_obsidian.py"
+    assert task_target("unregistered-task-id") is None
 
-    # The guarded runtime's execution-preapproval parser accepts execute_task_id,
-    # never the legacy task_id admission-only command.
+    # The Workflow delegates grammar, role checks, and registered-task membership.
+    assert "parse_issue_comment" in exact_gate
+    assert "task_target" in exact_gate
+    assert "obsidian-search-notes-invalid-utf8-boundary-20261230-r2" not in exact_gate
+    assert "agent-events-empty-payload-immutable-20261230-r1" not in exact_gate
+    assert "agent-events-empty-payload-immutable-20261230-r2" not in exact_gate
+    # Independent sandbox, execution, and global runtime checks remain in place.
+    assert 'if [ "${AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY' in workflow
     assert "parse_command" in runtime
-    assert r'"/distributed-loop task_id=' not in runtime
