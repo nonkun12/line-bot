@@ -41,6 +41,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/distributed-loop-auto-recovery.yml'
+      - 'scripts/recovery_ai_manual_review.py'
 
 # Serialize recovery with the 30-minute scheduler so a task cannot be picked
 # again while its verified repair is being recorded for human review.
@@ -80,7 +81,7 @@ jobs:
           set -euo pipefail
           python - <<'PY'
           import os
-          expected = "fix(recovery): align one-time review title across PR, workflow, and regression test"
+          expected = "fix(recovery): reconcile exact Recovery AI review into GoalAutopilot"
           message = os.environ.get("COMMIT_MESSAGE", "")
           title = message.splitlines()[0] if message else ""
           if title != expected:
