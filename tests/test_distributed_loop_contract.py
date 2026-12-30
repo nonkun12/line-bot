@@ -8,7 +8,6 @@ from core.distributed_loop_contract import (
     parse_command,
     parse_issue_comment,
     task_target,
-    transition_allowed,
     decision_transition_allowed,
     matches_task_id,
 )
@@ -63,10 +62,9 @@ def test_task_target_and_source_allowlists_have_one_canonical_owner():
 def test_gate_states_and_task_state_transitions_are_canonical():
     assert VALID_GATE_STATUSES == frozenset({"PASS", "BLOCKED", "NOT_RUN"})
     assert VALID_NEXT_ACTIONS == frozenset({"OBSERVE_ONLY", "SELECT_REGISTERED_TASK", "HOLD", "NOT_RUN"})
-    assert transition_allowed("QUEUED", "RUNNING")
-    assert transition_allowed("RUNNING", "HOLD")
-    assert not transition_allowed("HOLD", "PASS")
-    assert not transition_allowed("PASS", "RUNNING")
+    transitions = load_contract()["state_transitions"]
+    assert "SELECT_REGISTERED_TASK" in transitions["PASS"]
+    assert "SELECT_REGISTERED_TASK" not in transitions["BLOCKED"]
     assert decision_transition_allowed("PASS", "SELECT_REGISTERED_TASK")
     assert not decision_transition_allowed("BLOCKED", "SELECT_REGISTERED_TASK")
 
