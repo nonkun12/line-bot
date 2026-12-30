@@ -4,7 +4,9 @@
   "resume_task_id_pattern": "[A-Za-z0-9._-]{1,100}",
   "commands": {
     "catalog_admission": {
-      "pattern": "^/distributed-loop\\\\stask_id=([a-z0-9][a-z0-9._-]{2,99})$",
+      "prefix": "/distributed-loop task_id=",
+      "id_pattern": "task_id_pattern",
+      "suffix": "",
       "roles": [
         "OWNER",
         "MEMBER",
@@ -13,14 +15,18 @@
       "max_tasks": 1
     },
     "execution_approval": {
-      "pattern": "^/distributed-loop\\\\sexecute_task_id=([a-z0-9][a-z0-9._-]{2,99})\\\\sconfirm_execution=true\\\\sreviewed=true$",
+      "prefix": "/distributed-loop execute_task_id=",
+      "id_pattern": "task_id_pattern",
+      "suffix": " confirm_execution=true reviewed=true",
       "roles": [
         "OWNER"
       ],
       "max_tasks": 1
     },
     "resume": {
-      "pattern": "^/distributed-loop\\\\sresume_task_id=([A-Za-z0-9._-]{1,100})\\\\sconfirm_cause_fixed=true\\\\sreviewed=true$",
+      "prefix": "/distributed-loop resume_task_id=",
+      "id_pattern": "resume_task_id_pattern",
+      "suffix": " confirm_cause_fixed=true reviewed=true",
       "roles": [
         "OWNER"
       ],
