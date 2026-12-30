@@ -157,7 +157,7 @@
   "recovery_ai": {
     "checkpoint": null,
     "schema_version": 1,
-    "state_updated_at": "2026-12-30T01:36:22.437313+00:00",
+    "state_updated_at": "2026-12-30T01:50:25.961743+00:00",
     "tasks": {
       "ai-speaker-empty-transcript-no-brain-call": {
         "consecutive_failures": 0,
@@ -963,7 +963,13 @@
         "last_decision_action": "HOLD",
         "last_decision_reason": "repair_budget_exhausted",
         "last_fingerprint": "c8adf4a40bccd4c774484d76da6ab93513af05955cb0234eee4f25676a877dec",
-        "resume_requires_review": true,
+        "resume_requires_review": false,
+        "resume_reviewed_at": "2026-12-30T01:50:25.961728+00:00",
+        "resume_reviewed_evidence_status": "VERIFIED",
+        "resume_reviewed_failure_run_id": 52631121163,
+        "resume_reviewed_pytest_run_id": 52657118860,
+        "resume_reviewed_rea_run_id": 52657599940,
+        "resume_reviewed_repair_sha": "bd5223d5568b97d5bb4360c393c6711fc214744a",
         "resumed_at": "2026-12-30T01:36:22.437299+00:00",
         "same_fingerprint_attempts": 1,
         "updated_at": "2026-12-29T22:52:54.239746+00:00"
