@@ -222,6 +222,7 @@ def test_policy_run_validates_append_only_provisional_candidate_pending_rea(tmp_
         },
     })
 
+    _git(repo, "checkout", "--detach", base)
     result = verify_policy_run(policy, rows, repo, base)
 
     assert result["status"] == "POLICY_GUARD_PROVISIONAL_PENDING_REA"
@@ -368,3 +369,37 @@ def test_cli_fails_closed_when_admitted_policy_results_file_is_missing(tmp_path,
 
     assert main() == 2
     assert "policy_admitted_results_file_missing" in capsys.readouterr().out
+
+
+def test_policy_run_provisional_candidate_requires_base_checkout(tmp_path):
+    repo, target, base, produced, policy, rows = _policy_git_repo(tmp_path)
+    row = rows[0]
+    row.update({
+        "status": "BLOCKED",
+        "exit_code": 1,
+        "failure_reason": "rea_artifact_hold",
+        "provisional": True,
+        "finalization_state": "PROVISIONAL",
+        "task_completed": False,
+        "post_generation_rea": {
+            "status": "PASS", "base_sha": base, "target_sha": produced,
+            "diagnostic_only": False, "publish_gate_passed": False, "diff_sha256": "a" * 64,
+        },
+        "rea_artifact": {
+            "status": "HOLD", "reason_code": "verification_incomplete", "diff_scan": "PASS",
+            "stop_state": "INACTIVE", "hold_state": "CLEAR",
+            "execution_authorized": False, "patch_authorized": False,
+            "hold_clear_authorized": False, "merge_deploy_authorized": False,
+        },
+        "recovery_ai": {"recorded": False, "status": "PROVISIONAL"},
+        "control_tower": {
+            "recorded": False,
+            "orchestration": {"phase": "PROVISIONAL", "allow_continue": False, "repair_executed": False},
+        },
+    })
+    unrelated = repo / "unrelated.txt"
+    unrelated.write_text("unrelated\\n", encoding="utf-8")
+    _git(repo, "add", "unrelated.txt")
+    _git(repo, "commit", "-m", "unrelated")
+    with pytest.raises(ValueError, match="policy_task_base_sha_is_not_checked_out_head"):
+        verify_policy_run(policy, rows, repo, base)
