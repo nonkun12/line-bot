@@ -532,3 +532,44 @@ def test_provisional_rea_hold_resume_evidence_fails_closed_on_mismatch(mutate):
     data["failure_results"] = [row]
     with pytest.raises(ValueError, match="failure artifact does not bind task"):
         validate_resume_evidence(**data)
+
+
+
+def test_exact_verified_candidate_pending_review_after_global_hold_read_failure_is_reviewable():
+    data = _valid_inputs()
+    task_id = "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
+    data["task_id"] = task_id
+    data["durable_state"]["recovery_ai"]["tasks"] = {
+        task_id: {"held": False, "resume_requires_review": True, "last_fingerprint": FINGERPRINT}
+    }
+    data["failure_run"]["id"] = 101
+    data["failure_run"]["head_sha"] = "c" * 40
+    row = _provisional_obsidian_failure_record()
+    row["finalization_state"] = "FINALIZED_PENDING_REVIEW"
+    row["finalization_failure_reason"] = None
+    row["recovery_ai"]["independent_verification"] = {
+        "status": "VERIFIED_PENDING_REVIEW",
+        "candidate_branch": "rea-candidate/101",
+        "candidate_sha": row["produced_sha"],
+        "verification_run_id": 88,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "merge_deploy_authorized": False,
+        "recovery_ai_resume_authorized": False,
+    }
+    data["failure_log"] = (
+        f"REA_CANDIDATE=PUBLISHED branch=rea-candidate/101 sha={row['produced_sha']}\\n"
+        "REA_INDEPENDENT_VERIFICATION=DISPATCHED\\n"
+        "REA_VERIFICATION_RECONCILIATION=VERIFIED_PENDING_REVIEW\\n"
+        "REA_VERIFICATION_REASON=exact_sha_verification_passed_review_required\\n"
+        "Global HOLD state could not be re-read after independent verification\\n"
+        "REA_TASK_FINALIZATION=VERIFIED_PENDING_REVIEW\\n"
+        "REA_TASK_FINALIZATION_REASON=independent_verification_passed_human_review_required"
+    )
+    data["failure_results"] = [row]
+    result = validate_resume_evidence(**data)
+    assert result["status"] == "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW"
+    assert result["task_id"] == task_id
+    assert result["execution_authorized"] is False
+    assert result["hold_clear_authorized"] is False
