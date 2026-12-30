@@ -157,7 +157,7 @@
   "recovery_ai": {
     "checkpoint": null,
     "schema_version": 1,
-    "state_updated_at": "2026-12-30T02:54:27.409093+00:00",
+    "state_updated_at": "2026-12-30T02:57:10.727309+00:00",
     "tasks": {
       "ai-speaker-empty-transcript-no-brain-call": {
         "consecutive_failures": 0,
@@ -942,40 +942,33 @@
         "updated_at": "2026-10-27T23:02:45.953162+00:00"
       },
       "review-agent-events-task-id-validation-20261229": {
-        "consecutive_failures": 0,
+        "consecutive_failures": 1,
         "failure_provenance": {
-          "base_sha": "516969ec80376837e567812ae509b75645125be9",
+          "base_sha": "3a059cbc527009408b067bad32e19899008fe7a5",
           "exit_code": 84,
-          "failure_code": "invalid_failure_code_evidence",
-          "failure_reason_sha256": "a8c54595468f6f1ed817810074f935b2374aca5510bdac168f490814962a8c73",
-          "produced_sha": "516969ec80376837e567812ae509b75645125be9",
+          "failure_reason_sha256": "6307960462c0816bd0111907d24eddbf4ad232b3c671ee913ad35e437223d4f7",
+          "produced_sha": "80a8b89cc1aab9f8b4a0c9fbee02313bb2a29d3b",
           "result_status": "FAIL",
           "source_run_attempt": 1,
-          "source_run_id": 52661887137,
+          "source_run_id": 52666673597,
           "source_workflow_ref": "nonkun12/line-bot/.github/workflows/distributed-autonomous-loop.yml@refs/heads/main"
         },
         "fingerprints": [
           "c8adf4a40bccd4c774484d76da6ab93513af05955cb0234eee4f25676a877dec",
-          "d72172d6e3acfa7a5b230cd0ec9fa50463f9062b9eb96642a9bf22471a9c2613"
+          "d72172d6e3acfa7a5b230cd0ec9fa50463f9062b9eb96642a9bf22471a9c2613",
+          "c8adf4a40bccd4c774484d76da6ab93513af05955cb0234eee4f25676a877dec"
         ],
-        "held": false,
-        "hold_category": "invalid_evidence",
-        "hold_reason": "non_repairable_failure",
-        "last_category": "invalid_evidence",
+        "held": true,
+        "hold_category": "unknown",
+        "hold_reason": "repair_budget_exhausted",
+        "last_category": "unknown",
         "last_decision_action": "HOLD",
-        "last_decision_reason": "non_repairable_failure",
-        "last_failure_code": "invalid_failure_code_evidence",
-        "last_fingerprint": "d72172d6e3acfa7a5b230cd0ec9fa50463f9062b9eb96642a9bf22471a9c2613",
+        "last_decision_reason": "repair_budget_exhausted",
+        "last_fingerprint": "c8adf4a40bccd4c774484d76da6ab93513af05955cb0234eee4f25676a877dec",
         "resume_requires_review": false,
-        "resume_reviewed_at": "2026-12-30T02:54:27.409081+00:00",
-        "resume_reviewed_evidence_status": "VERIFIED",
-        "resume_reviewed_failure_run_id": 52661887137,
-        "resume_reviewed_pytest_run_id": 52663720733,
-        "resume_reviewed_rea_run_id": 52664232372,
-        "resume_reviewed_repair_sha": "140f126539d491ebd37abdd3241d0712ca5f84e4",
         "resumed_at": "2026-12-30T02:51:16.985925+00:00",
-        "same_fingerprint_attempts": 1,
-        "updated_at": "2026-12-30T02:21:41.749470+00:00"
+        "same_fingerprint_attempts": 2,
+        "updated_at": "2026-12-30T02:57:04.922921+00:00"
       },
       "review-agent-runtime-handoff-accessors-20261030": {
         "consecutive_failures": 0,
