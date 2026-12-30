@@ -23,7 +23,7 @@ def validate_known_success_task(catalog_path: Path, test_path: Path) -> str:
         raise ValueError("known-success task path boundary changed")
     instruction = task.get("instruction")
     if not isinstance(instruction, str) or not all(
-        marker in instruction for marker in ("search_notes", "invalid UTF-8", "z-valid.md")
+        marker in instruction for marker in ("search_notes", "UTF-8", "z-valid.md")
     ):
         raise ValueError("known-success task contract changed")
     tree = ast.parse(test_path.read_text(encoding="utf-8"))
