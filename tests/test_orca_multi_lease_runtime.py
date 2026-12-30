@@ -373,7 +373,7 @@ def test_worker_factory_failure_releases_claim_without_spending_attempt():
         store=store, workers=workers()[:1], task_ids=["task-a"],
         catalog={"tasks": [{"id": "task-a", "instruction": INSTRUCTION, "allowed_paths": ["tests/"]}]},
         expected_base_sha=BASE, approval_verifier=lambda *_: True,
-        worker_factory=broken_factory, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        worker_factory=broken_factory, max_workers=1, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
         receipt_validator=lambda *_: {"status": "PASS", "produced_sha": BASE},
     )
     assert result["workers"]["task-a"]["status"] == "NOT_STARTED"
