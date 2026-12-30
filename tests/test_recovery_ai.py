@@ -755,3 +755,36 @@ def test_three_worker_rea_rejects_unbound_or_nonpassing_receipt(tmp_path):
     }
     with pytest.raises(ValueError, match="independent verification evidence is invalid"):
         store.record_independent_verification_pending_review("task-rea", evidence=evidence)
+
+@pytest.mark.parametrize(
+    "category",
+    ["network_transient", "service_unavailable", "rate_limited"],
+)
+def test_every_transient_category_uses_the_same_bounded_retry_budget(tmp_path, category):
+    store = RecoveryStore(tmp_path / "state.json")
+
+    first = store.record_failure(f"task-{category}", category, transient_attempt=1)
+    second = store.record_failure(f"task-{category}", category, transient_attempt=2)
+    third = store.record_failure(f"task-{category}", category, transient_attempt=3)
+
+    assert (first.action, first.retry_after_seconds) == ("RETRY", 30)
+    assert (second.action, second.retry_after_seconds) == ("RETRY", 60)
+    assert third.action == "HOLD"
+    assert third.requires_human is True
+    assert store.task_status(f"task-{category}")["held"] is True
+
+
+@pytest.mark.parametrize(
+    "category",
+    ["invalid_task", "invalid_evidence", "security_violation", "provider_error"],
+)
+def test_non_repairable_categories_never_receive_retry_or_repair(category, tmp_path):
+    decision = RecoveryStore(tmp_path / "state.json").record_failure(
+        f"task-{category}", category, transient_attempt=1
+    )
+
+    assert decision.action == "HOLD"
+    assert decision.retry_after_seconds == 0
+    assert decision.requires_human is True
+    assert decision.reason == "non_repairable_failure"
+    assert RecoveryStore(tmp_path / "state.json").task_status(f"task-{category}")["held"] is True
