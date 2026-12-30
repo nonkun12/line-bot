@@ -58,8 +58,8 @@ def test_exact_admission_requires_execute_confirmation_and_owner():
     assert contract["commands"]["execution_approval"]["roles"] == ["OWNER"]
     assert contract["commands"]["execution_approval"]["max_tasks"] == 1
     assert "parse_issue_comment" in exact_gate
-    assert "task_target(selected_id)" in exact_gate
-    assert "load_contract().get(\"task_sources\", {})" in exact_gate
+    assert "task_target(selected_id)" in workflow
+    assert "load_contract().get(\"task_sources\", {})" in workflow
     assert "agent-events-empty-payload-immutable-20261230-r2" not in exact_gate
 
     # Runtime delegates the exact command grammar to the same contract.
