@@ -76,6 +76,12 @@ def test_events_are_append_only_and_scoped_to_task(tmp_path, monkeypatch) -> Non
 
 
 
+@pytest.mark.parametrize("task_id", ["", "   ", "x" * 201])
+def test_list_agent_events_rejects_invalid_task_ids(task_id: str) -> None:
+    with pytest.raises(ValueError, match="task_id is required"):
+        list_agent_events(task_id)
+
+
 def test_payload_is_immutable_after_validation() -> None:
     event = _event()
     with pytest.raises(TypeError):
