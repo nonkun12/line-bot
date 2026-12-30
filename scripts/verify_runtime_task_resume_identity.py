@@ -145,7 +145,7 @@ def verify_runtime_task_identity(
             rea = result.get("rea")
             tower = result.get("control_tower")
             orchestration = tower.get("orchestration") if isinstance(tower, dict) else None
-            legacy_failure = (
+            legacy_failure_shape = (
                 result.get("status") == "FAIL"
                 and result.get("failure_code") == "invalid_change_count_repair_failed"
                 and result.get("failure_reason") == "worker_execution_not_patch_ready"
@@ -153,9 +153,13 @@ def verify_runtime_task_identity(
                 and orchestration.get("phase") == "HOLD"
                 and orchestration.get("next_action") == "HOLD_FOR_REVIEW"
                 and orchestration.get("reason_code") == "recovery_ai_requires_hold"
-                and task_id in failure_log
-                and "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=1" in failure_log
             )
+            if legacy_failure_shape and (
+                task_id not in failure_log
+                or "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=1" not in failure_log
+            ):
+                raise ValueError("failed run log does not identify the exact halted Obsidian task")
+            legacy_failure = legacy_failure_shape
             goal_worker = result.get("goal_worker")
             postgen = result.get("post_generation_rea")
             rea_artifact = result.get("rea_artifact")
@@ -256,8 +260,6 @@ def verify_runtime_task_identity(
                 raise ValueError("Obsidian failed task evidence does not bind the exact held task")
             if legacy_failure:
                 expected_category = "invalid_task"
-                if "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=1" not in failure_log:
-                    raise ValueError("failed run log does not identify the exact halted Obsidian task")
             else:
                 expected_category = "invalid_evidence"
             expected_reason = "non_repairable_failure"
