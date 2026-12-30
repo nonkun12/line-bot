@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from core.rea_independent_verification import (
     WORKFLOW_PATH,
     evaluate_independent_verification_receipt,
@@ -248,3 +250,24 @@ def test_candidate_dispatch_rejects_branch_and_sha_mismatches():
         except ValueError:
             continue
         raise AssertionError("mismatched candidate identity was accepted")
+
+
+def test_candidate_workflow_dispatch_uses_verified_parent_without_unbound_base_sha():
+    workflow = (
+        Path(__file__).resolve().parents[1]
+        / ".github" / "workflows" / "rea-independent-verification.yml"
+    ).read_text(encoding="utf-8")
+    dispatch = workflow.split(
+        'elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then', 1
+    )[1].split('elif [ "$EVENT_NAME" = "workflow_run"', 1)[0]
+    candidate_start = dispatch.index('if [[ "$HEAD_BRANCH" =~ ^rea-candidate/')
+    candidate_end = dispatch.index('elif [[ "$PR_NUMBER"', candidate_start)
+    candidate = dispatch[candidate_start:candidate_end]
+    pr_dispatch = workflow.split(
+        'if [ "$EVENT_NAME" = "pull_request"', 1
+    )[1].split('elif [ "$EVENT_NAME" = "workflow_dispatch"', 1)[0]
+
+    assert 'base_sha="$(git merge-base "$base_sha" "$actual")"' not in candidate
+    assert 'parent_sha="$(git rev-parse "$actual^")"' in candidate
+    assert 'scripts.rea_candidate_dispatch_identity' in candidate
+    assert 'base_sha="$(git merge-base "$base_sha" "$actual")"' in pr_dispatch
