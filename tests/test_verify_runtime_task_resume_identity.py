@@ -503,4 +503,3 @@ def test_obsidian_resume_identity_rejects_unbound_or_unsafe_evidence(mutate, mes
     mutate(data)
     with pytest.raises(ValueError, match=message):
         verify_runtime_task_identity(**data)
-
