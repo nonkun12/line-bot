@@ -2170,7 +2170,7 @@ jobs:
               if not isinstance(records, list) or len(records) > 200:
                   raise SystemExit(f'invalid previously durable {field}; refusing fallback')
               path.write_text(
-                  json.dumps({'schema_version': 1, 'records': records}, sort_keys=True) + '\\n',
+                  json.dumps({'schema_version': 1, 'records': records}, sort_keys=True) + '\n',
                   encoding='utf-8',
               )
           PY
