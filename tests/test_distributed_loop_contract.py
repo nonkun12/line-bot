@@ -73,4 +73,6 @@ def test_gate_states_and_task_state_transitions_are_canonical():
 
 def test_control_tower_decision_consumes_canonical_gate_state_sets():
     source = Path("core/control_tower_decision.py").read_text(encoding="utf-8")
-    assert "from core.distributed_loop_contract import VALID_GATE_STATUSES, VALID_NEXT_ACTIONS" in source
+    assert "VALID_GATE_STATUSES" in source
+    assert "VALID_NEXT_ACTIONS" in source
+    assert "decision_transition_allowed" in source
