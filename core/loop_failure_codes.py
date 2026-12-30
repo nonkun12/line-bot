@@ -61,6 +61,7 @@ _CATEGORY_SEVERITY = {
 
 # Prefix aliases normalize human-readable diagnostics emitted by legacy stages.
 _FAILURE_PATTERNS = (
+    (re.compile(r"(?<![A-Za-z0-9_])goal_worker_candidate_evidence_invalid(?![A-Za-z0-9_])"), "invalid_failure_code_evidence"),
     (re.compile(r"(?<![A-Za-z0-9_])local_model_request_(?:TimeoutError|URLError|ConnectionError|ConnectionResetError|ConnectionRefusedError|RemoteDisconnected|IncompleteRead)(?![A-Za-z0-9_])"), "provider_network_transient"),
     (re.compile(r"(?<![A-Za-z0-9_])local_model_http_429(?![A-Za-z0-9_])"), "provider_rate_limited"),
     (re.compile(r"(?<![A-Za-z0-9_])local_model_http_(?:408|425|5[0-9]{2})(?![A-Za-z0-9_])"), "provider_service_unavailable"),
