@@ -771,16 +771,16 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
         name = "test_event_without_payload_uses_empty_immutable_mapping"
         if f"def {name}(" in source:
             return {"no_change": True, "source": "deterministic_autonomous_task"}, None
-        anchor = "def test_list_agent_events_rejects_invalid_task_id(task_id: str) -> None:\\n"
+        anchor = "def test_list_agent_events_rejects_invalid_task_id(task_id: str) -> None:\n"
         if source.count(anchor) != 1:
             return None, "deterministic_anchor_not_unique:agent_events_empty_payload"
         addition = (
-            f"def {name}() -> None:\\n"
-            "    event = _event(payload=None)\\n"
-            "    assert dict(event.payload) == {}\\n"
-            "    with pytest.raises(TypeError):\\n"
-            '        event.payload["count"] = 1\\n'
-            "\\n\\n"
+            f"def {name}() -> None:\n"
+            "    event = _event(payload=None)\n"
+            "    assert dict(event.payload) == {}\n"
+            "    with pytest.raises(TypeError):\n"
+            '        event.payload["count"] = 1\n'
+            "\n\n"
         )
         replacement = addition + anchor
         if len(anchor) > 1200 or len(replacement) > 1800:
