@@ -2373,3 +2373,31 @@ def test_run_task_preserves_safe_runtime_error_code_from_summary(monkeypatch, tm
 
     assert result["status"] == "FAIL"
     assert result["failure_reason"] == "worker_sandbox_launch_failed"
+
+
+def test_goal_worker_candidate_evidence_failure_keeps_canonical_recovery_code(monkeypatch, tmp_path: Path):
+    task = {
+        "id": "worker-evidence-invalid-test",
+        "instruction": "run one bounded test",
+        "allowed_paths": ["tests/test_one.py"],
+    }
+    base_sha = "a" * 40
+    monkeypatch.setattr(loop, "_git_head", lambda: base_sha)
+
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
+        Path(env["AUTONOMOUS_SUMMARY_PATH"]).write_text(json.dumps({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "status": "FAIL",
+            "exit_code": 84,
+            "base_sha": base_sha,
+            "produced_sha": base_sha,
+            "task_id": task["id"],
+            "run_nonce": env["AUTONOMOUS_RUN_NONCE"],
+        }), encoding="utf-8")
+        return _FakeProcess(env, lambda _: None, returncode=84)
+
+    monkeypatch.setattr(loop.subprocess, "Popen", fake_popen)
+    result = loop.run_task(task, 1, tmp_path / "stop", summary_dir=tmp_path)
+
+    assert result["failure_reason"] == "goal_worker_candidate_evidence_invalid"
+    assert result["failure_code"] == "invalid_failure_code_evidence"

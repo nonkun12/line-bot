@@ -176,3 +176,30 @@ def test_accepts_legacy_recovery_record_with_category_matching_failure_code(tmp_
     durable.write_text(json.dumps(durable_data), encoding="utf-8")
 
     assert persist_failure_hold(durable, local, results, verify_only=True) == "task-failed"
+
+
+def test_persists_invalid_evidence_hold_with_matching_canonical_failure_code(tmp_path):
+    durable, local, results, _, row = _fixture(tmp_path)
+    local.write_text(json.dumps({
+        "schema_version": 1, "tasks": {}, "checkpoint": None
+    }), encoding="utf-8")
+    store = RecoveryStore(local)
+    decision = store.record_failure("task-failed", "invalid_evidence")
+    row["failure_reason"] = "goal_worker_candidate_evidence_invalid"
+    row["failure_code"] = "invalid_failure_code_evidence"
+    row["recovery_ai"]["decision"] = {
+        "action": decision.action,
+        "reason": decision.reason,
+        "task_id": decision.task_id,
+        "fingerprint": decision.fingerprint,
+        "consecutive_failures": decision.consecutive_failures,
+        "requires_human": decision.requires_human,
+    }
+    results.write_text(json.dumps(row) + "\n", encoding="utf-8")
+
+    assert persist_failure_hold(durable, local, results) == "task-failed"
+    saved = json.loads(durable.read_text(encoding="utf-8"))
+    record = saved["recovery_ai"]["tasks"]["task-failed"]
+    assert record["held"] is True
+    assert record["last_category"] == "invalid_evidence"
+    assert "last_failure_code" not in record

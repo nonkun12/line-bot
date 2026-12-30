@@ -1139,6 +1139,7 @@ def _run_sandboxed_goal_worker(
     )
     # A patch is now independently scanned, but is intentionally not applied
     # or published here. A separate approval/publisher must consume this receipt.
+    task_id_sha256 = hashlib.sha256(task_id.encode("utf-8")).hexdigest()
     instruction_sha = hashlib.sha256(instruction.encode("utf-8")).hexdigest()
     allowed_paths_sha = hashlib.sha256(
         json.dumps(allowed_paths, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -1146,7 +1147,7 @@ def _run_sandboxed_goal_worker(
     receipt_path = patch_path.with_suffix(patch_path.suffix + ".receipt.json")
     receipt = {
         "schema": "goal-worker-coordinator-receipt-v1",
-        "task_id_sha256": task_digest,
+        "task_id_sha256": task_id_sha256,
         "instruction_sha256": instruction_sha,
         "allowed_paths_sha256": allowed_paths_sha,
         "base_sha": expected_base_sha,
@@ -1163,7 +1164,7 @@ def _run_sandboxed_goal_worker(
     os.environ["AUTONOMOUS_WORKER_ISOLATION_STATUS"] = "PASS"
     os.environ["AUTONOMOUS_WORKER_STOP_SUPERVISOR"] = "PASS"
     os.environ["AUTONOMOUS_WORKER_REA_STATUS"] = "PASS"
-    os.environ["AUTONOMOUS_WORKER_TASK_ID_SHA256"] = task_digest
+    os.environ["AUTONOMOUS_WORKER_TASK_ID_SHA256"] = task_id_sha256
     os.environ["AUTONOMOUS_WORKER_INSTRUCTION_SHA256"] = instruction_sha
     os.environ["AUTONOMOUS_WORKER_ALLOWED_PATHS_SHA256"] = allowed_paths_sha
     os.environ["AUTONOMOUS_WORKER_BASE_SHA"] = expected_base_sha
