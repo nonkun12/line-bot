@@ -561,7 +561,7 @@ jobs:
           import sys
           from core.distributed_loop_contract import parse_command
           parsed = parse_command(sys.argv[1])
-          print(f"{parsed['kind']}\t{parsed['task_id']}" if parsed else "")
+          print(f"{parsed['kind']}|{parsed['task_id']}" if parsed else "")
           PY
           )"
           RESUME_TASK_ID=""
