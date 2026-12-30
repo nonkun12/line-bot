@@ -553,11 +553,10 @@ jobs:
           RSI_LOCAL_MODEL_TIMEOUT: "240"
         run: |
           set -euo pipefail
+          RESUME_TASK_ID=""
           if [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]resume_task_id=([A-Za-z0-9._-]{1,100})[[:space:]]confirm_cause_fixed=true[[:space:]]reviewed=true$ ]]; then
-            # A reviewed re-entry starts empty; policy admission pins the exact candidate.
-            printf '%s\n' '{"version":1,"max_tasks_per_run":1,"tasks":[]}' > /tmp/autonomous-loop-runtime-queue.json
-            echo "AUTONOMOUS_LOOP_TASK_QUEUE=/tmp/autonomous-loop-runtime-queue.json" >> "$GITHUB_ENV"
-            exit 0
+            # Refill validates durable Recovery AI review and exact catalog approval.
+            RESUME_TASK_ID="${BASH_REMATCH[1]}"
           fi
           if [ -z "$SELECTED_TASK_ID" ] && [ -n "$ISSUE_COMMENT_BODY" ]; then
             if [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]task_id=([a-z0-9][a-z0-9._-]{2,99})$ ]] ||
@@ -568,6 +567,9 @@ jobs:
           refill_args=()
           if [ -n "$SELECTED_TASK_ID" ]; then
             refill_args+=(--task-id "$SELECTED_TASK_ID")
+          fi
+          if [ -n "$RESUME_TASK_ID" ]; then
+            refill_args+=(--resume-task-id "$RESUME_TASK_ID")
           fi
           python -m scripts.autonomous_task_refill \
             --queue .github/autonomous-loop-tasks.json \
