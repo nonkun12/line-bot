@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable
 
 from scripts.orca_multi_lease_queue import (
-    MultiLeaseError, claim_batch, complete_lease, fail_lease,
+    MultiLeaseError, claim_batch, complete_lease, fail_lease, release_unstarted_lease,
 )
 from scripts.orca_worker_bridge import resolve_claimed_instruction, validate_worker_receipt
 from scripts.orca_github_multi_lease_store import MultiLeaseStateConflict
@@ -23,6 +23,10 @@ from scripts.orca_github_multi_lease_store import MultiLeaseStateConflict
 
 class MultiLeaseRuntimeError(RuntimeError):
     """The parallel queue could not safely claim or finalize work."""
+
+
+class WorkerNotStarted(MultiLeaseRuntimeError):
+    """Worker setup failed before its execution callback was entered."""
 
 
 def _safe_failure_reason_code(exc: Exception) -> str:
@@ -77,6 +81,34 @@ def _transition(store, lease: dict, evidence_sha256: str, *, success: bool,
                 raise
             # Safe: only the idempotent queue transition is retried, never the worker.
     raise MultiLeaseRuntimeError("lease_transition_cas_exhausted")
+
+
+
+def _release_unstarted(store, lease: dict, evidence_sha256: str, *, now=None,
+                       max_cas_attempts: int = 3) -> None:
+    """CAS-release a lease without re-running or authorizing worker execution."""
+    for attempt in range(max_cas_attempts):
+        ref_sha, state = store.load()
+        try:
+            updated = release_unstarted_lease(
+                state, expected_revision=state["revision"],
+                lease_id=lease["lease_id"], owner=lease["owner"],
+                run_id=lease["run_id"], base_sha=lease["base_sha"],
+                evidence_sha256=evidence_sha256, now=now,
+            )
+        except MultiLeaseError:
+            existing = next((row for row in state["results"]
+                             if row.get("lease_id") == lease["lease_id"]), None)
+            if existing and existing.get("status") == "not_started" and existing.get("evidence_sha256") == evidence_sha256:
+                return
+            raise
+        try:
+            store.commit(expected_ref_sha=ref_sha, new_state=updated)
+            return
+        except MultiLeaseStateConflict:
+            if attempt + 1 == max_cas_attempts:
+                raise
+    raise MultiLeaseRuntimeError("unstarted_release_cas_exhausted")
 
 
 def _patch_envelope(receipt: dict[str, Any], allowed_paths: list[str]) -> dict[str, Any] | None:
@@ -196,10 +228,15 @@ def run_parallel(
             "lease_id": lease["lease_id"], "owner": lease["owner"],
             "run_id": lease["run_id"], "expires_at": lease["expires_at"],
         }
-        worker = worker_factory(task, lease, instruction, paths)
-        callback = getattr(worker, "run_claimed_task", None)
-        if not callable(callback):
-            raise MultiLeaseRuntimeError("worker_factory_returned_invalid_worker")
+        try:
+            worker = worker_factory(task, lease, instruction, paths)
+            callback = getattr(worker, "run_claimed_task", None)
+            if not callable(callback):
+                raise MultiLeaseRuntimeError("worker_factory_returned_invalid_worker")
+        except Exception as exc:
+            raise WorkerNotStarted("worker_setup_failed_" + type(exc).__name__) from None
+        # Callback invocation is the execution boundary. Once entered, any
+        # exception follows the existing terminal failure + Recovery AI HOLD path.
         receipt = callback(task=task, instruction=instruction, allowed_paths=paths)
         provisional = _provisional_result(task, receipt)
         result = provisional if provisional is not None else receipt_validator(task, receipt)
@@ -270,12 +307,21 @@ def run_parallel(
                     **(patch or {}),
                 }
             except Exception as exc:
-                # Failure evidence is deterministic and contains no raw model output.
+                # Setup failures are safely released only before callback entry.
                 failure = _digest({
                     "lease_id": lease["lease_id"], "task_id": task_id,
                     "failure_type": type(exc).__name__,
                 })
                 try:
+                    if isinstance(exc, WorkerNotStarted):
+                        _release_unstarted(store, lease, failure, now=now)
+                        output[task_id] = {
+                            "status": "NOT_STARTED", "lease_id": lease["lease_id"],
+                            "failure_type": type(exc).__name__,
+                            "failure_reason_code": _safe_failure_reason_code(exc),
+                            "attempt_consumed": False,
+                        }
+                        continue
                     _transition(store, lease, failure, success=False, now=now)
                     output[task_id] = {
                         "status": "FAILED", "lease_id": lease["lease_id"],
