@@ -201,6 +201,10 @@ def verify_append_only_test_change(
     return name
 
 
+def _module_name_for_source_path(source_path: str) -> str:
+    return source_path[:-3].replace("/", ".")
+
+
 def _git_text(repo_root: Path, revision: str, path: str) -> str:
     result = subprocess.run(
         ["git", "show", f"{revision}:{path}"],
@@ -368,7 +372,7 @@ def verify_policy_run(
         raise ValueError("admitted_source_function_not_found_in_base")
     before = _git_text(repo_root, base_sha, target)
     after = _git_text(repo_root, produced_sha, target)
-    expected_module = source_path[:-3].replace("/", ".")
+    expected_module = _module_name_for_source_path(source_path)
     function_name = verify_append_only_test_change(
         before, after, expected_module=expected_module, expected_function=source_function
     )
