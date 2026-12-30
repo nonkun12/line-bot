@@ -45,14 +45,50 @@ def _function_name(node: ast.AST) -> str | None:
     return None
 
 
+def _is_safe_tmp_path_write(call: ast.Call, function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    target = call.func
+    if not isinstance(target, ast.Attribute) or target.attr not in {"write_bytes", "write_text"}:
+        return False
+    if not any(arg.arg == "tmp_path" for arg in function.args.args):
+        return False
+    receiver = target.value
+    if (
+        not isinstance(receiver, ast.BinOp)
+        or not isinstance(receiver.op, ast.Div)
+        or not isinstance(receiver.left, ast.Name)
+        or receiver.left.id != "tmp_path"
+        or not isinstance(receiver.right, ast.Constant)
+        or not isinstance(receiver.right.value, str)
+    ):
+        return False
+    basename = receiver.right.value
+    if not basename or basename in {".", ".."} or "/" in basename or "\\\\" in basename:
+        return False
+    if len(call.args) != 1:
+        return False
+    if target.attr == "write_bytes":
+        return not call.keywords
+    return (
+        len(call.keywords) == 1
+        and call.keywords[0].arg == "encoding"
+        and isinstance(call.keywords[0].value, ast.Constant)
+        and call.keywords[0].value.value == "utf-8"
+    )
+
+
 def _reject_unsafe_test_body(function: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+    parents = {child: node for node in ast.walk(function) for child in ast.iter_child_nodes(node)}
     for node in ast.walk(function):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             raise ValueError("new_test_must_not_add_imports")
         if isinstance(node, ast.Name) and node.id in FORBIDDEN_NAMES:
             raise ValueError("new_test_uses_forbidden_escape_hatch")
         if isinstance(node, ast.Attribute):
-            if node.attr in FORBIDDEN_ATTRIBUTES or (
+            if node.attr in {"write_bytes", "write_text"}:
+                parent = parents.get(node)
+                if not isinstance(parent, ast.Call) or parent.func is not node or not _is_safe_tmp_path_write(parent, function):
+                    raise ValueError("new_test_uses_forbidden_attribute")
+            elif node.attr in FORBIDDEN_ATTRIBUTES or (
                 node.attr.startswith("__") and node.attr.endswith("__")
             ):
                 raise ValueError("new_test_uses_forbidden_attribute")
@@ -61,6 +97,8 @@ def _reject_unsafe_test_body(function: ast.FunctionDef | ast.AsyncFunctionDef) -
             if isinstance(target, ast.Name) and target.id in FORBIDDEN_CALLS:
                 raise ValueError("new_test_uses_forbidden_dynamic_or_file_call")
             if isinstance(target, ast.Attribute):
+                if target.attr in {"write_bytes", "write_text"} and not _is_safe_tmp_path_write(node, function):
+                    raise ValueError("new_test_uses_forbidden_dynamic_or_file_call")
                 if isinstance(target.value, ast.Name):
                     root, attr = target.value.id, target.attr
                     if root in FORBIDDEN_ROOTS:
@@ -85,6 +123,8 @@ def verify_append_only_test_change(
     new_nodes = after.body
     # One narrowly allowlisted module-level import is needed by the safe_stock_quote
     # regression test. Imports inside the generated test body remain forbidden.
+    expected_parts = expected_function.split(".") if isinstance(expected_function, str) else []
+    expected_import_name = expected_parts[0] if expected_parts else ""
     def is_allowed_import(node: ast.AST) -> bool:
         if not isinstance(node, ast.ImportFrom):
             return False
@@ -95,10 +135,10 @@ def verify_append_only_test_change(
         )
         target_import = (
             isinstance(expected_module, str)
-            and isinstance(expected_function, str)
+            and bool(expected_parts)
             and node.module == expected_module
             and [(alias.name, alias.asname) for alias in node.names]
-            == [(expected_function, None)]
+            == [(expected_import_name, None)]
         )
         return stock_import or target_import
 
@@ -128,16 +168,34 @@ def verify_append_only_test_change(
             node for node in new_nodes
             if isinstance(node, ast.ImportFrom)
             and node.module == expected_module
-            and [(alias.name, alias.asname) for alias in node.names] == [(expected_function, None)]
+            and [(alias.name, alias.asname) for alias in node.names] == [(expected_import_name, None)]
         ]
         if len(target_imports) != 1:
             raise ValueError("admitted_source_function_import_missing_or_ambiguous")
-        if not any(
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == expected_function
-            for node in ast.walk(added)
-        ):
+        if len(expected_parts) == 1:
+            called = any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == expected_parts[0]
+                for node in ast.walk(added)
+            )
+        else:
+            class_name, method_name = expected_parts
+            called = (
+                any(
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and node.func.id == class_name
+                    for node in ast.walk(added)
+                )
+                and any(
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == method_name
+                    for node in ast.walk(added)
+                )
+            )
+        if not called:
             raise ValueError("appended_test_does_not_call_admitted_source_function")
     return name
 
@@ -174,7 +232,7 @@ def verify_policy_run(
     paired_sources = [source for source, test in TARGETS if test == target]
     if len(paired_sources) != 1 or source_path != paired_sources[0]:
         raise ValueError("admitted_source_path_does_not_match_allowlisted_test")
-    if not isinstance(source_function, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", source_function):
+    if not isinstance(source_function, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)?", source_function):
         raise ValueError("admitted_source_function_invalid")
     if not rows:
         raise ValueError("policy_task_execution_evidence_missing_or_ambiguous")
@@ -235,11 +293,25 @@ def verify_policy_run(
         source_tree = ast.parse(source_text)
     except SyntaxError as exc:
         raise ValueError("admitted_source_file_ast_invalid") from exc
-    if not any(
-        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and node.name == source_function
-        for node in source_tree.body
-    ):
+    source_parts = source_function.split(".")
+    if len(source_parts) == 1:
+        source_found = any(
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name == source_parts[0]
+            for node in source_tree.body
+        )
+    else:
+        source_found = any(
+            isinstance(node, ast.ClassDef)
+            and node.name == source_parts[0]
+            and any(
+                isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and member.name == source_parts[1]
+                for member in node.body
+            )
+            for node in source_tree.body
+        )
+    if not source_found:
         raise ValueError("admitted_source_function_not_found_in_base")
     before = _git_text(repo_root, base_sha, target)
     after = _git_text(repo_root, produced_sha, target)

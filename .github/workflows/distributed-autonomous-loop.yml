@@ -543,6 +543,7 @@ jobs:
         env:
           SELECTED_TASK_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.selected_task_id || '' }}
           ISSUE_COMMENT_BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || (github.event_name == 'workflow_dispatch' && github.event.inputs.resume_task_id != '' && github.event.inputs.confirm_cause_fixed == 'true' && github.event.inputs.confirm_resume_review == 'true' && format('/distributed-loop resume_task_id={0} confirm_cause_fixed=true reviewed=true', github.event.inputs.resume_task_id)) || '' }}
+          ISSUE_COMMENT_AUTHOR_ASSOCIATION: ${{ github.event_name == 'issue_comment' && github.event.comment.author_association || '' }}
           # Model-required catalog tasks are queueable only after the earlier
           # runner-local Gemma 4 E2B LiteRT-LM inference has verified this exact free lane.
           RSI_MODEL_PROVIDER: litert-lm
@@ -925,14 +926,108 @@ jobs:
             reason=local_model_inference_unverified
             printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_SKIPPED","reason":"%s","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' "$reason" > "$POLICY_REPORT"
           # Admission remains run-local, sandbox-gated, and STOP-gated.
-          elif [ -s /tmp/catalog-exhaustion-report.json ] && python -c 'from core.emergency_stop import get_status; import os; raise SystemExit(1 if get_status(os.environ.get("AI_REPORT_GITHUB_REPO", "nonkun12/line-bot"), os.environ["GITHUB_TOKEN"]) else 0)'; then
+          EXACT_TASK_ID=""
+          if [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2)$ ]] \
+            && [[ "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "OWNER" || "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "MEMBER" || "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "COLLABORATOR" ]]; then
+            EXACT_TASK_ID="${BASH_REMATCH[1]}"
+          fi
+          if [ "${AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY:-false}" != "true" ]; then
+            reason=sandbox_not_provisioned
+            python - "$POLICY_QUEUE" "$POLICY_REPORT" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          queue_path, report_path = map(Path, sys.argv[1:])
+          queue = json.loads(queue_path.read_text(encoding="utf-8"))
+          if not isinstance(queue, dict) or not isinstance(queue.get("tasks"), list):
+              raise SystemExit("policy queue invalid; refusing unsandboxed execution")
+          had_tasks = bool(queue["tasks"])
+          queue["tasks"] = []
+          queue_path.write_text(json.dumps(queue, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+          report = {
+              "version": 1,
+              "policy_version": "test-only-append-v1",
+              "status": "POLICY_SKIPPED",
+              "reason": "sandbox_not_provisioned",
+              "execution_queue_cleared": had_tasks,
+              "persistent_catalog_modified": False,
+              "durable_state_modified": False,
+              "held_tasks_resumed": False,
+          }
+          report_path.write_text(json.dumps(report, ensure_ascii=False, sort_keys=True) + "\\n", encoding="utf-8")
+          PY
+          elif [ "${LOCAL_MODEL_INFERENCE_VERIFIED:-false}" != "true" ] || [ "${LOCAL_MODEL_PROVIDER:-}" != "litert-lm" ]; then
+            reason=local_model_inference_unverified
+            printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_SKIPPED","reason":"%s","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\\n' "$reason" > "$POLICY_REPORT"
+          elif ! python -c 'from core.emergency_stop import get_status; import os; raise SystemExit(1 if get_status(os.environ.get("AI_REPORT_GITHUB_REPO", "nonkun12/line-bot"), os.environ["GITHUB_TOKEN"]) else 0)'; then
+            reason=emergency_stop_active_or_unverifiable
+            printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_SKIPPED","reason":"%s","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\\n' "$reason" > "$POLICY_REPORT"
+          elif [ -n "$EXACT_TASK_ID" ]; then
+            # This one owner-approved catalog task is deterministic: validate its exact
+            # queue/catalog identity instead of requiring a discovery analyzer report.
+            # All other task IDs continue through analyzer-backed admission below.
+            python - "$POLICY_QUEUE" "$POLICY_CATALOG" "$POLICY_REPORT" "$MAX_TASKS" "$EXACT_TASK_ID" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          queue_path, catalog_path, report_path = map(Path, sys.argv[:3])
+          max_tasks, selected_id = sys.argv[3:]
+          queue = json.loads(queue_path.read_text(encoding="utf-8"))
+          catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+          tasks = queue.get("tasks") if isinstance(queue, dict) else None
+          entries = catalog.get("tasks") if isinstance(catalog, dict) else None
+          if max_tasks != "1" or queue.get("max_tasks_per_run") != 1:
+              raise SystemExit("exact_task_admission_blocked:max_tasks_must_equal_one")
+          if not isinstance(tasks, list) or len(tasks) != 1:
+              raise SystemExit("exact_task_admission_blocked:queue_must_contain_one_task")
+          if not isinstance(entries, list):
+              raise SystemExit("exact_task_admission_blocked:catalog_schema_invalid")
+          matches = [item for item in entries if isinstance(item, dict) and item.get("id") == selected_id]
+          if len(matches) != 1:
+              raise SystemExit("exact_task_admission_blocked:catalog_id_missing_or_ambiguous")
+          registered = matches[0]
+          queued = tasks[0]
+          instruction = registered.get("instruction")
+          allowed_paths = registered.get("allowed_paths")
+          expected = {"id": selected_id, "instruction": instruction, "allowed_paths": allowed_paths}
+          if (
+              selected_id != "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
+              or registered.get("execution_approved") is not True
+              or not isinstance(instruction, str)
+              or not instruction
+              or instruction != instruction.strip()
+              or allowed_paths != ["tests/test_obsidian.py"]
+              or not isinstance(queued, dict)
+              or set(queued) != {"id", "instruction", "allowed_paths"}
+              or queued != expected
+          ):
+              raise SystemExit("exact_task_admission_blocked:queue_catalog_approval_mismatch")
+          report = {
+              "version": 1,
+              "policy_version": "test-only-append-v1",
+              "status": "POLICY_ADMITTED",
+              "reason": "exact_owner_approved_catalog_task_identity_verified",
+              "admitted_task_id": selected_id,
+              "admitted_allowed_path": "tests/test_obsidian.py",
+              "admitted_source_path": "core/obsidian.py",
+              "admitted_source_function": "ObsidianVault.search_notes",
+              "exact_task_dispatch": True,
+              "execution_approved": True,
+              "max_tasks": 1,
+              "persistent_catalog_modified": False,
+              "durable_state_modified": False,
+              "held_tasks_resumed": False,
+          }
+          report_path.write_text(json.dumps(report, ensure_ascii=False, sort_keys=True) + "\\n", encoding="utf-8")
+          PY
+          elif [ -s /tmp/catalog-exhaustion-report.json ]; then
             admission_args=()
             if [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]resume_task_id=([A-Za-z0-9._-]{1,100})[[:space:]]confirm_cause_fixed=true[[:space:]]reviewed=true$ ]]; then
               admission_args+=(--candidate-task-id "${BASH_REMATCH[1]}")
             fi
-            # Verify the four previously approved task-bound issue comments.
-            # Only the repository owner, exact candidate ID, and exact approved
-            # test-file/function scope can authorize a run-local admission.
+            # Analyzer-discovered candidates still require the original review/approval evidence.
             while IFS='|' read -r issue candidate_id test_path target_function; do
               comments="$(GH_TOKEN="$GITHUB_TOKEN" gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$issue/comments")"
               if printf '%s' "$comments" | jq -e --arg owner "$GITHUB_REPOSITORY_OWNER" \
@@ -967,16 +1062,10 @@ jobs:
               cp /tmp/autonomous-loop-runtime-queue.json "$POLICY_QUEUE"
               cp .github/autonomous-loop-task-catalog.json "$POLICY_CATALOG"
               cp /tmp/catalog-exhaustion-report.json "$REVIEW_REPORT"
-              printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_BLOCKED","reason":"admission_validation_failed","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' > "$POLICY_REPORT"
+              printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_BLOCKED","reason":"admission_validation_failed","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\\n' > "$POLICY_REPORT"
             fi
           else
-            if [ -s /tmp/catalog-exhaustion-report.json ]; then
-              cp /tmp/catalog-exhaustion-report.json "$REVIEW_REPORT"
-              reason=emergency_stop_active_or_unverifiable
-            else
-              reason=analyzer_report_missing
-            fi
-            printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_SKIPPED","reason":"%s","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' "$reason" > "$POLICY_REPORT"
+            printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_SKIPPED","reason":"analyzer_report_missing","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\\n' > "$POLICY_REPORT"
           fi
           if python - <<'PY'
           import hashlib

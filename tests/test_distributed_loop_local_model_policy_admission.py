@@ -65,3 +65,58 @@ def test_task_api_chat_preflight_runs_before_local_model_proof():
     assert inference < api_check < proof < admission
     assert "RSI_LOCAL_MODEL_PROTOCOL: openai-compatible" in text[inference:proof]
     assert "RSI_LOCAL_MODEL_NAME: gemma4-e2b" in text[inference:proof]
+
+
+
+def test_exact_catalog_task_admission_is_bound_and_discovery_still_requires_analyzer_report():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    admission = text.index("- name: Policy-admit one verified test-only task")
+    runner = text.index("- name: Run one bounded autonomous task", admission)
+    block = text[admission:runner]
+    assert "ISSUE_COMMENT_AUTHOR_ASSOCIATION" in block
+    assert "EXACT_TASK_ID" in block
+    assert "obsidian-search-notes-invalid-utf8-boundary-20261230-r2" in block
+    assert 'registered.get("execution_approved") is not True' in block
+    assert 'max_tasks != "1"' in block
+    assert 'queue.get("max_tasks_per_run") != 1' in block
+    assert 'queued != expected' in block
+    assert 'AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY:-false' in block
+    assert 'LOCAL_MODEL_INFERENCE_VERIFIED:-false' in block
+    assert 'get_status(os.environ.get("AI_REPORT_GITHUB_REPO"' in block
+    assert 'elif [ -s /tmp/catalog-exhaustion-report.json ]; then' in block
+    assert '--report /tmp/catalog-exhaustion-report.json' in block
+    assert 'reason=analyzer_report_missing' in block
+
+
+def test_postrun_guard_accepts_only_tmp_path_direct_writes_and_class_method_target():
+    import ast
+    from scripts.autonomous_test_task_postrun_guard import (
+        _reject_unsafe_test_body,
+        verify_append_only_test_change,
+    )
+
+    before = "from core.obsidian import ObsidianVault\\n"
+    after = before + (
+        "\\ndef test_search_notes_invalid_utf8_boundary(tmp_path):\\n"
+        "    (tmp_path / 'a-invalid.md').write_bytes(b'\\\\xff')\\n"
+        "    (tmp_path / 'z-valid.md').write_text('needle', encoding='utf-8')\\n"
+        "    vault = ObsidianVault(tmp_path)\\n"
+        "    assert vault.search_notes('needle') == ['z-valid.md']\\n"
+    )
+    assert verify_append_only_test_change(
+        before,
+        after,
+        expected_module="core.obsidian",
+        expected_function="ObsidianVault.search_notes",
+    ) == "test_search_notes_invalid_utf8_boundary"
+
+    unsafe = ast.parse(
+        "def test_escape(tmp_path):\\n"
+        "    (tmp_path.parent / 'outside.md').write_text('blocked', encoding='utf-8')\\n"
+    ).body[0]
+    try:
+        _reject_unsafe_test_body(unsafe)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("tmp_path parent write must remain blocked")
