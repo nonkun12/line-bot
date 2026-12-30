@@ -157,7 +157,7 @@
   "recovery_ai": {
     "checkpoint": null,
     "schema_version": 1,
-    "state_updated_at": "2026-12-30T13:05:57.031440+00:00",
+    "state_updated_at": "2026-12-30T13:12:02.371967+00:00",
     "tasks": {
       "ai-speaker-empty-transcript-no-brain-call": {
         "consecutive_failures": 0,
@@ -567,7 +567,7 @@
         "updated_at": "2026-10-12T15:11:02.566779+00:00"
       },
       "obsidian-search-notes-invalid-utf8-boundary-20261230-r2": {
-        "consecutive_failures": 1,
+        "consecutive_failures": 0,
         "fingerprints": [
           "d8f0e78b168dbe81140878fb2e6deb72d110a4f877e008e41ab2e5963dcf5fdb",
           "d8f0e78b168dbe81140878fb2e6deb72d110a4f877e008e41ab2e5963dcf5fdb",
@@ -578,7 +578,7 @@
           "8b4a1f3b7bda7fe6f33c1295812a7b481477d7a35a02b5caed5b1b9d9a32b3af",
           "8b4a1f3b7bda7fe6f33c1295812a7b481477d7a35a02b5caed5b1b9d9a32b3af"
         ],
-        "held": true,
+        "held": false,
         "hold_category": "invalid_evidence",
         "hold_reason": "non_repairable_failure",
         "independent_verification": {
@@ -596,8 +596,8 @@
         "last_decision_action": "HOLD",
         "last_decision_reason": "non_repairable_failure",
         "last_fingerprint": "8b4a1f3b7bda7fe6f33c1295812a7b481477d7a35a02b5caed5b1b9d9a32b3af",
-        "resume_requires_review": false,
-        "resumed_at": "2026-12-30T12:56:05.878341+00:00",
+        "resume_requires_review": true,
+        "resumed_at": "2026-12-30T13:12:02.371953+00:00",
         "review_state": "HUMAN_REVIEW_REQUIRED",
         "same_fingerprint_attempts": 5,
         "updated_at": "2026-12-30T13:05:54.655451+00:00"
