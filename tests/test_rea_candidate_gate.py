@@ -59,13 +59,14 @@ def valid_inputs():
     return [row], {"tasks": [task]}, {"tasks": [catalog_task]}
 
 
-def validate(rows=None, queue=None, catalog=None, paths=PATHS):
+def validate(rows=None, queue=None, catalog=None, paths=PATHS, expected_run_id=None):
     default_rows, default_queue, default_catalog = valid_inputs()
     return validate_candidate_publication(
         default_rows if rows is None else rows,
         default_queue if queue is None else queue,
         default_catalog if catalog is None else catalog,
         expected_base_sha=BASE, observed_head_sha=HEAD, changed_paths=paths,
+        expected_run_id=expected_run_id,
     )
 
 
@@ -74,6 +75,25 @@ def test_single_explicitly_approved_task_can_publish_candidate_only():
     assert result["allowed"] is True
     assert result["status"] == "PASS"
     assert result["merge_deploy_authorized"] is False
+
+
+def test_run_local_policy_admission_can_publish_only_exact_run_candidate():
+    rows, _, _ = valid_inputs()
+    approval = rows[0]["execution_approval"]
+    approval["scope"] = "run_local_test_policy"
+    approval["actor"] = "policy-admission-run-52732716587"
+    approval["reason_code"] = "run_local_test_policy_admission"
+
+    result = validate(rows=rows, expected_run_id=52732716587)
+
+    assert result["allowed"] is True
+    assert result["status"] == "PASS"
+    assert result["execution_authorized"] is False
+    assert result["patch_authorized"] is False
+    assert result["hold_clear_authorized"] is False
+    assert result["merge_deploy_authorized"] is False
+    assert validate(rows=rows, expected_run_id=52732716588)["reason_code"] == "candidate_execution_approval_invalid"
+    assert validate(rows=rows)["reason_code"] == "candidate_execution_approval_invalid"
 
 
 def test_missing_or_replayed_approval_blocks_candidate():
