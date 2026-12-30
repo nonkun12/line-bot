@@ -8,12 +8,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 from collections import Counter
 from pathlib import Path
 
-TASK_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{2,99}$")
-ALLOWED_TEST_PATH = re.compile(r"^(tests|uhip/tests)/test_[A-Za-z0-9_]+\.py$")
+from scripts.autonomous_task_candidate_contract import TASK_ID, TEST_PATH, validate_task_fields
 
 
 class RefillBlocked(ValueError):
@@ -46,25 +44,10 @@ def _task_id(task: object) -> str:
 
 
 def _validate_task(task: object) -> dict:
-    task_id = _task_id(task)
-    instruction, paths = task.get("instruction"), task.get("allowed_paths")
-    if not isinstance(instruction, str) or not instruction.strip() or len(instruction) > 5000:
-        raise ValueError("invalid task instruction")
-    if not isinstance(paths, list) or not paths or len(paths) > 10:
-        raise ValueError("invalid allowed_paths")
-    clean_paths = []
-    for path in paths:
-        if not isinstance(path, str) or not ALLOWED_TEST_PATH.fullmatch(path):
-            raise ValueError("forbidden allowed path")
-        clean_paths.append(path)
+    normalized = validate_task_fields(task, instruction_limit=5000, max_paths=10)
     # Exact boolean True is the only affirmative approval value.
-    execution_approved = task.get("execution_approved") is True
-    return {
-        "id": task_id,
-        "instruction": instruction.strip(),
-        "allowed_paths": clean_paths,
-        "execution_approved": execution_approved,
-    }
+    normalized["execution_approved"] = task.get("execution_approved") is True
+    return normalized
 
 
 def _history_priority(history_path: Path | None, registered_ids: set[str]) -> tuple[dict[str, int], dict[str, dict[str, int]]]:
