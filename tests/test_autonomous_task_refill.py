@@ -815,7 +815,7 @@ def test_main_reports_blocked_on_invalid_catalog_without_writing_output(tmp_path
     )
 
     assert main() == 2
-    assert capsys.readouterr().out.strip() == "REFILL_BLOCKED: ValueError"
+    assert capsys.readouterr().out.strip() == "REFILL_BLOCKED: ValueError: invalid JSON input: catalog.json"
     assert output.read_bytes() == output_before
 
 
