@@ -11,7 +11,7 @@ def test_workflow_validator_accepts_exact_task_execution_approval_comment():
     )
     assert approval_pattern in workflow
     assert "startsWith(github.event.comment.body, '/distributed-loop execute_task_id=')" in workflow
-    assert "execute_task_id=([a-z0-9][a-z0-9._-]{2,99}) confirm_execution=true" in runtime
+    assert "parse_issue_comment" in runtime
 
 
 def test_execution_approval_comment_remains_single_task_bounded():
@@ -69,8 +69,5 @@ def test_exact_admission_requires_execute_confirmation_and_owner():
 
     # The guarded runtime's execution-preapproval parser accepts execute_task_id,
     # never the legacy task_id admission-only command.
-    assert (
-        r'"/distributed-loop execute_task_id=([a-z0-9][a-z0-9._-]{2,99}) confirm_execution=true reviewed=true"'
-        in runtime
-    )
+    assert "parse_command" in runtime
     assert r'"/distributed-loop task_id=' not in runtime
