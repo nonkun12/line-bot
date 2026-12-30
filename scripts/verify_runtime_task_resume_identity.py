@@ -166,16 +166,35 @@ def verify_runtime_task_identity(
             independent = rea_artifact.get("independent_verification") if isinstance(rea_artifact, dict) else None
             tower_recorded = tower.get("recorded") if isinstance(tower, dict) else None
             recovery_recorded = recovery.get("recorded") if isinstance(recovery, dict) else None
+            verified_independent = result.get("independent_verification")
+            verified_pending_review = (
+                result.get("finalization_state") == "FINALIZED_PENDING_REVIEW"
+                and result.get("review_state") == "HUMAN_REVIEW_REQUIRED"
+                and isinstance(verified_independent, dict)
+                and verified_independent.get("status") == "VERIFIED_PENDING_REVIEW"
+                and verified_independent.get("candidate_branch") == f"rea-candidate/{failure_run_id}"
+                and verified_independent.get("candidate_sha") == result.get("produced_sha")
+                and type(verified_independent.get("verification_run_id")) is int
+                and all(verified_independent.get(key) is False for key in (
+                    "execution_authorized", "patch_authorized", "hold_clear_authorized",
+                    "merge_deploy_authorized", "recovery_ai_resume_authorized",
+                ))
+            )
             provisional_rea_hold = (
                 result.get("status") == "BLOCKED"
                 and result.get("exit_code") == 1
                 and result.get("child_exit_code") == 84
                 and result.get("failure_reason") == "rea_artifact_hold"
                 and result.get("provisional") is True
-                and result.get("finalization_state") == "FINALIZED_BLOCKED"
-                and result.get("finalization_failure_reason") in {
-                    "independent_verification_or_finalization_guard_blocked", "verifier_run_failed"
-                }
+                and (
+                    (
+                        result.get("finalization_state") == "FINALIZED_BLOCKED"
+                        and result.get("finalization_failure_reason") in {
+                            "independent_verification_or_finalization_guard_blocked", "verifier_run_failed"
+                        }
+                    )
+                    or verified_pending_review
+                )
                 and result.get("task_completed") is False
                 and isinstance(goal_worker, dict)
                 and goal_worker.get("base_sha") == base_sha
@@ -234,6 +253,17 @@ def verify_runtime_task_identity(
                         and "REA_VERIFICATION_RECONCILIATION=BLOCKED" in failure_log
                         and "REA_VERIFICATION_REASON=verifier_run_failed" in failure_log
                         and "AUTONOMOUS_TEST_POSTRUN_BLOCKED: policy_task_produced_sha_is_not_checked_out_head" in failure_log
+                    )
+                    or (
+                        verified_pending_review
+                        and f"REA_CANDIDATE=PUBLISHED branch=rea-candidate/{failure_run_id} sha={result.get('produced_sha')}" in failure_log
+                        and "REA_INDEPENDENT_VERIFICATION=DISPATCHED" in failure_log
+                        and "REA_VERIFICATION_RECONCILIATION=VERIFIED_PENDING_REVIEW" in failure_log
+                        and "REA_VERIFICATION_REASON=exact_sha_verification_passed_review_required" in failure_log
+                        and "REA_FINALIZATION_GUARD=PASS" in failure_log
+                        and "REA_TASK_FINALIZATION=VERIFIED_PENDING_REVIEW" in failure_log
+                        and "REA_TASK_FINALIZATION_REASON=independent_verification_passed_human_review_required" in failure_log
+                        and "AUTONOMOUS_TEST_POSTRUN_BLOCKED: admitted_source_function_import_missing_or_ambiguous" in failure_log
                     )
                 )
             )
