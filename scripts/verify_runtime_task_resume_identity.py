@@ -187,7 +187,19 @@ def verify_runtime_task_identity(
                 "execution_queue_cleared", "execution_scope",
             }
         )
-        if not common_skip_receipt or not (legacy_priority_skip or analyzer_missing_skip):
+        legacy_analyzer_report_missing_skip = (
+            admission.get("reason") == "analyzer_report_missing"
+            and admission.get("status") == "POLICY_SKIPPED"
+            and admission.get("policy_version") == "test-only-append-v1"
+            and set(admission) == {
+                "version", "policy_version", "status", "reason",
+                "persistent_catalog_modified", "durable_state_modified",
+                "held_tasks_resumed",
+            }
+        )
+        if not common_skip_receipt or not (
+            legacy_priority_skip or analyzer_missing_skip or legacy_analyzer_report_missing_skip
+        ):
             raise ValueError("catalog preapproval skip receipt is invalid")
         consumption = approval.get("consumption") if isinstance(approval, dict) else None
         rea = result.get("rea")

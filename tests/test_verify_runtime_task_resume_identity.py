@@ -264,3 +264,20 @@ def test_catalog_preapproved_identity_accepts_exact_generated_analyzer_skip_rece
     assert result["hold_preserved"] is True
     assert result["execution_authorized"] is False
     assert result["hold_clear_authorized"] is False
+
+def test_catalog_preapproved_identity_accepts_exact_legacy_analyzer_report_missing_receipt():
+    data = _valid_catalog_preapproved()
+    data["admission"] = {
+        "version": 1,
+        "policy_version": "test-only-append-v1",
+        "status": "POLICY_SKIPPED",
+        "reason": "analyzer_report_missing",
+        "persistent_catalog_modified": False,
+        "durable_state_modified": False,
+        "held_tasks_resumed": False,
+    }
+    result = verify_runtime_task_identity(**data)
+    assert result["policy_version"] == "catalog-preapproved"
+    assert result["hold_preserved"] is True
+    assert result["execution_authorized"] is False
+    assert result["hold_clear_authorized"] is False
