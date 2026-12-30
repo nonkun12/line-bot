@@ -212,8 +212,11 @@ def verify_runtime_task_identity(
                 or result.get("allowed_paths_sha256") != paths_digest
                 or not isinstance(approval, dict)
                 or approval.get("gate") != "PASS"
-                or approval.get("scope") != "catalog_preapproved_execution"
-                or approval.get("actor") != "catalog-preapproved"
+                or approval.get("scope") not in ("catalog_preapproved_execution", "execution")
+                or approval.get("actor") not in ("catalog-preapproved", "nonkun12")
+                or (approval.get("scope") == "execution"
+                    and (approval.get("actor") != "nonkun12"
+                         or approval.get("reason_code") != "authenticated_workflow_dispatch_approval"))
                 or approval.get("task_id") != task_id
                 or approval.get("instruction_sha256") != instruction_digest
                 or approval.get("allowed_paths_sha256") != paths_digest
