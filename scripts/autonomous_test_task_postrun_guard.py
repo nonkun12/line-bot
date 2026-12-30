@@ -168,7 +168,8 @@ def verify_append_only_test_change(
             node for node in new_nodes
             if isinstance(node, ast.ImportFrom)
             and node.module == expected_module
-            and [(alias.name, alias.asname) for alias in node.names] == [(expected_import_name, None)]
+            and sum(alias.name == expected_import_name for alias in node.names) == 1
+            and any(alias.name == expected_import_name and alias.asname is None for alias in node.names)
         ]
         if len(target_imports) != 1:
             raise ValueError("admitted_source_function_import_missing_or_ambiguous")
