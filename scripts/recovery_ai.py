@@ -608,7 +608,7 @@ class RecoveryStore:
             review = record.get("resume_requires_review", False)
             if not isinstance(review, bool):
                 raise RecoveryStateError("recovery resume-review state ambiguous")
-            if (record["held"] or review) and not self._has_approved_r1_hold_exception(task_id, record):
+            if (record["held"] and not self._has_approved_r1_hold_exception(task_id, record)) or review:
                 blocked_task_ids.append(task_id)
         blocked_task_ids.sort()
         return {
@@ -642,10 +642,12 @@ class RecoveryStore:
             review = record.get("resume_requires_review", False)
             if not isinstance(review, bool):
                 raise RecoveryStateError("recovery resume-review state ambiguous")
-            if stored_task_id == task_id and (record["held"] or review):
+            approved_r1_exception = self._has_approved_r1_hold_exception(stored_task_id, record)
+            if stored_task_id == task_id and (
+                (record["held"] and not approved_r1_exception) or review
+            ):
                 blocked_task_ids.append(stored_task_id)
             # Security violations remain global even when another task is evaluated.
-            approved_r1_exception = self._has_approved_r1_hold_exception(stored_task_id, record)
             if not approved_r1_exception and (
                 record.get("hold_category") == "security_violation" or (
                     record["held"] and record.get("last_category") == "security_violation"
