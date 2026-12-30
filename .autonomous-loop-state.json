@@ -157,7 +157,7 @@
   "recovery_ai": {
     "checkpoint": null,
     "schema_version": 1,
-    "state_updated_at": "2026-12-29T22:53:00.116606+00:00",
+    "state_updated_at": "2026-12-30T01:36:22.437313+00:00",
     "tasks": {
       "ai-speaker-empty-transcript-no-brain-call": {
         "consecutive_failures": 0,
@@ -942,7 +942,7 @@
         "updated_at": "2026-10-27T23:02:45.953162+00:00"
       },
       "review-agent-events-task-id-validation-20261229": {
-        "consecutive_failures": 1,
+        "consecutive_failures": 0,
         "failure_provenance": {
           "base_sha": "9e0195a591f2ccf6b401e7a26726a3da90d8bcdb",
           "exit_code": 84,
@@ -956,13 +956,15 @@
         "fingerprints": [
           "c8adf4a40bccd4c774484d76da6ab93513af05955cb0234eee4f25676a877dec"
         ],
-        "held": true,
+        "held": false,
         "hold_category": "unknown",
         "hold_reason": "repair_budget_exhausted",
         "last_category": "unknown",
         "last_decision_action": "HOLD",
         "last_decision_reason": "repair_budget_exhausted",
         "last_fingerprint": "c8adf4a40bccd4c774484d76da6ab93513af05955cb0234eee4f25676a877dec",
+        "resume_requires_review": true,
+        "resumed_at": "2026-12-30T01:36:22.437299+00:00",
         "same_fingerprint_attempts": 1,
         "updated_at": "2026-12-29T22:52:54.239746+00:00"
       },
