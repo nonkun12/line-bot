@@ -544,6 +544,7 @@ _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS = {
     "catalog-exhaustion-adapter-deduplicates-duplicate-findings-20261031": "tests/test_catalog_exhaustion_candidate_adapter.py",
     "review-coverage-gap-703fa3c06b": "tests/test_project_registry.py",
     "review-coverage-gap-4d4b38db3b": "tests/test_obsidian.py",
+    "obsidian-search-notes-invalid-utf8-boundary-20261230-r2": "tests/test_obsidian.py",
     "catalog-exhaustion-analyzer-main-fail-closed-20261105": "tests/test_catalog_exhaustion_analyzer.py",
     "proposal-generator-unknown-goal-status-exclusion-regression-20261125": "tests/test_autonomous_task_proposals.py",
     "scheduler-dispatch-missing-event-file-fail-closed-20261127": "tests/test_run_guarded_runtime.py",
@@ -718,6 +719,40 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
         replacement = addition + anchor
         if len(anchor) > 1200 or len(replacement) > 1800:
             return None, "deterministic_plan_too_large:obsidian_unreadable_notes"
+        candidate = source.replace(anchor, replacement, 1)
+        try:
+            compile(candidate, chosen, "exec")
+        except (SyntaxError, IndentationError) as exc:
+            return None, f"deterministic_plan_invalid:{type(exc).__name__}:{exc.msg}"
+        return {
+            "no_change": False,
+            "source": "deterministic_autonomous_task",
+            "changes": [{"file": chosen, "old": anchor, "new": replacement}],
+        }, None
+
+    if task_id == "obsidian-search-notes-invalid-utf8-boundary-20261230-r2" and chosen == "tests/test_obsidian.py":
+        target = worker.ROOT / chosen
+        source = target.read_text(encoding="utf-8")
+        name = "test_search_notes_skips_invalid_utf8_boundary"
+        if f"def {name}(" in source:
+            return {"no_change": True, "source": "deterministic_autonomous_task"}, None
+        lines = source.splitlines(keepends=True)
+        if not lines or not lines[-1].endswith("\n"):
+            return None, "deterministic_anchor_invalid:obsidian_invalid_utf8"
+        anchor = lines[-1]
+        if source.count(anchor) != 1:
+            return None, "deterministic_anchor_not_unique:obsidian_invalid_utf8"
+        addition = (
+            "\n"
+            f"def {name}(tmp_path: Path) -> None:\n"
+            "    vault = ObsidianVault(tmp_path)\n"
+            '    (tmp_path / "a-invalid.md").write_bytes(b"\\xff")\n'
+            '    (tmp_path / "z-valid.md").write_text("needle", encoding="utf-8")\n'
+            '    assert vault.search_notes("needle") == ["z-valid.md"]\n'
+        )
+        replacement = anchor + addition
+        if len(anchor) > 1200 or len(replacement) > 1800:
+            return None, "deterministic_plan_too_large:obsidian_invalid_utf8"
         candidate = source.replace(anchor, replacement, 1)
         try:
             compile(candidate, chosen, "exec")
