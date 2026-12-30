@@ -178,6 +178,33 @@ def _valid_catalog_preapproved():
     return data
 
 
+def test_authenticated_dispatch_task_identity_is_verified_without_authority():
+    data = _valid_catalog_preapproved()
+    result = data["result_rows"][0]
+    result["failure_reason"] = "goal_worker_candidate_evidence_invalid"
+    result["failure_code"] = "invalid_failure_code_evidence"
+    result["execution_approval"].update({
+        "scope": "execution",
+        "actor": "nonkun12",
+        "reason_code": "authenticated_workflow_dispatch_approval",
+    })
+    result["recovery_ai"]["decision"].update({
+        "reason": "non_repairable_failure",
+        "fingerprint": "d" * 64,
+    })
+    data["durable_state"]["recovery_ai"]["tasks"][TASK_ID].update({
+        "held": True,
+        "last_category": "invalid_evidence",
+        "last_decision_reason": "non_repairable_failure",
+        "last_fingerprint": "d" * 64,
+    })
+    verified = verify_runtime_task_identity(**data)
+    assert verified["policy_version"] == "authenticated-workflow-dispatch"
+    assert verified["hold_preserved"] is True
+    assert verified["execution_authorized"] is False
+    assert verified["hold_clear_authorized"] is False
+
+
 def test_catalog_preapproved_task_identity_is_verified_without_authority():
     result = verify_runtime_task_identity(**_valid_catalog_preapproved())
     assert result["status"] == "RUNTIME_TASK_IDENTITY_VERIFIED_NO_RESUME_AUTHORITY"
