@@ -51,7 +51,7 @@ def test_exact_admission_requires_execute_confirmation_and_owner():
 
     # Workflow delegates exact syntax, role, task ID, and task target to one contract.
     contract = json.loads(Path("core/distributed_loop_contract.json").read_text(encoding="utf-8"))
-    assert set(contract["commands"]) == {"catalog_admission", "execution_approval", "resume"}
+    assert set(contract["commands"]) == {"catalog_admission", "execution_approval", "resume", "orca_task_claim"}
     assert contract["commands"]["catalog_admission"]["roles"] == ["OWNER", "MEMBER", "COLLABORATOR"]
     assert contract["commands"]["execution_approval"]["roles"] == ["OWNER"]
     assert contract["commands"]["execution_approval"]["max_tasks"] == 1
