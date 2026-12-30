@@ -2357,7 +2357,12 @@ def test_agent_events_empty_payload_task_has_exact_deterministic_plan():
     assert plan["source"] == "deterministic_autonomous_task"
     assert plan["no_change"] is False
     assert plan["changes"][0]["file"] == target
-    assert "test_event_without_payload_uses_empty_immutable_mapping" in plan["changes"][0]["new"]
+    change = plan["changes"][0]
+    source = (worker.ROOT / target).read_text(encoding="utf-8")
+    assert source.endswith(change["old"])
+    candidate = source.replace(change["old"], change["new"], 1)
+    assert candidate.startswith(source)
+    assert candidate.count("def test_event_without_payload_uses_empty_immutable_mapping(") == 1
 
     wrong_target, wrong_error = _deterministic_autonomous_test_plan(
         "tests/test_agent_events.py.bak", task_id

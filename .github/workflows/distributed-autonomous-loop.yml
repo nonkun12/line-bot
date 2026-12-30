@@ -900,7 +900,7 @@ jobs:
             && [[ "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "OWNER" || "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "MEMBER" || "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "COLLABORATOR" ]]; then
             EXACT_TASK_ID="${BASH_REMATCH[1]}"
           # Execution approval is a separate, stricter OWNER-only command.
-          elif [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]execute_task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2)[[:space:]]confirm_execution=true[[:space:]]reviewed=true$ ]] \
+          elif [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]execute_task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2|agent-events-empty-payload-immutable-20261230-r1)[[:space:]]confirm_execution=true[[:space:]]reviewed=true$ ]] \
             && [[ "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "OWNER" ]]; then
             EXACT_TASK_ID="${BASH_REMATCH[1]}"
           fi
@@ -967,14 +967,25 @@ jobs:
               queued = queue["tasks"][0]
               instruction = registered.get("instruction")
               allowed_paths = registered.get("allowed_paths")
+              expected_paths = {
+                  "obsidian-search-notes-invalid-utf8-boundary-20261230-r2": ["tests/test_obsidian.py"],
+                  "agent-events-empty-payload-immutable-20261230-r1": ["tests/test_agent_events.py"],
+              }
+              expected_sources = {
+                  "obsidian-search-notes-invalid-utf8-boundary-20261230-r2": ("core/obsidian.py", "ObsidianVault.search_notes"),
+                  "agent-events-empty-payload-immutable-20261230-r1": ("core/agent_events.py", "AgentEvent.__post_init__"),
+              }
+              expected_allowed_paths = expected_paths.get(selected_id)
+              expected_source = expected_sources.get(selected_id)
               expected = {"id": selected_id, "instruction": instruction, "allowed_paths": allowed_paths}
               if (
-                  selected_id != "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
+                  expected_allowed_paths is None
+                  or expected_source is None
                   or registered.get("execution_approved") is not True
                   or not isinstance(instruction, str)
                   or not instruction
                   or instruction != instruction.strip()
-                  or allowed_paths != ["tests/test_obsidian.py"]
+                  or allowed_paths != expected_allowed_paths
                   or not isinstance(queued, dict)
                   or set(queued) != {"id", "instruction", "allowed_paths"}
                   or queued != expected
@@ -985,7 +996,7 @@ jobs:
               queue_path.write_text(json.dumps(queue, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
               report = {"version": 1, "policy_version": "test-only-append-v1", "status": "POLICY_BLOCKED", "reason": "exact_task_admission_mismatch:" + str(exc), "persistent_catalog_modified": False, "durable_state_modified": False, "held_tasks_resumed": False}
           else:
-              report = {"version": 1, "policy_version": "test-only-append-v1", "status": "POLICY_ADMITTED", "reason": "exact_owner_approved_catalog_task_identity_verified", "admitted_task_id": selected_id, "admitted_allowed_path": "tests/test_obsidian.py", "admitted_source_path": "core/obsidian.py", "admitted_source_function": "ObsidianVault.search_notes", "exact_task_dispatch": True, "execution_approved": True, "max_tasks": 1, "persistent_catalog_modified": False, "durable_state_modified": False, "held_tasks_resumed": False}
+              report = {"version": 1, "policy_version": "test-only-append-v1", "status": "POLICY_ADMITTED", "reason": "exact_owner_approved_catalog_task_identity_verified", "admitted_task_id": selected_id, "admitted_allowed_path": expected_allowed_paths[0], "admitted_source_path": expected_source[0], "admitted_source_function": expected_source[1], "exact_task_dispatch": True, "execution_approved": True, "max_tasks": 1, "persistent_catalog_modified": False, "durable_state_modified": False, "held_tasks_resumed": False}
           report_path.write_text(json.dumps(report, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
           PY
           elif [ -s /tmp/catalog-exhaustion-report.json ] && python -c 'from core.emergency_stop import get_status; import os; raise SystemExit(1 if get_status(os.environ.get("AI_REPORT_GITHUB_REPO", "nonkun12/line-bot"), os.environ["GITHUB_TOKEN"]) else 0)'; then
