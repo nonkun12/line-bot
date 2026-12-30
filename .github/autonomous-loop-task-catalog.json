@@ -706,6 +706,14 @@
         "tests/test_agent_events.py"
       ],
       "execution_approved": true
+    },
+    {
+      "id": "render-client-service-readiness-deadline-timeout-20261231",
+      "instruction": "tests/test_render_client.py のみに、新しい固有名の pytest 回帰テストを1件だけ末尾に追加してください。対象実装は render_client.wait_for_service_running です。サービス状態が timeout_sec の期限を超えても suspended のままの場合、期限判定で RuntimeError(\"MCP Render service did not become ready before timeout\") を送出し、期限超過後に追加の get_service 呼び出しや sleep を行わないことを検証してください。get_service は suspended を返すモックにし、time.monotonic は deadline 設定時に 100.0、ループ内の期限判定時に 102.0 を返すよう固定してください。get_service の呼び出し回数が1回であること、sleep が呼ばれないことも確認してください。新しい固有名のテスト関数を使用し、既存テスト・fixture・assert を変更しないでください。変更可能なのは tests/test_render_client.py のみ。実装、workflow、catalog、state、他のテストは変更禁止。外部通信、シークレット参照、OS操作は禁止。マージ・デプロイは禁止。",
+      "allowed_paths": [
+        "tests/test_render_client.py"
+      ],
+      "execution_approved": true
     }
   ]
 }
