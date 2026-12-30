@@ -482,7 +482,10 @@ def main() -> int:
         print(f"REFILL_BLOCKED: code={exc.code} task_id={exc.task_id} reason={exc.reason}")
         return 2
     except (ValueError, OSError) as exc:
-        print(f"REFILL_BLOCKED: {type(exc).__name__}")
+        # Validation errors use fixed, non-secret messages; expose the exact
+        # fail-closed reason so a blocked refill can be diagnosed without
+        # weakening any admission or recovery gate.
+        print(f"REFILL_BLOCKED: {type(exc).__name__}: {exc}")
         return 2
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     return 0
