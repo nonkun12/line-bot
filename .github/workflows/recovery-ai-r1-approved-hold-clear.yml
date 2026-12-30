@@ -28,9 +28,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/contents/.autonomous-loop-state.json?ref=autonomous-loop-state" --jq '.content' | base64 --decode > /tmp/autonomous-loop-state.json
+          python -m scripts.clear_approved_r1_hold --durable-state /tmp/autonomous-loop-state.json
           git fetch origin autonomous-loop-state
           git checkout -B autonomous-loop-state origin/autonomous-loop-state
-          python -m scripts.clear_approved_r1_hold --durable-state .autonomous-loop-state.json
+          cp /tmp/autonomous-loop-state.json .autonomous-loop-state.json
           git diff --check
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
