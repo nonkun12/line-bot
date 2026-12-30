@@ -389,4 +389,3 @@ def test_catalog_preapproval_rejects_authenticated_dispatch_failure_shape():
     })
     with pytest.raises(ValueError, match="catalog-preapproved failed task evidence"):
         verify_runtime_task_identity(**data)
-
