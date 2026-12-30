@@ -1505,6 +1505,7 @@ jobs:
           PY
 
       - name: Export sanitized Recovery RAG history
+        id: export_recovery_rag_history
         if: ${{ !cancelled() && steps.run_task.conclusion != 'skipped' }}
         env:
           RECOVERY_RAG_DB_PATH: /tmp/recovery-rag.sqlite3
@@ -2138,6 +2139,7 @@ jobs:
           PYTHONPATH: .
           PUBLISH_OUTCOME: ${{ steps.publish.outcome }}
           STATE_OUTCOME: ${{ steps.persist_state.outcome }}
+          RAG_EXPORT_OUTCOME: ${{ steps.export_recovery_rag_history.outcome }}
         run: |
           set -euo pipefail
           if [ -f /tmp/autonomous-loop-not-run ] || [ -f /tmp/autonomous-loop-held-tasks ]; then
@@ -2147,6 +2149,31 @@ jobs:
           if [ ! -s /tmp/minimal-autonomous-loop.jsonl ] || [ ! -f /tmp/recovery-ai-state.json ]; then
             echo "::error::Recovery AI result/state evidence is missing."
             exit 1
+          fi
+          # A successful RAG export step may intentionally skip export for a
+          # pre-execution BLOCKED/NOT_RUN result. Preserve the previously loaded
+          # durable history in that case; never synthesize empty history or
+          # mask an actual export-step failure.
+          if [ "${RAG_EXPORT_OUTCOME:-}" = "success" ] && { [ ! -f /tmp/recovery-rag-state.json ] || [ ! -f /tmp/rea-rag-state.json ]; }; then
+            python - <<'PY'
+          import json
+          from pathlib import Path
+          state = json.loads(Path('/tmp/autonomous-loop-state.json').read_text(encoding='utf-8'))
+          for field, target in (
+              ('recovery_rag', '/tmp/recovery-rag-state.json'),
+              ('rea_rag', '/tmp/rea-rag-state.json'),
+          ):
+              path = Path(target)
+              if path.exists():
+                  continue
+              records = state.get(field, [])
+              if not isinstance(records, list) or len(records) > 200:
+                  raise SystemExit(f'invalid previously durable {field}; refusing fallback')
+              path.write_text(
+                  json.dumps({'schema_version': 1, 'records': records}, sort_keys=True) + '\n',
+                  encoding='utf-8',
+              )
+          PY
           fi
           # Persist only allowlisted signal kinds, safe task IDs, and generic details.
           # Raw exception text and arbitrary model/user content never enter durable state.
