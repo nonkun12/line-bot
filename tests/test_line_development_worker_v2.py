@@ -160,13 +160,13 @@ def test_append_only_plan_includes_core_referenced_implementation_function(monke
     core.mkdir()
     tests.mkdir()
     (core / "obsidian.py").write_text(
-        "class ObsidianVault:\\n"
-        "    def search_notes(self, keyword):\\n"
-        "        return keyword\\n",
+        "class ObsidianVault:\n"
+        "    def search_notes(self, keyword):\n"
+        "        return keyword\n",
         encoding="utf-8",
     )
     target = tests / "test_obsidian.py"
-    original = "def test_existing():\\n    assert True\\n"
+    original = "def test_existing():\n    assert True\n"
     target.write_text(original, encoding="utf-8")
     monkeypatch.setattr(worker, "ROOT", tmp_path)
     captured = {}
@@ -174,7 +174,7 @@ def test_append_only_plan_includes_core_referenced_implementation_function(monke
     class CaptureCompletions:
         def create(self, **kwargs):
             captured.update(kwargs)
-            return _Response("def test_invalid_utf8_is_skipped():\\n    assert True\\n")
+            return _Response("def test_invalid_utf8_is_skipped():\n    assert True\n")
 
     client = type("Client", (), {"chat": type("Chat", (), {"completions": CaptureCompletions()})()})()
     instruction = "Add one regression for search_notes (core/obsidian.py:2)"
@@ -192,14 +192,14 @@ def test_append_only_plan_includes_core_referenced_implementation_function(monke
 def test_append_only_test_generation_allows_only_tmp_path_child_writes(monkeypatch, tmp_path):
     target = tmp_path / "tests" / "test_sample.py"
     target.parent.mkdir()
-    original = "def test_existing_contract():\\n    assert True\\n"
+    original = "def test_existing_contract():\n    assert True\n"
     target.write_text(original, encoding="utf-8")
     monkeypatch.setattr(worker, "ROOT", tmp_path)
     generated = (
-        "def test_invalid_utf8_fixture(tmp_path):\\n"
-        "    (tmp_path / 'invalid.md').write_bytes(b'\\\\xff')\\n"
-        "    (tmp_path / 'valid.md').write_text('needle', encoding='utf-8')\\n"
-        "    assert True\\n"
+        "def test_invalid_utf8_fixture(tmp_path):\n"
+        "    (tmp_path / 'invalid.md').write_bytes(b'\\\xff')\n"
+        "    (tmp_path / 'valid.md').write_text('needle', encoding='utf-8')\n"
+        "    assert True\n"
     )
 
     plan, error = worker.build_append_only_test_plan(
@@ -214,12 +214,12 @@ def test_append_only_test_generation_allows_only_tmp_path_child_writes(monkeypat
 def test_append_only_test_generation_rejects_tmp_path_escape_writes(monkeypatch, tmp_path):
     target = tmp_path / "tests" / "test_sample.py"
     target.parent.mkdir()
-    original = "def test_existing_contract():\\n    assert True\\n"
+    original = "def test_existing_contract():\n    assert True\n"
     target.write_text(original, encoding="utf-8")
     monkeypatch.setattr(worker, "ROOT", tmp_path)
     unsafe_outputs = [
-        "def test_escape(tmp_path):\\n    (tmp_path.parent / 'outside.md').write_text('x')\\n",
-        "def test_traversal(tmp_path):\\n    (tmp_path / '../outside.md').write_bytes(b'x')\\n",
+        "def test_escape(tmp_path):\n    (tmp_path.parent / 'outside.md').write_text('x')\n",
+        "def test_traversal(tmp_path):\n    (tmp_path / '../outside.md').write_bytes(b'x')\n",
     ]
 
     for generated in unsafe_outputs:
