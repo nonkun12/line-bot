@@ -3300,7 +3300,7 @@ jobs:
             exit 1
           fi
           echo "LITERT_LM_CLEANUP=PASS"
-\t' read -r command_kind command_task_id <<< "$parsed_command"
+IFS='|' read -r command_kind command_task_id <<< "$parsed_command"
             if [ "$command_kind" = "resume" ]; then
               # Refill still validates durable Recovery AI review and exact catalog approval.
               RESUME_TASK_ID="$command_task_id"
