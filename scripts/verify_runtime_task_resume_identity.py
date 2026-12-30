@@ -158,7 +158,8 @@ def verify_runtime_task_identity(
         # run-local policy lane. A skip is acceptable only when it explicitly
         # preserves the pre-existing one-task queue without mutating state.
         common_skip_receipt = (
-            admission.get("version") == 1
+            type(admission.get("version")) is int
+            and admission.get("version") == 1
             and admission.get("persistent_catalog_modified") is False
             and admission.get("durable_state_modified") is False
             and admission.get("held_tasks_resumed") is False
@@ -167,6 +168,7 @@ def verify_runtime_task_identity(
             admission.get("reason") == "existing_approved_queue_has_priority"
             and admission.get("execution_queue_cleared") is False
             and admission.get("admitted_task_id") is None
+            and type(admission.get("max_tasks_per_cycle")) is int
             and admission.get("max_tasks_per_cycle") == 1
         )
         analyzer_missing_skip = (
@@ -174,6 +176,7 @@ def verify_runtime_task_identity(
             and admission.get("status") == "POLICY_SKIPPED"
             and admission.get("policy_version") == "test-only-append-v1"
             and admission.get("admitted_task_id") is None
+            and type(admission.get("max_tasks_per_cycle")) is int
             and admission.get("max_tasks_per_cycle") == 1
             and admission.get("execution_queue_cleared") is False
             and admission.get("execution_scope") == "one_test_file_append_only"
