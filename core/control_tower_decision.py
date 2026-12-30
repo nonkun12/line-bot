@@ -11,14 +11,9 @@ from dataclasses import dataclass
 import math
 import re
 
+from core.distributed_loop_contract import VALID_GATE_STATUSES, VALID_NEXT_ACTIONS
 
-VALID_GATE_STATUSES = frozenset({"PASS", "BLOCKED", "NOT_RUN"})
-VALID_NEXT_ACTIONS = frozenset({
-    "OBSERVE_ONLY",
-    "SELECT_REGISTERED_TASK",
-    "HOLD",
-    "NOT_RUN",
-})
+
 VALID_REASON_CODES = frozenset({
     "evidence_sufficient",
     "reviewer_unavailable",
