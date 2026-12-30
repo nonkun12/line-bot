@@ -76,7 +76,7 @@ def import_state(state_path: Path, db_path: Path, namespace: str) -> int:
 
 def export_state(db_path: Path, output_path: Path, namespace: str) -> int:
     store = RagStore(db_path)
-    rows = store.search(namespace=namespace, query="successful_worker_example", limit=200)
+    rows = store.search(namespace=namespace, query="successful_worker_example", limit=20)
     records = []
     for row in rows:
         meta = row.get("metadata", {})
@@ -89,7 +89,7 @@ def export_state(db_path: Path, output_path: Path, namespace: str) -> int:
                             "instruction": instruction, "patch_output": patch})
         except (KeyError, IndexError, ValueError):
             continue
-    clean = validate_records(records[-MAX_RECORDS:])
+    clean = validate_records(records[:MAX_RECORDS])
     output_path.write_text(json.dumps({"schema_version": 1, "records": clean},
                                       ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
     return len(clean)
