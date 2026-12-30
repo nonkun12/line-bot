@@ -12,10 +12,10 @@ import re
 from pathlib import Path
 from typing import Any
 
+from core.distributed_loop_contract import OBSIDIAN_TASK_ID, is_valid_task_id
+
 REPOSITORY = "nonkun12/line-bot"
 WORKFLOW = ".github/workflows/distributed-autonomous-loop.yml"
-OBSIDIAN_TASK_ID = "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
-TASK_ID_RE = re.compile(r"^(?:review-coverage-gap-[a-f0-9]{10}|review-agent-events-task-id-validation-20261229|obsidian-search-notes-invalid-utf8-boundary-20261230-r2)$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -55,7 +55,7 @@ def verify_runtime_task_identity(
     HOLD or execute the task. The catalog-preapproved lane is distinct from the
     run-local policy lane and must prove its one-time, task-bound approval.
     """
-    if not TASK_ID_RE.fullmatch(task_id):
+    if not is_valid_task_id(task_id):
         raise ValueError("runtime task ID is outside the admitted task class")
     if type(failure_run_id) is not int or failure_run_id < 1:
         raise ValueError("failure run ID is invalid")
