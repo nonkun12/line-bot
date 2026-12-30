@@ -472,3 +472,20 @@ def test_reports_approval_label_body_conflicts_without_queueing(tmp_path):
     assert result["proposal_count"] == 0
     assert result["diagnostics"]["excluded_task_count"] == 1
     assert json.loads(queue_path.read_text(encoding="utf-8"))["tasks"] == []
+
+def test_paused_goal_autopilot_task_is_not_reproposed_or_requeued(tmp_path):
+    task_id = "paused-goal-state-task"
+    goal = {
+        "goal_id": "distributed-loop-main-goal-v1",
+        "tasks": [{"task_id": task_id, "status": "PAUSED"}],
+    }
+    approved = issue(task_id, labels=("autonomous-task-candidate", "autonomous-task-execution-approved"))
+    result, queue_path = run(
+        tmp_path, [approved], state(goal_autopilot=goal),
+        registered_tasks=[registered(task_id)],
+    )
+
+    assert result["approved_count"] == 0
+    assert result["proposal_count"] == 0
+    assert result["diagnostics"]["excluded_task_count"] == 1
+    assert json.loads(queue_path.read_text(encoding="utf-8"))["tasks"] == []
