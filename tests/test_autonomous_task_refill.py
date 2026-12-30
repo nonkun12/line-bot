@@ -815,7 +815,7 @@ def test_main_reports_blocked_on_invalid_catalog_without_writing_output(tmp_path
     )
 
     assert main() == 2
-    assert capsys.readouterr().out.strip() == "REFILL_BLOCKED: ValueError"
+    assert capsys.readouterr().out.strip() == "REFILL_BLOCKED: ValueError: invalid JSON input: catalog.json"
     assert output.read_bytes() == output_before
 
 
@@ -1530,3 +1530,24 @@ def test_refill_replenishes_only_reviewed_eligible_tasks_within_cap(tmp_path: Pa
     assert queue.read_bytes() == queue_before
     assert catalog.read_bytes() == catalog_before
     assert completed.read_bytes() == state_before
+
+
+def test_refill_main_reports_specific_value_error_reason(monkeypatch, capsys):
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "autonomous_task_refill",
+            "--queue", "queue.json",
+            "--catalog", "catalog.json",
+            "--completed-state", "state.json",
+            "--output", "runtime.json",
+        ],
+    )
+
+    def fail_with_validation_reason(*args, **kwargs):
+        raise ValueError("Recovery AI state is invalid")
+
+    monkeypatch.setattr(refill, "build_queue", fail_with_validation_reason)
+
+    assert main() == 2
+    assert "REFILL_BLOCKED: ValueError: Recovery AI state is invalid" in capsys.readouterr().out
