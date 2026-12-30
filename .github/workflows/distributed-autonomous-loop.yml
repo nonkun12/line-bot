@@ -532,6 +532,7 @@ jobs:
           set -euo pipefail
           python -m scripts.recovery_rag_state --mode import --state /tmp/autonomous-loop-state.json --db "$RECOVERY_RAG_DB_PATH" --namespace "$RECOVERY_RAG_NAMESPACE"
           python -m scripts.recovery_rag_state --mode import --kind rea --state /tmp/autonomous-loop-state.json --db "$RECOVERY_RAG_DB_PATH" --namespace "$RECOVERY_RAG_NAMESPACE"
+          python -m scripts.rea_success_examples_state --mode import --state /tmp/autonomous-loop-state.json --db "$RECOVERY_RAG_DB_PATH" --namespace "$RECOVERY_RAG_NAMESPACE"
 
       - name: Restore sanitized self-improvement history
         if: success()
@@ -1248,6 +1249,8 @@ jobs:
           # remains durable in autonomous-loop-state. This SQLite cache is run-local.
           RECOVERY_RAG_DB_PATH: /tmp/recovery-rag.sqlite3
           RECOVERY_RAG_NAMESPACE: distributed-loop
+          REA_RAG_DB_PATH: /tmp/recovery-rag.sqlite3
+          REA_RAG_NAMESPACE: distributed-loop
           TRIGGER_MODE: ${{ env.TRIGGER_MODE }}
           INCIDENT_CATEGORY: ${{ env.INCIDENT_CATEGORY }}
           INCIDENT_DETAIL: ${{ env.INCIDENT_DETAIL }}
@@ -1618,6 +1621,7 @@ jobs:
           fi
           python -m scripts.recovery_rag_state --mode export --state /tmp/recovery-rag-state.json --db "$RECOVERY_RAG_DB_PATH" --namespace "$RECOVERY_RAG_NAMESPACE"
           python -m scripts.recovery_rag_state --mode export --kind rea --state /tmp/rea-rag-state.json --db "$RECOVERY_RAG_DB_PATH" --namespace "$RECOVERY_RAG_NAMESPACE"
+          python -m scripts.rea_success_examples_state --mode export --output /tmp/rea-success-examples-state.json --db "$RECOVERY_RAG_DB_PATH" --namespace "$RECOVERY_RAG_NAMESPACE"
 
       - name: Verify policy-admitted test change is append-only
         if: success() && env.TRIGGER_MODE == 'normal'
@@ -2005,6 +2009,27 @@ jobs:
             --issue-file "$issue_file" \
             --repo "$REPOSITORY" \
             --issue-number "$GLOBAL_HOLD_CONTROL_ISSUE"
+
+      - name: Persist bounded worker example after exact independent REA PASS
+        if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success'
+        env:
+          CANDIDATE_BRANCH: \${{ steps.publish_rea_candidate.outputs.branch }}
+          CANDIDATE_SHA: \${{ steps.publish_rea_candidate.outputs.candidate_sha }}
+          RECOVERY_RAG_DB_PATH: /tmp/recovery-rag.sqlite3
+          RECOVERY_RAG_NAMESPACE: distributed-loop
+        run: |
+          set -euo pipefail
+          if [ -z "\${CANDIDATE_BRANCH:-}" ] || [ -z "\${CANDIDATE_SHA:-}" ]; then
+            echo "::error::Missing exact REA candidate identity"; exit 1
+          fi
+          git fetch --no-tags --depth=2 origin "$CANDIDATE_BRANCH"
+          git diff --no-ext-diff "$GITHUB_SHA...$CANDIDATE_SHA" > /tmp/rea-success-example.patch
+          python -m scripts.rea_success_examples_state --mode record-verified \
+            --db "$RECOVERY_RAG_DB_PATH" --namespace "$RECOVERY_RAG_NAMESPACE" \
+            --catalog .github/autonomous-loop-task-catalog.json \
+            --results /tmp/minimal-autonomous-loop.jsonl \
+            --verification /tmp/rea-verification-reconciliation.json \
+            --patch /tmp/rea-success-example.patch
 
       - name: Reconcile legacy finalized task after independent REA verification
         id: reconcile_rea_task
@@ -2416,6 +2441,18 @@ jobs:
           rea_rag_payload = json.loads(Path('/tmp/rea-rag-state.json').read_text(encoding='utf-8'))
           if durable.get('rea_rag') != rea_rag_payload.get('records'):
               raise SystemExit('REA RAG durable read-back mismatch')
+          success_examples_path = Path('/tmp/rea-success-examples-state.json')
+          if success_examples_path.exists():
+              success_examples_payload = json.loads(success_examples_path.read_text(encoding='utf-8'))
+              if (not isinstance(success_examples_payload, dict) or success_examples_payload.get('schema_version') != 1
+                      or not isinstance(success_examples_payload.get('records'), list) or len(success_examples_payload['records']) > 12):
+                  raise SystemExit('REA successful examples export is invalid')
+              data['rea_success_examples'] = success_examples_payload['records']
+          else:
+              prior_examples = local_state.get('rea_success_examples', [])
+              if not isinstance(prior_examples, list) or len(prior_examples) > 12:
+                  raise SystemExit('previous REA successful examples are invalid')
+              data['rea_success_examples'] = prior_examples
           local_state = json.loads(Path('/tmp/autonomous-loop-state.json').read_text(encoding='utf-8'))
           if durable.get('self_improvement_history') != local_state.get('self_improvement_history'):
               raise SystemExit('self-improvement durable read-back mismatch')
