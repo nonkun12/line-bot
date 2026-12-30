@@ -125,7 +125,7 @@ def test_distributed_loop_blocks_execution_when_sandbox_is_not_provisioned():
     assert 'echo "ready=false" >> "$GITHUB_OUTPUT"' in sandbox
     # Consume the explicit step output in both downstream steps; do not rely on
     # a cross-step GITHUB_ENV value for the security-critical readiness gate.
-    assert text.count("AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY: \${{ steps.sandbox.outputs.ready || 'false' }}") == 2
+    assert text.count("AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY: ${{ steps.sandbox.outputs.ready || 'false' }}") == 2
     admission_start = text.index("- name: Policy-admit one verified test-only task")
     admission_end = text.index("- name: Create bounded review-only task issues", admission_start)
     admission = text[admission_start:admission_end]
