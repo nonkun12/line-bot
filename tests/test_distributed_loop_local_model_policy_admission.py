@@ -71,8 +71,8 @@ def test_task_api_chat_preflight_runs_before_local_model_proof():
 def test_exact_catalog_task_admission_is_bound_and_discovery_still_requires_analyzer_report():
     text = WORKFLOW.read_text(encoding="utf-8")
     admission = text.index("- name: Policy-admit one verified test-only task")
-    runner = text.index("- name: Run one bounded autonomous task", admission)
-    block = text[admission:runner]
+    next_step = text.find("\\n      - name:", admission + 1)
+    block = text[admission:] if next_step < 0 else text[admission:next_step]
     assert "ISSUE_COMMENT_AUTHOR_ASSOCIATION" in block
     assert "EXACT_TASK_ID" in block
     assert "obsidian-search-notes-invalid-utf8-boundary-20261230-r2" in block
@@ -83,7 +83,10 @@ def test_exact_catalog_task_admission_is_bound_and_discovery_still_requires_anal
     assert 'AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY:-false' in block
     assert 'LOCAL_MODEL_INFERENCE_VERIFIED:-false' in block
     assert 'get_status(os.environ.get("AI_REPORT_GITHUB_REPO"' in block
-    assert 'elif [ -s /tmp/catalog-exhaustion-report.json ]; then' in block
+    exact_admission = block.index('elif [ -n "$EXACT_TASK_ID" ]')
+    analyzer_admission = block.index('elif [ -s /tmp/catalog-exhaustion-report.json ] && python -c')
+    assert exact_admission < analyzer_admission
+    assert '--report /tmp/catalog-exhaustion-report.json' in block
     assert '--report /tmp/catalog-exhaustion-report.json' in block
     assert 'reason=analyzer_report_missing' in block
 
