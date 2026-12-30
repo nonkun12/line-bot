@@ -205,29 +205,22 @@ def verify_runtime_task_identity(
         rea = result.get("rea")
         tower = result.get("control_tower")
         orchestration = tower.get("orchestration") if isinstance(tower, dict) else None
-        legacy_runtime_failure = (
-            result.get("failure_reason") == "task_runtime_failed"
-            and decision.get("reason") == "repair_budget_exhausted"
-        )
-        invalid_candidate_evidence_failure = (
-            result.get("failure_reason") == "goal_worker_candidate_evidence_invalid"
-            and result.get("failure_code") == "invalid_failure_code_evidence"
-            and decision.get("reason") == "non_repairable_failure"
-        )
+        authenticated_dispatch = (
+            approval.get("scope") == "execution"
+            and approval.get("actor") == "nonkun12"
+            and approval.get("reason_code") == "authenticated_workflow_dispatch_approval"
+        ) if isinstance(approval, dict) else False
+        catalog_preapproval = (
+            approval.get("scope") == "catalog_preapproved_execution"
+            and approval.get("actor") == "catalog-preapproved"
+        ) if isinstance(approval, dict) else False
         if (result.get("status") != "FAIL"
-                or not (legacy_runtime_failure or invalid_candidate_evidence_failure)
                 or result.get("base_sha") != base_sha
                 or result.get("instruction_sha256") != instruction_digest
                 or result.get("allowed_paths_sha256") != paths_digest
                 or not isinstance(approval, dict)
                 or approval.get("gate") != "PASS"
-                or not (
-                    (approval.get("scope") == "catalog_preapproved_execution"
-                     and approval.get("actor") == "catalog-preapproved")
-                    or (approval.get("scope") == "execution"
-                        and approval.get("actor") == "nonkun12"
-                        and approval.get("reason_code") == "authenticated_workflow_dispatch_approval")
-                )
+                or not (catalog_preapproval or authenticated_dispatch)
                 or approval.get("task_id") != task_id
                 or approval.get("instruction_sha256") != instruction_digest
                 or approval.get("allowed_paths_sha256") != paths_digest
@@ -241,7 +234,6 @@ def verify_runtime_task_identity(
                 or consumption.get("marker_sha") != base_sha
                 or not isinstance(decision, dict)
                 or decision.get("action") != "HOLD"
-                or not (legacy_runtime_failure or invalid_candidate_evidence_failure)
                 or decision.get("task_id") != task_id
                 or not isinstance(rea, dict)
                 or rea.get("gate") != "PASS"
@@ -260,9 +252,21 @@ def verify_runtime_task_identity(
                 or orchestration.get("allow_continue") is not False
                 or orchestration.get("repair_executed") is not False):
             raise ValueError("catalog-preapproved failed task evidence does not bind the exact task")
-        expected_category = "invalid_evidence" if invalid_candidate_evidence_failure else "unknown"
-        expected_reason = "non_repairable_failure" if invalid_candidate_evidence_failure else "repair_budget_exhausted"
-        policy_version = "catalog-preapproved"
+        if catalog_preapproval:
+            if (result.get("failure_reason") != "task_runtime_failed"
+                    or decision.get("reason") != "repair_budget_exhausted"):
+                raise ValueError("catalog-preapproved failed task evidence does not bind the exact task")
+            expected_category = "unknown"
+            expected_reason = "repair_budget_exhausted"
+            policy_version = "catalog-preapproved"
+        else:
+            if (result.get("failure_reason") != "goal_worker_candidate_evidence_invalid"
+                    or result.get("failure_code") != "invalid_failure_code_evidence"
+                    or decision.get("reason") != "non_repairable_failure"):
+                raise ValueError("authenticated dispatch failure evidence does not bind the exact task")
+            expected_category = "invalid_evidence"
+            expected_reason = "non_repairable_failure"
+            policy_version = "authenticated-workflow-dispatch"
         if "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit" not in failure_log:
             raise ValueError("failed run log does not identify the catalog task runtime failure")
     else:
