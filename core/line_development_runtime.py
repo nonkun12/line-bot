@@ -549,6 +549,7 @@ _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS = {
     "proposal-generator-unknown-goal-status-exclusion-regression-20261125": "tests/test_autonomous_task_proposals.py",
     "scheduler-dispatch-missing-event-file-fail-closed-20261127": "tests/test_run_guarded_runtime.py",
     "review-agent-events-task-id-validation-20261229": "tests/test_agent_events.py",
+    "agent-events-empty-payload-immutable-20261230-r1": "tests/test_agent_events.py",
 }
 
 def _is_deterministic_autonomous_task(task_id: str, chosen: str | None) -> bool:
@@ -753,6 +754,37 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
         replacement = anchor + addition
         if len(anchor) > 1200 or len(replacement) > 1800:
             return None, "deterministic_plan_too_large:obsidian_invalid_utf8"
+        candidate = source.replace(anchor, replacement, 1)
+        try:
+            compile(candidate, chosen, "exec")
+        except (SyntaxError, IndentationError) as exc:
+            return None, f"deterministic_plan_invalid:{type(exc).__name__}:{exc.msg}"
+        return {
+            "no_change": False,
+            "source": "deterministic_autonomous_task",
+            "changes": [{"file": chosen, "old": anchor, "new": replacement}],
+        }, None
+
+    if task_id == "agent-events-empty-payload-immutable-20261230-r1" and chosen == "tests/test_agent_events.py":
+        target = worker.ROOT / chosen
+        source = target.read_text(encoding="utf-8")
+        name = "test_event_without_payload_uses_empty_immutable_mapping"
+        if f"def {name}(" in source:
+            return {"no_change": True, "source": "deterministic_autonomous_task"}, None
+        anchor = "def test_list_agent_events_rejects_invalid_task_id(task_id: str) -> None:\\n"
+        if source.count(anchor) != 1:
+            return None, "deterministic_anchor_not_unique:agent_events_empty_payload"
+        addition = (
+            f"def {name}() -> None:\\n"
+            "    event = _event(payload=None)\\n"
+            "    assert dict(event.payload) == {}\\n"
+            "    with pytest.raises(TypeError):\\n"
+            '        event.payload["count"] = 1\\n'
+            "\\n\\n"
+        )
+        replacement = addition + anchor
+        if len(anchor) > 1200 or len(replacement) > 1800:
+            return None, "deterministic_plan_too_large:agent_events_empty_payload"
         candidate = source.replace(anchor, replacement, 1)
         try:
             compile(candidate, chosen, "exec")
