@@ -1953,7 +1953,7 @@ jobs:
 
       - name: Download exact REA artifacts for Orca handoff
         id: download_orca_rea_evidence
-        if: always() && vars.ORCA_WORKER_ENABLED == 'true' && steps.run_task.outputs.provisional == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success' && steps.finalize_rea_task.outcome == 'success'
+        if: always() && vars.ORCA_WORKER_ENABLED == 'true' && env.ORCA_EXPECTED_TASK_ID != '' && steps.run_task.outputs.provisional == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success' && steps.finalize_rea_task.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -1981,7 +1981,7 @@ jobs:
 
       - name: Move exact Orca lease to human review after independent REA
         id: finalize_orca_rea_handoff
-        if: always() && vars.ORCA_WORKER_ENABLED == 'true' && steps.download_orca_rea_evidence.outcome == 'success'
+        if: always() && vars.ORCA_WORKER_ENABLED == 'true' && env.ORCA_EXPECTED_TASK_ID != '' && steps.download_orca_rea_evidence.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
