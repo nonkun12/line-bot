@@ -175,3 +175,17 @@ def test_manual_review_fails_closed_on_durable_state_mismatch(tmp_path, mutation
             state_path, catalog_path, TASK_ID,
             actor="nonkun12", cause_fixed=True, reviewed=True,
         )
+
+
+
+def test_one_time_review_push_title_matches_canonical_pr_title():
+    from pathlib import Path
+
+    canonical_title = "fix(recovery): align one-time review title across PR, workflow, and regression test"
+    workflow = (
+        Path(__file__).resolve().parents[1]
+        / ".github"
+        / "workflows"
+        / "distributed-loop-auto-recovery.yml"
+    ).read_text(encoding="utf-8")
+    assert f'expected = "{canonical_title}"' in workflow
