@@ -17,6 +17,10 @@ from pathlib import Path
 from typing import Iterable
 
 from core.loop_failure_codes import is_safe_failure_code
+from core.distributed_loop_contract import (
+    RECOVERY_STATE_CLEAR, RECOVERY_STATE_HOLD, RECOVERY_STATE_RESUME_REVIEW_PENDING,
+    is_valid_task_id, recovery_task_state, require_task_id, validate_recovery_transition,
+)
 
 
 SCHEMA_VERSION = 1
@@ -43,10 +47,15 @@ def utc_now() -> str:
 
 
 def _safe_id(value: str) -> str:
+    """Validate a checkpoint identifier; task IDs use the shared contract."""
     value = str(value).strip()
     if not value or len(value) > 100 or not all(c.isalnum() or c in "._-" for c in value):
-        raise ValueError("invalid task ID")
+        raise ValueError("invalid checkpoint ID")
     return value
+
+
+def _safe_task_id(value: str) -> str:
+    return require_task_id(value)
 
 
 def _normalized_tests(failing_tests: Iterable[str]) -> list[str]:
@@ -61,7 +70,7 @@ def _normalized_tests(failing_tests: Iterable[str]) -> list[str]:
 
 
 def failure_fingerprint(task_id: str, category: str, failing_tests: Iterable[str] = ()) -> str:
-    task_id = _safe_id(task_id)
+    task_id = _safe_task_id(task_id)
     if category not in FAILURE_CATEGORIES:
         category = "unknown"
     payload = json.dumps(
@@ -163,7 +172,7 @@ class RecoveryStore:
         *, transient_attempt: int = 1, failure_code: str | None = None,
         failure_provenance: dict[str, object] | None = None,
     ) -> RecoveryDecision:
-        task_id = _safe_id(task_id)
+        task_id = _safe_task_id(task_id)
         if type(transient_attempt) is not int or transient_attempt < 1:
             raise ValueError("transient_attempt must be a positive integer")
         if category not in FAILURE_CATEGORIES:
@@ -295,7 +304,7 @@ class RecoveryStore:
         self, task_id: str, *, verified: bool, evidence: dict | None = None
     ) -> None:
         """Persist verified success and its exact per-run identity atomically."""
-        task_id = _safe_id(task_id)
+        task_id = _safe_task_id(task_id)
         if verified is not True:
             raise ValueError("only verified success may reset failure counters")
         if not isinstance(evidence, dict) or set(evidence) != {
@@ -336,7 +345,7 @@ class RecoveryStore:
         self, task_id: str, *, evidence: dict
     ) -> dict:
         """Attach exact-SHA REA evidence while preserving an existing Recovery HOLD."""
-        task_id = _safe_id(task_id)
+        task_id = _safe_task_id(task_id)
         if not isinstance(evidence, dict):
             raise ValueError("independent verification evidence must be an object")
         candidate_sha = evidence.get("candidate_sha")
@@ -446,7 +455,7 @@ class RecoveryStore:
         return dict(normalized)
 
     def save_checkpoint(self, task_id: str, checkpoint_id: str, *, verified: bool) -> None:
-        task_id = _safe_id(task_id)
+        task_id = _safe_task_id(task_id)
         checkpoint_id = _safe_id(checkpoint_id)
         if verified is not True:
             raise ValueError("only a verified checkpoint can be saved")
@@ -471,7 +480,7 @@ class RecoveryStore:
         return dict(checkpoint)
 
     def resume_held_task(self, task_id: str, *, cause_fixed: bool) -> None:
-        task_id = _safe_id(task_id)
+        task_id = _safe_task_id(task_id)
         if cause_fixed is not True:
             raise ValueError("explicit confirmation that the cause is fixed is required")
         data = self._read()
@@ -486,7 +495,7 @@ class RecoveryStore:
 
     def request_resume_review_for_goal_hold(self, task_id: str, *, cause_fixed: bool) -> None:
         """Stage review for a Goal-only HELD task without fabricating a Recovery hold."""
-        task_id = _safe_id(task_id)
+        task_id = _safe_task_id(task_id)
         if cause_fixed is not True:
             raise ValueError("explicit confirmation that the cause is fixed is required")
         data = self._read()
@@ -501,7 +510,7 @@ class RecoveryStore:
 
     def confirm_resume_review(self, task_id: str, *, reviewed: bool) -> None:
         """Acknowledge the required post-resume review before a held task can run."""
-        task_id = _safe_id(task_id)
+        task_id = _safe_task_id(task_id)
         if reviewed is not True:
             raise ValueError("explicit resume review confirmation is required")
         data = self._read()
@@ -548,7 +557,7 @@ class RecoveryStore:
         Every persisted task record is structurally validated. Ordinary task
         holds remain isolated, but a security_violation remains a global brake.
         """
-        task_id = _safe_id(task_id)
+        task_id = _safe_task_id(task_id)
         data = self._read()
         updated_at = data.get("state_updated_at")
         if not isinstance(updated_at, str) or not updated_at.strip():
@@ -583,7 +592,7 @@ class RecoveryStore:
         }
 
     def task_status(self, task_id: str) -> dict:
-        task_id = _safe_id(task_id)
+        task_id = _safe_task_id(task_id)
         record = self._read()["tasks"].get(task_id, {})
         if not isinstance(record, dict):
             raise RecoveryStateError("task recovery record invalid")
