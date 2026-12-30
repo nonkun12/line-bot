@@ -742,24 +742,57 @@ def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
         ):
             raise ValueError("run_local_policy_target_not_allowlisted")
         policy_tasks = policy_catalog.get("tasks")
-        if (
-            not isinstance(policy_tasks, list)
-            or len(policy_tasks) != len(base_catalog_tasks) + 1
-            or policy_tasks[:-1] != base_catalog_tasks
-        ):
+        if not isinstance(policy_tasks, list):
             raise ValueError("run_local_policy_catalog_base_mismatch")
-        extra = policy_tasks[-1]
-        if (
-            not isinstance(extra, dict)
-            or extra.get("id") != task_id
-            or extra.get("execution_approved") is not True
-            or extra.get("allowed_paths") != allowed_paths
-            or extra.get("instruction") != queued_instruction
-            or not isinstance(extra.get("instruction"), str)
-            or not extra["instruction"].strip()
-            or task_id in definitions
-        ):
-            raise ValueError("run_local_policy_task_definition_invalid")
+
+        # Owner-approved tasks may already be part of the immutable base
+        # catalog. In that path the runtime snapshot must be byte-semantically
+        # identical to the complete base task list; the queued identity must
+        # match the one unique, explicitly execution-approved base entry.
+        base_matches = [
+            entry for entry in base_catalog_tasks
+            if isinstance(entry, dict) and entry.get("id") == task_id
+        ]
+        if policy_tasks == base_catalog_tasks:
+            if (
+                len(base_matches) != 1
+                or base_matches[0].get("execution_approved") is not True
+                or base_matches[0].get("allowed_paths") != allowed_paths
+                or base_matches[0].get("instruction") != queued_instruction
+                or not isinstance(base_matches[0].get("instruction"), str)
+                or not base_matches[0]["instruction"].strip()
+                or task_id not in definitions
+                or definitions[task_id].get("execution_approved") is not True
+            ):
+                raise ValueError("run_local_policy_task_definition_invalid")
+        else:
+            # The separate run-local admission path may append exactly one
+            # newly approved task. Every pre-existing definition must remain
+            # unchanged and the appended identity must not already exist.
+            if (
+                len(policy_tasks) != len(base_catalog_tasks) + 1
+                or policy_tasks[:-1] != base_catalog_tasks
+            ):
+                raise ValueError("run_local_policy_catalog_base_mismatch")
+            extra = policy_tasks[-1]
+            if (
+                not isinstance(extra, dict)
+                or extra.get("id") != task_id
+                or extra.get("execution_approved") is not True
+                or extra.get("allowed_paths") != allowed_paths
+                or extra.get("instruction") != queued_instruction
+                or not isinstance(extra.get("instruction"), str)
+                or not extra["instruction"].strip()
+                or task_id in definitions
+            ):
+                raise ValueError("run_local_policy_task_definition_invalid")
+            definitions[task_id] = {
+                "id": task_id,
+                "instruction": queued_instruction,
+                "allowed_paths": list(allowed_paths),
+                "execution_approved": True,
+                "repair_approved": False,
+            }
         # The distributed workflow has already performed a real, run-local
         # inference and records that proof in GITHUB_ENV. Accept only this exact
         # free local provider/model tuple; never fall back to a hosted API.
@@ -776,15 +809,6 @@ def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
             or report.get("local_model_name") != "gemma4-e2b"
         ):
             raise ValueError("run_local_policy_provider_required")
-        # Register only the exact appended test-only task after all report,
-        # catalog digest, target allowlist, and local inference checks pass.
-        definitions[task_id] = {
-            "id": task_id,
-            "instruction": queued_instruction,
-            "allowed_paths": list(allowed_paths),
-            "execution_approved": True,
-            "repair_approved": False,
-        }
     return list(definitions.values())
 
 

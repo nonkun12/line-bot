@@ -1853,6 +1853,7 @@ def _run_local_policy_catalog_fixture(
     tmp_path, monkeypatch, sha, *,
     task_id="review-coverage-gap-0123456789",
     test_path=None,
+    task_already_registered=False,
 ):
     from scripts.autonomous_task_target_allowlist import TARGETS
 
@@ -1865,17 +1866,19 @@ def _run_local_policy_catalog_fixture(
         "allowed_paths": ["tests/test_example.py"],
         "execution_approved": True,
     }]
+    target_task = {
+        "id": task_id,
+        "instruction": instruction,
+        "allowed_paths": [test_path],
+        "execution_approved": True,
+    }
+    if task_already_registered:
+        base_tasks.append(target_task)
     catalog_path = tmp_path / "policy-catalog.json"
     report_path = tmp_path / "policy-report.json"
-    catalog = {"version": 1, "tasks": [
-        *base_tasks,
-        {
-            "id": task_id,
-            "instruction": instruction,
-            "allowed_paths": [test_path],
-            "execution_approved": True,
-        },
-    ]}
+    catalog = {"version": 1, "tasks": (
+        list(base_tasks) if task_already_registered else [*base_tasks, target_task]
+    )}
     catalog_bytes = (json.dumps(catalog, ensure_ascii=False, sort_keys=True, indent=2)).encode()
     catalog_path.write_bytes(catalog_bytes)
     report_path.write_text(json.dumps({
@@ -1938,7 +1941,8 @@ def test_registered_catalog_accepts_exact_owner_approved_obsidian_task_id(tmp_pa
     )
     sha = "e" * 40
     _run_local_policy_catalog_fixture(
-        tmp_path, monkeypatch, sha, task_id=task_id, test_path=test_path
+        tmp_path, monkeypatch, sha, task_id=task_id, test_path=test_path,
+        task_already_registered=True,
     )
 
     registered = loop._load_registered_catalog(sha)
@@ -2440,3 +2444,57 @@ def test_goal_worker_candidate_evidence_failure_keeps_canonical_recovery_code(mo
 
     assert result["failure_reason"] == "goal_worker_candidate_evidence_invalid"
     assert result["failure_code"] == "invalid_failure_code_evidence"
+
+
+def test_registered_catalog_rejects_mutated_base_in_existing_task_path(tmp_path, monkeypatch):
+    from scripts.autonomous_task_target_allowlist import TARGETS
+
+    task_id = "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
+    test_path = next(
+        allowed_test for source_path, allowed_test in TARGETS
+        if source_path == "core/obsidian.py"
+    )
+    sha = "1" * 40
+    _run_local_policy_catalog_fixture(
+        tmp_path, monkeypatch, sha, task_id=task_id, test_path=test_path,
+        task_already_registered=True,
+    )
+    catalog_path = loop.POLICY_ADMISSION_CATALOG_PATH
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    catalog["tasks"][0]["instruction"] = "mutated existing base task"
+    catalog_bytes = json.dumps(catalog, ensure_ascii=False, sort_keys=True, indent=2).encode()
+    catalog_path.write_bytes(catalog_bytes)
+    report_path = loop.POLICY_ADMISSION_REPORT_PATH
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    report["admitted_catalog_sha256"] = hashlib.sha256(catalog_bytes).hexdigest()
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="run_local_policy_catalog_base_mismatch"):
+        loop._load_registered_catalog(sha)
+
+
+def test_registered_catalog_rejects_duplicate_existing_task_id(tmp_path, monkeypatch):
+    from scripts.autonomous_task_target_allowlist import TARGETS
+
+    task_id = "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
+    test_path = next(
+        allowed_test for source_path, allowed_test in TARGETS
+        if source_path == "core/obsidian.py"
+    )
+    sha = "2" * 40
+    _run_local_policy_catalog_fixture(
+        tmp_path, monkeypatch, sha, task_id=task_id, test_path=test_path,
+        task_already_registered=True,
+    )
+    catalog_path = loop.POLICY_ADMISSION_CATALOG_PATH
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    catalog["tasks"].append(dict(catalog["tasks"][-1]))
+    catalog_bytes = json.dumps(catalog, ensure_ascii=False, sort_keys=True, indent=2).encode()
+    catalog_path.write_bytes(catalog_bytes)
+    report_path = loop.POLICY_ADMISSION_REPORT_PATH
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    report["admitted_catalog_sha256"] = hashlib.sha256(catalog_bytes).hexdigest()
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="run_local_policy_catalog_base_mismatch"):
+        loop._load_registered_catalog(sha)
