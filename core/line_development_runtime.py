@@ -770,31 +770,28 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
         }, None
 
     if task_id == "render-client-service-readiness-deadline-timeout-20261231" and chosen == "tests/test_render_client.py":
-        target = worker.ROOT / chosen
-        source = target.read_text(encoding="utf-8")
+        source = (worker.ROOT / chosen).read_text(encoding="utf-8")
         name = "test_wait_for_service_running_times_out_before_sleeping_after_deadline"
         if f"def {name}(" in source:
             return {"no_change": True, "source": "deterministic_autonomous_task"}, None
         lines = source.splitlines(keepends=True)
-        if not lines or not lines[-1].endswith("\\n"):
+        if not lines or not lines[-1].endswith("\n"):
             return None, "deterministic_anchor_invalid:render_service_readiness_timeout"
         anchor = lines[-1]
         if source.count(anchor) != 1:
             return None, "deterministic_anchor_not_unique:render_service_readiness_timeout"
         addition = (
-            "\\n"
-            f"def {name}(monkeypatch):\\n"
-            "    import time\\n"
-            "    clock = iter([100.0, 102.0])\\n"
-            "    service_calls = []\\n"
-            "    sleeps = []\\n"
-            "    monkeypatch.setattr(time, \"monotonic\", lambda: next(clock))\\n"
-            "    monkeypatch.setattr(time, \"sleep\", lambda seconds: sleeps.append(seconds))\\n"
-            "    monkeypatch.setattr(render_client, \"get_service\", lambda service_id: service_calls.append(service_id) or {\"suspended\": \"suspended\"})\\n"
-            "    with pytest.raises(RuntimeError, match=\"MCP Render service did not become ready before timeout\"):\\n"
-            "        render_client.wait_for_service_running(\"srv-mcp123\", timeout_sec=1.0, poll_sec=0.1)\\n"
-            "    assert service_calls == [\"srv-mcp123\"]\\n"
-            "    assert sleeps == []\\n"
+            "\n"
+            f"def {name}(monkeypatch):\n"
+            "    import time\n"
+            "    ticks = iter((100.0, 102.0))\n"
+            "    calls, sleeps = [], []\n"
+            "    monkeypatch.setattr(time, 'monotonic', lambda: next(ticks))\n"
+            "    monkeypatch.setattr(time, 'sleep', sleeps.append)\n"
+            "    monkeypatch.setattr(render_client, 'get_service', lambda sid: calls.append(sid) or {'suspended': 'suspended'})\n"
+            "    with pytest.raises(RuntimeError, match='MCP Render service did not become ready before timeout'):\n"
+            "        render_client.wait_for_service_running('srv-mcp123', timeout_sec=1.0)\n"
+            "    assert calls == ['srv-mcp123'] and sleeps == []\n"
         )
         replacement = anchor + addition
         if len(anchor) > 1200 or len(replacement) > 1800:
