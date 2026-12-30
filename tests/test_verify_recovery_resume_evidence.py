@@ -513,4 +513,3 @@ def test_published_candidate_resume_evidence_rejects_wrong_source_run_branch():
     data["failure_results"] = [row]
     with pytest.raises(ValueError, match="failure artifact does not bind task"):
         validate_resume_evidence(**data)
-
