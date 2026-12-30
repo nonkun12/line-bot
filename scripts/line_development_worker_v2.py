@@ -732,8 +732,14 @@ def _referenced_implementation_context(instruction: str) -> str:
     if relative.is_absolute() or ".." in relative.parts:
         return ""
     target = (ROOT / relative).resolve()
-    allowed_roots = ((ROOT / "scripts").resolve(), (ROOT / "core").resolve())
-    if not any(target == allowed_root or allowed_root in target.parents for allowed_root in allowed_roots):
+    allowed_roots = (
+        (ROOT / "scripts").resolve(),
+        (ROOT / "core").resolve(),
+    )
+    if not any(
+        target == allowed_root or allowed_root in target.parents
+        for allowed_root in allowed_roots
+    ):
         return ""
     try:
         source = target.read_text(encoding="utf-8")
@@ -820,7 +826,9 @@ def _is_allowed_tmp_path_write(node: ast.AST) -> bool:
         return False
     if not _is_safe_tmp_path_write_target(node.func.value) or len(node.args) != 1:
         return False
-    allowed_keywords = {"encoding", "errors", "newline"} if node.func.attr == "write_text" else set()
+    allowed_keywords = (
+        {"encoding", "errors", "newline"} if node.func.attr == "write_text" else set()
+    )
     return all(keyword.arg in allowed_keywords for keyword in node.keywords) and all(
         keyword.arg is not None for keyword in node.keywords
     )
@@ -841,7 +849,7 @@ Return Python source only: no JSON, markdown fences, or explanation.
 Return NO_CHANGE only when a visible existing test demonstrably exercises the exact requested branch. Uncertainty is not evidence of existing coverage; write a focused deterministic test when safe.
 Use only imports and fixtures already visible in the current test file.
 Do not add imports, decorators, helper functions, classes, or module-level statements.
-Do not access the network, environment variables, secrets, files, processes, or the OS.
+Do not access the network, environment variables, secrets, processes, or the OS. File fixture writes are allowed only as (tmp_path / 'literal-basename').write_bytes(...) or .write_text(...); do not read files or use any other file operation.
 Do not weaken, edit, rename, reorder, or copy any existing test.
 The function name must start with test_. The new test MUST directly call the exact source function named in the task; do not substitute a sibling helper. Use only an existing import for that exact function. Keep the test focused and concise."""
     if len(context) > MAX_APPEND_ONLY_CONTEXT_CHARS:
@@ -975,8 +983,23 @@ Return only one concise pytest function under 1400 characters.
         for node in ast.walk(function)
         if _is_allowed_tmp_path_write(node)
     }
+    if allowed_tmp_write_attributes and not any(
+        argument.arg == "tmp_path"
+        for argument in (
+            function.args.posonlyargs
+            + function.args.args
+            + function.args.kwonlyargs
+        )
+    ):
+        return None, "append_only_test_unsafe_operation"
     for node in ast.walk(function):
         if isinstance(node, (ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal)):
+            return None, "append_only_test_unsafe_operation"
+        if (
+            isinstance(node, ast.Name)
+            and node.id == "tmp_path"
+            and isinstance(node.ctx, ast.Store)
+        ):
             return None, "append_only_test_unsafe_operation"
         # Reject references to powerful modules already imported by the test
         # module; generated code must not inherit ambient OS/network capabilities.
@@ -986,7 +1009,10 @@ Return only one concise pytest function under 1400 characters.
             if isinstance(node.func, ast.Name) and node.func.id in forbidden_names:
                 return None, "append_only_test_unsafe_operation"
             if isinstance(node.func, ast.Attribute):
-                if node.func.attr in {"write_bytes", "write_text"} and id(node.func) not in allowed_tmp_write_attributes:
+                if (
+                    node.func.attr in {"write_bytes", "write_text"}
+                    and id(node.func) not in allowed_tmp_write_attributes
+                ):
                     return None, "append_only_test_unsafe_operation"
                 if node.func.attr in forbidden_attributes:
                     return None, "append_only_test_unsafe_operation"

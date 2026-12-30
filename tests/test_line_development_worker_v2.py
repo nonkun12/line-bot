@@ -220,6 +220,8 @@ def test_append_only_test_generation_rejects_tmp_path_escape_writes(monkeypatch,
     unsafe_outputs = [
         "def test_escape(tmp_path):\n    (tmp_path.parent / 'outside.md').write_text('x')\n",
         "def test_traversal(tmp_path):\n    (tmp_path / '../outside.md').write_bytes(b'x')\n",
+        "def test_rebind(tmp_path):\n    tmp_path = tmp_path.parent\n    (tmp_path / 'outside.md').write_text('x')\n",
+        "def test_missing_fixture():\n    (tmp_path / 'outside.md').write_text('x')\n",
     ]
 
     for generated in unsafe_outputs:
