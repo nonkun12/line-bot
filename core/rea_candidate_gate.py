@@ -23,6 +23,7 @@ def validate_candidate_publication(
     expected_base_sha: str,
     observed_head_sha: str,
     changed_paths: object,
+    expected_run_id: int | None = None,
 ) -> dict[str, Any]:
     """Allow candidate-only publication after a task-bound approval and safe REA HOLD.
 
@@ -125,11 +126,20 @@ def validate_candidate_publication(
     if not isinstance(approval, dict):
         return _blocked("candidate_execution_approval_missing")
     consumption = approval.get("consumption")
+    approval_scope_valid = (
+        approval.get("scope") == "execution"
+        and approval.get("actor") == "nonkun12"
+    ) or (
+        approval.get("scope") == "run_local_test_policy"
+        and approval.get("reason_code") == "run_local_test_policy_admission"
+        and type(expected_run_id) is int
+        and expected_run_id > 0
+        and approval.get("actor") == f"policy-admission-run-{expected_run_id}"
+    )
     if (
         approval.get("gate") != "PASS"
         or approval.get("execution_authorized") is not True
-        or approval.get("scope") != "execution"
-        or approval.get("actor") != "nonkun12"
+        or not approval_scope_valid
         or approval.get("task_id") != task_id
         or approval.get("base_sha") != expected_base_sha
         or not isinstance(approval.get("instruction_sha256"), str)
