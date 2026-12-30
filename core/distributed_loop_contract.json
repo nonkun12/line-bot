@@ -31,6 +31,17 @@
         "OWNER"
       ],
       "max_tasks": 1
+    },
+    "orca_task_claim": {
+      "prefix": "/orca-task task_id=",
+      "id_pattern": "orca_task_id_pattern",
+      "suffix": "",
+      "roles": [
+        "OWNER",
+        "MEMBER",
+        "COLLABORATOR"
+      ],
+      "max_tasks": 1
     }
   },
   "task_targets": {
@@ -180,5 +191,6 @@
       "HOLD",
       "NOT_RUN"
     ]
-  }
+  },
+  "orca_task_id_pattern": "[A-Za-z0-9._-]{1,100}"
 }
