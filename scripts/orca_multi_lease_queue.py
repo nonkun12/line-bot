@@ -117,7 +117,7 @@ def validate_state(state):
         if key in seen:
             raise MultiLeaseError("duplicate_result_for_lease")
         seen.add(key)
-        if result.get("status") not in {"completed", "failed", "expired"}:
+        if result.get("status") not in {"completed", "failed", "expired", "not_started"}:
             raise MultiLeaseError("result_status_invalid")
         if not isinstance(result.get("evidence_sha256"), str) or len(result["evidence_sha256"]) != 64:
             raise MultiLeaseError("result_evidence_digest_invalid")
@@ -301,6 +301,46 @@ def _finish(state, *, expected_revision, lease_id, owner, run_id, base_sha,
         }
     # Preserve the exact source workflow attempt identity from the lease in
     # the immutable terminal receipt; retry admission must not infer it later.
+    for key in ("source_run_id", "source_run_attempt", "source_workflow", "source_repository",
+                "recovery_parent_task_id", "recovery_source_lease_id",
+                "recovery_source_evidence_sha256", "recovery_decision_fingerprint",
+                "recovery_evidence_sha256", "recovery_queue_revision", "recovery_queue_ref_sha",
+                "recovery_human_approved_readmission"):
+        if key in lease:
+            receipt[key] = lease[key]
+    result["results"].append(receipt)
+    result["revision"] += 1
+    validate_state(result)
+    return result
+
+
+
+def release_unstarted_lease(state, *, expected_revision, lease_id, owner, run_id,
+                            base_sha, evidence_sha256, now=None):
+    """Release a claim only when its worker callback was never entered."""
+    current = _time(now)
+    result = _cas(state, expected_revision)
+    if not isinstance(evidence_sha256, str) or len(evidence_sha256) != 64 or any(
+        c not in "0123456789abcdef" for c in evidence_sha256
+    ):
+        raise MultiLeaseError("evidence_digest_invalid")
+    lease, task = _bound_lease(
+        result, lease_id, owner=owner, run_id=run_id,
+        base_sha=base_sha, current=current,
+    )
+    if task["attempts"] != lease.get("attempt"):
+        raise MultiLeaseError("unstarted_attempt_binding_mismatch")
+    del result["leases"][lease_id]
+    task["active_lease_id"] = None
+    task["attempts"] -= 1
+    task["status"] = "queued"
+    task["updated_at"] = _iso(current)
+    receipt = {
+        "lease_id": lease_id, "task_id": task["task_id"], "owner": owner,
+        "run_id": run_id, "base_sha": base_sha, "status": "not_started",
+        "attempt": lease["attempt"], "evidence_sha256": evidence_sha256,
+        "recorded_at": _iso(current),
+    }
     for key in ("source_run_id", "source_run_attempt", "source_workflow", "source_repository",
                 "recovery_parent_task_id", "recovery_source_lease_id",
                 "recovery_source_evidence_sha256", "recovery_decision_fingerprint",
