@@ -450,15 +450,17 @@ jobs:
               "/distributed-loop max_tasks=3") expected="3" ;;
               "/distributed-loop max_tasks=4") expected="4" ;;
               *)
-                if [[ "${COMMENT_BODY}" =~ ^/distributed-loop[[:space:]]task_id=([a-z0-9][a-z0-9._-]{2,99})$ ]]; then
-                  expected="1"
-                elif [[ "${COMMENT_BODY}" =~ ^/distributed-loop[[:space:]]execute_task_id=([a-z0-9][a-z0-9._-]{2,99})[[:space:]]confirm_execution=true[[:space:]]reviewed=true$ ]]; then
-                  expected="1"
-                elif [[ "${COMMENT_BODY}" =~ ^/distributed-loop[[:space:]]resume_task_id=([A-Za-z0-9._-]{1,100})[[:space:]]confirm_cause_fixed=true[[:space:]]reviewed=true$ ]]; then
-                  expected="1"
-                else
-                  echo "::error::Unexpected issue-comment trigger"; exit 1
-                fi
+                parsed_command="$(python - "${COMMENT_BODY}" "${COMMENT_AUTHOR_ASSOCIATION}" <<'PY'
+          import sys
+          from core.distributed_loop_contract import parse_issue_comment
+          parsed = parse_issue_comment(sys.argv[1], sys.argv[2])
+          print(parsed["kind"] if parsed else "")
+          PY
+          )"
+                case "${parsed_command}" in
+                  catalog_admission|execution_approval|resume) expected="1" ;;
+                  *) echo "::error::Unexpected issue-comment trigger"; exit 1 ;;
+                esac
                 ;;
             esac
           elif [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
@@ -893,17 +895,16 @@ jobs:
           fi
           # Do not execute model-generated test code until a verified isolated sandbox exists.
           # Static AST checks are defense-in-depth, not an execution boundary.
-          EXACT_TASK_ID=""
-          # Preserve the legacy catalog-admission command and its established
-          # trust associations. This path admits only; it is not execution approval.
-          if [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2)$ ]] \
-            && [[ "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "OWNER" || "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "MEMBER" || "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "COLLABORATOR" ]]; then
-            EXACT_TASK_ID="${BASH_REMATCH[1]}"
-          # Execution approval is a separate, stricter OWNER-only command.
-          elif [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]execute_task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2|agent-events-empty-payload-immutable-20261230-r1|agent-events-empty-payload-immutable-20261230-r2)[[:space:]]confirm_execution=true[[:space:]]reviewed=true$ ]] \
-            && [[ "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "OWNER" ]]; then
-            EXACT_TASK_ID="${BASH_REMATCH[1]}"
-          fi
+          # The shared contract validates exact command syntax, task ID format,
+          # author association, and one-task bound. Catalog admission remains
+          # distinct from OWNER-only execution approval.
+          EXACT_TASK_ID="$(python - "$ISSUE_COMMENT_BODY" "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" <<'PY'
+          import sys
+          from core.distributed_loop_contract import parse_issue_comment
+          parsed = parse_issue_comment(sys.argv[1], sys.argv[2])
+          print(parsed["task_id"] if parsed else "")
+          PY
+          )"
           if [ "${AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY:-false}" != "true" ]; then
             reason=sandbox_not_provisioned
             # The normal worker always runs tests inside this verified sandbox.
@@ -967,18 +968,10 @@ jobs:
               queued = queue["tasks"][0]
               instruction = registered.get("instruction")
               allowed_paths = registered.get("allowed_paths")
-              expected_paths = {
-                  "obsidian-search-notes-invalid-utf8-boundary-20261230-r2": ["tests/test_obsidian.py"],
-                  "agent-events-empty-payload-immutable-20261230-r1": ["tests/test_agent_events.py"],
-                  "agent-events-empty-payload-immutable-20261230-r2": ["tests/test_agent_events.py"],
-              }
-              expected_sources = {
-                  "obsidian-search-notes-invalid-utf8-boundary-20261230-r2": ("core/obsidian.py", "ObsidianVault.search_notes"),
-                  "agent-events-empty-payload-immutable-20261230-r1": ("core/agent_events.py", "AgentEvent.__post_init__"),
-                  "agent-events-empty-payload-immutable-20261230-r2": ("core/agent_events.py", "AgentEvent.__post_init__"),
-              }
-              expected_allowed_paths = expected_paths.get(selected_id)
-              expected_source = expected_sources.get(selected_id)
+              from core.distributed_loop_contract import load_contract, task_target
+              expected_path = task_target(selected_id)
+              expected_allowed_paths = [expected_path] if expected_path else None
+              expected_source = load_contract().get("task_sources", {}).get(selected_id)
               expected = {"id": selected_id, "instruction": instruction, "allowed_paths": allowed_paths}
               if (
                   expected_allowed_paths is None
