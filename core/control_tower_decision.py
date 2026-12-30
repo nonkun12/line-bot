@@ -71,8 +71,6 @@ class ControlTowerDecisionRecord:
         if not decision_transition_allowed(self.gate_status, self.next_action):
             raise ValueError("gate status cannot transition to the requested next action")
         if self.next_action == "SELECT_REGISTERED_TASK":
-            if self.gate_status != "PASS":
-                raise ValueError("task selection requires a PASS gate")
             if self.evidence_sha is None:
                 raise ValueError("task selection requires source evidence SHA")
             if self.task_template_id is None:
