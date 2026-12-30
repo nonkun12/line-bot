@@ -682,6 +682,14 @@
         "tests/test_obsidian.py"
       ],
       "execution_approved": true
+    },
+    {
+      "id": "obsidian-search-notes-invalid-utf8-boundary-20261230-r2",
+      "instruction": "tests/test_obsidian.py のみに、新しい固有名の pytest 回帰テストを1件だけ追加してください。対象の実装参照は search_notes (core/obsidian.py:73) です。ObsidianVault.search_notes が、不正な UTF-8 バイト列を含む Markdown ファイルを UnicodeError として安全にスキップし、その後の正常な Markdown ファイルから検索語を見つけ、正しい相対パスだけを返すことを確認してください。pytest の tmp_path fixture を使い、(tmp_path / 'a-invalid.md').write_bytes(b'\\xff') と (tmp_path / 'z-valid.md').write_text('needle', encoding='utf-8') のように tmp_path 直下に fixture ファイルを作成し、vault.search_notes('needle') == ['z-valid.md'] を検証してください。write_bytes/write_text 以外のファイル操作は禁止です。既存テスト関数・assert・fixture・parametrize・class は変更・削除・改名・移動せず、ファイル末尾に新しいテスト関数を1件だけ追記してください。同じ入力・条件・期待結果の既存テストが見つかった場合は変更せず NO_CHANGE と理由を報告してください。変更可能なのは tests/test_obsidian.py のみです。実装コード、workflow、catalog、state、他のテストは変更禁止。外部通信、シークレット参照、OS操作、マージ、デプロイは禁止。",
+      "allowed_paths": [
+        "tests/test_obsidian.py"
+      ],
+      "execution_approved": true
     }
   ]
 }
