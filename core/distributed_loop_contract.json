@@ -125,6 +125,10 @@
     "agent-events-empty-payload-immutable-20261230-r2": [
       "core/agent_events.py",
       "AgentEvent.__post_init__"
+    ],
+    "render-client-service-readiness-deadline-timeout-20261231": [
+      "render_client.py",
+      "wait_for_service_running"
     ]
   },
   "gate_statuses": [
