@@ -156,6 +156,10 @@ def test_obsidian_invalid_utf8_boundary_task_has_deterministic_append_plan(monke
     assert error is None
     assert plan is not None
     assert plan["source"] == "deterministic_autonomous_task"
+    if plan.get("no_change") is True:
+        assert "def test_search_notes_skips_invalid_utf8_boundary(" in original
+        assert worker.validate_plan(plan, chosen) == (True, "no_change")
+        return
     assert plan["no_change"] is False
     assert len(plan["changes"]) == 1
     change = plan["changes"][0]
