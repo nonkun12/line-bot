@@ -3045,8 +3045,9 @@ jobs:
             exit 1
           fi
 
+      # Strict no-Render-network mode: keep this loop's final reporting on GitHub/LINE.
       - name: Wake Render before LINE final report
-        if: always()
+        if: ${{ false }}
         run: |
           set -euo pipefail
           # Free Render instances may need time to wake after inactivity.
@@ -3056,7 +3057,7 @@ jobs:
             echo "::warning::Render health warm-up failed; continuing to the single LINE push attempt."
           fi
       - name: Publish cloud Orca runtime snapshot to Render
-        if: always()
+        if: ${{ false }}
         continue-on-error: true
         env:
           ORCA_STATUS_URL: ${{ secrets.ORCA_STATUS_URL }}
