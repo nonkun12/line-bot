@@ -23,24 +23,34 @@ jobs:
         with:
           ref: main
           persist-credentials: true
-      - name: Verify immutable OWNER approval and clear only r1 held flag
+      - name: Reapply r1-only delta with GitHub contents SHA compare-and-swap
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "repos/${GITHUB_REPOSITORY}/contents/.autonomous-loop-state.json?ref=autonomous-loop-state" --jq '.content' | base64 --decode > /tmp/autonomous-loop-state.json
-          python -m scripts.clear_approved_r1_hold --durable-state /tmp/autonomous-loop-state.json
-          git fetch origin autonomous-loop-state
-          git checkout -B autonomous-loop-state origin/autonomous-loop-state
-          cp /tmp/autonomous-loop-state.json .autonomous-loop-state.json
-          git diff --check
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add .autonomous-loop-state.json
-          git commit -m "chore: clear only owner-approved r1 Recovery AI HOLD"
-          git push origin HEAD:autonomous-loop-state
-          git fetch origin autonomous-loop-state
-          git show origin/autonomous-loop-state:.autonomous-loop-state.json > /tmp/r1-state-readback.json
+          state_api="repos/${GITHUB_REPOSITORY}/contents/.autonomous-loop-state.json"
+          updated=0
+          for attempt in 1 2 3; do
+            response="/tmp/state-response-${attempt}.json"
+            state_file="/tmp/autonomous-loop-state-${attempt}.json"
+            gh api "${state_api}?ref=autonomous-loop-state" > "${response}"
+            blob_sha="$(jq -r '.sha' "${response}")"
+            jq -r '.content | gsub("\\n"; "")' "${response}" | base64 --decode > "${state_file}"
+            python -m scripts.clear_approved_r1_hold --durable-state "${state_file}"
+            encoded="$(base64 -w0 "${state_file}")"
+            payload="$(jq -n --arg message "chore: clear only owner-approved r1 Recovery AI HOLD" --arg content "${encoded}" --arg sha "${blob_sha}" '{message:$message,content:$content,sha:$sha}')"
+            if printf '%s' "${payload}" | gh api --method PUT "${state_api}" --input - > "/tmp/state-update-${attempt}.json"; then
+              updated=1
+              break
+            fi
+            echo "CAS conflict or transient API failure on attempt ${attempt}; refetching latest state and reapplying r1-only delta."
+            sleep 1
+          done
+          if [ "${updated}" -ne 1 ]; then
+            echo "::error::State CAS failed after 3 fresh-read/reapply attempts; HOLD remains unchanged."
+            exit 1
+          fi
+          gh api "${state_api}?ref=autonomous-loop-state" --jq '.content' | base64 --decode > /tmp/r1-state-readback.json
           python - <<'PY'
           import json
           from pathlib import Path
@@ -49,6 +59,7 @@ jobs:
           assert record["held"] is False
           assert record["consecutive_failures"] == 1
           assert record["hold_category"] == "security_violation"
+          assert record["last_category"] == "security_violation"
           assert record["hold_clear_approval"]["comment_id"] == 8233742553
           assert record["hold_clear_approval"]["decision"] == "CLEAR_HOLD_ONLY"
           print("R1_DURABLE_READBACK=PASS")
