@@ -130,5 +130,19 @@
     "NO_CHANGE": [],
     "BLOCKED": [],
     "NOT_RUN": []
+  },
+  "task_sources": {
+    "obsidian-search-notes-invalid-utf8-boundary-20261230-r2": [
+      "core/obsidian.py",
+      "ObsidianVault.search_notes"
+    ],
+    "agent-events-empty-payload-immutable-20261230-r1": [
+      "core/agent_events.py",
+      "AgentEvent.__post_init__"
+    ],
+    "agent-events-empty-payload-immutable-20261230-r2": [
+      "core/agent_events.py",
+      "AgentEvent.__post_init__"
+    ]
   }
 }
