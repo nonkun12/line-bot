@@ -74,3 +74,11 @@ def test_exact_admission_requires_execute_confirmation_and_owner():
         in runtime
     )
     assert r'"/distributed-loop task_id=' not in runtime
+
+
+def test_agent_events_resume_approval_is_exact_task_bound():
+    workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    approvals = workflow.split("APPROVALS", 1)[1].split("APPROVALS", 1)[0]
+    row = "2615|agent-events-empty-payload-immutable-20261230-r1|tests/test_agent_events.py|test_event_without_payload_uses_empty_immutable_mapping"
+    assert row in approvals
+    assert approvals.count("agent-events-empty-payload-immutable-20261230-r1") == 1
