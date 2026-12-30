@@ -275,6 +275,8 @@ def test_agent_events_task_has_exact_owner_only_policy_admission():
 
 
 def test_agent_events_empty_payload_r2_is_catalog_and_workflow_allowlisted():
+    from core.distributed_loop_contract import load_contract, task_source, task_target
+
     root = Path(__file__).resolve().parents[1]
     task_id = "agent-events-empty-payload-immutable-20261230-r2"
     catalog = json.loads((root / ".github" / "autonomous-loop-task-catalog.json").read_text(encoding="utf-8"))
@@ -282,6 +284,14 @@ def test_agent_events_empty_payload_r2_is_catalog_and_workflow_allowlisted():
     assert len(matches) == 1
     assert matches[0]["execution_approved"] is True
     assert matches[0]["allowed_paths"] == ["tests/test_agent_events.py"]
+
+    contract = load_contract()
+    assert contract["task_targets"][task_id] == "tests/test_agent_events.py"
+    assert task_target(task_id) == matches[0]["allowed_paths"][0]
+    assert task_source(task_id) == ("core/agent_events.py", "AgentEvent.__post_init__")
+
     workflow = (root / ".github" / "workflows" / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
-    assert task_id in workflow
-    assert '"core/agent_events.py", "AgentEvent.__post_init__"' in workflow
+    admission = workflow.split("      - name: Policy-admit one verified test-only task (run-local only)", 1)[1]
+    assert "task_target" in admission
+    assert "task_source" in admission
+    assert task_id not in admission
