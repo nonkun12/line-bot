@@ -1026,6 +1026,7 @@ jobs:
           2206|review-coverage-gap-90e348f039|tests/test_macos_kanban_obsidian_readiness.py|main
           2078|review-coverage-gap-b355e388aa|tests/test_english_core_image_auto_batch.py|main
           2358|review-coverage-gap-4fe9868f3b|tests/test_universal_app_builder.py|run
+          2615|agent-events-empty-payload-immutable-20261230-r1|tests/test_agent_events.py|test_event_without_payload_uses_empty_immutable_mapping
           APPROVALS
             if ! python -m scripts.autonomous_test_task_admission \
               --repo-root . \
