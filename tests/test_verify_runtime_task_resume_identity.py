@@ -389,3 +389,117 @@ def test_catalog_preapproval_rejects_authenticated_dispatch_failure_shape():
     })
     with pytest.raises(ValueError, match="catalog-preapproved failed task evidence"):
         verify_runtime_task_identity(**data)
+
+OBSIDIAN_TASK_ID = "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
+
+
+def _valid_obsidian_policy_admitted():
+    data = _valid()
+    instruction = (
+        "tests/test_obsidian.py のみに、新しい固有名の pytest 回帰テストを1件だけ追加してください。"
+        "ObsidianVault.search_notes が不正な UTF-8 を安全にスキップすることを検証します。"
+    )
+    paths = ["tests/test_obsidian.py"]
+    task = {"id": OBSIDIAN_TASK_ID, "instruction": instruction, "allowed_paths": paths}
+    data["task_id"] = OBSIDIAN_TASK_ID
+    data["failure_run_id"] = 52715064374
+    data["runtime_queue"]["tasks"] = [task]
+    data["runtime_catalog"]["tasks"] = [{**task, "execution_approved": True}]
+    data["runtime_catalog_bytes"] = json.dumps(
+        data["runtime_catalog"], ensure_ascii=False, separators=(",", ":")
+    ).encode()
+    instruction_digest = hashlib.sha256(instruction.encode()).hexdigest()
+    paths_digest = hashlib.sha256(
+        json.dumps(paths, ensure_ascii=False, separators=(",", ":")).encode()
+    ).hexdigest()
+    data["admission"] = {
+        "version": 1,
+        "policy_version": "test-only-append-v1",
+        "status": "POLICY_ADMITTED",
+        "admitted_task_id": OBSIDIAN_TASK_ID,
+        "base_sha": BASE_SHA,
+        "admitted_catalog_sha256": hashlib.sha256(data["runtime_catalog_bytes"]).hexdigest(),
+        "admitted_allowed_path": "tests/test_obsidian.py",
+        "admitted_source_path": "core/obsidian.py",
+        "admitted_source_function": "ObsidianVault.search_notes",
+        "exact_task_dispatch": True,
+        "execution_approved": True,
+        "max_tasks": 1,
+        "local_model_inference_verified": True,
+        "local_model_provider": "litert-lm",
+        "local_model_name": "gemma4-e2b",
+        "persistent_catalog_modified": False,
+        "durable_state_modified": False,
+        "held_tasks_resumed": False,
+    }
+    data["failure_run"]["id"] = data["failure_run_id"]
+    result = data["result_rows"][0]
+    result.update({
+        "task_id": OBSIDIAN_TASK_ID,
+        "failure_code": "invalid_change_count_repair_failed",
+        "failure_reason": "worker_execution_not_patch_ready",
+        "instruction_sha256": instruction_digest,
+        "allowed_paths_sha256": paths_digest,
+    })
+    result["execution_approval"].update({
+        "actor": f"policy-admission-run-{data['failure_run_id']}",
+        "reason_code": "run_local_test_policy_admission",
+        "instruction_sha256": instruction_digest,
+        "allowed_paths_sha256": paths_digest,
+    })
+    result["execution_approval"]["consumption"] = {
+        "gate": "PASS",
+        "reason_code": "approval_consumed_once",
+        "marker_ref": "refs/heads/rsi-approval-consumed/" + "c" * 64,
+        "marker_sha": BASE_SHA,
+    }
+    result["recovery_ai"]["decision"]["task_id"] = OBSIDIAN_TASK_ID
+    result["rea"] = {
+        "gate": "PASS", "mode": "OBSERVE_ONLY", "target_sha": BASE_SHA,
+        "scanner_status": "PASS", "finding_count": 0,
+        "execution_authorized": False, "patch_authorized": False,
+        "hold_clear_authorized": False, "merge_deploy_authorized": False,
+    }
+    result["control_tower"] = {"orchestration": {
+        "phase": "HOLD", "next_action": "HOLD_FOR_REVIEW",
+        "reason_code": "recovery_ai_requires_hold", "allow_continue": False,
+        "repair_executed": False,
+    }}
+    record = data["durable_state"]["recovery_ai"]["tasks"].pop(TASK_ID)
+    data["durable_state"]["recovery_ai"]["tasks"][OBSIDIAN_TASK_ID] = record
+    data["failure_log"] = (
+        f"selected_task_id={OBSIDIAN_TASK_ID}\\n"
+        "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=1"
+    )
+    return data
+
+
+def test_exact_obsidian_policy_admission_is_verified_for_review_registration_only():
+    verified = verify_runtime_task_identity(**_valid_obsidian_policy_admitted())
+    assert verified["task_id"] == OBSIDIAN_TASK_ID
+    assert verified["failure_run_id"] == 52715064374
+    assert verified["policy_version"] == "test-only-append-v1"
+    assert verified["hold_preserved"] is True
+    assert verified["execution_authorized"] is False
+    assert verified["hold_clear_authorized"] is False
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda d: d["admission"].update(local_model_inference_verified=False),
+         "Obsidian runtime task scope"),
+        (lambda d: d["result_rows"][0]["execution_approval"].update(actor="policy-admission-run-1"),
+         "Obsidian failed task evidence"),
+        (lambda d: d["result_rows"][0]["rea"].update(patch_authorized=True),
+         "Obsidian failed task evidence"),
+        (lambda d: d.update(failure_log="MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=1"),
+         "failed run log"),
+    ],
+)
+def test_obsidian_resume_identity_rejects_unbound_or_unsafe_evidence(mutate, message):
+    data = _valid_obsidian_policy_admitted()
+    mutate(data)
+    with pytest.raises(ValueError, match=message):
+        verify_runtime_task_identity(**data)
+
