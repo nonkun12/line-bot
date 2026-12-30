@@ -242,6 +242,34 @@ class MultiLeaseQueueTests(unittest.TestCase):
         self.assertEqual(receipt["source_run_id"], "700001")
         self.assertEqual(receipt["source_run_attempt"], 3)
 
+
+    def test_unstarted_lease_release_requeues_without_consuming_attempt(self):
+        from scripts.orca_multi_lease_queue import release_unstarted_lease
+        state, leases = claim(new_state(tasks=[task(0)]), n=1)
+        released = release_unstarted_lease(
+            state, expected_revision=state["revision"], lease_id=leases[0]["lease_id"],
+            owner="worker-0", run_id="run-0", base_sha=BASE,
+            evidence_sha256=DIGEST, now=NOW,
+        )
+        self.assertEqual(released["tasks"][0]["status"], "queued")
+        self.assertEqual(released["tasks"][0]["attempts"], 0)
+        self.assertIsNone(released["tasks"][0]["active_lease_id"])
+        self.assertEqual(released["leases"], {})
+        self.assertEqual(released["results"][0]["status"], "not_started")
+        self.assertEqual(released["results"][0]["attempt"], 1)
+        validate_state(released)
+
+    def test_unstarted_lease_release_rejects_attempt_mismatch(self):
+        from scripts.orca_multi_lease_queue import release_unstarted_lease
+        state, leases = claim(new_state(tasks=[task(0)]), n=1)
+        state["tasks"][0]["attempts"] = 0
+        with self.assertRaisesRegex(MultiLeaseError, "unstarted_attempt_binding_mismatch"):
+            release_unstarted_lease(
+                state, expected_revision=state["revision"], lease_id=leases[0]["lease_id"],
+                owner="worker-0", run_id="run-0", base_sha=BASE,
+                evidence_sha256=DIGEST, now=NOW,
+            )
+
 if __name__ == "__main__":
     unittest.main()
 
