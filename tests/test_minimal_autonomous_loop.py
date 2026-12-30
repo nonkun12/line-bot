@@ -442,11 +442,15 @@ def test_exit_84_carries_only_receipt_bound_isolated_candidate(monkeypatch, tmp_
     }
     monkeypatch.setattr(loop, "_git_head", lambda: base_sha)
     monkeypatch.setattr(loop, "_verify_isolated_candidate_commit", lambda *args: (True, ""))
+    monkeypatch.setattr(
+        loop, "_verify_produced_head",
+        lambda *_args: (_ for _ in ()).throw(AssertionError("provisional candidate must not require HEAD checkout")),
+    )
 
     def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
         Path(env["AUTONOMOUS_SUMMARY_PATH"]).write_text(json.dumps({
             "timestamp": datetime.now(timezone.utc).isoformat(),
-            "status": "FAIL",
+            "status": "HOLD",
             "exit_code": 84,
             "base_sha": base_sha,
             "produced_sha": base_sha,
@@ -460,13 +464,14 @@ def test_exit_84_carries_only_receipt_bound_isolated_candidate(monkeypatch, tmp_
     monkeypatch.setattr(loop.subprocess, "Popen", fake_popen)
     result = loop.run_task(task, 1, tmp_path / "stop", summary_dir=tmp_path)
 
-    assert result["status"] == "FAIL"
-    assert result["exit_code"] == 84
+    assert result["status"] == "PASS"
+    assert result["exit_code"] == 0
     assert result["base_sha"] == base_sha
     assert result["produced_sha"] == target_sha
     assert result["goal_worker"] == goal_worker
     assert result["post_generation_rea"] == postgen
-    assert result["failure_reason"] == "task_runtime_failed"
+    assert result["post_generation_rea"]["publish_gate_passed"] is False
+    assert result["failure_reason"] == ""
 
 
 def test_invalid_summary_halts(monkeypatch, tmp_path: Path):
