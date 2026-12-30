@@ -125,13 +125,13 @@ def test_append_only_guard_requires_exact_admitted_function_import_and_call():
 
 def test_append_only_guard_accepts_admitted_symbol_in_existing_multi_symbol_import():
     before = (
-        "from core.obsidian import ObsidianError, ObsidianVault\\n"
-        "\\ndef test_existing():\\n    assert True\\n"
+        "from core.obsidian import ObsidianError, ObsidianVault\n"
+        "\ndef test_existing():\n    assert True\n"
     )
     after = before + (
-        "\\ndef test_new():\\n"
-        "    vault = ObsidianVault(None)\\n"
-        "    assert vault.search_notes('needle') == []\\n"
+        "\ndef test_new():\n"
+        "    vault = ObsidianVault(None)\n"
+        "    assert vault.search_notes('needle') == []\n"
     )
 
     assert verify_append_only_test_change(
