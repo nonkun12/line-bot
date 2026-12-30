@@ -272,13 +272,31 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
         # schema, a reviewed Recovery-AI-held task may resume from the exact
         # approved catalog entry. If a GoalAutopilot ledger exists, require its
         # exact HELD/authorized task record; never infer a missing record.
-        goal_resume_valid = goal is None or (
-            len(goal_matches) == 1
-            and goal_matches[0].get("status") == "HELD"
-            and goal_matches[0].get("execution_authorized") is True
-            and goal_matches[0].get("instruction") == registered_item.get("instruction")
-            and goal_matches[0].get("allowed_paths") == registered_item.get("allowed_paths")
-        ) if registered_item is not None else False
+        recovery_review_evidence_valid = (
+            isinstance(recovery_item, dict)
+            and recovery_item.get("resume_reviewed_evidence_status") == "VERIFIED"
+            and isinstance(recovery_item.get("resume_reviewed_repair_sha"), str)
+            and re.fullmatch(r"[0-9a-f]{40}", recovery_item["resume_reviewed_repair_sha"])
+            and type(recovery_item.get("resume_reviewed_failure_run_id")) is int
+            and recovery_item["resume_reviewed_failure_run_id"] > 0
+            and type(recovery_item.get("resume_reviewed_pytest_run_id")) is int
+            and recovery_item["resume_reviewed_pytest_run_id"] > 0
+            and type(recovery_item.get("resume_reviewed_rea_run_id")) is int
+            and recovery_item["resume_reviewed_rea_run_id"] > 0
+        )
+        goal_resume_valid = False
+        if registered_item is not None:
+            goal_resume_valid = (
+                goal is None
+                or (not goal_matches and recovery_review_evidence_valid)
+                or (
+                    len(goal_matches) == 1
+                    and goal_matches[0].get("status") == "HELD"
+                    and goal_matches[0].get("execution_authorized") is True
+                    and goal_matches[0].get("instruction") == registered_item.get("instruction")
+                    and goal_matches[0].get("allowed_paths") == registered_item.get("allowed_paths")
+                )
+            )
         if (registered_item is None
                 or registered_item.get("execution_approved") is not True
                 or not recovery_resume_valid
