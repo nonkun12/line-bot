@@ -81,4 +81,9 @@ def test_policy_admission_uses_explicit_sandbox_probe_output():
     assert "id: sandbox" in sandbox
     assert 'echo "ready=true" >> "$GITHUB_OUTPUT"' in sandbox
     assert 'echo "ready=false" >> "$GITHUB_OUTPUT"' in sandbox
-    assert "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY: ${{ steps.sandbox.outputs.ready || 'false' }}" in policy
+    assert 'echo "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY=true" >> "$GITHUB_ENV"' in sandbox
+    assert 'echo "AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY=false" >> "$GITHUB_ENV"' in sandbox
+    assert 'if [ "${AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY:-false}" != "true" ]; then' in policy
+    fail_closed = policy.split('if [ "${AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY:-false}" != "true" ]; then', 1)[1]
+    assert 'queue["tasks"] = []' in fail_closed
+    assert 'reason=sandbox_not_provisioned' in fail_closed
