@@ -123,6 +123,25 @@ def test_append_only_guard_requires_exact_admitted_function_import_and_call():
         )
 
 
+def test_append_only_guard_accepts_admitted_symbol_in_existing_multi_symbol_import():
+    before = (
+        "from core.obsidian import ObsidianError, ObsidianVault\\n"
+        "\\ndef test_existing():\\n    assert True\\n"
+    )
+    after = before + (
+        "\\ndef test_new():\\n"
+        "    vault = ObsidianVault(None)\\n"
+        "    assert vault.search_notes('needle') == []\\n"
+    )
+
+    assert verify_append_only_test_change(
+        before,
+        after,
+        expected_module="core.obsidian",
+        expected_function="ObsidianVault.search_notes",
+    ) == "test_new"
+
+
 def test_append_only_guard_rejects_imported_target_that_is_not_called():
     before = "def test_existing():\n    assert True\n"
     produced = (
