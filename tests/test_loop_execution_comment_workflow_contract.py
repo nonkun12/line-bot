@@ -27,7 +27,9 @@ def test_normal_execution_approval_does_not_select_orca_worker_route():
         "name: Run one bounded autonomous task", 1
     )[0]
     # Only the explicit Orca command may populate ORCA_EXPECTED_TASK_ID.
-    assert 'r"/orca-task task_id=([a-z0-9][a-z0-9._-]{2,99})"' in resolve
+    assert "parse_issue_comment" in resolve
+    assert "matches_task_id" in resolve
+    assert 'r"/orca-task task_id=' not in resolve
     assert 'r"/distributed-loop task_id=' not in resolve
     assert 'r"/distributed-loop execute_task_id=' not in resolve
     assert "ORCA_EXPECTED_TASK_ID={orca_task_id}" in resolve
