@@ -245,6 +245,24 @@ def _valid_obsidian_provisional_rea_hold():
     }
 
 
+def test_obsidian_verifier_run_failed_candidate_identity_is_verified_without_resume_authority():
+    data = _valid_obsidian_provisional_rea_hold()
+    row = data["result_rows"][0]
+    row["finalization_failure_reason"] = "verifier_run_failed"
+    data["failure_log"] = (
+        f"REA_CANDIDATE=PUBLISHED branch=rea-candidate/{data['failure_run_id']} sha={row['produced_sha']}\n"
+        "REA_INDEPENDENT_VERIFICATION=DISPATCHED\n"
+        "REA_VERIFICATION_RECONCILIATION=BLOCKED\n"
+        "REA_VERIFICATION_REASON=verifier_run_failed\n"
+        "AUTONOMOUS_TEST_POSTRUN_BLOCKED: policy_task_produced_sha_is_not_checked_out_head"
+    )
+    result = verify_runtime_task_identity(**data)
+    assert result["status"] == "RUNTIME_TASK_IDENTITY_VERIFIED_NO_RESUME_AUTHORITY"
+    assert result["hold_preserved"] is True
+    assert result["execution_authorized"] is False
+    assert result["hold_clear_authorized"] is False
+
+
 def test_obsidian_provisional_rea_hold_identity_is_verified_without_resume_authority():
     data = _valid_obsidian_provisional_rea_hold()
     result = verify_runtime_task_identity(**data)
