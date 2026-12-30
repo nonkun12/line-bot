@@ -155,5 +155,24 @@
     "SELECT_REGISTERED_TASK",
     "HOLD",
     "NOT_RUN"
-  ]
+  ],
+  "control_tower_task_id_pattern": "[A-Za-z0-9][A-Za-z0-9._-]{0,127}",
+  "decision_transitions": {
+    "PASS": [
+      "OBSERVE_ONLY",
+      "SELECT_REGISTERED_TASK",
+      "HOLD",
+      "NOT_RUN"
+    ],
+    "BLOCKED": [
+      "OBSERVE_ONLY",
+      "HOLD",
+      "NOT_RUN"
+    ],
+    "NOT_RUN": [
+      "OBSERVE_ONLY",
+      "HOLD",
+      "NOT_RUN"
+    ]
+  }
 }
