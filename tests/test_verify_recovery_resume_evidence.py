@@ -464,13 +464,13 @@ def test_exact_candidate_with_append_only_import_guard_blocked_after_rea_pass_ca
         "recovery_ai_resume_authorized": False,
     }
     data["failure_log"] = (
-        f"REA_CANDIDATE=PUBLISHED branch=rea-candidate/101 sha={row['produced_sha']}\\n"
-        "REA_INDEPENDENT_VERIFICATION=DISPATCHED\\n"
-        "REA_VERIFICATION_RECONCILIATION=VERIFIED_PENDING_REVIEW\\n"
-        "REA_VERIFICATION_REASON=exact_sha_verification_passed_review_required\\n"
-        "REA_FINALIZATION_GUARD=PASS\\n"
-        "REA_TASK_FINALIZATION=VERIFIED_PENDING_REVIEW\\n"
-        "REA_TASK_FINALIZATION_REASON=independent_verification_passed_human_review_required\\n"
+        f"REA_CANDIDATE=PUBLISHED branch=rea-candidate/101 sha={row['produced_sha']}\n"
+        "REA_INDEPENDENT_VERIFICATION=DISPATCHED\n"
+        "REA_VERIFICATION_RECONCILIATION=VERIFIED_PENDING_REVIEW\n"
+        "REA_VERIFICATION_REASON=exact_sha_verification_passed_review_required\n"
+        "REA_FINALIZATION_GUARD=PASS\n"
+        "REA_TASK_FINALIZATION=VERIFIED_PENDING_REVIEW\n"
+        "REA_TASK_FINALIZATION_REASON=independent_verification_passed_human_review_required\n"
         "AUTONOMOUS_TEST_POSTRUN_BLOCKED: admitted_source_function_import_missing_or_ambiguous"
     )
     data["failure_results"] = [row]
