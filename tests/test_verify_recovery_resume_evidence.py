@@ -308,3 +308,161 @@ def test_failure_artifact_must_bind_exact_task_and_durable_provenance(change, me
     data["failure_results"] = [artifact_record]
     with pytest.raises(ValueError, match=message):
         validate_resume_evidence(**data)
+
+def _provisional_obsidian_failure_record():
+    task_id = "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
+    base_sha = "c" * 40
+    produced_sha = "d" * 40
+    instruction_digest = "1" * 64
+    paths_digest = "2" * 64
+    fingerprint = FINGERPRINT
+    return {
+        "task_id": task_id,
+        "status": "BLOCKED",
+        "exit_code": 1,
+        "child_exit_code": 84,
+        "failure_reason": "rea_artifact_hold",
+        "base_sha": base_sha,
+        "produced_sha": produced_sha,
+        "instruction_sha256": instruction_digest,
+        "allowed_paths_sha256": paths_digest,
+        "run_nonce": "3" * 32,
+        "provisional": True,
+        "finalization_state": "FINALIZED_BLOCKED",
+        "finalization_failure_reason": "independent_verification_or_finalization_guard_blocked",
+        "task_completed": False,
+        "execution_approval": {
+            "gate": "PASS",
+            "scope": "run_local_test_policy",
+            "actor": "policy-admission-run-101",
+            "reason_code": "run_local_test_policy_admission",
+            "task_id": task_id,
+            "base_sha": base_sha,
+            "instruction_sha256": instruction_digest,
+            "allowed_paths_sha256": paths_digest,
+            "execution_authorized": True,
+            "consumption": {
+                "gate": "PASS",
+                "reason_code": "approval_consumed_once",
+                "marker_ref": "refs/heads/rsi-approval-consumed/" + "9" * 64,
+                "marker_sha": base_sha,
+            },
+        },
+        "goal_worker": {
+            "base_sha": base_sha,
+            "target_sha": produced_sha,
+            "changed_paths": ["tests/test_obsidian.py"],
+            "patch_sha256": "4" * 64,
+            "isolation": "PASS",
+            "stop_supervisor": "PASS",
+            "rea_gate": "PASS",
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "merge_deploy_authorized": False,
+        },
+        "post_generation_rea": {
+            "status": "PASS",
+            "base_sha": base_sha,
+            "target_sha": produced_sha,
+            "diagnostic_only": False,
+            "publish_gate_passed": False,
+            "diff_sha256": "5" * 64,
+        },
+        "rea_artifact": {
+            "status": "HOLD",
+            "reason_code": "verification_incomplete",
+            "tests": "UNKNOWN",
+            "risk": "MEDIUM",
+            "diff_scan": "PASS",
+            "stop_state": "INACTIVE",
+            "hold_state": "CLEAR",
+            "changed_file_count": 1,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "merge_deploy_authorized": False,
+            "independent_verification": {
+                "reason_code": "trusted_run_metadata_missing",
+                "verification_run_id": None,
+                "verified_sha": None,
+            },
+        },
+        "recovery_ai": {
+            "recorded": True,
+            "status": "BLOCKED",
+            "decision": {
+                "action": "HOLD",
+                "reason": "non_repairable_failure",
+                "task_id": task_id,
+                "requires_human": True,
+                "fingerprint": fingerprint,
+            },
+        },
+        "control_tower": {
+            "recorded": True,
+            "orchestration": {
+                "phase": "BLOCKED",
+                "next_action": "REPORT_BLOCKED",
+                "reason_code": "external_prerequisite_missing",
+                "allow_continue": False,
+                "repair_executed": False,
+            },
+        },
+    }
+
+
+def test_exact_provisional_rea_hold_artifact_can_be_reviewed_after_repair():
+    data = _valid_inputs()
+    task_id = "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
+    data["task_id"] = task_id
+    data["durable_state"]["recovery_ai"]["tasks"] = {
+        task_id: {
+            "held": False,
+            "resume_requires_review": True,
+            "last_fingerprint": FINGERPRINT,
+        }
+    }
+    data["failure_run"]["id"] = 101
+    data["failure_run"]["head_sha"] = "c" * 40
+    data["failure_log"] = (
+        "REA_CANDIDATE=NOT_ELIGIBLE reason=candidate_execution_approval_invalid\\n"
+        "AUTONOMOUS_TEST_POSTRUN_BLOCKED: policy_task_did_not_complete_successfully"
+    )
+    data["failure_results"] = [_provisional_obsidian_failure_record()]
+
+    result = validate_resume_evidence(**data)
+
+    assert result["status"] == "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW"
+    assert result["task_id"] == task_id
+    assert result["failure_fingerprint"] == FINGERPRINT
+    assert result["execution_authorized"] is False
+    assert result["hold_clear_authorized"] is False
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda row: row["goal_worker"].update(changed_paths=["core/obsidian.py"]),
+        lambda row: row["post_generation_rea"].update(status="BLOCKED"),
+        lambda row: row["rea_artifact"]["independent_verification"].update(verified_sha="0" * 40),
+        lambda row: row["control_tower"]["orchestration"].update(allow_continue=True),
+    ],
+)
+def test_provisional_rea_hold_resume_evidence_fails_closed_on_mismatch(mutate):
+    data = _valid_inputs()
+    task_id = "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
+    data["task_id"] = task_id
+    data["durable_state"]["recovery_ai"]["tasks"] = {
+        task_id: {"held": False, "resume_requires_review": True, "last_fingerprint": FINGERPRINT}
+    }
+    data["failure_run"]["head_sha"] = "c" * 40
+    data["failure_log"] = (
+        "REA_CANDIDATE=NOT_ELIGIBLE reason=candidate_execution_approval_invalid\\n"
+        "AUTONOMOUS_TEST_POSTRUN_BLOCKED: policy_task_did_not_complete_successfully"
+    )
+    row = _provisional_obsidian_failure_record()
+    mutate(row)
+    data["failure_results"] = [row]
+    with pytest.raises(ValueError, match="failure artifact does not bind task"):
+        validate_resume_evidence(**data)
+
