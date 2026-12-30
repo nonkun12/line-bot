@@ -154,6 +154,12 @@ jobs:
             exit 1
           }
 
+      - name: Install Recovery AI runtime dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install 'fastapi<0.116'
+
       - name: Load durable state branch
         env:
           GH_TOKEN: ${{ github.token }}
