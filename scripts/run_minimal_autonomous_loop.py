@@ -31,6 +31,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.loop_failure_codes import extract_safe_failure_code, is_safe_failure_code
+from core.distributed_loop_contract import is_valid_task_id
 QUEUE = Path(os.environ.get("AUTONOMOUS_LOOP_TASK_QUEUE", str(ROOT / ".github" / "autonomous-loop-tasks.json"))).resolve()
 POLICY_ADMISSION_REPORT_PATH = Path("/tmp/autonomous-loop-policy-admission.json")
 POLICY_ADMISSION_CATALOG_PATH = Path("/tmp/autonomous-loop-policy-runtime-catalog.json")
@@ -43,7 +44,7 @@ TRANSIENT_RETRY_DELAYS_SECONDS = (2, 5)
 
 def recovery_halt_log_marker(task_id: str, result: dict[str, object]) -> str | None:
     """Return a task/fingerprint-bound log marker only for a persisted human HOLD."""
-    if not isinstance(task_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", task_id):
+    if not is_valid_task_id(task_id):
         return None
     if not isinstance(result, dict) or result.get("status") not in {"FAIL", "TIMEOUT"}:
         return None
@@ -434,8 +435,7 @@ def load_tasks() -> list[dict[str, object]]:
         recovery_parent_task_id = task.get("recovery_parent_task_id")
         if recovery_parent_task_id is not None:
             if (
-                not isinstance(recovery_parent_task_id, str)
-                or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", recovery_parent_task_id)
+                not is_valid_task_id(recovery_parent_task_id)
             ):
                 raise ValueError("invalid recovery parent task ID")
             normalized["recovery_parent_task_id"] = recovery_parent_task_id
@@ -486,7 +486,7 @@ def recovery_identity_for_catalog_task(task: dict) -> str:
     parent_id = task.get("recovery_parent_task_id")
     if parent_id is None:
         return task_id
-    if not isinstance(parent_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", parent_id):
+    if not is_valid_task_id(parent_id):
         raise ValueError("recovery parent identity invalid")
     return parent_id
 
