@@ -444,7 +444,7 @@ def test_exact_candidate_with_append_only_import_guard_blocked_after_rea_pass_ca
     task_id = "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
     data["task_id"] = task_id
     data["durable_state"]["recovery_ai"]["tasks"] = {
-        task_id: {"held": True, "resume_requires_review": False, "last_fingerprint": FINGERPRINT}
+        task_id: {"held": False, "resume_requires_review": True, "last_fingerprint": FINGERPRINT}
     }
     data["failure_run"]["id"] = 101
     data["failure_run"]["head_sha"] = "c" * 40
