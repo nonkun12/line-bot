@@ -2270,6 +2270,13 @@ def test_artifact_stop_state_does_not_emit_untrusted_exception_text(monkeypatch,
 
 
 
+def test_safe_child_worker_failure_code_reads_explicit_worker_failure_marker():
+    output = "GOAL_WORKER_SANDBOX=CHILD_STDOUT " + json.dumps(
+        "GOAL_WORKER_FAILURE_CODE=invalid_change_count_repair_failed"
+    )
+    assert loop._safe_child_worker_failure_code(output) == "invalid_change_count_repair_failed"
+
+
 def test_safe_child_worker_failure_code_extracts_only_allowlisted_codes():
     output = chr(10).join([
         'GOAL_WORKER_SANDBOX=CHILD_STDERR ' + json.dumps('RuntimeError: existing_test_missing'),
