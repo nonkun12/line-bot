@@ -12,6 +12,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from core.distributed_loop_contract import is_valid_task_id
+
 
 REPOSITORY = "nonkun12/line-bot"
 FAILURE_WORKFLOW = ".github/workflows/distributed-autonomous-loop.yml"
@@ -204,7 +206,7 @@ def validate_resume_evidence(
     failure_results: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Validate one task's failure, exact-SHA test and REA evidence."""
-    if not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", task_id):
+    if not is_valid_task_id(task_id):
         raise ValueError("invalid task ID")
     if not SHA_RE.fullmatch(repair_sha):
         raise ValueError("repair SHA invalid")
