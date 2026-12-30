@@ -984,18 +984,10 @@ jobs:
               queued = queue["tasks"][0]
               instruction = registered.get("instruction")
               allowed_paths = registered.get("allowed_paths")
-              expected_paths = {
-                  "obsidian-search-notes-invalid-utf8-boundary-20261230-r2": ["tests/test_obsidian.py"],
-                  "agent-events-empty-payload-immutable-20261230-r1": ["tests/test_agent_events.py"],
-                  "agent-events-empty-payload-immutable-20261230-r2": ["tests/test_agent_events.py"],
-              }
-              expected_sources = {
-                  "obsidian-search-notes-invalid-utf8-boundary-20261230-r2": ("core/obsidian.py", "ObsidianVault.search_notes"),
-                  "agent-events-empty-payload-immutable-20261230-r1": ("core/agent_events.py", "AgentEvent.__post_init__"),
-                  "agent-events-empty-payload-immutable-20261230-r2": ("core/agent_events.py", "AgentEvent.__post_init__"),
-              }
-              expected_allowed_paths = expected_paths.get(selected_id)
-              expected_source = expected_sources.get(selected_id)
+              from core.distributed_loop_contract import task_source, task_target
+              expected_allowed_path = task_target(selected_id)
+              expected_source = task_source(selected_id)
+              expected_allowed_paths = [expected_allowed_path] if expected_allowed_path else None
               expected = {"id": selected_id, "instruction": instruction, "allowed_paths": allowed_paths}
               if (
                   expected_allowed_paths is None
