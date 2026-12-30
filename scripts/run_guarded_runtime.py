@@ -904,6 +904,7 @@ def _prepare_private_model_broker_socket(
 
 def _run_sandboxed_goal_worker(
     instruction: str, *, expected_base_sha: str, trusted_shared_stop_checker,
+    task_instruction_sha256: str | None = None,
 ) -> int:
     """Run Goal Runtime in a private namespace, then independently re-scan its patch."""
     from scripts.autonomous_worker_sandbox import WorkerSandboxError, run_sandboxed_worker
@@ -1140,7 +1141,9 @@ def _run_sandboxed_goal_worker(
     # A patch is now independently scanned, but is intentionally not applied
     # or published here. A separate approval/publisher must consume this receipt.
     task_id_sha256 = hashlib.sha256(task_id.encode("utf-8")).hexdigest()
-    instruction_sha = hashlib.sha256(instruction.encode("utf-8")).hexdigest()
+    instruction_sha = task_instruction_sha256 or hashlib.sha256(instruction.encode("utf-8")).hexdigest()
+    if re.fullmatch(r"[0-9a-f]{64}", instruction_sha) is None:
+        raise WorkerSandboxError("worker_task_instruction_digest_invalid")
     allowed_paths_sha = hashlib.sha256(
         json.dumps(allowed_paths, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
@@ -1298,8 +1301,9 @@ def main() -> int:
     os.environ.pop("GH_TOKEN", None)
     os.environ.pop("ORCA_SIGNED_TASK_APPROVAL_JSON", None)
     os.environ.pop("ORCA_APPROVAL_PUBLIC_KEYS_JSON", None)
-    # Advisory retrieval must never alter the exact task string used by the
-    # approval digest. Append it only after the task-bound approval is verified.
+    # Keep the task's exact approved instruction digest separate from advisory
+    # context/history appended for the model; receipts must bind the catalog task.
+    task_instruction_sha256 = hashlib.sha256(instruction.encode("utf-8")).hexdigest()
     instruction = _augment_with_advisory_context(
         instruction, os.environ.get("DEV_ADVISORY_CONTEXT", "")
     )
@@ -1315,6 +1319,7 @@ def main() -> int:
         exit_code = _run_sandboxed_goal_worker(
             instruction, expected_base_sha=start_sha,
             trusted_shared_stop_checker=trusted_shared_stop_checker,
+            task_instruction_sha256=task_instruction_sha256,
         )
         return exit_code
     except Exception as exc:
