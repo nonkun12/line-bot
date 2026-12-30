@@ -811,6 +811,7 @@ def test_approved_r1_hold_clear_only_preserves_failure_history_and_scopes_global
     store.record_failure(r1, "security_violation")
     before = store.task_status(r1)
     store.record_failure("unrelated-security-task", "security_violation")
+    unrelated_before = store.task_status("unrelated-security-task")
 
     store.clear_approved_r1_hold_only(r1, approval_record=_r1_owner_hold_clear_approval())
 
@@ -822,7 +823,7 @@ def test_approved_r1_hold_clear_only_preserves_failure_history_and_scopes_global
     assert after["hold_category"] == before["hold_category"] == "security_violation"
     assert after["last_category"] == before["last_category"] == "security_violation"
     assert after["hold_clear_approval"]["comment_id"] == 8233742553
-    assert store.task_status("unrelated-security-task")["held"] is True
+    assert store.task_status("unrelated-security-task") == unrelated_before
     assert store.aggregate_hold_status()["blocked_task_ids"] == ["unrelated-security-task"]
     assert store.task_hold_status("agent-events-empty-payload-immutable-20261230-r2")["blocked_task_ids"] == [
         "unrelated-security-task"
