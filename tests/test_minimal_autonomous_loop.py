@@ -1849,11 +1849,15 @@ def test_artifact_stop_state_unknown_when_shared_status_cannot_be_verified(monke
     assert loop.artifact_stop_state(tmp_path / "missing-stop-file") == "UNKNOWN"
 
 
-def _run_local_policy_catalog_fixture(tmp_path, monkeypatch, sha):
+def _run_local_policy_catalog_fixture(
+    tmp_path, monkeypatch, sha, *,
+    task_id="review-coverage-gap-0123456789",
+    test_path=None,
+):
     from scripts.autonomous_task_target_allowlist import TARGETS
 
-    task_id = "review-coverage-gap-0123456789"
-    test_path = TARGETS[0][1]
+    if test_path is None:
+        test_path = TARGETS[0][1]
     instruction = "Append one deterministic pytest test."
     base_tasks = [{
         "id": "reviewed-existing-task",
@@ -1922,6 +1926,36 @@ def test_registered_catalog_accepts_verified_free_local_gemma4_without_hosted_ap
     assert registered[1]["id"] == "review-coverage-gap-0123456789"
     assert registered[1]["execution_approved"] is True
     assert registered[1]["repair_approved"] is False
+
+
+def test_registered_catalog_accepts_exact_owner_approved_obsidian_task_id(tmp_path, monkeypatch):
+    from scripts.autonomous_task_target_allowlist import TARGETS
+
+    task_id = "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
+    test_path = next(
+        allowed_test for source_path, allowed_test in TARGETS
+        if source_path == "core/obsidian.py"
+    )
+    sha = "e" * 40
+    _run_local_policy_catalog_fixture(
+        tmp_path, monkeypatch, sha, task_id=task_id, test_path=test_path
+    )
+
+    registered = loop._load_registered_catalog(sha)
+
+    assert registered[-1]["id"] == task_id
+    assert registered[-1]["allowed_paths"] == [test_path]
+    assert registered[-1]["execution_approved"] is True
+    assert registered[-1]["repair_approved"] is False
+
+
+@pytest.mark.parametrize("task_id", ["", "../escape", "contains space", "x" * 101])
+def test_registered_catalog_rejects_malformed_policy_task_ids(tmp_path, monkeypatch, task_id):
+    sha = "f" * 40
+    _run_local_policy_catalog_fixture(tmp_path, monkeypatch, sha, task_id=task_id)
+
+    with pytest.raises(ValueError, match="run_local_policy_target_not_allowlisted"):
+        loop._load_registered_catalog(sha)
 
 
 def test_registered_catalog_rejects_mutated_run_local_policy_catalog(tmp_path, monkeypatch):
