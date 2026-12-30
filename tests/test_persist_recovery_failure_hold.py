@@ -195,7 +195,7 @@ def test_persists_invalid_evidence_hold_with_matching_canonical_failure_code(tmp
         "consecutive_failures": decision.consecutive_failures,
         "requires_human": decision.requires_human,
     }
-    results.write_text(json.dumps(row) + "\\n", encoding="utf-8")
+    results.write_text(json.dumps(row) + "\n", encoding="utf-8")
 
     assert persist_failure_hold(durable, local, results) == "task-failed"
     saved = json.loads(durable.read_text(encoding="utf-8"))
