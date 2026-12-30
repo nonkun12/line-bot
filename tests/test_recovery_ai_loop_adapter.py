@@ -216,6 +216,7 @@ def test_rag_storage_failure_does_not_change_recovery_ai_decision(tmp_path, monk
 
 @pytest.mark.parametrize("failure_reason", [
     "control_tower_gate:task_definition_mismatch",
+    "control_tower_rea:scanner_blocked",
     "control_tower_head_changed",
 ])
 def test_preflight_blocked_does_not_increment_recovery_failure_streak(tmp_path, failure_reason):
