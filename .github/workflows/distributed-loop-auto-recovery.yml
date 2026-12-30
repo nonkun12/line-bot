@@ -80,7 +80,7 @@ jobs:
           set -euo pipefail
           python - <<'PY'
           import os
-          expected = "recovery-review-once: render-client-service-readiness-deadline-timeout-20261231"
+          expected = "fix(recovery): validate exact one-time squash title before state access"
           message = os.environ.get("COMMIT_MESSAGE", "")
           title = message.splitlines()[0] if message else ""
           if title != expected:
