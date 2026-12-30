@@ -16,6 +16,15 @@ SHA_PATTERN = r"[0-9a-f]{40}"
 OBSIDIAN_TASK_ID = "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
 REVIEW_AGENT_EVENTS_TASK_ID = "review-agent-events-task-id-validation-20261229"
 
+REVIEW_APPROVED_TEST_CANDIDATES: tuple[dict[str, Any], ...] = (
+    {"issue_number": 2208, "candidate_id": "review-coverage-gap-281166951c", "test_path": "tests/test_recovery_ai.py", "target_function": "utc_now"},
+    {"issue_number": 2207, "candidate_id": "review-coverage-gap-c9ae6f4a3e", "test_path": "tests/test_obsidian_mac_bridge.py", "target_function": "main"},
+    {"issue_number": 2206, "candidate_id": "review-coverage-gap-90e348f039", "test_path": "tests/test_macos_kanban_obsidian_readiness.py", "target_function": "main"},
+    {"issue_number": 2078, "candidate_id": "review-coverage-gap-b355e388aa", "test_path": "tests/test_english_core_image_auto_batch.py", "target_function": "main"},
+    {"issue_number": 2358, "candidate_id": "review-coverage-gap-4fe9868f3b", "test_path": "tests/test_universal_app_builder.py", "target_function": "run"},
+)
+
+
 POLICY_ADMITTED_TEST_TASKS: dict[str, dict[str, Any]] = {
     OBSIDIAN_TASK_ID: {
         "policy_version": "test-only-append-v1",
@@ -26,6 +35,8 @@ POLICY_ADMITTED_TEST_TASKS: dict[str, dict[str, Any]] = {
 }
 
 COMMAND_PATTERNS = {
+    "default_loop": r"/distributed-loop",
+    "max_tasks": r"/distributed-loop max_tasks=([1-4])",
     "select_task": rf"/distributed-loop\s+task_id=({TASK_ID_PATTERN})",
     "execute_task": rf"/distributed-loop\s+execute_task_id=({TASK_ID_PATTERN})\s+confirm_execution=true\s+reviewed=true",
     "resume_task": rf"/distributed-loop\s+resume_task_id=({TASK_ID_PATTERN})\s+confirm_cause_fixed=true\s+reviewed=true",
@@ -73,6 +84,10 @@ def parse_comment_command(body: object) -> dict[str, str] | None:
         if match is None:
             continue
         groups = match.groups()
+        if command in {"default_loop"}:
+            return {"command": command}
+        if command == "max_tasks":
+            return {"command": command, "max_tasks": groups[0]}
         if command in {"select_task", "execute_task", "resume_task", "orca_task"}:
             return {"command": command, "task_id": groups[0]}
         if command == "request_resume_review":
