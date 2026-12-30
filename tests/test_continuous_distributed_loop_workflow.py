@@ -242,3 +242,11 @@ def test_continuation_download_is_bound_to_exact_source_run_attempt():
     source = WORKFLOW.read_text(encoding="utf-8")
     assert "SOURCE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}" in source
     assert 'minimal-autonomous-loop-$SOURCE_RUN_ID-$SOURCE_RUN_ATTEMPT' in source
+
+
+def test_distributed_loop_task_limit_expression_defaults_to_one():
+    source = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    step = source.split("      - name: Validate requested task limit", 1)[1].split("        run: |", 1)[0]
+    assert "REQUESTED_TASK_LIMIT: ${{ env.MAX_TASKS || '1' }}" in step
+    assert 'case "${REQUESTED_TASK_LIMIT}" in' in source
+    assert "1|2|3|4)" in source

@@ -426,7 +426,7 @@ jobs:
 
       - name: Validate requested task limit
         env:
-          REQUESTED_TASK_LIMIT: ${{ env.MAX_TASKS }}
+          REQUESTED_TASK_LIMIT: ${{ env.MAX_TASKS || '1' }}
           EVENT_NAME: ${{ github.event_name }}
           COMMENT_BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || '' }}
           DISPATCH_INPUT: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.max_tasks || '' }}
