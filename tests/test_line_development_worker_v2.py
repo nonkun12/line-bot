@@ -197,7 +197,7 @@ def test_append_only_test_generation_allows_only_tmp_path_child_writes(monkeypat
     monkeypatch.setattr(worker, "ROOT", tmp_path)
     generated = (
         "def test_invalid_utf8_fixture(tmp_path):\n"
-        "    (tmp_path / 'invalid.md').write_bytes(b'\\\xff')\n"
+        "    (tmp_path / 'invalid.md').write_bytes(bytes([255]))\n"
         "    (tmp_path / 'valid.md').write_text('needle', encoding='utf-8')\n"
         "    assert True\n"
     )
