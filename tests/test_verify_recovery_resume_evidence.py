@@ -439,6 +439,50 @@ def test_exact_candidate_with_failed_independent_verifier_can_be_reviewed_after_
     assert result["hold_clear_authorized"] is False
 
 
+def test_exact_candidate_with_append_only_import_guard_blocked_after_rea_pass_can_be_reviewed():
+    data = _valid_inputs()
+    task_id = "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
+    data["task_id"] = task_id
+    data["durable_state"]["recovery_ai"]["tasks"] = {
+        task_id: {"held": True, "resume_requires_review": False, "last_fingerprint": FINGERPRINT}
+    }
+    data["failure_run"]["id"] = 101
+    data["failure_run"]["head_sha"] = "c" * 40
+    row = _provisional_obsidian_failure_record()
+    row["finalization_state"] = "FINALIZED_PENDING_REVIEW"
+    row.pop("finalization_failure_reason")
+    row["review_state"] = "HUMAN_REVIEW_REQUIRED"
+    row["independent_verification"] = {
+        "status": "VERIFIED_PENDING_REVIEW",
+        "candidate_branch": "rea-candidate/101",
+        "candidate_sha": row["produced_sha"],
+        "verification_run_id": 202,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "merge_deploy_authorized": False,
+        "recovery_ai_resume_authorized": False,
+    }
+    data["failure_log"] = (
+        f"REA_CANDIDATE=PUBLISHED branch=rea-candidate/101 sha={row['produced_sha']}\\n"
+        "REA_INDEPENDENT_VERIFICATION=DISPATCHED\\n"
+        "REA_VERIFICATION_RECONCILIATION=VERIFIED_PENDING_REVIEW\\n"
+        "REA_VERIFICATION_REASON=exact_sha_verification_passed_review_required\\n"
+        "REA_FINALIZATION_GUARD=PASS\\n"
+        "REA_TASK_FINALIZATION=VERIFIED_PENDING_REVIEW\\n"
+        "REA_TASK_FINALIZATION_REASON=independent_verification_passed_human_review_required\\n"
+        "AUTONOMOUS_TEST_POSTRUN_BLOCKED: admitted_source_function_import_missing_or_ambiguous"
+    )
+    data["failure_results"] = [row]
+
+    result = validate_resume_evidence(**data)
+
+    assert result["status"] == "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW"
+    assert result["task_id"] == task_id
+    assert result["execution_authorized"] is False
+    assert result["hold_clear_authorized"] is False
+
+
 def test_exact_provisional_rea_hold_artifact_can_be_reviewed_after_repair():
     data = _valid_inputs()
     task_id = "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
