@@ -11,7 +11,10 @@ from pathlib import Path
 from scripts.recovery_ai import RecoveryStore, utc_now
 
 TASK_ID = "loop-refill-empty-catalog-next-safe-test-20261023"
-ALLOWED_PATHS = ["tests/test_autonomous_task_refill.py"]
+REVIEW_TARGETS = {
+    TASK_ID: ["tests/test_autonomous_task_refill.py"],
+    "render-client-service-readiness-deadline-timeout-20261231": ["tests/test_render_client.py"],
+}
 OWNER = "nonkun12"
 
 
@@ -27,8 +30,9 @@ def review_held_catalog_task(
     """Clear one exact held task only after explicit owner cause-fixed/review confirmation."""
     if actor != OWNER:
         raise ValueError("manual Recovery AI review is owner-only")
-    if task_id != TASK_ID:
-        raise ValueError("task ID is not the explicitly approved review target")
+    if task_id not in REVIEW_TARGETS:
+        raise ValueError("task ID is not an explicitly approved review target")
+    expected_allowed_paths = REVIEW_TARGETS[task_id]
     if cause_fixed is not True or reviewed is not True:
         raise ValueError("explicit cause-fixed and post-resume review confirmations are required")
 
@@ -47,7 +51,7 @@ def review_held_catalog_task(
     if len(matches) != 1:
         raise ValueError("exact catalog task is missing or duplicated")
     task = matches[0]
-    if task.get("execution_approved") is not True or task.get("allowed_paths") != ALLOWED_PATHS:
+    if task.get("execution_approved") is not True or task.get("allowed_paths") != expected_allowed_paths:
         raise ValueError("catalog approval or exact test path does not match")
 
     recovery = state.get("recovery_ai")
