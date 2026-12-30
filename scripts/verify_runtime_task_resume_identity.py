@@ -14,7 +14,8 @@ from typing import Any
 
 REPOSITORY = "nonkun12/line-bot"
 WORKFLOW = ".github/workflows/distributed-autonomous-loop.yml"
-TASK_ID_RE = re.compile(r"^(?:review-coverage-gap-[a-f0-9]{10}|review-agent-events-task-id-validation-20261229)$")
+OBSIDIAN_TASK_ID = "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
+TASK_ID_RE = re.compile(r"^(?:review-coverage-gap-[a-f0-9]{10}|review-agent-events-task-id-validation-20261229|obsidian-search-notes-invalid-utf8-boundary-20261230-r2)$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -113,9 +114,10 @@ def verify_runtime_task_identity(
 
     if admission.get("status") == "POLICY_ADMITTED":
         catalog_digest = hashlib.sha256(runtime_catalog_bytes).hexdigest()
+        obsidian_task = task_id == OBSIDIAN_TASK_ID
         if (admission.get("version") != 1
                 or admission.get("policy_version") != "test-only-append-v1"
-                or admission.get("execution_scope") != "one_test_file_append_only"
+                or (not obsidian_task and admission.get("execution_scope") != "one_test_file_append_only")
                 or admission.get("admitted_task_id") != task_id
                 or admission.get("base_sha") != base_sha
                 or admission.get("admitted_catalog_sha256") != catalog_digest
@@ -124,35 +126,106 @@ def verify_runtime_task_identity(
                 or admission.get("durable_state_modified") is not False
                 or admission.get("held_tasks_resumed") is not False):
             raise ValueError("policy admission receipt does not bind this run and catalog")
-        if (paths != ["tests/test_line_development_worker_v2.py"]
-                or not instruction.startswith(
-                    "自律ポリシー test-only-append-v1 による限定テストタスクです。"
-                )):
-            raise ValueError("runtime task path scope is not the exact admitted test file")
-        if (result.get("status") != "FAIL"
-                or result.get("failure_code") != "invalid_task"
-                or result.get("base_sha") != base_sha
-                or result.get("instruction_sha256") != instruction_digest
-                or result.get("allowed_paths_sha256") != paths_digest
-                or not isinstance(approval, dict)
-                or approval.get("gate") != "PASS"
-                or approval.get("scope") != "run_local_test_policy"
-                or approval.get("actor") != "policy-admission"
-                or approval.get("task_id") != task_id
-                or approval.get("instruction_sha256") != instruction_digest
-                or approval.get("allowed_paths_sha256") != paths_digest
-                or approval.get("base_sha") != base_sha
-                or approval.get("execution_authorized") is not True
-                or not isinstance(decision, dict)
-                or decision.get("action") != "HOLD"
-                or decision.get("reason") != "non_repairable_failure"
-                or decision.get("task_id") != task_id):
-            raise ValueError("failed task result does not bind the admitted task identity")
-        expected_category = "invalid_task"
-        expected_reason = "non_repairable_failure"
-        policy_version = "test-only-append-v1"
-        if f"MINIMAL_LOOP:HALT task={task_id}" not in failure_log:
-            raise ValueError("failed run log does not identify the exact halted task")
+        if obsidian_task:
+            if (paths != ["tests/test_obsidian.py"]
+                    or not instruction.startswith(
+                        "tests/test_obsidian.py のみに、新しい固有名の pytest 回帰テストを1件だけ追加してください。"
+                    )
+                    or admission.get("admitted_source_path") != "core/obsidian.py"
+                    or admission.get("admitted_source_function") != "ObsidianVault.search_notes"
+                    or admission.get("exact_task_dispatch") is not True
+                    or admission.get("execution_approved") is not True
+                    or type(admission.get("max_tasks")) is not int
+                    or admission.get("max_tasks") != 1
+                    or admission.get("local_model_provider") != "litert-lm"
+                    or admission.get("local_model_name") != "gemma4-e2b"
+                    or admission.get("local_model_inference_verified") is not True):
+                raise ValueError("Obsidian runtime task scope or admission receipt is invalid")
+            consumption = approval.get("consumption") if isinstance(approval, dict) else None
+            rea = result.get("rea")
+            tower = result.get("control_tower")
+            orchestration = tower.get("orchestration") if isinstance(tower, dict) else None
+            if (result.get("task_id") != task_id
+                    or result.get("status") != "FAIL"
+                    or result.get("failure_code") != "invalid_change_count_repair_failed"
+                    or result.get("failure_reason") != "worker_execution_not_patch_ready"
+                    or result.get("base_sha") != base_sha
+                    or result.get("instruction_sha256") != instruction_digest
+                    or result.get("allowed_paths_sha256") != paths_digest
+                    or not isinstance(approval, dict)
+                    or approval.get("gate") != "PASS"
+                    or approval.get("scope") != "run_local_test_policy"
+                    or approval.get("actor") != f"policy-admission-run-{failure_run_id}"
+                    or approval.get("reason_code") != "run_local_test_policy_admission"
+                    or approval.get("task_id") != task_id
+                    or approval.get("instruction_sha256") != instruction_digest
+                    or approval.get("allowed_paths_sha256") != paths_digest
+                    or approval.get("base_sha") != base_sha
+                    or approval.get("execution_authorized") is not True
+                    or not isinstance(consumption, dict)
+                    or consumption.get("gate") != "PASS"
+                    or consumption.get("reason_code") != "approval_consumed_once"
+                    or not isinstance(consumption.get("marker_ref"), str)
+                    or not consumption["marker_ref"].startswith("refs/heads/rsi-approval-consumed/")
+                    or consumption.get("marker_sha") != base_sha
+                    or not isinstance(decision, dict)
+                    or decision.get("action") != "HOLD"
+                    or decision.get("reason") != "non_repairable_failure"
+                    or decision.get("task_id") != task_id
+                    or not isinstance(rea, dict)
+                    or rea.get("gate") != "PASS"
+                    or rea.get("mode") != "OBSERVE_ONLY"
+                    or rea.get("target_sha") != base_sha
+                    or rea.get("scanner_status") != "PASS"
+                    or rea.get("finding_count") != 0
+                    or rea.get("execution_authorized") is not False
+                    or rea.get("patch_authorized") is not False
+                    or rea.get("hold_clear_authorized") is not False
+                    or rea.get("merge_deploy_authorized") is not False
+                    or not isinstance(orchestration, dict)
+                    or orchestration.get("phase") != "HOLD"
+                    or orchestration.get("next_action") != "HOLD_FOR_REVIEW"
+                    or orchestration.get("reason_code") != "recovery_ai_requires_hold"
+                    or orchestration.get("allow_continue") is not False
+                    or orchestration.get("repair_executed") is not False):
+                raise ValueError("Obsidian failed task evidence does not bind the exact held task")
+            expected_category = "invalid_task"
+            expected_reason = "non_repairable_failure"
+            policy_version = "test-only-append-v1"
+            if (task_id not in failure_log
+                    or "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=1" not in failure_log):
+                raise ValueError("failed run log does not identify the exact halted Obsidian task")
+        else:
+            if (paths != ["tests/test_line_development_worker_v2.py"]
+                    or not instruction.startswith(
+                        "自律ポリシー test-only-append-v1 による限定テストタスクです。"
+                    )):
+                raise ValueError("runtime task path scope is not the exact admitted test file")
+            if (result.get("status") != "FAIL"
+                    or result.get("failure_code") != "invalid_task"
+                    or result.get("base_sha") != base_sha
+                    or result.get("instruction_sha256") != instruction_digest
+                    or result.get("allowed_paths_sha256") != paths_digest
+                    or not isinstance(approval, dict)
+                    or approval.get("gate") != "PASS"
+                    or approval.get("scope") != "run_local_test_policy"
+                    or approval.get("actor") != "policy-admission"
+                    or approval.get("task_id") != task_id
+                    or approval.get("instruction_sha256") != instruction_digest
+                    or approval.get("allowed_paths_sha256") != paths_digest
+                    or approval.get("base_sha") != base_sha
+                    or approval.get("execution_authorized") is not True
+                    or not isinstance(decision, dict)
+                    or decision.get("action") != "HOLD"
+                    or decision.get("reason") != "non_repairable_failure"
+                    or decision.get("task_id") != task_id):
+                raise ValueError("failed task result does not bind the admitted task identity")
+            expected_category = "invalid_task"
+            expected_reason = "non_repairable_failure"
+            policy_version = "test-only-append-v1"
+            if f"MINIMAL_LOOP:HALT task={task_id}" not in failure_log:
+                raise ValueError("failed run log does not identify the exact halted task")
+
     elif admission.get("status") == "POLICY_SKIPPED":
         # Existing reviewed catalog work has priority over the optional
         # run-local policy lane. A skip is acceptable only when it explicitly
