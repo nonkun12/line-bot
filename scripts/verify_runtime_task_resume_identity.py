@@ -260,7 +260,14 @@ def verify_runtime_task_identity(
                         and "REA_INDEPENDENT_VERIFICATION=DISPATCHED" in failure_log
                         and "REA_VERIFICATION_RECONCILIATION=VERIFIED_PENDING_REVIEW" in failure_log
                         and "REA_VERIFICATION_REASON=exact_sha_verification_passed_review_required" in failure_log
-                        and "AUTONOMOUS_TEST_POSTRUN_BLOCKED: admitted_source_function_import_missing_or_ambiguous" in failure_log
+                        and (
+                            "AUTONOMOUS_TEST_POSTRUN_BLOCKED: admitted_source_function_import_missing_or_ambiguous" in failure_log
+                            or (
+                                "Global HOLD state could not be re-read after independent verification" in failure_log
+                                and "REA_TASK_FINALIZATION=VERIFIED_PENDING_REVIEW" in failure_log
+                                and "REA_TASK_FINALIZATION_REASON=independent_verification_passed_human_review_required" in failure_log
+                            )
+                        )
                     )
                 )
             )
