@@ -28,7 +28,10 @@ def test_state_cas_conflict_refetches_and_reapplies_r1_delta():
     assert "blob_sha=\"$(jq -r '.sha' \"${response}\")\"" in workflow
     assert 'python -m scripts.clear_approved_r1_hold --durable-state "${state_file}"' in workflow
     assert '--arg sha "${blob_sha}"' in workflow
-    assert 'gh api --method PUT "${state_api}" --input -' in workflow
+    assert 'base64 -w0 "${state_file}" > "${encoded_file}"' in workflow
+    assert "--rawfile content" in workflow
+    assert 'gh api --method PUT "${state_api}" --input "${payload_file}"' in workflow
+    assert '--arg sha "${blob_sha}"' in workflow
     assert "CAS conflict or transient API failure" in workflow
     assert 'if [ "${updated}" -ne 1 ]; then' in workflow
     assert "exit 1" in workflow
