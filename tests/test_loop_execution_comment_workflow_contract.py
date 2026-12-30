@@ -37,7 +37,7 @@ def test_normal_execution_approval_does_not_select_orca_worker_route():
 
 def test_owner_can_dispatch_exact_goal_task_from_issue_comment():
     workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
-    job_gate = workflow.split("minimal-loop:\\n    if:", 1)[1].split("    # Pin", 1)[0]
+    job_gate = workflow.split("  minimal-loop:\n    if:", 1)[1].split("    # Pin", 1)[0]
     assert "!github.event.issue.pull_request" in job_gate
     assert "startsWith(github.event.comment.body, '/distributed-loop execute_task_id=')" in job_gate
     assert "github.event.comment.author_association == 'OWNER'" in job_gate
