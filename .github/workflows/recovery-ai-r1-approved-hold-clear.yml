@@ -1,0 +1,53 @@
+name: Clear the specifically approved r1 Recovery AI HOLD
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: write
+  issues: read
+
+concurrency:
+  group: recovery-ai-r1-approved-hold-clear
+  cancel-in-progress: false
+
+jobs:
+  clear-r1-hold-only:
+    if: github.event.pull_request.merged == true && github.event.pull_request.number == 2636 && github.repository == 'nonkun12/line-bot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout merged main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+      - name: Verify immutable OWNER approval and clear only r1 held flag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch origin autonomous-loop-state
+          git checkout -B autonomous-loop-state origin/autonomous-loop-state
+          python -m scripts.clear_approved_r1_hold --durable-state .autonomous-loop-state.json
+          git diff --check
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .autonomous-loop-state.json
+          git commit -m "chore: clear only owner-approved r1 Recovery AI HOLD"
+          git push origin HEAD:autonomous-loop-state
+          git fetch origin autonomous-loop-state
+          git show origin/autonomous-loop-state:.autonomous-loop-state.json > /tmp/r1-state-readback.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          state = json.loads(Path("/tmp/r1-state-readback.json").read_text(encoding="utf-8"))
+          record = state["recovery_ai"]["tasks"]["agent-events-empty-payload-immutable-20261230-r1"]
+          assert record["held"] is False
+          assert record["consecutive_failures"] == 1
+          assert record["hold_category"] == "security_violation"
+          assert record["hold_clear_approval"]["comment_id"] == 8233742553
+          assert record["hold_clear_approval"]["decision"] == "CLEAR_HOLD_ONLY"
+          print("R1_DURABLE_READBACK=PASS")
+          PY
