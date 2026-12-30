@@ -1525,7 +1525,7 @@ def test_refill_replenishes_only_reviewed_eligible_tasks_within_cap(tmp_path: Pa
     assert report["added_ids"] == ["task-ready-one", "task-ready-two"]
     assert report["skipped_catalog_unapproved_ids"] == ["task-unapproved"]
     assert report["skipped_catalog_held_ids"] == ["task-held"]
-    assert report["skipped_completed_ids"] == ["task-completed"]
+    assert report["skipped_catalog_completed_ids"] == ["task-completed"]
     assert [task["id"] for task in runtime["tasks"]] == ["task-ready-one", "task-ready-two"]
     assert queue.read_bytes() == queue_before
     assert catalog.read_bytes() == catalog_before
