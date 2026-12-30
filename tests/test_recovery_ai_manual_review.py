@@ -181,7 +181,7 @@ def test_manual_review_fails_closed_on_durable_state_mismatch(tmp_path, mutation
 def test_one_time_review_push_title_matches_canonical_pr_title():
     from pathlib import Path
 
-    canonical_title = "fix(recovery): align one-time review title across PR, workflow, and regression test"
+    canonical_title = "fix(recovery): reconcile exact Recovery AI review into GoalAutopilot"
     workflow = (
         Path(__file__).resolve().parents[1]
         / ".github"
@@ -189,3 +189,86 @@ def test_one_time_review_push_title_matches_canonical_pr_title():
         / "distributed-loop-auto-recovery.yml"
     ).read_text(encoding="utf-8")
     assert f'expected = "{canonical_title}"' in workflow
+
+
+
+def test_manual_review_reconciles_exact_already_resumed_task_into_goal_autopilot(tmp_path):
+    task_id = "render-client-service-readiness-deadline-timeout-20261231"
+    allowed_paths = ["tests/test_render_client.py"]
+    state_path, catalog_path = _inputs(
+        tmp_path, task_id=task_id, allowed_paths=allowed_paths,
+    )
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    recovery_record = state["recovery_ai"]["tasks"][task_id]
+    recovery_record.update(
+        held=False,
+        resume_requires_review=False,
+        resumed_at="2026-12-30T23:30:55Z",
+        resume_reviewed_at="2026-12-30T23:30:56Z",
+    )
+    unrelated = {
+        "task_id": "unrelated-held-task",
+        "status": "HELD",
+        "execution_authorized": False,
+        "instruction": "Do not change this task.",
+        "allowed_paths": ["tests/test_other.py"],
+    }
+    state["goal_autopilot"] = {
+        "safety_gate": True,
+        "kill_switch": False,
+        "tasks": [unrelated],
+    }
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+
+    record = review_held_catalog_task(
+        state_path, catalog_path, task_id,
+        actor="nonkun12", cause_fixed=True, reviewed=True,
+    )
+
+    persisted = json.loads(state_path.read_text(encoding="utf-8"))
+    goal_tasks = persisted["goal_autopilot"]["tasks"]
+    matches = [item for item in goal_tasks if item.get("task_id") == task_id]
+    assert record["held"] is False
+    assert record["resume_requires_review"] is False
+    assert len(matches) == 1
+    assert matches[0] == {
+        "task_id": task_id,
+        "status": "HELD",
+        "execution_authorized": True,
+        "instruction": "Add one focused refill regression test.",
+        "allowed_paths": allowed_paths,
+    }
+    assert goal_tasks[0] == unrelated
+    assert len(goal_tasks) == 2
+
+
+def test_manual_review_rejects_conflicting_goal_autopilot_record(tmp_path):
+    task_id = "render-client-service-readiness-deadline-timeout-20261231"
+    state_path, catalog_path = _inputs(
+        tmp_path, task_id=task_id, allowed_paths=["tests/test_render_client.py"],
+    )
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state["recovery_ai"]["tasks"][task_id].update(
+        held=False,
+        resume_requires_review=False,
+        resumed_at="2026-12-30T23:30:55Z",
+        resume_reviewed_at="2026-12-30T23:30:56Z",
+    )
+    state["goal_autopilot"] = {
+        "safety_gate": True,
+        "kill_switch": False,
+        "tasks": [{
+            "task_id": task_id,
+            "status": "PENDING",
+            "execution_authorized": True,
+            "instruction": "Different instruction.",
+            "allowed_paths": ["tests/test_other.py"],
+        }],
+    }
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="does not match exact catalog approval"):
+        review_held_catalog_task(
+            state_path, catalog_path, task_id,
+            actor="nonkun12", cause_fixed=True, reviewed=True,
+        )
