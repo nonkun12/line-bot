@@ -145,10 +145,80 @@ def verify_runtime_task_identity(
             rea = result.get("rea")
             tower = result.get("control_tower")
             orchestration = tower.get("orchestration") if isinstance(tower, dict) else None
+            legacy_failure = (
+                result.get("status") == "FAIL"
+                and result.get("failure_code") == "invalid_change_count_repair_failed"
+                and result.get("failure_reason") == "worker_execution_not_patch_ready"
+                and isinstance(orchestration, dict)
+                and orchestration.get("phase") == "HOLD"
+                and orchestration.get("next_action") == "HOLD_FOR_REVIEW"
+                and orchestration.get("reason_code") == "recovery_ai_requires_hold"
+                and task_id in failure_log
+                and "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=1" in failure_log
+            )
+            goal_worker = result.get("goal_worker")
+            postgen = result.get("post_generation_rea")
+            rea_artifact = result.get("rea_artifact")
+            independent = rea_artifact.get("independent_verification") if isinstance(rea_artifact, dict) else None
+            tower_recorded = tower.get("recorded") if isinstance(tower, dict) else None
+            recovery_recorded = recovery.get("recorded") if isinstance(recovery, dict) else None
+            provisional_rea_hold = (
+                result.get("status") == "BLOCKED"
+                and result.get("exit_code") == 1
+                and result.get("child_exit_code") == 84
+                and result.get("failure_reason") == "rea_artifact_hold"
+                and result.get("provisional") is True
+                and result.get("finalization_state") == "FINALIZED_BLOCKED"
+                and result.get("finalization_failure_reason") == "independent_verification_or_finalization_guard_blocked"
+                and result.get("task_completed") is False
+                and isinstance(goal_worker, dict)
+                and goal_worker.get("base_sha") == base_sha
+                and goal_worker.get("target_sha") == result.get("produced_sha")
+                and goal_worker.get("changed_paths") == ["tests/test_obsidian.py"]
+                and DIGEST_RE.fullmatch(str(goal_worker.get("patch_sha256", ""))) is not None
+                and goal_worker.get("isolation") == "PASS"
+                and goal_worker.get("stop_supervisor") == "PASS"
+                and goal_worker.get("rea_gate") == "PASS"
+                and goal_worker.get("execution_authorized") is False
+                and goal_worker.get("patch_authorized") is False
+                and goal_worker.get("merge_deploy_authorized") is False
+                and isinstance(postgen, dict)
+                and postgen.get("status") == "PASS"
+                and postgen.get("base_sha") == base_sha
+                and postgen.get("target_sha") == result.get("produced_sha")
+                and postgen.get("diagnostic_only") is False
+                and postgen.get("publish_gate_passed") is False
+                and DIGEST_RE.fullmatch(str(postgen.get("diff_sha256", ""))) is not None
+                and isinstance(rea_artifact, dict)
+                and rea_artifact.get("status") == "HOLD"
+                and rea_artifact.get("reason_code") == "verification_incomplete"
+                and rea_artifact.get("tests") == "UNKNOWN"
+                and rea_artifact.get("risk") in {"LOW", "MEDIUM"}
+                and rea_artifact.get("diff_scan") == "PASS"
+                and rea_artifact.get("stop_state") == "INACTIVE"
+                and rea_artifact.get("hold_state") == "CLEAR"
+                and rea_artifact.get("changed_file_count") == 1
+                and all(rea_artifact.get(key) is False for key in (
+                    "execution_authorized", "patch_authorized", "hold_clear_authorized", "merge_deploy_authorized"
+                ))
+                and isinstance(independent, dict)
+                and independent.get("reason_code") == "trusted_run_metadata_missing"
+                and independent.get("verification_run_id") is None
+                and independent.get("verified_sha") is None
+                and recovery_recorded is True
+                and isinstance(recovery, dict)
+                and recovery.get("status") == "BLOCKED"
+                and tower_recorded is True
+                and isinstance(orchestration, dict)
+                and orchestration.get("phase") == "BLOCKED"
+                and orchestration.get("next_action") == "REPORT_BLOCKED"
+                and orchestration.get("reason_code") == "external_prerequisite_missing"
+                and orchestration.get("allow_continue") is False
+                and orchestration.get("repair_executed") is False
+                and "REA_CANDIDATE=NOT_ELIGIBLE reason=candidate_execution_approval_invalid" in failure_log
+                and "AUTONOMOUS_TEST_POSTRUN_BLOCKED: policy_task_did_not_complete_successfully" in failure_log
+            )
             if (result.get("task_id") != task_id
-                    or result.get("status") != "FAIL"
-                    or result.get("failure_code") != "invalid_change_count_repair_failed"
-                    or result.get("failure_reason") != "worker_execution_not_patch_ready"
                     or result.get("base_sha") != base_sha
                     or result.get("instruction_sha256") != instruction_digest
                     or result.get("allowed_paths_sha256") != paths_digest
@@ -182,19 +252,16 @@ def verify_runtime_task_identity(
                     or rea.get("patch_authorized") is not False
                     or rea.get("hold_clear_authorized") is not False
                     or rea.get("merge_deploy_authorized") is not False
-                    or not isinstance(orchestration, dict)
-                    or orchestration.get("phase") != "HOLD"
-                    or orchestration.get("next_action") != "HOLD_FOR_REVIEW"
-                    or orchestration.get("reason_code") != "recovery_ai_requires_hold"
-                    or orchestration.get("allow_continue") is not False
-                    or orchestration.get("repair_executed") is not False):
+                    or not (legacy_failure or provisional_rea_hold)):
                 raise ValueError("Obsidian failed task evidence does not bind the exact held task")
-            expected_category = "invalid_task"
+            if legacy_failure:
+                expected_category = "invalid_task"
+                if "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=1" not in failure_log:
+                    raise ValueError("failed run log does not identify the exact halted Obsidian task")
+            else:
+                expected_category = "invalid_evidence"
             expected_reason = "non_repairable_failure"
             policy_version = "test-only-append-v1"
-            if (task_id not in failure_log
-                    or "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=1" not in failure_log):
-                raise ValueError("failed run log does not identify the exact halted Obsidian task")
         else:
             if (paths != ["tests/test_line_development_worker_v2.py"]
                     or not instruction.startswith(
