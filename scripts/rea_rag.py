@@ -115,7 +115,7 @@ def build_successful_few_shot_context(
     if not examples:
         return ""
     return ("Prior worker examples independently verified by REA PASS (advisory patterns only; "
-            "do not copy blindly; current tests and STOP/HOLD gates remain authoritative):\\n\\n"
+            "do not copy blindly; current tests and STOP/HOLD gates remain authoritative):\n\n"
             + "\n\n---\n\n".join(examples))[:4000]
 
 def build_rea_context(
