@@ -157,7 +157,7 @@
   "recovery_ai": {
     "checkpoint": null,
     "schema_version": 1,
-    "state_updated_at": "2026-12-30T06:24:20.432218+00:00",
+    "state_updated_at": "2026-12-30T08:51:30.369916+00:00",
     "tasks": {
       "ai-speaker-empty-transcript-no-brain-call": {
         "consecutive_failures": 0,
@@ -565,6 +565,33 @@
         "last_fingerprint": "503a6a5bc6a3d649e95781b7ecedb9154a2e7a9cfeb4c8cd1982c4c9d91dadbf",
         "same_fingerprint_attempts": 1,
         "updated_at": "2026-10-12T15:11:02.566779+00:00"
+      },
+      "obsidian-search-notes-invalid-utf8-boundary-20261230-r2": {
+        "consecutive_failures": 1,
+        "failure_provenance": {
+          "base_sha": "86ee1ca8417fc24c8f69a0a87fb4495316224dae",
+          "exit_code": 1,
+          "failure_code": "invalid_change_count_repair_failed",
+          "failure_reason_sha256": "c076e6ae88eedabed68d9227894a4d2d31f981c1bba6902453a836d29006d420",
+          "produced_sha": "86ee1ca8417fc24c8f69a0a87fb4495316224dae",
+          "result_status": "FAIL",
+          "source_run_attempt": 1,
+          "source_run_id": 52715064374,
+          "source_workflow_ref": "nonkun12/line-bot/.github/workflows/distributed-autonomous-loop.yml@refs/heads/main"
+        },
+        "fingerprints": [
+          "d8f0e78b168dbe81140878fb2e6deb72d110a4f877e008e41ab2e5963dcf5fdb"
+        ],
+        "held": true,
+        "hold_category": "invalid_task",
+        "hold_reason": "non_repairable_failure",
+        "last_category": "invalid_task",
+        "last_decision_action": "HOLD",
+        "last_decision_reason": "non_repairable_failure",
+        "last_failure_code": "invalid_change_count_repair_failed",
+        "last_fingerprint": "d8f0e78b168dbe81140878fb2e6deb72d110a4f877e008e41ab2e5963dcf5fdb",
+        "same_fingerprint_attempts": 1,
+        "updated_at": "2026-12-30T08:51:24.763391+00:00"
       },
       "obsidian-search-notes-skips-invalid-utf8-20261230": {
         "consecutive_failures": 1,
