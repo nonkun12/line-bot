@@ -700,6 +700,17 @@ def _write_summary(
         payload["rea"] = rea_evidence
     if approval_evidence is not None:
         payload["execution_approval"] = approval_evidence
+    runtime_error_code = os.environ.get("AUTONOMOUS_RUNTIME_ERROR_CODE", "")
+    runtime_error_class = os.environ.get("AUTONOMOUS_RUNTIME_ERROR_CLASS", "")
+    if (
+        re.fullmatch(r"[a-z][a-z0-9_]{0,79}", runtime_error_code)
+        and re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,79}", runtime_error_class)
+    ):
+        payload["failure_evidence"] = {
+            "reason_code": runtime_error_code,
+            "exception_class": runtime_error_class,
+            "raw_output_included": False,
+        }
     if status == "BLOCKED" and exit_code in {81, 82}:
         reason_code = approval_evidence.get("reason_code") if isinstance(approval_evidence, dict) else None
         if not isinstance(reason_code, str) or not reason_code.strip():
@@ -1322,6 +1333,16 @@ def main() -> int:
             task_instruction_sha256=task_instruction_sha256,
         )
         return exit_code
+    except SystemExit:
+        # SystemExit bypasses Exception. Persist a bounded reason before the
+        # finally block writes the task summary; never serialize its payload.
+        os.environ["AUTONOMOUS_RUNTIME_ERROR_CODE"] = "guarded_runtime_system_exit"
+        os.environ["AUTONOMOUS_RUNTIME_ERROR_CLASS"] = "SystemExit"
+        print(
+            "MINIMAL_LOOP:GUARDED_RUNTIME_ERROR code=guarded_runtime_system_exit class=SystemExit",
+            flush=True,
+        )
+        raise
     except Exception as exc:
         error_code = _safe_runtime_error_code(exc)
         error_class = type(exc).__name__
