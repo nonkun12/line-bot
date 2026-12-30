@@ -223,17 +223,23 @@ def test_agent_events_catalog_preapproved_task_id_is_accepted_for_review_registr
     assert verified["hold_clear_authorized"] is False
 
 
-def test_catalog_preapproved_identity_accepts_exact_analyzer_missing_skip_receipt():
+def test_catalog_preapproved_identity_accepts_exact_generated_analyzer_skip_receipt():
     data = _valid_catalog_preapproved()
     data["admission"] = {
         "version": 1,
+        "policy_version": "test-only-append-v1",
         "status": "POLICY_SKIPPED",
-        "reason": "analyzer_report_missing",
+        "reason": "analyzer_did_not_report_reviewable_candidates",
+        "admitted_task_id": None,
+        "max_tasks_per_cycle": 1,
         "persistent_catalog_modified": False,
         "durable_state_modified": False,
         "held_tasks_resumed": False,
+        "execution_queue_cleared": False,
+        "execution_scope": "one_test_file_append_only",
     }
     result = verify_runtime_task_identity(**data)
     assert result["policy_version"] == "catalog-preapproved"
     assert result["hold_preserved"] is True
+    assert result["execution_authorized"] is False
     assert result["hold_clear_authorized"] is False
