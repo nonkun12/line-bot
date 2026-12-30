@@ -79,3 +79,9 @@ def test_search_notes_uses_unicode_casefold_for_matching(tmp_path: Path) -> None
     vault.write_note("unicode.md", "The German word is Straße.")
 
     assert vault.search_notes("STRASSE") == ["unicode.md"]
+
+def test_search_notes_skips_invalid_utf8_boundary(tmp_path: Path) -> None:
+    vault = ObsidianVault(tmp_path)
+    (tmp_path / "a-invalid.md").write_bytes(b"\xff")
+    (tmp_path / "z-valid.md").write_text("needle", encoding="utf-8")
+    assert vault.search_notes("needle") == ["z-valid.md"]
