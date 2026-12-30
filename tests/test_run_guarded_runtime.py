@@ -1462,6 +1462,9 @@ def test_goal_runtime_parent_launches_isolated_worker_and_rechecks_patch(monkeyp
     receipt_files = list(tmp_path.glob("goal-worker-*.patch.receipt.json"))
     assert receipt_files
     receipt = json.loads(receipt_files[0].read_text(encoding="utf-8"))
+    assert receipt["task_id_sha256"] == hashlib.sha256(task_id.encode("utf-8")).hexdigest()
+    assert len(receipt["task_id_sha256"]) == 64
+    assert os.environ["AUTONOMOUS_WORKER_TASK_ID_SHA256"] == receipt["task_id_sha256"]
     assert receipt["instruction_sha256"] == hashlib.sha256(
         "Run the deterministic regression test".encode("utf-8")
     ).hexdigest()
