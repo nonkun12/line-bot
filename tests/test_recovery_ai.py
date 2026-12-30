@@ -806,7 +806,7 @@ def _r1_owner_hold_clear_approval():
 
 
 def test_approved_r1_hold_clear_only_preserves_failure_history_and_scopes_global_exception(tmp_path):
-    store = RecoveryStore(tmp_path / "state.json")
+    store = RecoveryStore(tmp_path / "state.json", approval_verifier=lambda approval: True)
     r1 = "agent-events-empty-payload-immutable-20261230-r1"
     store.record_failure(r1, "security_violation")
     before = store.task_status(r1)
@@ -828,6 +828,31 @@ def test_approved_r1_hold_clear_only_preserves_failure_history_and_scopes_global
         "unrelated-security-task"
     ]
 
+
+
+def test_r1_exception_fails_closed_when_live_approval_cannot_be_reverified(tmp_path):
+    verified = True
+    store = RecoveryStore(tmp_path / "state.json", approval_verifier=lambda approval: verified)
+    r1 = "agent-events-empty-payload-immutable-20261230-r1"
+    store.record_failure(r1, "security_violation")
+    store.clear_approved_r1_hold_only(r1, approval_record=_r1_owner_hold_clear_approval())
+    record = store.task_status(r1)
+    assert record["held"] is False
+    assert store.aggregate_hold_status()["blocked_task_ids"] == []
+
+    # A later API denial/outage must revoke the exception at the next HOLD decision.
+    store._approval_verifier = lambda approval: False
+    assert store.aggregate_hold_status()["blocked_task_ids"] == [r1]
+    assert store.task_hold_status("agent-events-empty-payload-immutable-20261230-r2")["blocked_task_ids"] == [r1]
+
+
+def test_r1_clear_rejects_live_approval_verification_failure(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json", approval_verifier=lambda approval: False)
+    r1 = "agent-events-empty-payload-immutable-20261230-r1"
+    store.record_failure(r1, "security_violation")
+    with pytest.raises(ValueError, match="live GitHub OWNER approval verification failed"):
+        store.clear_approved_r1_hold_only(r1, approval_record=_r1_owner_hold_clear_approval())
+    assert store.task_status(r1)["held"] is True
 
 def test_approved_r1_hold_clear_rejects_any_other_task_id(tmp_path):
     store = RecoveryStore(tmp_path / "state.json")
