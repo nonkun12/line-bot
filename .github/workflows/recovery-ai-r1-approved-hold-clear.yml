@@ -3,6 +3,10 @@ name: Clear the specifically approved r1 Recovery AI HOLD
 on:
   pull_request:
     types: [closed]
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/recovery-ai-r1-approved-hold-clear.yml
 
 permissions:
   contents: write
@@ -14,7 +18,16 @@ concurrency:
 
 jobs:
   clear-r1-hold-only:
-    if: github.event.pull_request.merged == true && github.event.pull_request.number == 2636 && github.repository == 'nonkun12/line-bot'
+    if: >-
+      github.repository == 'nonkun12/line-bot' &&
+      (
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.merged == true &&
+         github.event.pull_request.number == 2636) ||
+        (github.event_name == 'push' &&
+         startsWith(github.event.head_commit.message,
+           'chore(r1): arm one-shot approved HOLD clear [r1-hold-clear-once]'))
+      )
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -36,6 +49,14 @@ jobs:
             gh api "${state_api}?ref=autonomous-loop-state" > "${response}"
             blob_sha="$(jq -r '.sha' "${response}")"
             jq -r '.content' "${response}" | base64 --decode > "${state_file}"
+            python - "${state_file}" <<'PY'
+          import json, sys
+          from pathlib import Path
+          state = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          record = state["recovery_ai"]["tasks"]["agent-events-empty-payload-immutable-20261230-r1"]
+          if record.get("held") is not True or record.get("hold_clear_approval") is not None:
+              raise SystemExit("one-shot r1 HOLD clear already consumed or state is not eligible")
+          PY
             python -m scripts.clear_approved_r1_hold --durable-state "${state_file}"
             encoded_file="/tmp/state-content-${attempt}.b64"
             payload_file="/tmp/state-payload-${attempt}.json"
