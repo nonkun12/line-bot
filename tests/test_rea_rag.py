@@ -241,3 +241,31 @@ def test_regression_proposals_ignore_unknown_reason_codes_and_bad_inputs(tmp_pat
     assert build_rea_regression_test_proposals(
         db, namespace=[], task_id="new-task", instruction="risk test",
     ) == ""
+
+
+def test_success_examples_require_bounded_input_and_retrieve_only_other_passed_tasks(tmp_path):
+    from scripts.rea_rag import record_successful_worker_example, build_successful_few_shot_context
+    db = tmp_path / "rag.sqlite3"
+    record_successful_worker_example(
+        db, namespace="distributed-loop", task_id="known-good-1",
+        instruction="Add a boundary check", patch_output="if value is None: return False",
+        evidence_sha256="a" * 64,
+    )
+    context = build_successful_few_shot_context(
+        db, namespace="distributed-loop", task_id="new-task"
+    )
+    assert "REA PASS" in context
+    assert "Add a boundary check" in context
+    assert "if value is None" in context
+    assert build_successful_few_shot_context(
+        db, namespace="distributed-loop", task_id="known-good-1"
+    ) == ""
+
+
+def test_success_example_rejects_unbounded_or_invalid_payload(tmp_path):
+    from scripts.rea_rag import record_successful_worker_example
+    with pytest.raises(ValueError):
+        record_successful_worker_example(
+            tmp_path / "rag.sqlite3", namespace="distributed-loop", task_id="known-good-2",
+            instruction="x" * 4001, patch_output="patch", evidence_sha256="b" * 64,
+        )
