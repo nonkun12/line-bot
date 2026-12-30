@@ -504,7 +504,7 @@ class RecoveryStore:
             or approval_record.get("comment_id") != 8233742553
             or approval_record.get("author_login") != "nonkun12"
             or approval_record.get("author_association") != "OWNER"
-            or approval_record.get("body") != expected_body
+            or approval_record.get("body", "").rstrip("\n") != expected_body
         ):
             raise ValueError("OWNER approval record does not match the authorized r1 receipt")
         created_at = approval_record.get("created_at")
