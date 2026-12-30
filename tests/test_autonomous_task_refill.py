@@ -1459,3 +1459,42 @@ def test_refill_admits_model_required_task_only_with_exact_runner_local_gemma4_l
     assert report["added_ids"] == ["model-required-litert-ready"]
     assert report["skipped_catalog_model_required_ids"] == []
     assert [item["id"] for item in result["tasks"]] == ["model-required-litert-ready"]
+
+
+def test_refill_allows_evidence_verified_recovery_only_resume_with_empty_goal_ledger(tmp_path: Path):
+    task = _task("review-agent-events-task-id-validation-20261229")
+    queue, catalog, _ = _inputs(tmp_path, candidates=[task])
+    state = _write(
+        tmp_path / "state.json",
+        {
+            "version": 1,
+            "completed": [],
+            "recovery_ai": {
+                "schema_version": 1,
+                "tasks": {
+                    task["id"]: {
+                        "held": False,
+                        "resume_requires_review": False,
+                        "resumed_at": "2026-12-30T01:36:22Z",
+                        "resume_reviewed_at": "2026-12-30T01:50:25Z",
+                        "resume_reviewed_evidence_status": "VERIFIED",
+                        "resume_reviewed_repair_sha": "bd5223d5568b97d5bb4360c393c6711fc214744a",
+                        "resume_reviewed_failure_run_id": 52631121163,
+                        "resume_reviewed_pytest_run_id": 52657118860,
+                        "resume_reviewed_rea_run_id": 52657599940,
+                    },
+                },
+                "checkpoint": None,
+            },
+            "goal_autopilot": {
+                "goal_id": "distributed-loop-main-goal-v1",
+                "tasks": [],
+            },
+        },
+    )
+    output = tmp_path / "runtime.json"
+
+    report = build_queue(queue, catalog, state, output, resume_task_id=task["id"])
+
+    assert report["resume_task_id"] == task["id"]
+    assert [item["id"] for item in json.loads(output.read_text(encoding="utf-8"))["tasks"]] == [task["id"]]
