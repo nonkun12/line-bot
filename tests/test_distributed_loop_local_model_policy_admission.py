@@ -160,3 +160,28 @@ def test_policy_task_comment_uses_goal_runtime_and_does_not_select_orca():
     assert parse_issue_comment("/distributed-loop task_id=obsidian-search-notes-invalid-utf8-boundary-20261230-r2", "COLLABORATOR")["kind"] == "catalog_admission"
     assert "parse_issue_comment" in policy_block
     assert 'status": "POLICY_ADMITTED"' in policy_block
+
+
+
+def test_owner_reviewed_resume_command_enters_exact_catalog_policy_admission():
+    from core.distributed_loop_contract import parse_issue_comment, task_source, task_target
+
+    task_id = "render-client-service-readiness-deadline-timeout-20261231"
+    command = (
+        "/distributed-loop resume_task_id="
+        + task_id
+        + " confirm_cause_fixed=true reviewed=true"
+    )
+    parsed = parse_issue_comment(command, "OWNER")
+    assert parsed == {"kind": "resume", "task_id": task_id, "max_tasks": 1}
+    assert parse_issue_comment(command, "MEMBER") is None
+    assert task_target(task_id) == "tests/test_render_client.py"
+    assert task_source(task_id) == ("render_client.py", "wait_for_service_running")
+
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    admission = workflow.index("- name: Policy-admit one verified test-only task")
+    runner = workflow.index("- name: Run one bounded autonomous task", admission)
+    block = workflow[admission:runner]
+    assert 'parsed.get("kind") in {"catalog_admission", "execution_approval", "resume"}' in block
+    assert 'EXACT_TASK_ID="$parsed_admission"' in block
+    assert 'elif [ -n "$EXACT_TASK_ID" ]' in block
