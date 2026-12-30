@@ -181,7 +181,7 @@ def test_manual_review_fails_closed_on_durable_state_mismatch(tmp_path, mutation
 def test_one_time_review_push_title_matches_canonical_pr_title():
     from pathlib import Path
 
-    canonical_title = "fix(recovery): align one-time review title across PR, workflow, and regression test"
+    canonical_title = "fix(recovery): reconcile exact Recovery AI review into GoalAutopilot"
     workflow = (
         Path(__file__).resolve().parents[1]
         / ".github"
