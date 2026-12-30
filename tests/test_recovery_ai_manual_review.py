@@ -7,15 +7,17 @@ import pytest
 from scripts.recovery_ai_manual_review import TASK_ID, review_held_catalog_task
 
 
-def _inputs(tmp_path):
+def _inputs(tmp_path, task_id=TASK_ID, allowed_paths=None):
     fingerprint = "a" * 64
+    if allowed_paths is None:
+        allowed_paths = ["tests/test_autonomous_task_refill.py"]
     state = {
         "version": 1,
         "completed": [],
         "recovery_ai": {
             "schema_version": 1,
             "tasks": {
-                TASK_ID: {
+                task_id: {
                     "consecutive_failures": 1,
                     "last_category": "unknown",
                     "last_fingerprint": fingerprint,
@@ -30,9 +32,9 @@ def _inputs(tmp_path):
     catalog = {
         "version": 1,
         "tasks": [{
-            "id": TASK_ID,
+            "id": task_id,
             "instruction": "Add one focused refill regression test.",
-            "allowed_paths": ["tests/test_autonomous_task_refill.py"],
+            "allowed_paths": allowed_paths,
             "execution_approved": True,
         }],
     }
@@ -41,6 +43,36 @@ def _inputs(tmp_path):
     state_path.write_text(json.dumps(state), encoding="utf-8")
     catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
     return state_path, catalog_path
+
+
+
+def test_owner_confirmed_review_accepts_only_the_exact_readiness_task_and_path(tmp_path):
+    task_id = "render-client-service-readiness-deadline-timeout-20261231"
+    state_path, catalog_path = _inputs(
+        tmp_path, task_id=task_id, allowed_paths=["tests/test_render_client.py"],
+    )
+
+    record = review_held_catalog_task(
+        state_path, catalog_path, task_id,
+        actor="nonkun12", cause_fixed=True, reviewed=True,
+    )
+
+    persisted = json.loads(state_path.read_text(encoding="utf-8"))["recovery_ai"]["tasks"][task_id]
+    assert record["held"] is False
+    assert record["resume_requires_review"] is False
+    assert persisted == record
+
+
+def test_manual_review_rejects_readiness_task_with_any_other_path(tmp_path):
+    task_id = "render-client-service-readiness-deadline-timeout-20261231"
+    state_path, catalog_path = _inputs(
+        tmp_path, task_id=task_id, allowed_paths=["tests/test_other.py"],
+    )
+    with pytest.raises(ValueError, match="catalog approval"):
+        review_held_catalog_task(
+            state_path, catalog_path, task_id,
+            actor="nonkun12", cause_fixed=True, reviewed=True,
+        )
 
 
 def test_owner_confirmed_review_clears_only_the_exact_held_task(tmp_path):
