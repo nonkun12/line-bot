@@ -157,7 +157,7 @@
   "recovery_ai": {
     "checkpoint": null,
     "schema_version": 1,
-    "state_updated_at": "2026-12-30T09:36:35.689986+00:00",
+    "state_updated_at": "2026-12-30T09:43:25.779885+00:00",
     "tasks": {
       "ai-speaker-empty-transcript-no-brain-call": {
         "consecutive_failures": 0,
@@ -567,22 +567,23 @@
         "updated_at": "2026-10-12T15:11:02.566779+00:00"
       },
       "obsidian-search-notes-invalid-utf8-boundary-20261230-r2": {
-        "consecutive_failures": 0,
+        "consecutive_failures": 1,
         "failure_provenance": {
-          "base_sha": "86ee1ca8417fc24c8f69a0a87fb4495316224dae",
+          "base_sha": "f492a47ef99d0d5a4b582cd92142f0223b26ebf8",
           "exit_code": 1,
           "failure_code": "invalid_change_count_repair_failed",
           "failure_reason_sha256": "c076e6ae88eedabed68d9227894a4d2d31f981c1bba6902453a836d29006d420",
-          "produced_sha": "86ee1ca8417fc24c8f69a0a87fb4495316224dae",
+          "produced_sha": "f492a47ef99d0d5a4b582cd92142f0223b26ebf8",
           "result_status": "FAIL",
           "source_run_attempt": 1,
-          "source_run_id": 52715064374,
+          "source_run_id": 52723312663,
           "source_workflow_ref": "nonkun12/line-bot/.github/workflows/distributed-autonomous-loop.yml@refs/heads/main"
         },
         "fingerprints": [
+          "d8f0e78b168dbe81140878fb2e6deb72d110a4f877e008e41ab2e5963dcf5fdb",
           "d8f0e78b168dbe81140878fb2e6deb72d110a4f877e008e41ab2e5963dcf5fdb"
         ],
-        "held": false,
+        "held": true,
         "hold_category": "invalid_task",
         "hold_reason": "non_repairable_failure",
         "last_category": "invalid_task",
@@ -591,15 +592,9 @@
         "last_failure_code": "invalid_change_count_repair_failed",
         "last_fingerprint": "d8f0e78b168dbe81140878fb2e6deb72d110a4f877e008e41ab2e5963dcf5fdb",
         "resume_requires_review": false,
-        "resume_reviewed_at": "2026-12-30T09:36:35.689974+00:00",
-        "resume_reviewed_evidence_status": "VERIFIED",
-        "resume_reviewed_failure_run_id": 52715064374,
-        "resume_reviewed_pytest_run_id": 52720209722,
-        "resume_reviewed_rea_run_id": 52720844448,
-        "resume_reviewed_repair_sha": "23f02b9403223e1e1adc3794a7348ad12567d1a6",
         "resumed_at": "2026-12-30T09:35:29.589417+00:00",
-        "same_fingerprint_attempts": 1,
-        "updated_at": "2026-12-30T08:51:24.763391+00:00"
+        "same_fingerprint_attempts": 2,
+        "updated_at": "2026-12-30T09:43:17.949666+00:00"
       },
       "obsidian-search-notes-skips-invalid-utf8-20261230": {
         "consecutive_failures": 1,
