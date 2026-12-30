@@ -788,3 +788,78 @@ def test_non_repairable_categories_never_receive_retry_or_repair(category, tmp_p
     assert decision.requires_human is True
     assert decision.reason == "non_repairable_failure"
     assert RecoveryStore(tmp_path / "state.json").task_status(f"task-{category}")["held"] is True
+
+
+def _r1_owner_hold_clear_approval():
+    return {
+        "repository": "nonkun12/line-bot",
+        "issue_number": 2615,
+        "comment_id": 8233742553,
+        "author_login": "nonkun12",
+        "author_association": "OWNER",
+        "body": (
+            "HOLD解除承認: agent-events-empty-payload-immutable-20261230-r1 のHOLD解除と、"
+            "r2タスク1件の単独LOOP実行を承認します（2026-12-31）"
+        ),
+        "created_at": "2026-12-30T20:30:02Z",
+    }
+
+
+def test_approved_r1_hold_clear_only_preserves_failure_history_and_scopes_global_exception(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    r1 = "agent-events-empty-payload-immutable-20261230-r1"
+    store.record_failure(r1, "security_violation")
+    before = store.task_status(r1)
+    store.record_failure("unrelated-security-task", "security_violation")
+
+    store.clear_approved_r1_hold_only(r1, approval_record=_r1_owner_hold_clear_approval())
+
+    after = store.task_status(r1)
+    assert after["held"] is False
+    assert after["consecutive_failures"] == before["consecutive_failures"] == 1
+    assert after["same_fingerprint_attempts"] == before["same_fingerprint_attempts"] == 1
+    assert after["fingerprints"] == before["fingerprints"]
+    assert after["hold_category"] == before["hold_category"] == "security_violation"
+    assert after["last_category"] == before["last_category"] == "security_violation"
+    assert after["hold_clear_approval"]["comment_id"] == 8233742553
+    assert store.task_status("unrelated-security-task")["held"] is True
+    assert store.aggregate_hold_status()["blocked_task_ids"] == ["unrelated-security-task"]
+    assert store.task_hold_status("agent-events-empty-payload-immutable-20261230-r2")["blocked_task_ids"] == [
+        "unrelated-security-task"
+    ]
+
+
+def test_approved_r1_hold_clear_rejects_any_other_task_id(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    store.record_failure("another-task", "security_violation")
+    with pytest.raises(ValueError, match="exact r1 task ID"):
+        store.clear_approved_r1_hold_only(
+            "another-task", approval_record=_r1_owner_hold_clear_approval()
+        )
+    assert store.task_status("another-task")["held"] is True
+
+
+@pytest.mark.parametrize("field,value", [
+    ("comment_id", 8233742554),
+    ("author_login", "someone-else"),
+    ("author_association", "COLLABORATOR"),
+    ("body", "HOLD解除承認: different task"),
+    ("issue_number", 2616),
+])
+def test_approved_r1_hold_clear_rejects_unmatched_owner_receipt(tmp_path, field, value):
+    store = RecoveryStore(tmp_path / "state.json")
+    r1 = "agent-events-empty-payload-immutable-20261230-r1"
+    store.record_failure(r1, "security_violation")
+    approval = _r1_owner_hold_clear_approval()
+    approval[field] = value
+    with pytest.raises(ValueError, match="OWNER approval record"):
+        store.clear_approved_r1_hold_only(r1, approval_record=approval)
+    assert store.task_status(r1)["held"] is True
+
+
+def test_unapproved_security_violation_remains_a_global_hold(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    store.record_failure("unrelated-security-task", "security_violation")
+    status = store.aggregate_hold_status()
+    assert status["state"] == "ACTIVE"
+    assert status["blocked_task_ids"] == ["unrelated-security-task"]
