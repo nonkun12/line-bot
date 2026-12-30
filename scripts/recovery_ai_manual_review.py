@@ -63,10 +63,9 @@ def review_held_catalog_task(
         or recovery.get("schema_version") != 1
         or not isinstance(records, dict)
         or not isinstance(record, dict)
-        or record.get("held") is not True
         or record.get("last_category") != "unknown"
         or record.get("last_decision_action", "HOLD") != "HOLD"
-        or record.get("resume_requires_review", False) is not False
+        or record.get("resume_requires_review", False) not in (False,)
         or type(record.get("same_fingerprint_attempts")) is not int
         or record.get("same_fingerprint_attempts") != 1
         or not isinstance(record.get("last_fingerprint"), str)
@@ -75,18 +74,33 @@ def review_held_catalog_task(
         or not record["fingerprints"]
         or not all(isinstance(item, str) and re.fullmatch(r"[0-9a-f]{64}", item) for item in record["fingerprints"])
         or record["fingerprints"][-1] != record["last_fingerprint"]
+        or (
+            record.get("held") is not True
+            and not (
+                record.get("held") is False
+                and isinstance(record.get("resumed_at"), str)
+                and bool(record.get("resumed_at"))
+                and isinstance(record.get("resume_reviewed_at"), str)
+                and bool(record.get("resume_reviewed_at"))
+            )
+        )
     ):
-        raise ValueError("durable Recovery AI HOLD record does not match the reviewed case")
+        raise ValueError("durable Recovery AI HOLD/review record does not match the reviewed case")
 
     fd, temporary_name = tempfile.mkstemp(prefix="recovery-review-", suffix=".json", dir=str(state_file.parent))
     os.close(fd)
     temporary = Path(temporary_name)
     try:
         temporary.write_text(json.dumps(recovery, ensure_ascii=False), encoding="utf-8")
-        store = RecoveryStore(temporary)
-        store.resume_held_task(task_id, cause_fixed=True)
-        store.confirm_resume_review(task_id, reviewed=True)
-        reviewed_recovery = json.loads(temporary.read_text(encoding="utf-8"))
+        if record.get("held") is True:
+            store = RecoveryStore(temporary)
+            store.resume_held_task(task_id, cause_fixed=True)
+            store.confirm_resume_review(task_id, reviewed=True)
+            reviewed_recovery = json.loads(temporary.read_text(encoding="utf-8"))
+        else:
+            # Recovery AI may already be durably resumed while the separate
+            # GoalAutopilot ledger is missing its matching reviewed task record.
+            reviewed_recovery = json.loads(temporary.read_text(encoding="utf-8"))
         reviewed_record = reviewed_recovery["tasks"][task_id]
         if (
             reviewed_record.get("held") is not False
@@ -97,6 +111,38 @@ def review_held_catalog_task(
             raise ValueError("Recovery AI post-resume review did not persist")
         state["recovery_ai"] = reviewed_recovery
         state["recovery_ai"]["state_updated_at"] = utc_now()
+
+        goal = state.get("goal_autopilot")
+        if goal is not None:
+            goal_tasks = goal.get("tasks") if isinstance(goal, dict) else None
+            if (
+                not isinstance(goal, dict)
+                or goal.get("safety_gate") is not True
+                or goal.get("kill_switch") is not False
+                or not isinstance(goal_tasks, list)
+            ):
+                raise ValueError("GoalAutopilot state is not safe to reconcile")
+            goal_matches = [
+                item for item in goal_tasks
+                if isinstance(item, dict) and item.get("task_id") == task_id
+            ]
+            expected_goal_record = {
+                "task_id": task_id,
+                "status": "HELD",
+                "execution_authorized": True,
+                "instruction": task["instruction"],
+                "allowed_paths": expected_allowed_paths,
+            }
+            if len(goal_matches) > 1:
+                raise ValueError("duplicate GoalAutopilot task records")
+            if goal_matches:
+                existing = goal_matches[0]
+                if any(existing.get(key) != value for key, value in expected_goal_record.items()):
+                    raise ValueError("existing GoalAutopilot task record does not match exact catalog approval")
+            else:
+                # Materialize only the exact, explicitly approved catalog task
+                # as HELD; the normal refill gate still decides whether it runs.
+                goal_tasks.append(expected_goal_record)
 
         fd, state_temp_name = tempfile.mkstemp(prefix=".autonomous-loop-state-", dir=str(state_file.parent))
         try:
