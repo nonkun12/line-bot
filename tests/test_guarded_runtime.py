@@ -341,4 +341,3 @@ def test_write_summary_persists_only_machine_readable_runtime_failure_evidence(t
     }
     assert "secret token" not in summary_path.read_text(encoding="utf-8")
     assert "AUTONOMOUS_RUNTIME_ERROR_DETAIL" not in payload
-
