@@ -1173,11 +1173,11 @@ jobs:
           elif event == "issue_comment":
               body = os.environ.get("COMMENT_BODY", "")
               association = os.environ.get("COMMENT_AUTHOR_ASSOCIATION", "")
-              # "task_id=" explicitly selects an Orca queue task.
-              # "execute_task_id=" selects a normal Goal Runtime task and
-              # must not activate the Orca worker branch.
+              # Policy-admitted "/distributed-loop task_id=..." requests use
+              # the run-local Goal Runtime queue. Orca is a separate signed-queue
+              # path and requires its explicit command (or workflow_dispatch input).
               match = re.fullmatch(
-                  r"/distributed-loop task_id=([a-z0-9][a-z0-9._-]{2,99})",
+                  r"/orca-task task_id=([a-z0-9][a-z0-9._-]{2,99})",
                   body,
               )
               if match and association in {"OWNER", "MEMBER", "COLLABORATOR"}:
