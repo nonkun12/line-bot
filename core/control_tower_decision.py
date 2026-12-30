@@ -11,14 +11,14 @@ from dataclasses import dataclass
 import math
 import re
 
+from core.distributed_loop_contract import (
+    CONTROL_TOWER_TASK_ID_PATTERN,
+    VALID_GATE_STATUSES,
+    VALID_NEXT_ACTIONS,
+    decision_transition_allowed,
+)
 
-VALID_GATE_STATUSES = frozenset({"PASS", "BLOCKED", "NOT_RUN"})
-VALID_NEXT_ACTIONS = frozenset({
-    "OBSERVE_ONLY",
-    "SELECT_REGISTERED_TASK",
-    "HOLD",
-    "NOT_RUN",
-})
+
 VALID_REASON_CODES = frozenset({
     "evidence_sufficient",
     "reviewer_unavailable",
@@ -34,7 +34,7 @@ VALID_REASON_CODES = frozenset({
     "no_eligible_task",
 })
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-_TASK_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$")
+_TASK_ID_RE = re.compile(rf"^{CONTROL_TOWER_TASK_ID_PATTERN}$")
 
 
 @dataclass(frozen=True)
@@ -68,9 +68,9 @@ class ControlTowerDecisionRecord:
         if self.task_template_id is not None:
             if not isinstance(self.task_template_id, str) or not _TASK_ID_RE.fullmatch(self.task_template_id):
                 raise ValueError("task_template_id is invalid")
+        if not decision_transition_allowed(self.gate_status, self.next_action):
+            raise ValueError("gate status cannot transition to the requested next action")
         if self.next_action == "SELECT_REGISTERED_TASK":
-            if self.gate_status != "PASS":
-                raise ValueError("task selection requires a PASS gate")
             if self.evidence_sha is None:
                 raise ValueError("task selection requires source evidence SHA")
             if self.task_template_id is None:
