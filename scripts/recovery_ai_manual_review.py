@@ -65,7 +65,7 @@ def review_held_catalog_task(
         or not isinstance(record, dict)
         or record.get("last_category") != "unknown"
         or record.get("last_decision_action", "HOLD") != "HOLD"
-        or record.get("resume_requires_review", False) not in (False,)
+        or record.get("resume_requires_review", False) is not False
         or type(record.get("same_fingerprint_attempts")) is not int
         or record.get("same_fingerprint_attempts") != 1
         or not isinstance(record.get("last_fingerprint"), str)
