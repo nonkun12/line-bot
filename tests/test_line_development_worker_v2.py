@@ -2388,3 +2388,18 @@ def test_agent_events_empty_payload_r2_has_exact_append_only_plan():
     assert candidate.startswith(source)
     assert candidate.count("def test_event_none_payload_is_normalized_to_immutable_empty_mapping(") == 1
     assert _deterministic_autonomous_test_plan("tests/test_agent_events.py.bak", task_id)[1] == "deterministic_target_mismatch"
+
+
+def test_build_plan_adds_rea_pass_few_shot_context_when_available(monkeypatch):
+    captured = {}
+    monkeypatch.setenv("REA_RAG_DB_PATH", "/tmp/rea-rag.sqlite3")
+    monkeypatch.setenv("AUTONOMOUS_TASK_ID", "next-task")
+    monkeypatch.setattr(
+        "scripts.rea_rag.build_successful_few_shot_context",
+        lambda *args, **kwargs: "REA PASS example: prior safe pattern",
+        raising=False,
+    )
+    monkeypatch.setattr(worker, "ask", lambda client, system, prompt, max_tokens=0: captured.setdefault("prompt", prompt) or "{}")
+    monkeypatch.setattr(worker, "parse_plan", lambda value: {"no_change": True})
+    worker.build_plan(object(), "Add a guard", "scripts/sample.py", "current source")
+    assert "REA PASS example: prior safe pattern" in captured["prompt"]
