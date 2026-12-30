@@ -157,7 +157,7 @@
   "recovery_ai": {
     "checkpoint": null,
     "schema_version": 1,
-    "state_updated_at": "2026-12-30T10:34:31.531333+00:00",
+    "state_updated_at": "2026-12-30T10:38:11.726697+00:00",
     "tasks": {
       "ai-speaker-empty-transcript-no-brain-call": {
         "consecutive_failures": 0,
@@ -592,7 +592,13 @@
         "last_decision_reason": "non_repairable_failure",
         "last_failure_code": "invalid_change_count_repair_failed",
         "last_fingerprint": "d8f0e78b168dbe81140878fb2e6deb72d110a4f877e008e41ab2e5963dcf5fdb",
-        "resume_requires_review": true,
+        "resume_requires_review": false,
+        "resume_reviewed_at": "2026-12-30T10:38:11.726685+00:00",
+        "resume_reviewed_evidence_status": "VERIFIED",
+        "resume_reviewed_failure_run_id": 52727852772,
+        "resume_reviewed_pytest_run_id": 52729913557,
+        "resume_reviewed_rea_run_id": 52730575753,
+        "resume_reviewed_repair_sha": "aa384a67e6f0d4cd28b72e6b5084232fc88eff24",
         "resumed_at": "2026-12-30T10:34:31.531319+00:00",
         "same_fingerprint_attempts": 3,
         "updated_at": "2026-12-30T10:11:46.331392+00:00"
