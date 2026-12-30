@@ -2369,3 +2369,22 @@ def test_agent_events_empty_payload_task_has_exact_deterministic_plan():
     )
     assert wrong_target is None
     assert wrong_error == "deterministic_target_mismatch"
+
+
+def test_agent_events_empty_payload_r2_has_exact_append_only_plan():
+    from core.line_development_runtime import (
+        _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS,
+        _deterministic_autonomous_test_plan,
+    )
+    task_id = "agent-events-empty-payload-immutable-20261230-r2"
+    target = "tests/test_agent_events.py"
+    assert _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS[task_id] == target
+    plan, error = _deterministic_autonomous_test_plan(target, task_id)
+    assert error is None and plan is not None and plan["no_change"] is False
+    change = plan["changes"][0]
+    source = (worker.ROOT / target).read_text(encoding="utf-8")
+    candidate = source.replace(change["old"], change["new"], 1)
+    assert source.endswith(change["old"])
+    assert candidate.startswith(source)
+    assert candidate.count("def test_event_none_payload_is_normalized_to_immutable_empty_mapping(") == 1
+    assert _deterministic_autonomous_test_plan("tests/test_agent_events.py.bak", task_id)[1] == "deterministic_target_mismatch"

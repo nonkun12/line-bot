@@ -698,6 +698,14 @@
         "tests/test_agent_events.py"
       ],
       "execution_approved": true
+    },
+    {
+      "id": "agent-events-empty-payload-immutable-20261230-r2",
+      "instruction": "tests/test_agent_events.py のみに、新しい固有名の pytest 回帰テストを1件だけ追加してください。AgentEvent(payload=None) が空の不変マッピングに正規化され、dict(event.payload) == {} かつ event.payload への代入が TypeError になることを検証してください。既存テストを変更せず、ファイル末尾に追記してください。変更可能なのは指定テストファイル1つだけです。外部通信・シークレット参照・OS操作・マージ・デプロイは禁止。",
+      "allowed_paths": [
+        "tests/test_agent_events.py"
+      ],
+      "execution_approved": true
     }
   ]
 }

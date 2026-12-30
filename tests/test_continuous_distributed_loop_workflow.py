@@ -1,4 +1,5 @@
 """Workflow wiring tests for the independent Chain Job AI continuation owner."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -256,8 +257,23 @@ def test_agent_events_task_has_exact_owner_only_policy_admission():
     source = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
     policy = source.split("      - name: Policy-admit one verified test-only task (run-local only)", 1)[1].split("      - name: Create bounded review-only task issues", 1)[0]
     task_id = "agent-events-empty-payload-immutable-20261230-r1"
-    assert f"execute_task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2|{task_id})" in policy
+    assert f"execute_task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2|agent-events-empty-payload-immutable-20261230-r1|agent-events-empty-payload-immutable-20261230-r2)" in policy
     assert f'"{task_id}": ["tests/test_agent_events.py"]' in policy
+    r2 = "agent-events-empty-payload-immutable-20261230-r2"
+    assert f'"{r2}": ["tests/test_agent_events.py"]' in policy
     assert 'ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "OWNER"' in policy
     assert 'max_tasks != "1"' in policy
     assert 'held_tasks_resumed": False' in policy
+
+
+def test_agent_events_empty_payload_r2_is_catalog_and_workflow_allowlisted():
+    root = Path(__file__).resolve().parents[1]
+    task_id = "agent-events-empty-payload-immutable-20261230-r2"
+    catalog = json.loads((root / ".github" / "autonomous-loop-task-catalog.json").read_text(encoding="utf-8"))
+    matches = [task for task in catalog["tasks"] if task.get("id") == task_id]
+    assert len(matches) == 1
+    assert matches[0]["execution_approved"] is True
+    assert matches[0]["allowed_paths"] == ["tests/test_agent_events.py"]
+    workflow = (root / ".github" / "workflows" / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    assert task_id in workflow
+    assert '"core/agent_events.py", "AgentEvent.__post_init__"' in workflow

@@ -62,7 +62,7 @@ def test_exact_admission_requires_execute_confirmation_and_owner():
     # Execution approval is a distinct exact command, with both confirmations
     # and OWNER association required at the workflow admission boundary.
     assert (
-        r"execute_task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2|agent-events-empty-payload-immutable-20261230-r1)"
+        r"execute_task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2|agent-events-empty-payload-immutable-20261230-r1|agent-events-empty-payload-immutable-20261230-r2)"
         r"[[:space:]]confirm_execution=true[[:space:]]reviewed=true$"
     ) in exact_gate
     assert 'ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "OWNER"' in exact_gate
