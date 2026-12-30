@@ -63,6 +63,61 @@ def record_rea_evaluation(
     )
 
 
+
+def record_successful_worker_example(
+    db_path: str | Path, *, namespace: str, task_id: str, instruction: str,
+    patch_output: str, evidence_sha256: str,
+) -> dict[str, Any]:
+    """Persist a bounded worker input/patch pair only after independent REA PASS."""
+    if not isinstance(namespace, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", namespace):
+        raise ValueError("invalid RAG namespace")
+    if not isinstance(task_id, str) or not _TASK.fullmatch(task_id):
+        raise ValueError("invalid task_id")
+    if not isinstance(instruction, str) or not instruction.strip() or len(instruction) > 4000:
+        raise ValueError("invalid worker instruction")
+    if not isinstance(patch_output, str) or not patch_output.strip() or len(patch_output) > 12000:
+        raise ValueError("invalid patch output")
+    if not isinstance(evidence_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", evidence_sha256):
+        raise ValueError("invalid evidence hash")
+    source_id = f"{task_id}:{evidence_sha256}"
+    content = ("successful_worker_example\\n" + "instruction:\\n" + instruction.strip()
+               + "\\npatch_output:\\n" + patch_output.strip())
+    return RagStore(db_path).add_document(
+        namespace=namespace, source="rea_success_example", source_id=source_id,
+        title="REA PASS worker example", content=content,
+        metadata={"task_id": task_id, "status": "PASS", "evidence_sha256": evidence_sha256},
+    )
+
+
+def build_successful_few_shot_context(
+    db_path: str | Path, *, namespace: str, task_id: str, limit: int = 2,
+) -> str:
+    """Return bounded, cross-task REA-PASS examples as advisory worker context."""
+    path = Path(db_path)
+    if not path.is_file() or not isinstance(namespace, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", namespace):
+        return ""
+    if not isinstance(task_id, str) or not _TASK.fullmatch(task_id) or not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 2:
+        return ""
+    examples = []
+    for item in RagStore(path).search(namespace=namespace, query="successful_worker_example", limit=10):
+        meta = item.get("metadata", {})
+        if (item.get("source") != "rea_success_example" or not isinstance(meta, dict)
+                or meta.get("status") != "PASS" or not isinstance(meta.get("task_id"), str)
+                or not _TASK.fullmatch(meta["task_id"]) or meta["task_id"] == task_id
+                or not isinstance(meta.get("evidence_sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", meta["evidence_sha256"])):
+            continue
+        content = item.get("content")
+        if isinstance(content, str) and content.startswith("successful_worker_example\\n"):
+            examples.append(content[:1800])
+        if len(examples) >= limit:
+            break
+    if not examples:
+        return ""
+    return ("Prior worker examples independently verified by REA PASS (advisory patterns only; "
+            "do not copy blindly; current tests and STOP/HOLD gates remain authoritative):\\n\\n"
+            + "\\n\\n---\\n\\n".join(examples))[:4000]
+
 def build_rea_context(
     db_path: str | Path,
     *,
