@@ -80,8 +80,8 @@ def record_successful_worker_example(
     if not isinstance(evidence_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", evidence_sha256):
         raise ValueError("invalid evidence hash")
     source_id = f"{task_id}:{evidence_sha256}"
-    content = ("successful_worker_example\\n" + "instruction:\\n" + instruction.strip()
-               + "\\npatch_output:\\n" + patch_output.strip())
+    content = ("successful_worker_example\n" + "instruction:\n" + instruction.strip()
+               + "\npatch_output:\n" + patch_output.strip())
     return RagStore(db_path).add_document(
         namespace=namespace, source="rea_success_example", source_id=source_id,
         title="REA PASS worker example", content=content,
@@ -108,7 +108,7 @@ def build_successful_few_shot_context(
                 or not re.fullmatch(r"[0-9a-f]{64}", meta["evidence_sha256"])):
             continue
         content = item.get("content")
-        if isinstance(content, str) and content.startswith("successful_worker_example\\n"):
+        if isinstance(content, str) and content.startswith("successful_worker_example\n"):
             examples.append(content[:1800])
         if len(examples) >= limit:
             break
@@ -116,7 +116,7 @@ def build_successful_few_shot_context(
         return ""
     return ("Prior worker examples independently verified by REA PASS (advisory patterns only; "
             "do not copy blindly; current tests and STOP/HOLD gates remain authoritative):\\n\\n"
-            + "\\n\\n---\\n\\n".join(examples))[:4000]
+            + "\n\n---\n\n".join(examples))[:4000]
 
 def build_rea_context(
     db_path: str | Path,
