@@ -11,6 +11,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from core.distributed_loop_contract import is_valid_task_id
+
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 _ALLOWED_REASONS = {
     "approval_missing_invalid_or_consumed",
@@ -41,8 +43,7 @@ def is_verified_preexecution_approval_block(
         if (
             row.get("status") != "BLOCKED"
             or row.get("exit_code") != 81
-            or not isinstance(row.get("task_id"), str)
-            or not row["task_id"].strip()
+            or not is_valid_task_id(row.get("task_id"))
             or row.get("base_sha") != expected_sha
             or row.get("produced_sha") != expected_sha
             or not isinstance(evidence, dict)
