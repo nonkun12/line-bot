@@ -51,6 +51,15 @@ def test_owner_confirmed_review_accepts_only_the_exact_readiness_task_and_path(t
     state_path, catalog_path = _inputs(
         tmp_path, task_id=task_id, allowed_paths=["tests/test_render_client.py"],
     )
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    unrelated = {
+        "held": True,
+        "last_category": "security",
+        "last_decision_action": "HOLD",
+        "last_fingerprint": "b" * 64,
+    }
+    state["recovery_ai"]["tasks"]["unrelated-task"] = unrelated
+    state_path.write_text(json.dumps(state), encoding="utf-8")
 
     record = review_held_catalog_task(
         state_path, catalog_path, task_id,
@@ -61,6 +70,9 @@ def test_owner_confirmed_review_accepts_only_the_exact_readiness_task_and_path(t
     assert record["held"] is False
     assert record["resume_requires_review"] is False
     assert persisted == record
+    after = json.loads(state_path.read_text(encoding="utf-8"))["recovery_ai"]["tasks"]
+    assert after["unrelated-task"] == unrelated
+    assert after["unrelated-task"]["held"] is True
 
 
 def test_manual_review_rejects_readiness_task_with_any_other_path(tmp_path):
