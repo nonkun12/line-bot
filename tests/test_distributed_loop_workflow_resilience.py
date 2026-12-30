@@ -117,6 +117,15 @@ def test_rea_pr_scan_is_read_only_and_does_not_execute_pr_code():
 
 def test_distributed_loop_blocks_execution_when_sandbox_is_not_provisioned():
     text = WORKFLOW.read_text(encoding="utf-8")
+    sandbox_start = text.index("- name: Provision and verify network-isolated test sandbox")
+    sandbox_end = text.index("- name: Policy-admit one verified test-only task", sandbox_start)
+    sandbox = text[sandbox_start:sandbox_end]
+    assert "id: sandbox" in sandbox
+    assert 'echo "ready=true" >> "$GITHUB_OUTPUT"' in sandbox
+    assert 'echo "ready=false" >> "$GITHUB_OUTPUT"' in sandbox
+    # Consume the explicit step output in both downstream steps; do not rely on
+    # a cross-step GITHUB_ENV value for the security-critical readiness gate.
+    assert text.count("AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY: \${{ steps.sandbox.outputs.ready || 'false' }}") == 2
     admission_start = text.index("- name: Policy-admit one verified test-only task")
     admission_end = text.index("- name: Create bounded review-only task issues", admission_start)
     admission = text[admission_start:admission_end]
