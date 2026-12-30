@@ -120,8 +120,14 @@ def record_verified(db_path: Path, namespace: str, catalog_path: Path, results_p
     matches = [task for task in tasks if isinstance(task, dict) and task.get("id") == task_id]
     if len(matches) != 1:
         return False
-    instruction = _safe_text(matches[0].get("instruction"), "instruction", 4000)
-    patch = _sanitize_patch(patch_path.read_text(encoding="utf-8"))
+    try:
+        instruction = _safe_text(matches[0].get("instruction"), "instruction", 4000)
+        raw_patch = patch_path.read_text(encoding="utf-8")
+        if not raw_patch.strip():
+            return False
+        patch = _sanitize_patch(raw_patch)
+    except ValueError:
+        return False
     evidence_sha = hashlib.sha256((candidate_sha + "\n" + patch).encode("utf-8")).hexdigest()
     record_successful_worker_example(
         db_path, namespace=namespace, task_id=task_id, instruction=instruction,
