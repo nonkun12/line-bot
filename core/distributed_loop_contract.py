@@ -20,16 +20,26 @@ def load_contract() -> dict[str, Any]:
         raise ValueError("distributed loop contract schema invalid")
     return data
 
-def parse_issue_comment(body: object, author_association: object) -> dict[str, Any] | None:
-    """Parse one exact command and enforce its role and single-task bound."""
-    if not isinstance(body, str) or not isinstance(author_association, str):
+def parse_command(body: object) -> dict[str, Any] | None:
+    """Parse exact command syntax without assigning an actor identity."""
+    if not isinstance(body, str):
         return None
     for name, spec in load_contract()["commands"].items():
         match = re.fullmatch(spec["pattern"], body)
-        if match is None or author_association not in spec["roles"] or spec["max_tasks"] != 1:
+        if match is None or spec["max_tasks"] != 1:
             continue
         return {"kind": name, "task_id": match.group(1), "max_tasks": 1}
     return None
+
+def parse_issue_comment(body: object, author_association: object) -> dict[str, Any] | None:
+    """Parse one exact command and enforce the contract's actor role."""
+    if not isinstance(author_association, str):
+        return None
+    parsed = parse_command(body)
+    if parsed is None:
+        return None
+    spec = load_contract()["commands"][parsed["kind"]]
+    return parsed if author_association in spec["roles"] else None
 
 def task_target(task_id: str) -> str | None:
     value = load_contract()["task_targets"].get(task_id)
