@@ -1449,6 +1449,8 @@ def run_task(
         safe_failure_code = "invalid_failure_code_evidence"
     else:
         safe_failure_code = raw_failure_code if is_safe_failure_code(raw_failure_code) else None
+    if safe_failure_code is None and status == "FAIL":
+        safe_failure_code = extract_safe_failure_code(failure_reason)
     return {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "run_index": run_index,
