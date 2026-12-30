@@ -430,35 +430,6 @@ def test_exact_candidate_with_failed_independent_verifier_can_be_reviewed_after_
         "AUTONOMOUS_TEST_POSTRUN_BLOCKED: policy_task_produced_sha_is_not_checked_out_head"
     )
     data["failure_results"] = [row]
-    data["candidate_verification_run"] = {
-        "id": 202,
-        "path": ".github/workflows/rea-independent-verification.yml",
-        "conclusion": "success",
-        "status": "completed",
-        "event": "workflow_dispatch",
-        "head_branch": "rea-candidate/101",
-        "head_sha": row["produced_sha"],
-        "run_attempt": 1,
-        "repository": {"full_name": "nonkun12/line-bot"},
-    }
-    data["candidate_verification_receipt"] = {
-        "schema_version": 2,
-        "run_id": 202,
-        "run_attempt": 1,
-        "verified_sha": row["produced_sha"],
-        "base_sha": row["base_sha"],
-        "test_outcome": "SUCCESS",
-        "identity_outcome": "SUCCESS",
-        "risk": "LOW",
-        "risk_basis": "trusted_default_branch_scanner_read_only_commit_diff_scan",
-        "rea_finding_count": 0,
-        "rea_diff_sha256": row["post_generation_rea"]["diff_sha256"],
-        "execution_authorized": False,
-        "patch_authorized": False,
-        "hold_clear_authorized": False,
-        "merge_deploy_authorized": False,
-    }
-
     result = validate_resume_evidence(**data)
 
     assert result["status"] == "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW"
@@ -502,6 +473,35 @@ def test_exact_candidate_with_append_only_import_guard_blocked_after_rea_pass_ca
         "AUTONOMOUS_TEST_POSTRUN_BLOCKED: admitted_source_function_import_missing_or_ambiguous"
     )
     data["failure_results"] = [row]
+    data["candidate_verification_run"] = {
+        "id": 202,
+        "path": ".github/workflows/rea-independent-verification.yml",
+        "conclusion": "success",
+        "status": "completed",
+        "event": "workflow_dispatch",
+        "head_branch": "rea-candidate/101",
+        "head_sha": row["produced_sha"],
+        "run_attempt": 1,
+        "repository": {"full_name": "nonkun12/line-bot"},
+    }
+    data["candidate_verification_receipt"] = {
+        "schema_version": 2,
+        "run_id": 202,
+        "run_attempt": 1,
+        "verified_sha": row["produced_sha"],
+        "base_sha": row["base_sha"],
+        "test_outcome": "SUCCESS",
+        "identity_outcome": "SUCCESS",
+        "risk": "LOW",
+        "risk_basis": "trusted_default_branch_scanner_read_only_commit_diff_scan",
+        "rea_finding_count": 0,
+        "rea_diff_sha256": row["post_generation_rea"]["diff_sha256"],
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+
 
     result = validate_resume_evidence(**data)
 
