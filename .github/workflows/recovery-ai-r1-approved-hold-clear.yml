@@ -35,7 +35,7 @@ jobs:
             state_file="/tmp/autonomous-loop-state-${attempt}.json"
             gh api "${state_api}?ref=autonomous-loop-state" > "${response}"
             blob_sha="$(jq -r '.sha' "${response}")"
-            jq -r '.content | gsub("\\n"; "")' "${response}" | base64 --decode > "${state_file}"
+            jq -r '.content' "${response}" | base64 --decode > "${state_file}"
             python -m scripts.clear_approved_r1_hold --durable-state "${state_file}"
             encoded="$(base64 -w0 "${state_file}")"
             payload="$(jq -n --arg message "chore: clear only owner-approved r1 Recovery AI HOLD" --arg content "${encoded}" --arg sha "${blob_sha}" '{message:$message,content:$content,sha:$sha}')"
