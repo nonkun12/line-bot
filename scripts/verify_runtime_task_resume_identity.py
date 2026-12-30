@@ -157,14 +157,37 @@ def verify_runtime_task_identity(
         # Existing reviewed catalog work has priority over the optional
         # run-local policy lane. A skip is acceptable only when it explicitly
         # preserves the pre-existing one-task queue without mutating state.
-        if (admission.get("version") != 1
-                or admission.get("reason") != "existing_approved_queue_has_priority"
-                or admission.get("execution_queue_cleared") is not False
-                or admission.get("persistent_catalog_modified") is not False
-                or admission.get("durable_state_modified") is not False
-                or admission.get("held_tasks_resumed") is not False
-                or admission.get("admitted_task_id") is not None
-                or admission.get("max_tasks_per_cycle") != 1):
+        common_skip_receipt = (
+            type(admission.get("version")) is int
+            and admission.get("version") == 1
+            and admission.get("persistent_catalog_modified") is False
+            and admission.get("durable_state_modified") is False
+            and admission.get("held_tasks_resumed") is False
+        )
+        legacy_priority_skip = (
+            admission.get("reason") == "existing_approved_queue_has_priority"
+            and admission.get("execution_queue_cleared") is False
+            and admission.get("admitted_task_id") is None
+            and type(admission.get("max_tasks_per_cycle")) is int
+            and admission.get("max_tasks_per_cycle") == 1
+        )
+        analyzer_missing_skip = (
+            admission.get("reason") == "analyzer_did_not_report_reviewable_candidates"
+            and admission.get("status") == "POLICY_SKIPPED"
+            and admission.get("policy_version") == "test-only-append-v1"
+            and admission.get("admitted_task_id") is None
+            and type(admission.get("max_tasks_per_cycle")) is int
+            and admission.get("max_tasks_per_cycle") == 1
+            and admission.get("execution_queue_cleared") is False
+            and admission.get("execution_scope") == "one_test_file_append_only"
+            and set(admission) == {
+                "version", "policy_version", "status", "reason", "admitted_task_id",
+                "max_tasks_per_cycle", "persistent_catalog_modified",
+                "durable_state_modified", "held_tasks_resumed",
+                "execution_queue_cleared", "execution_scope",
+            }
+        )
+        if not common_skip_receipt or not (legacy_priority_skip or analyzer_missing_skip):
             raise ValueError("catalog preapproval skip receipt is invalid")
         consumption = approval.get("consumption") if isinstance(approval, dict) else None
         rea = result.get("rea")
