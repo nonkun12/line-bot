@@ -254,14 +254,22 @@ def test_distributed_loop_task_limit_expression_defaults_to_one():
 
 
 def test_agent_events_task_has_exact_owner_only_policy_admission():
+    from core.distributed_loop_contract import parse_issue_comment, task_source, task_target
+
     source = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
     policy = source.split("      - name: Policy-admit one verified test-only task (run-local only)", 1)[1].split("      - name: Create bounded review-only task issues", 1)[0]
     task_id = "agent-events-empty-payload-immutable-20261230-r1"
-    assert f"execute_task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2|agent-events-empty-payload-immutable-20261230-r1|agent-events-empty-payload-immutable-20261230-r2)" in policy
-    assert f'"{task_id}": ["tests/test_agent_events.py"]' in policy
     r2 = "agent-events-empty-payload-immutable-20261230-r2"
-    assert f'"{r2}": ["tests/test_agent_events.py"]' in policy
-    assert 'ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "OWNER"' in policy
+    command = "/distributed-loop execute_task_id=agent-events-empty-payload-immutable-20261230-r1 confirm_execution=true reviewed=true"
+    assert parse_issue_comment(command, "OWNER")["task_id"] == task_id
+    assert parse_issue_comment(command, "MEMBER") is None
+    assert task_target(task_id) == "tests/test_agent_events.py"
+    assert task_target(r2) == "tests/test_agent_events.py"
+    assert task_source(task_id) == ("core/agent_events.py", "AgentEvent.__post_init__")
+    assert task_source(r2) == ("core/agent_events.py", "AgentEvent.__post_init__")
+    assert "parse_issue_comment" in policy
+    assert "task_target" in policy
+    assert "task_source" in policy
     assert 'max_tasks != "1"' in policy
     assert 'held_tasks_resumed": False' in policy
 
