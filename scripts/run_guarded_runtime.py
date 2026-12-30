@@ -22,6 +22,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core import line_development_runtime as runtime
+from core.distributed_loop_contract import parse_command, parse_issue_comment
 from core.self_improvement_analyzer import analyze_signals
 from core.self_improvement_history import SelfImprovementHistory
 from core.hermes_advisor import build_self_improvement_prompt, run_hermes_advisor
@@ -207,13 +208,9 @@ def _verify_catalog_execution_approval(start_sha: str, instruction: str) -> dict
             comment = event_payload.get("comment") if isinstance(event_payload, dict) else None
             comment_user = comment.get("user") if isinstance(comment, dict) else None
             comment_body = comment.get("body") if isinstance(comment, dict) else None
-            approval_match = (
-                re.fullmatch(
-                    r"/distributed-loop execute_task_id=([a-z0-9][a-z0-9._-]{2,99}) confirm_execution=true reviewed=true",
-                    comment_body,
-                )
-                if isinstance(comment_body, str)
-                else None
+            approval_command = parse_issue_comment(
+                comment_body,
+                comment.get("author_association") if isinstance(comment, dict) else None,
             )
             actor_valid = (
                 actor == "nonkun12"
@@ -225,8 +222,9 @@ def _verify_catalog_execution_approval(start_sha: str, instruction: str) -> dict
                 and isinstance(comment_user, dict)
                 and comment_user.get("login") == actor
                 and comment.get("author_association") == "OWNER"
-                and approval_match is not None
-                and approval_match.group(1) == task_id
+                and approval_command is not None
+                and approval_command.get("kind") == "execution_approval"
+                and approval_command.get("task_id") == task_id
             )
         except (OSError, UnicodeError, TypeError, ValueError):
             actor_valid = False
@@ -506,15 +504,8 @@ def _verify_execution_approval(start_sha: str, instruction: str) -> dict[str, ob
         issue = event.get("issue") if isinstance(event, dict) else None
         comment = event.get("comment") if isinstance(event, dict) else None
         body = comment.get("body", "") if isinstance(comment, dict) else ""
-        match = re.fullmatch(
-            r"/distributed-loop (?:resume_task_id=([A-Za-z0-9._-]{1,100}) confirm_cause_fixed=true|execute_task_id=([a-z0-9][a-z0-9._-]{2,99}) confirm_execution=true) reviewed=true",
-            body if isinstance(body, str) else "",
-        )
-        approved_task_id = (
-            match.group(1) or match.group(2)
-            if match is not None
-            else None
-        )
+        parsed_command = parse_command(body)
+        approved_task_id = parsed_command.get("task_id") if parsed_command else None
         approval_fields_valid = (
             isinstance(issue, dict)
             and (
@@ -524,7 +515,8 @@ def _verify_execution_approval(start_sha: str, instruction: str) -> dict[str, ob
             # Preserve the existing PR-comment path while also accepting
             # ordinary Issue comments with a concrete positive issue number.
             # Sender identity is independently bound to the repository owner below.
-            and match is not None
+            and parsed_command is not None
+            and parsed_command.get("kind") in {"execution_approval", "resume"}
             and approved_task_id == task_id
             and bool(allowed_paths_digest)
         )
