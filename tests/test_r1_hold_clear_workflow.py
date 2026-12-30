@@ -37,6 +37,18 @@ def test_state_cas_conflict_refetches_and_reapplies_r1_delta():
     assert "exit 1" in workflow
 
 
+def test_push_trigger_is_r1_scoped_and_one_shot():
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+
+    assert "push:" in workflow
+    assert "branches: [main]" in workflow
+    assert ".github/workflows/recovery-ai-r1-approved-hold-clear.yml" in workflow
+    assert "r1-hold-clear-once" in workflow
+    assert 'record.get("held") is not True' in workflow
+    assert 'record.get("hold_clear_approval") is not None' in workflow
+    assert "python -m scripts.clear_approved_r1_hold" in workflow
+
+
 def test_durable_state_writer_emits_one_real_trailing_newline():
     tree = ast.parse(SCRIPT.read_text(encoding="utf-8"))
     writes = [
