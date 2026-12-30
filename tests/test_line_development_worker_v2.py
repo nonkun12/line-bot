@@ -35,6 +35,12 @@ class FakeClient:
         self.chat = type("Chat", (), {"completions": FakeCompletions(responses)})()
 
 
+def test_invalid_change_count_repair_failed_is_reported_as_machine_readable_code(capsys):
+    code = worker.emit_machine_readable_failure("Rejected plan: invalid_change_count_repair_failed")
+    assert code == "invalid_change_count_repair_failed"
+    assert capsys.readouterr().out == "GOAL_WORKER_FAILURE_CODE=invalid_change_count_repair_failed\\n"
+
+
 def test_ask_uses_low_reasoning_effort_by_default(monkeypatch):
     monkeypatch.delenv("DEV_AI_REASONING_EFFORT", raising=False)
     captured = {}
