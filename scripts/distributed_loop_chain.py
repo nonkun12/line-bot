@@ -6,6 +6,8 @@ import json
 import re
 from pathlib import Path
 
+from core.distributed_loop_contract import is_valid_task_id
+
 _RESULT = re.compile(r"^- 結果: \*\*(PASS|BLOCKED|NOT_RUN|FAIL)\*\*$", re.MULTILINE)
 _PROGRESS = re.compile(r"^- キュー進捗: (\d+)/(\d+)$", re.MULTILINE)
 
@@ -54,7 +56,7 @@ def decide_chain(
             return {"continue": False, "reason": "task_evidence_invalid"}
         task_id = row.get("task_id")
         status = row.get("status")
-        if not isinstance(task_id, str) or not task_id.strip() or task_id in seen:
+        if not is_valid_task_id(task_id) or task_id in seen:
             return {"continue": False, "reason": "task_identity_invalid"}
         seen.add(task_id)
         if status != "PASS":
