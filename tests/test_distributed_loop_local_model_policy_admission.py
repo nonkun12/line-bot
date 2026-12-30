@@ -143,5 +143,5 @@ def test_policy_task_comment_uses_goal_runtime_and_does_not_select_orca():
     admission = text.index("- name: Policy-admit one verified test-only task")
     admission_end = text.index("- name: Create bounded review-only task issues", admission)
     policy_block = text[admission:admission_end]
-    assert 'r"^/distributed-loop[[:space:]]task_id=' in policy_block
+    assert '[[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]task_id=' in policy_block
     assert 'status": "POLICY_ADMITTED"' in policy_block
