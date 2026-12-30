@@ -102,8 +102,11 @@ def validate_resume_evidence(
         workflow_path=FAILURE_WORKFLOW, conclusion="failure",
     )
     halt_marker = f"MINIMAL_LOOP:HALT task={task_id}"
-    if halt_marker in failure_log and fingerprint in failure_log:
-        pass
+    if halt_marker in failure_log:
+        if fingerprint not in failure_log:
+            raise ValueError("durable failure fingerprint mismatch")
+    elif "MINIMAL_LOOP:HALT task=" in failure_log:
+        raise ValueError("exact task halted marker mismatch")
     else:
         # The Loop stores task-scoped failure identity in its attempt-scoped
         # minimal-loop artifact. The outer Actions log may contain only a
