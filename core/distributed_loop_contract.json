@@ -4,7 +4,7 @@
   "resume_task_id_pattern": "[A-Za-z0-9._-]{1,100}",
   "commands": {
     "catalog_admission": {
-      "pattern": "^/distributed-loop[[:space:]]task_id=([a-z0-9][a-z0-9._-]{2,99})$",
+      "pattern": "^/distributed-loop\\\\stask_id=([a-z0-9][a-z0-9._-]{2,99})$",
       "roles": [
         "OWNER",
         "MEMBER",
@@ -13,14 +13,14 @@
       "max_tasks": 1
     },
     "execution_approval": {
-      "pattern": "^/distributed-loop[[:space:]]execute_task_id=([a-z0-9][a-z0-9._-]{2,99})[[:space:]]confirm_execution=true[[:space:]]reviewed=true$",
+      "pattern": "^/distributed-loop\\\\sexecute_task_id=([a-z0-9][a-z0-9._-]{2,99})\\\\sconfirm_execution=true\\\\sreviewed=true$",
       "roles": [
         "OWNER"
       ],
       "max_tasks": 1
     },
     "resume": {
-      "pattern": "^/distributed-loop[[:space:]]resume_task_id=([A-Za-z0-9._-]{1,100})[[:space:]]confirm_cause_fixed=true[[:space:]]reviewed=true$",
+      "pattern": "^/distributed-loop\\\\sresume_task_id=([A-Za-z0-9._-]{1,100})\\\\sconfirm_cause_fixed=true\\\\sreviewed=true$",
       "roles": [
         "OWNER"
       ],
@@ -144,5 +144,16 @@
       "core/agent_events.py",
       "AgentEvent.__post_init__"
     ]
-  }
+  },
+  "gate_statuses": [
+    "PASS",
+    "BLOCKED",
+    "NOT_RUN"
+  ],
+  "next_actions": [
+    "OBSERVE_ONLY",
+    "SELECT_REGISTERED_TASK",
+    "HOLD",
+    "NOT_RUN"
+  ]
 }
