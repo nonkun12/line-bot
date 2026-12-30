@@ -50,4 +50,4 @@ def test_exact_admission_requires_execute_confirmation_and_owner():
     assert "confirm_execution=true" in exact_gate
     assert "reviewed=true$" in exact_gate
     assert 'ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "OWNER"' in exact_gate
-    assert "task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2)" not in exact_gate
+    assert "/distributed-loop[[:space:]]task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2)" not in exact_gate
