@@ -319,14 +319,25 @@ def test_authenticated_workflow_dispatch_approval_binds_exact_failed_task_withou
     result = data["result_rows"][0]
     approval = result["execution_approval"]
     result["task_id"] = task_id
+    result["failure_reason"] = "goal_worker_candidate_evidence_invalid"
+    result["failure_code"] = "invalid_failure_code_evidence"
     approval.update({
         "scope": "execution",
         "actor": "nonkun12",
         "reason_code": "authenticated_workflow_dispatch_approval",
         "task_id": task_id,
     })
-    result["recovery_ai"]["decision"]["task_id"] = task_id
+    result["recovery_ai"]["decision"].update({
+        "task_id": task_id,
+        "reason": "non_repairable_failure",
+        "fingerprint": "d" * 64,
+    })
     old_task = data["durable_state"]["recovery_ai"]["tasks"].pop(TASK_ID)
+    old_task.update({
+        "last_category": "invalid_evidence",
+        "last_decision_reason": "non_repairable_failure",
+        "last_fingerprint": "d" * 64,
+    })
     data["durable_state"]["recovery_ai"]["tasks"][task_id] = old_task
     verified = verify_runtime_task_identity(**data)
     assert verified["task_id"] == task_id
