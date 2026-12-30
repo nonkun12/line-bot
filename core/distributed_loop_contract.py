@@ -63,3 +63,10 @@ CONTROL_TOWER_TASK_ID_PATTERN = load_contract()["control_tower_task_id_pattern"]
 
 def decision_transition_allowed(gate_status: str, next_action: str) -> bool:
     return next_action in load_contract()["decision_transitions"].get(gate_status, [])
+
+
+def matches_task_id(value: object, pattern_name: str = "task_id_pattern") -> bool:
+    if not isinstance(value, str):
+        return False
+    pattern = load_contract().get(pattern_name)
+    return isinstance(pattern, str) and re.fullmatch(pattern, value) is not None
