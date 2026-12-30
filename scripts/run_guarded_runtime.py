@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core import line_development_runtime as runtime
-from core.distributed_loop_contract import parse_issue_comment
+from core.distributed_loop_contract import parse_command, parse_issue_comment
 from core.self_improvement_analyzer import analyze_signals
 from core.self_improvement_history import SelfImprovementHistory
 from core.hermes_advisor import build_self_improvement_prompt, run_hermes_advisor
@@ -504,10 +504,7 @@ def _verify_execution_approval(start_sha: str, instruction: str) -> dict[str, ob
         issue = event.get("issue") if isinstance(event, dict) else None
         comment = event.get("comment") if isinstance(event, dict) else None
         body = comment.get("body", "") if isinstance(comment, dict) else ""
-        parsed_command = parse_issue_comment(
-            body,
-            comment.get("author_association") if isinstance(comment, dict) else None,
-        )
+        parsed_command = parse_command(body)
         approved_task_id = parsed_command.get("task_id") if parsed_command else None
         approval_fields_valid = (
             isinstance(issue, dict)
