@@ -141,6 +141,7 @@ def test_guarded_ask_text_omits_json_mode_and_keeps_token_bound():
 def test_guarded_runtime_keeps_token_for_stop_checks_but_removes_it_before_task_execution(
     tmp_path, monkeypatch
 ):
+    import hashlib
     import os
     from core import emergency_stop, line_development_runtime
     from scripts import rea_control_tower_adapter
@@ -173,12 +174,18 @@ def test_guarded_runtime_keeps_token_for_stop_checks_but_removes_it_before_task_
         lambda repository, token: observed.update(repository=repository, token=token) or False,
     )
 
-    def fake_sandbox_worker(instruction, *, expected_base_sha, trusted_shared_stop_checker):
+    def fake_sandbox_worker(
+        instruction, *, expected_base_sha, trusted_shared_stop_checker,
+        task_instruction_sha256,
+    ):
         assert "GITHUB_TOKEN" not in os.environ
         assert "GH_TOKEN" not in os.environ
         assert "ORCA_SIGNED_TASK_APPROVAL_JSON" not in os.environ
         assert "ORCA_APPROVAL_PUBLIC_KEYS_JSON" not in os.environ
         assert expected_base_sha == "a" * 40
+        assert task_instruction_sha256 == hashlib.sha256(
+            "Run one bounded test".encode("utf-8")
+        ).hexdigest()
         assert trusted_shared_stop_checker() is False
         return 0
 
