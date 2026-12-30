@@ -204,3 +204,20 @@ def test_catalog_preapproved_resume_evidence_rejects_mismatch(mutate, message):
     mutate(data)
     with pytest.raises(ValueError, match=message):
         verify_runtime_task_identity(**data)
+
+def test_agent_events_catalog_preapproved_task_id_is_accepted_for_review_registration():
+    data = _valid_catalog_preapproved()
+    task_id = "review-agent-events-task-id-validation-20261229"
+    data["task_id"] = task_id
+    data["runtime_queue"]["tasks"][0]["id"] = task_id
+    data["runtime_catalog"]["tasks"][0]["id"] = task_id
+    result = data["result_rows"][0]
+    result["task_id"] = task_id
+    result["execution_approval"]["task_id"] = task_id
+    result["recovery_ai"]["decision"]["task_id"] = task_id
+    old_task = data["durable_state"]["recovery_ai"]["tasks"].pop(TASK_ID)
+    data["durable_state"]["recovery_ai"]["tasks"][task_id] = old_task
+    verified = verify_runtime_task_identity(**data)
+    assert verified["task_id"] == task_id
+    assert verified["hold_preserved"] is True
+    assert verified["hold_clear_authorized"] is False

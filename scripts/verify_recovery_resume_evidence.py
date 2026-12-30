@@ -66,6 +66,7 @@ def validate_resume_evidence(
     pytest_receipt: dict[str, Any],
     rea_run: dict[str, Any],
     rea_receipt: dict[str, Any],
+    failure_results: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Validate one task's failure, exact-SHA test and REA evidence."""
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", task_id):
@@ -101,10 +102,48 @@ def validate_resume_evidence(
         workflow_path=FAILURE_WORKFLOW, conclusion="failure",
     )
     halt_marker = f"MINIMAL_LOOP:HALT task={task_id}"
-    if halt_marker not in failure_log:
-        raise ValueError("failure run log does not prove the exact task halted")
-    if fingerprint not in failure_log:
-        raise ValueError("failure run log does not bind the durable failure fingerprint")
+    if halt_marker in failure_log:
+        if fingerprint not in failure_log:
+            raise ValueError("durable failure fingerprint mismatch")
+    elif "MINIMAL_LOOP:HALT task=" in failure_log:
+        raise ValueError("exact task halted marker mismatch")
+    else:
+        # The Loop stores task-scoped failure identity in its attempt-scoped
+        # minimal-loop artifact. The outer Actions log may contain only a
+        # generic child-runner HALT marker, so bind the exact JSONL record to
+        # the durable Recovery AI provenance instead of rejecting valid proof.
+        matching_results = [
+            item for item in (failure_results or [])
+            if isinstance(item, dict) and item.get("task_id") == task_id
+        ]
+        if len(matching_results) != 1:
+            raise ValueError("failure artifact does not prove exactly one result for the task")
+        result = matching_results[0]
+        recovery_result = result.get("recovery_ai")
+        decision = recovery_result.get("decision") if isinstance(recovery_result, dict) else None
+        provenance = record.get("failure_provenance")
+        if (
+            not isinstance(provenance, dict)
+            or provenance.get("source_run_id") != failure_run_id
+            or provenance.get("source_run_attempt") != failure_run.get("run_attempt")
+            or provenance.get("result_status") != "FAIL"
+            or result.get("status") != "FAIL"
+            or type(result.get("exit_code")) is not int
+            or result.get("exit_code") == 0
+            or provenance.get("exit_code") != result.get("exit_code")
+            or result.get("base_sha") != failure_run.get("head_sha")
+            or provenance.get("base_sha") != result.get("base_sha")
+            or provenance.get("produced_sha") != result.get("produced_sha")
+            or not isinstance(recovery_result, dict)
+            or recovery_result.get("recorded") is not True
+            or recovery_result.get("status") != "FAIL"
+            or not isinstance(decision, dict)
+            or decision.get("action") != "HOLD"
+            or decision.get("task_id") != task_id
+            or decision.get("requires_human") is not True
+            or decision.get("fingerprint") != fingerprint
+        ):
+            raise ValueError("failure artifact does not bind task, run, and durable fingerprint")
 
     _check_run(
         pytest_run, run_id=pytest_run_id, workflow_path=PYTEST_WORKFLOW,
@@ -179,6 +218,27 @@ def validate_resume_evidence(
     }
 
 
+def _read_jsonl(path: str | Path) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError) as exc:
+        raise ValueError("failure result artifact unreadable") from exc
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            value = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError("failure result artifact contains invalid JSONL") from exc
+        if not isinstance(value, dict):
+            raise ValueError("failure result artifact record must be an object")
+        records.append(value)
+    if not records:
+        raise ValueError("failure result artifact is empty")
+    return records
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--task-id", required=True)
@@ -190,6 +250,7 @@ def main() -> int:
     parser.add_argument("--state-file", required=True)
     parser.add_argument("--failure-run-file", required=True)
     parser.add_argument("--failure-log-file", required=True)
+    parser.add_argument("--failure-results-jsonl", required=True)
     parser.add_argument("--pytest-run-file", required=True)
     parser.add_argument("--pytest-receipt-file", required=True)
     parser.add_argument("--rea-run-file", required=True)
@@ -208,6 +269,7 @@ def main() -> int:
             durable_state=_read_json(args.state_file),
             failure_run=_read_json(args.failure_run_file),
             failure_log=Path(args.failure_log_file).read_text(encoding="utf-8"),
+            failure_results=_read_jsonl(args.failure_results_jsonl),
             pytest_run=_read_json(args.pytest_run_file),
             pytest_receipt=_read_json(args.pytest_receipt_file),
             rea_run=_read_json(args.rea_run_file),

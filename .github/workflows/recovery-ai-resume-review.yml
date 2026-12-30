@@ -181,11 +181,48 @@ jobs:
         run: |
           set -euo pipefail
           root=/tmp/recovery-resume-evidence
-          mkdir -p "$root/pytest" "$root/rea"
+          mkdir -p "$root/failure" "$root/pytest" "$root/rea"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FAILURE_RUN_ID" > "$root/failure-run.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PYTEST_RUN_ID" > "$root/pytest-run.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REA_RUN_ID" > "$root/rea-run.json"
-          gh run view "$FAILURE_RUN_ID" --log > "$root/failure-run.log"
+          failure_attempt="$(python - "$root/failure-run.json" <<'PY'
+          import json
+          import sys
+          run = json.load(open(sys.argv[1], encoding="utf-8"))
+          attempt = run.get("run_attempt")
+          if type(attempt) is not int or attempt < 1:
+              raise SystemExit("failure run attempt missing or invalid")
+          print(attempt)
+          PY
+          )"
+          gh run view "$FAILURE_RUN_ID" --attempt "$failure_attempt" --log > "$root/failure-run.log"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FAILURE_RUN_ID/artifacts?per_page=100" > "$root/failure-artifacts.json"
+          failure_artifact_id="$(python - "$root/failure-artifacts.json" "$FAILURE_RUN_ID" "$failure_attempt" <<'PY'
+          import json
+          import sys
+          data = json.load(open(sys.argv[1], encoding="utf-8"))
+          run_id, attempt = int(sys.argv[2]), int(sys.argv[3])
+          expected = f"minimal-autonomous-loop-{run_id}-{attempt}"
+          artifacts = data.get("artifacts")
+          if not isinstance(artifacts, list):
+              raise SystemExit("failure artifact listing invalid")
+          matches = [
+              item for item in artifacts
+              if isinstance(item, dict)
+              and item.get("name") == expected
+              and item.get("expired") is False
+              and isinstance(item.get("id"), int)
+              and isinstance(item.get("workflow_run"), dict)
+              and item["workflow_run"].get("id") == run_id
+          ]
+          if len(matches) != 1:
+              raise SystemExit("exact failure run-attempt artifact missing or ambiguous")
+          print(matches[0]["id"])
+          PY
+          )"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$failure_artifact_id/zip" > "$root/failure-artifact.zip"
+          unzip -q "$root/failure-artifact.zip" -d "$root/failure"
+          test -s "$root/failure/minimal-autonomous-loop.jsonl"
           gh run download "$PYTEST_RUN_ID" --name "pytest-verification-$PYTEST_RUN_ID" --dir "$root/pytest"
           gh run download "$REA_RUN_ID" --name "rea-independent-verification-$REA_RUN_ID" --dir "$root/rea"
           test -s "$root/pytest/pytest-verification.json"
@@ -214,6 +251,7 @@ jobs:
             --state-file /tmp/recovery-review-state/.autonomous-loop-state.json \
             --failure-run-file /tmp/recovery-resume-evidence/failure-run.json \
             --failure-log-file /tmp/recovery-resume-evidence/failure-run.log \
+            --failure-results-jsonl /tmp/recovery-resume-evidence/failure/minimal-autonomous-loop.jsonl \
             --pytest-run-file /tmp/recovery-resume-evidence/pytest-run.json \
             --pytest-receipt-file /tmp/recovery-resume-evidence/pytest/pytest-verification.json \
             --rea-run-file /tmp/recovery-resume-evidence/rea-run.json \
