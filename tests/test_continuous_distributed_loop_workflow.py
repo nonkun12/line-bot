@@ -1,4 +1,5 @@
 """Workflow wiring tests for the independent Chain Job AI continuation owner."""
+import json
 import os
 from pathlib import Path
 import subprocess
