@@ -9,6 +9,8 @@ import argparse
 import json
 from pathlib import Path
 
+from core.distributed_loop_contract import is_valid_task_id
+
 
 def _read_json(path: Path, default: object) -> object:
     if not path.exists():
@@ -22,7 +24,7 @@ def calculate_progress(queue_path: Path, state_path: Path, results_path: Path) -
         raise ValueError("invalid runtime queue")
     queue_ids: set[str] = set()
     for item in queue_data["tasks"]:
-        if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"].strip():
+        if not isinstance(item, dict) or not is_valid_task_id(item.get("id")):
             raise ValueError("invalid runtime queue task ID")
         if item["id"] in queue_ids:
             raise ValueError("duplicate runtime queue task ID")
@@ -36,7 +38,7 @@ def calculate_progress(queue_path: Path, state_path: Path, results_path: Path) -
     if not isinstance(state, dict) or "completed" not in state or not isinstance(state.get("completed"), list):
         raise ValueError("invalid completed state")
     completed = state["completed"]
-    if not all(isinstance(task_id, str) for task_id in completed):
+    if not all(is_valid_task_id(task_id) for task_id in completed):
         raise ValueError("invalid completed task ID")
     done_ids = set(completed) & queue_ids
 
