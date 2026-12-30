@@ -1,8 +1,7 @@
 """Regression checks for the narrowly scoped r1 durable HOLD-clear workflow.
 
-On main before PR #2636 lands, its implementation files are not present yet.
-Keep the test module tracked but skip only until both implementation files exist;
-the implementation PR carries the same checks without this pre-merge guard.
+Before PR #2636 lands, main does not yet contain the implementation files.
+The skip condition is false on the implementation branch, so both checks run there.
 """
 
 import ast
