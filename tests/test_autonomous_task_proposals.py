@@ -488,3 +488,22 @@ def test_shared_task_contract_rejects_invalid_identity_instruction_and_paths():
     ):
         with pytest.raises(ValueError):
             validate_task_fields(invalid, instruction_limit=20, max_paths=1)
+
+
+
+def test_generates_multiple_distinct_deterministic_review_only_proposals_within_cap(tmp_path):
+    candidates = [
+        issue("candidate-one", path="tests/test_one.py", instruction="Add regression test one."),
+        issue("candidate-two", path="tests/test_two.py", instruction="Add regression test two."),
+        issue("candidate-three", path="tests/test_three.py", instruction="Add regression test three."),
+    ]
+    result, queue_path = run(tmp_path, candidates, state())
+
+    assert result["status"] == "REVIEW_REQUIRED"
+    assert result["proposal_count"] == 3
+    assert [item["id"] for item in result["proposals"]] == [
+        "candidate-one", "candidate-two", "candidate-three"
+    ]
+    assert all(item["status"] == "REVIEW_REQUIRED" for item in result["proposals"])
+    assert all(item["source_issue"] == 17 for item in result["proposals"])
+    assert json.loads(queue_path.read_text(encoding="utf-8"))["tasks"] == []
