@@ -156,19 +156,22 @@ def test_obsidian_invalid_utf8_boundary_task_has_deterministic_append_plan(monke
     assert error is None
     assert plan is not None
     assert plan["source"] == "deterministic_autonomous_task"
-    assert plan["no_change"] is False
-    assert len(plan["changes"]) == 1
-    change = plan["changes"][0]
-    assert change["file"] == chosen
-    assert change["old"] == original.splitlines(keepends=True)[-1]
-    assert len(change["old"]) <= 1200
-    assert len(change["new"]) <= 1800
-    candidate = original.replace(change["old"], change["new"], 1)
-    compile(candidate, chosen, "exec")
-    assert "test_search_notes_skips_invalid_utf8_boundary" in candidate
-    assert 'write_bytes(b"\\xff")' in candidate
-    assert 'write_text("needle", encoding="utf-8")' in candidate
-    assert worker.validate_plan(plan, chosen) == (True, chosen)
+    if "def test_search_notes_skips_invalid_utf8_boundary(" in original:
+        assert plan == {"no_change": True, "source": "deterministic_autonomous_task"}
+    else:
+        assert plan["no_change"] is False
+        assert len(plan["changes"]) == 1
+        change = plan["changes"][0]
+        assert change["file"] == chosen
+        assert change["old"] == original.splitlines(keepends=True)[-1]
+        assert len(change["old"]) <= 1200
+        assert len(change["new"]) <= 1800
+        candidate = original.replace(change["old"], change["new"], 1)
+        compile(candidate, chosen, "exec")
+        assert "test_search_notes_skips_invalid_utf8_boundary" in candidate
+        assert 'write_bytes(b"\\xff")' in candidate
+        assert 'write_text("needle", encoding="utf-8")' in candidate
+        assert worker.validate_plan(plan, chosen) == (True, chosen)
 
 
 def test_obsidian_invalid_utf8_boundary_task_plan_is_idempotent_and_target_bound(monkeypatch, tmp_path):
