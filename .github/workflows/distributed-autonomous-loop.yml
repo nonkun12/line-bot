@@ -1182,8 +1182,8 @@ jobs:
           set -euo pipefail
           python - <<'PY'
           import os
-          import re
           from pathlib import Path
+          from core.distributed_loop_contract import matches_task_id, parse_issue_comment
 
           event = os.environ.get("EVENT_NAME", "")
           orca_task_id = ""
@@ -1192,16 +1192,12 @@ jobs:
           elif event == "issue_comment":
               body = os.environ.get("COMMENT_BODY", "")
               association = os.environ.get("COMMENT_AUTHOR_ASSOCIATION", "")
-              # Policy-admitted "/distributed-loop task_id=..." requests use
-              # the run-local Goal Runtime queue. Orca is a separate signed-queue
-              # path and requires its explicit command (or workflow_dispatch input).
-              match = re.fullmatch(
-                  r"/orca-task task_id=([a-z0-9][a-z0-9._-]{2,99})",
-                  body,
-              )
-              if match and association in {"OWNER", "MEMBER", "COLLABORATOR"}:
-                  orca_task_id = match.group(1)
-          if orca_task_id and not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", orca_task_id):
+              # Orca remains a distinct signed-queue route; syntax and role come
+              # from the same contract without accepting Distributed Loop commands.
+              parsed = parse_issue_comment(body, association)
+              if parsed and parsed["kind"] == "orca_task_claim":
+                  orca_task_id = parsed["task_id"]
+          if orca_task_id and not matches_task_id(orca_task_id, "orca_task_id_pattern"):
               raise SystemExit("invalid_exact_orca_task_id")
           with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as stream:
               stream.write(f"ORCA_EXPECTED_TASK_ID={orca_task_id}\n")
@@ -3741,8 +3737,15 @@ jobs:
           PY
           elif [ -s /tmp/catalog-exhaustion-report.json ] && python -c 'from core.emergency_stop import get_status; import os; raise SystemExit(1 if get_status(os.environ.get("AI_REPORT_GITHUB_REPO", "nonkun12/line-bot"), os.environ["GITHUB_TOKEN"]) else 0)'; then
             admission_args=()
-            if [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]resume_task_id=([A-Za-z0-9._-]{1,100})[[:space:]]confirm_cause_fixed=true[[:space:]]reviewed=true$ ]]; then
-              admission_args+=(--candidate-task-id "${BASH_REMATCH[1]}")
+            resume_command="$(python - "$ISSUE_COMMENT_BODY" <<'PY'
+          import sys
+          from core.distributed_loop_contract import parse_command
+          parsed = parse_command(sys.argv[1])
+          print(parsed["task_id"] if parsed and parsed["kind"] == "resume" else "")
+          PY
+          )"
+            if [ -n "$resume_command" ]; then
+              admission_args+=(--candidate-task-id "$resume_command")
             fi
             # Verify the four previously approved task-bound issue comments.
             # Only the repository owner, exact candidate ID, and exact approved
