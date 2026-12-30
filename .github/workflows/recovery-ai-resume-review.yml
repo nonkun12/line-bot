@@ -228,6 +228,60 @@ jobs:
           )"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$failure_artifact_id/zip" > "$root/failure-artifact.zip"
           unzip -q "$root/failure-artifact.zip" -d "$root/failure"
+          candidate_run_id="$(python - "$root/failure/minimal-autonomous-loop.jsonl" "$TASK_ID" <<'PY'
+          import json
+          import sys
+          task_id = sys.argv[2]
+          rows = [
+              json.loads(line)
+              for line in open(sys.argv[1], encoding="utf-8")
+              if line.strip()
+          ]
+          matches = [row for row in rows if isinstance(row, dict) and row.get("task_id") == task_id]
+          if len(matches) != 1:
+              raise SystemExit("exact task result missing or ambiguous for candidate REA lookup")
+          independent = matches[0].get("independent_verification")
+          if isinstance(independent, dict) and independent.get("status") == "VERIFIED_PENDING_REVIEW":
+              run_id = independent.get("verification_run_id")
+              if type(run_id) is not int or run_id < 1:
+                  raise SystemExit("candidate verification run ID invalid")
+              print(run_id)
+          PY
+          )"
+          mkdir -p "$root/candidate-rea"
+          if [ -n "$candidate_run_id" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$candidate_run_id" > "$root/candidate-verification-run.json"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$candidate_run_id/artifacts?per_page=100" > "$root/candidate-verification-artifacts.json"
+            candidate_artifact_id="$(python - "$root/candidate-verification-artifacts.json" "$candidate_run_id" <<'PY'
+          import json
+          import sys
+          data = json.load(open(sys.argv[1], encoding="utf-8"))
+          run_id = int(sys.argv[2])
+          expected = f"rea-independent-verification-{run_id}"
+          artifacts = data.get("artifacts")
+          if not isinstance(artifacts, list):
+              raise SystemExit("candidate REA artifact listing invalid")
+          matches = [
+              item for item in artifacts
+              if isinstance(item, dict)
+              and item.get("name") == expected
+              and item.get("expired") is False
+              and isinstance(item.get("id"), int)
+              and isinstance(item.get("workflow_run"), dict)
+              and item["workflow_run"].get("id") == run_id
+          ]
+          if len(matches) != 1:
+              raise SystemExit("exact candidate REA artifact missing or ambiguous")
+          print(matches[0]["id"])
+          PY
+            )"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$candidate_artifact_id/zip" > "$root/candidate-rea.zip"
+            unzip -q "$root/candidate-rea.zip" -d "$root/candidate-rea"
+            test -s "$root/candidate-rea/rea-independent-verification.json"
+          else
+            printf '{}\n' > "$root/candidate-verification-run.json"
+            printf '{}\n' > "$root/candidate-rea/rea-independent-verification.json"
+          fi
           test -s "$root/failure/minimal-autonomous-loop.jsonl"
           gh run download "$PYTEST_RUN_ID" --name "pytest-verification-$PYTEST_RUN_ID" --dir "$root/pytest"
           gh run download "$REA_RUN_ID" --name "rea-independent-verification-$REA_RUN_ID" --dir "$root/rea"
@@ -262,6 +316,8 @@ jobs:
             --pytest-receipt-file /tmp/recovery-resume-evidence/pytest/pytest-verification.json \
             --rea-run-file /tmp/recovery-resume-evidence/rea-run.json \
             --rea-receipt-file /tmp/recovery-resume-evidence/rea/rea-independent-verification.json \
+            --candidate-verification-run-file /tmp/recovery-resume-evidence/candidate-verification-run.json \
+            --candidate-verification-receipt-file /tmp/recovery-resume-evidence/candidate-rea/rea-independent-verification.json \
             --evidence-output /tmp/recovery-resume-evidence/verified-resume-evidence.json \
             "${confirm_args[@]}"
 

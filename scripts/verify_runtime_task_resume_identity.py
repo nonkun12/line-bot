@@ -14,6 +14,7 @@ from typing import Any
 
 REPOSITORY = "nonkun12/line-bot"
 WORKFLOW = ".github/workflows/distributed-autonomous-loop.yml"
+REA_WORKFLOW = ".github/workflows/rea-independent-verification.yml"
 OBSIDIAN_TASK_ID = "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
 TASK_ID_RE = re.compile(r"^(?:review-coverage-gap-[a-f0-9]{10}|review-agent-events-task-id-validation-20261229|obsidian-search-notes-invalid-utf8-boundary-20261230-r2)$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -36,6 +37,70 @@ def _sha(value: Any, label: str) -> str:
     return value
 
 
+def _verified_pending_review_candidate(
+    result: dict[str, Any],
+    *,
+    failure_run_id: int,
+    candidate_run: dict[str, Any] | None,
+    candidate_receipt: dict[str, Any] | None,
+) -> bool:
+    verified = result.get("independent_verification")
+    if (
+        result.get("finalization_state") != "FINALIZED_PENDING_REVIEW"
+        or result.get("review_state") != "HUMAN_REVIEW_REQUIRED"
+        or not isinstance(verified, dict)
+        or verified.get("status") != "VERIFIED_PENDING_REVIEW"
+        or verified.get("candidate_branch") != f"rea-candidate/{failure_run_id}"
+        or verified.get("candidate_sha") != result.get("produced_sha")
+        or type(verified.get("verification_run_id")) is not int
+        or not isinstance(candidate_run, dict)
+        or not isinstance(candidate_receipt, dict)
+    ):
+        return False
+    candidate_sha = result.get("produced_sha")
+    candidate_run_id = verified["verification_run_id"]
+    if (
+        candidate_run.get("id") != candidate_run_id
+        or candidate_run.get("path") != REA_WORKFLOW
+        or candidate_run.get("conclusion") != "success"
+        or candidate_run.get("status") != "completed"
+        or candidate_run.get("event") != "workflow_dispatch"
+        or candidate_run.get("head_branch") != f"rea-candidate/{failure_run_id}"
+        or candidate_run.get("head_sha") != candidate_sha
+        or type(candidate_run.get("run_attempt")) is not int
+        or candidate_run.get("run_attempt") < 1
+        or candidate_run.get("run_attempt") != candidate_receipt.get("run_attempt")
+        or not isinstance(candidate_run.get("repository"), dict)
+        or candidate_run["repository"].get("full_name") != REPOSITORY
+    ):
+        return False
+    postgen = result.get("post_generation_rea")
+    finding_count = candidate_receipt.get("rea_finding_count")
+    if (
+        candidate_receipt.get("schema_version") != 2
+        or candidate_receipt.get("run_id") != candidate_run_id
+        or candidate_receipt.get("verified_sha") != candidate_sha
+        or candidate_receipt.get("base_sha") != result.get("base_sha")
+        or candidate_receipt.get("test_outcome") != "SUCCESS"
+        or candidate_receipt.get("identity_outcome") != "SUCCESS"
+        or candidate_receipt.get("risk") not in {"LOW", "MEDIUM"}
+        or candidate_receipt.get("risk_basis") != "trusted_default_branch_scanner_read_only_commit_diff_scan"
+        or type(finding_count) is not int
+        or finding_count < 0
+        or not isinstance(postgen, dict)
+        or candidate_receipt.get("rea_diff_sha256") != postgen.get("diff_sha256")
+        or any(candidate_receipt.get(key) is not False for key in (
+            "execution_authorized", "patch_authorized", "hold_clear_authorized", "merge_deploy_authorized"
+        ))
+        or any(verified.get(key) is not False for key in (
+            "execution_authorized", "patch_authorized", "hold_clear_authorized",
+            "merge_deploy_authorized", "recovery_ai_resume_authorized",
+        ))
+    ):
+        return False
+    return True
+
+
 def verify_runtime_task_identity(
     *,
     task_id: str,
@@ -48,6 +113,8 @@ def verify_runtime_task_identity(
     failure_run: dict[str, Any],
     failure_log: str,
     durable_state: dict[str, Any],
+    candidate_verification_run: dict[str, Any] | None = None,
+    candidate_verification_receipt: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Verify one exact failed task from either supported admission lane.
 
@@ -166,16 +233,27 @@ def verify_runtime_task_identity(
             independent = rea_artifact.get("independent_verification") if isinstance(rea_artifact, dict) else None
             tower_recorded = tower.get("recorded") if isinstance(tower, dict) else None
             recovery_recorded = recovery.get("recorded") if isinstance(recovery, dict) else None
+            verified_pending_review = _verified_pending_review_candidate(
+                result,
+                failure_run_id=failure_run_id,
+                candidate_run=candidate_verification_run,
+                candidate_receipt=candidate_verification_receipt,
+            )
             provisional_rea_hold = (
                 result.get("status") == "BLOCKED"
                 and result.get("exit_code") == 1
                 and result.get("child_exit_code") == 84
                 and result.get("failure_reason") == "rea_artifact_hold"
                 and result.get("provisional") is True
-                and result.get("finalization_state") == "FINALIZED_BLOCKED"
-                and result.get("finalization_failure_reason") in {
-                    "independent_verification_or_finalization_guard_blocked", "verifier_run_failed"
-                }
+                and (
+                    (
+                        result.get("finalization_state") == "FINALIZED_BLOCKED"
+                        and result.get("finalization_failure_reason") in {
+                            "independent_verification_or_finalization_guard_blocked", "verifier_run_failed"
+                        }
+                    )
+                    or verified_pending_review
+                )
                 and result.get("task_completed") is False
                 and isinstance(goal_worker, dict)
                 and goal_worker.get("base_sha") == base_sha
@@ -234,6 +312,17 @@ def verify_runtime_task_identity(
                         and "REA_VERIFICATION_RECONCILIATION=BLOCKED" in failure_log
                         and "REA_VERIFICATION_REASON=verifier_run_failed" in failure_log
                         and "AUTONOMOUS_TEST_POSTRUN_BLOCKED: policy_task_produced_sha_is_not_checked_out_head" in failure_log
+                    )
+                    or (
+                        verified_pending_review
+                        and f"REA_CANDIDATE=PUBLISHED branch=rea-candidate/{failure_run_id} sha={result.get('produced_sha')}" in failure_log
+                        and "REA_INDEPENDENT_VERIFICATION=DISPATCHED" in failure_log
+                        and "REA_VERIFICATION_RECONCILIATION=VERIFIED_PENDING_REVIEW" in failure_log
+                        and "REA_VERIFICATION_REASON=exact_sha_verification_passed_review_required" in failure_log
+                        and "REA_FINALIZATION_GUARD=PASS" in failure_log
+                        and "REA_TASK_FINALIZATION=VERIFIED_PENDING_REVIEW" in failure_log
+                        and "REA_TASK_FINALIZATION_REASON=independent_verification_passed_human_review_required" in failure_log
+                        and "AUTONOMOUS_TEST_POSTRUN_BLOCKED: admitted_source_function_import_missing_or_ambiguous" in failure_log
                     )
                 )
             )
@@ -467,6 +556,8 @@ def main() -> int:
     parser.add_argument("--failure-run", required=True)
     parser.add_argument("--failure-log", required=True)
     parser.add_argument("--durable-state", required=True)
+    parser.add_argument("--candidate-verification-run")
+    parser.add_argument("--candidate-verification-receipt")
     args = parser.parse_args()
     try:
         catalog_path = Path(args.runtime_catalog)
@@ -489,6 +580,12 @@ def main() -> int:
             failure_run=_json(args.failure_run),
             failure_log=Path(args.failure_log).read_text(encoding="utf-8"),
             durable_state=_json(args.durable_state),
+            candidate_verification_run=(
+                _json(args.candidate_verification_run) if args.candidate_verification_run else None
+            ),
+            candidate_verification_receipt=(
+                _json(args.candidate_verification_receipt) if args.candidate_verification_receipt else None
+            ),
         )
     except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
         print(f"Runtime task resume evidence blocked: {type(exc).__name__}: {exc}")
