@@ -8,11 +8,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import re
 from pathlib import Path
 
-TASK_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{2,99}$")
-TEST_PATH = re.compile(r"^(tests|uhip/tests)/test_[A-Za-z0-9_]+\.py$")
+from scripts.autonomous_task_candidate_contract import validate_task_fields
+
 SPEC_MARKER = "<!-- autonomous-task-spec -->"
 
 
@@ -36,18 +35,10 @@ def _spec(body: str) -> dict | None:
         return None
     if not isinstance(spec, dict):
         return None
-    task_id = spec.get("id")
-    instruction = spec.get("instruction")
-    paths = spec.get("allowed_paths")
-    if not isinstance(task_id, str) or not TASK_ID.fullmatch(task_id):
+    try:
+        return validate_task_fields(spec, instruction_limit=2000, max_paths=3)
+    except ValueError:
         return None
-    if not isinstance(instruction, str) or not instruction.strip() or len(instruction) > 2000:
-        return None
-    if not isinstance(paths, list) or not paths or len(paths) > 3:
-        return None
-    if any(not isinstance(p, str) or not TEST_PATH.fullmatch(p) for p in paths):
-        return None
-    return {"id": task_id, "instruction": instruction.strip(), "allowed_paths": paths}
 
 
 def build_proposals(

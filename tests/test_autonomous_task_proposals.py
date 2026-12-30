@@ -472,3 +472,19 @@ def test_reports_approval_label_body_conflicts_without_queueing(tmp_path):
     assert result["proposal_count"] == 0
     assert result["diagnostics"]["excluded_task_count"] == 1
     assert json.loads(queue_path.read_text(encoding="utf-8"))["tasks"] == []
+
+def test_shared_task_contract_rejects_invalid_identity_instruction_and_paths():
+    from scripts.autonomous_task_candidate_contract import validate_task_fields
+
+    valid = {"id": "valid-task-01", "instruction": " Run a test ", "allowed_paths": ["tests/test_example.py"]}
+    assert validate_task_fields(valid, instruction_limit=20, max_paths=1) == {
+        "id": "valid-task-01", "instruction": "Run a test", "allowed_paths": ["tests/test_example.py"]
+    }
+    for invalid in (
+        {**valid, "id": "../unsafe"},
+        {**valid, "instruction": " "},
+        {**valid, "allowed_paths": ["../unsafe.py"]},
+        {**valid, "allowed_paths": []},
+    ):
+        with pytest.raises(ValueError):
+            validate_task_fields(invalid, instruction_limit=20, max_paths=1)
