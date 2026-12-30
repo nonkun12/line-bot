@@ -34,6 +34,11 @@ on:
         required: false
         default: false
         type: boolean
+      enable_render_network:
+        description: 'Explicit opt-in for Render health and status network calls; leave false for no-Render runs'
+        required: false
+        default: false
+        type: boolean
       request_id:
         description: 'Optional correlation ID for a LINE-queued request'
         required: false
@@ -3047,7 +3052,7 @@ jobs:
 
       # Strict no-Render-network mode: keep this loop's final reporting on GitHub/LINE.
       - name: Wake Render before LINE final report
-        if: ${{ false }}
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.enable_render_network == 'true' }}
         run: |
           set -euo pipefail
           # Free Render instances may need time to wake after inactivity.
@@ -3057,7 +3062,7 @@ jobs:
             echo "::warning::Render health warm-up failed; continuing to the single LINE push attempt."
           fi
       - name: Publish cloud Orca runtime snapshot to Render
-        if: ${{ false }}
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.enable_render_network == 'true' }}
         continue-on-error: true
         env:
           ORCA_STATUS_URL: ${{ secrets.ORCA_STATUS_URL }}
