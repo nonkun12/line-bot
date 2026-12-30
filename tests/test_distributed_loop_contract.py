@@ -10,6 +10,7 @@ from core.distributed_loop_contract import (
     task_target,
     transition_allowed,
     decision_transition_allowed,
+    matches_task_id,
 )
 
 
@@ -32,6 +33,11 @@ def test_exact_command_contract_preserves_role_and_single_task_boundaries():
         "/distributed-loop resume_task_id=Task.A confirm_cause_fixed=true reviewed=true",
         "OWNER",
     ) == {"kind": "resume", "task_id": "Task.A", "max_tasks": 1}
+    assert parse_issue_comment("/orca-task task_id=orca.123", "MEMBER") == {
+        "kind": "orca_task_claim", "task_id": "orca.123", "max_tasks": 1
+    }
+    assert matches_task_id("orca.123", "orca_task_id_pattern")
+    assert not matches_task_id("bad id", "orca_task_id_pattern")
 
 
 def test_command_contract_rejects_malformed_or_unreviewed_commands():
