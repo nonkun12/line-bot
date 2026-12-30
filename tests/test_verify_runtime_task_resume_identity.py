@@ -337,3 +337,50 @@ def test_authenticated_dispatch_approval_rejects_mismatched_scope_actor(scope, a
     })
     with pytest.raises(ValueError, match="catalog-preapproved failed task evidence"):
         verify_runtime_task_identity(**data)
+
+
+def _agent_events_invalid_evidence_failure():
+    data = _valid_catalog_preapproved()
+    task_id = "review-agent-events-task-id-validation-20261229"
+    data["task_id"] = task_id
+    data["runtime_queue"]["tasks"][0]["id"] = task_id
+    data["runtime_catalog"]["tasks"][0]["id"] = task_id
+    result = data["result_rows"][0]
+    result["task_id"] = task_id
+    result["failure_reason"] = "goal_worker_candidate_evidence_invalid"
+    result["failure_code"] = "invalid_failure_code_evidence"
+    approval = result["execution_approval"]
+    approval.update({
+        "scope": "execution",
+        "actor": "nonkun12",
+        "reason_code": "authenticated_workflow_dispatch_approval",
+        "task_id": task_id,
+    })
+    result["recovery_ai"]["decision"].update({
+        "task_id": task_id,
+        "reason": "non_repairable_failure",
+    })
+    old_record = data["durable_state"]["recovery_ai"]["tasks"].pop(TASK_ID)
+    old_record.update({
+        "last_category": "invalid_evidence",
+        "last_decision_action": "HOLD",
+        "last_decision_reason": "non_repairable_failure",
+    })
+    data["durable_state"]["recovery_ai"]["tasks"][task_id] = old_record
+    return data
+
+
+def test_agent_events_invalid_evidence_hold_is_eligible_for_review_registration_without_authority():
+    verified = verify_runtime_task_identity(**_agent_events_invalid_evidence_failure())
+    assert verified["task_id"] == "review-agent-events-task-id-validation-20261229"
+    assert verified["policy_version"] == "catalog-preapproved"
+    assert verified["hold_preserved"] is True
+    assert verified["execution_authorized"] is False
+    assert verified["hold_clear_authorized"] is False
+
+
+def test_agent_events_invalid_evidence_review_registration_rejects_wrong_failure_code():
+    data = _agent_events_invalid_evidence_failure()
+    data["result_rows"][0]["failure_code"] = "invalid_task"
+    with pytest.raises(ValueError, match="catalog-preapproved failed task evidence"):
+        verify_runtime_task_identity(**data)
