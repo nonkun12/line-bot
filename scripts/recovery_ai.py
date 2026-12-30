@@ -234,6 +234,7 @@ class RecoveryStore:
                 raise RecoveryStateError("failure fingerprint history missing")
         else:
             previous = {}
+        previous_state = dict(previous)
         previous_count = previous.get("consecutive_failures", 0)
         if type(previous_count) is not int or previous_count < 0:
             raise RecoveryStateError("consecutive failure count invalid")
@@ -297,6 +298,7 @@ class RecoveryStore:
             record["hold_category"] = category
         record["last_decision_action"] = action
         record["last_decision_reason"] = reason
+        validate_recovery_transition(previous_state, record)
         self._write(data)
         return RecoveryDecision(action, reason, task_id, fingerprint, count, delay, human)
 
@@ -333,12 +335,14 @@ class RecoveryStore:
             value = record.get(counter, 0)
             if type(value) is not int or value < 0:
                 raise RecoveryStateError(f"{counter.replace('_', ' ')} invalid")
-        if record["held"]:
-            raise ValueError("held task requires explicit resume before success can reset state")
+        previous_state = dict(record)
+        if recovery_task_state(record) != RECOVERY_STATE_CLEAR:
+            raise ValueError("held or resume-review-pending task cannot record success")
         record["consecutive_failures"] = 0
         record["same_fingerprint_attempts"] = 0
         record["last_success_at"] = utc_now()
         record["last_success_evidence"] = dict(evidence)
+        validate_recovery_transition(previous_state, record)
         self._write(data)
 
     def record_independent_verification_pending_review(
@@ -413,6 +417,7 @@ class RecoveryStore:
             })
             normalized["recovery_ai_resume_authorized"] = False
         data = self._read()
+        previous_state = dict(data["tasks"].get(task_id, {}))
         if task_id not in data["tasks"]:
             # Verification itself is not task completion. Create a dedicated
             # review HOLD without incrementing failure counters or fabricating
@@ -451,6 +456,7 @@ class RecoveryStore:
         record["review_state"] = "HUMAN_REVIEW_REQUIRED"
         record["updated_at"] = utc_now()
         # Deliberately leave held, failure counters, and resume-review fields unchanged.
+        validate_recovery_transition(previous_state, record)
         self._write(data)
         return dict(normalized)
 
@@ -485,12 +491,14 @@ class RecoveryStore:
             raise ValueError("explicit confirmation that the cause is fixed is required")
         data = self._read()
         record = data["tasks"].get(task_id)
-        if not isinstance(record, dict) or record.get("held") is not True:
+        if not isinstance(record, dict) or recovery_task_state(record) != RECOVERY_STATE_HOLD:
             raise ValueError("task is not held")
+        previous_state = dict(record)
         record["held"] = False
         record["consecutive_failures"] = 0
         record["resumed_at"] = utc_now()
         record["resume_requires_review"] = True
+        validate_recovery_transition(previous_state, record)
         self._write(data)
 
     def request_resume_review_for_goal_hold(self, task_id: str, *, cause_fixed: bool) -> None:
@@ -500,12 +508,12 @@ class RecoveryStore:
             raise ValueError("explicit confirmation that the cause is fixed is required")
         data = self._read()
         record = data["tasks"].get(task_id)
-        if not isinstance(record, dict) or record.get("held") is not False:
-            raise ValueError("Recovery AI task must already be explicitly unheld")
-        if record.get("resume_requires_review", False) is not False:
-            raise ValueError("Recovery AI task already has a pending or ambiguous resume review")
+        if not isinstance(record, dict) or recovery_task_state(record) != RECOVERY_STATE_CLEAR:
+            raise ValueError("Recovery AI task must already be explicitly clear")
+        previous_state = dict(record)
         record["resumed_at"] = utc_now()
         record["resume_requires_review"] = True
+        validate_recovery_transition(previous_state, record)
         self._write(data)
 
     def confirm_resume_review(self, task_id: str, *, reviewed: bool) -> None:
@@ -515,12 +523,12 @@ class RecoveryStore:
             raise ValueError("explicit resume review confirmation is required")
         data = self._read()
         record = data["tasks"].get(task_id)
-        if not isinstance(record, dict) or record.get("held") is not False:
+        if not isinstance(record, dict) or recovery_task_state(record) != RECOVERY_STATE_RESUME_REVIEW_PENDING:
             raise ValueError("task must be explicitly resumed before review")
-        if record.get("resume_requires_review") is not True:
-            raise ValueError("task has no pending resume review")
+        previous_state = dict(record)
         record["resume_requires_review"] = False
         record["resume_reviewed_at"] = utc_now()
+        validate_recovery_transition(previous_state, record)
         self._write(data)
 
     def aggregate_hold_status(self) -> dict:
@@ -542,7 +550,7 @@ class RecoveryStore:
             review = record.get("resume_requires_review", False)
             if not isinstance(review, bool):
                 raise RecoveryStateError("recovery resume-review state ambiguous")
-            if record["held"] or review:
+            if recovery_task_state(record) != RECOVERY_STATE_CLEAR:
                 blocked_task_ids.append(task_id)
         blocked_task_ids.sort()
         return {
@@ -576,7 +584,7 @@ class RecoveryStore:
             review = record.get("resume_requires_review", False)
             if not isinstance(review, bool):
                 raise RecoveryStateError("recovery resume-review state ambiguous")
-            if stored_task_id == task_id and (record["held"] or review):
+            if stored_task_id == task_id and recovery_task_state(record) != RECOVERY_STATE_CLEAR:
                 blocked_task_ids.append(stored_task_id)
             # Security violations remain global even when another task is evaluated.
             if record.get("hold_category") == "security_violation" or (
