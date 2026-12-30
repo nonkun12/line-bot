@@ -725,3 +725,16 @@ def test_failure_provenance_digest_is_exact_sha256(tmp_path, monkeypatch):
         reason.encode("utf-8")
     ).hexdigest()
     assert reason not in json.dumps(provenance)
+
+
+@pytest.mark.parametrize(
+    "failure_code,expected_category",
+    sorted(__import__("core.loop_failure_codes", fromlist=["FAILURE_CODE_CATEGORIES"]).FAILURE_CODE_CATEGORIES.items()),
+)
+def test_recovery_adapter_uses_canonical_failure_taxonomy(failure_code, expected_category):
+    from scripts.recovery_ai_loop_adapter import _category
+
+    assert _category({
+        "status": "FAIL",
+        "failure_code": failure_code,
+    }) == expected_category
