@@ -1498,3 +1498,24 @@ def test_refill_allows_evidence_verified_recovery_only_resume_with_empty_goal_le
 
     assert report["resume_task_id"] == task["id"]
     assert [item["id"] for item in json.loads(output.read_text(encoding="utf-8"))["tasks"]] == [task["id"]]
+
+
+def test_refill_main_reports_specific_value_error_reason(monkeypatch, capsys):
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "autonomous_task_refill",
+            "--queue", "queue.json",
+            "--catalog", "catalog.json",
+            "--completed-state", "state.json",
+            "--output", "runtime.json",
+        ],
+    )
+
+    def fail_with_validation_reason(*args, **kwargs):
+        raise ValueError("Recovery AI state is invalid")
+
+    monkeypatch.setattr(refill, "build_queue", fail_with_validation_reason)
+
+    assert main() == 2
+    assert "REFILL_BLOCKED: ValueError: Recovery AI state is invalid" in capsys.readouterr().out
