@@ -41,3 +41,13 @@ def test_owner_can_dispatch_exact_goal_task_from_issue_comment():
     assert "!github.event.issue.pull_request" in job_gate
     assert "startsWith(github.event.comment.body, '/distributed-loop execute_task_id=')" in job_gate
     assert "github.event.comment.author_association == 'OWNER'" in job_gate
+
+
+def test_exact_admission_requires_execute_confirmation_and_owner():
+    workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    exact_gate = workflow.split('EXACT_TASK_ID=""', 1)[1].split('if [ "${AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY', 1)[0]
+    assert "execute_task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2)" in exact_gate
+    assert "confirm_execution=true" in exact_gate
+    assert "reviewed=true$" in exact_gate
+    assert 'ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "OWNER"' in exact_gate
+    assert "task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2)" not in exact_gate
