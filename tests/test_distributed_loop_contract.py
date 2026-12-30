@@ -53,6 +53,7 @@ def test_task_target_and_source_allowlists_have_one_canonical_owner():
     contract = load_contract()
     assert len(contract["task_targets"]) >= 60
     assert task_target("agent-events-empty-payload-immutable-20261230-r2") == "tests/test_agent_events.py"
+    assert task_target("render-client-service-readiness-deadline-timeout-20261231") == "tests/test_render_client.py"
     assert task_target("unregistered-task") is None
     assert contract["task_sources"]["agent-events-empty-payload-immutable-20261230-r2"] == [
         "core/agent_events.py", "AgentEvent.__post_init__"
