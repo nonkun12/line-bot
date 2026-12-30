@@ -2013,8 +2013,8 @@ jobs:
       - name: Persist bounded worker example after exact independent REA PASS
         if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success'
         env:
-          CANDIDATE_BRANCH: \${{ steps.publish_rea_candidate.outputs.branch }}
-          CANDIDATE_SHA: \${{ steps.publish_rea_candidate.outputs.candidate_sha }}
+          CANDIDATE_BRANCH: ${{ steps.publish_rea_candidate.outputs.branch }}
+          CANDIDATE_SHA: ${{ steps.publish_rea_candidate.outputs.candidate_sha }}
           RECOVERY_RAG_DB_PATH: /tmp/recovery-rag.sqlite3
           RECOVERY_RAG_NAMESPACE: distributed-loop
         run: |
@@ -2382,6 +2382,18 @@ jobs:
           data['rea_rag'] = rea_rag_payload['records']
           local_state_path = Path('/tmp/autonomous-loop-state.json')
           local_state = json.loads(local_state_path.read_text(encoding='utf-8'))
+          success_examples_path = Path('/tmp/rea-success-examples-state.json')
+          if success_examples_path.exists():
+              success_examples_payload = json.loads(success_examples_path.read_text(encoding='utf-8'))
+              if (not isinstance(success_examples_payload, dict) or success_examples_payload.get('schema_version') != 1
+                      or not isinstance(success_examples_payload.get('records'), list) or len(success_examples_payload['records']) > 12):
+                  raise SystemExit('REA successful examples export is invalid')
+              data['rea_success_examples'] = success_examples_payload['records']
+          else:
+              prior_examples = local_state.get('rea_success_examples', [])
+              if not isinstance(prior_examples, list) or len(prior_examples) > 12:
+                  raise SystemExit('previous REA successful examples are invalid')
+              data['rea_success_examples'] = prior_examples
           # Preserve the canonical durable Goal Autopilot document unchanged.
           goal_autopilot = local_state.get('goal_autopilot')
           if goal_autopilot is not None:
@@ -2441,19 +2453,10 @@ jobs:
           rea_rag_payload = json.loads(Path('/tmp/rea-rag-state.json').read_text(encoding='utf-8'))
           if durable.get('rea_rag') != rea_rag_payload.get('records'):
               raise SystemExit('REA RAG durable read-back mismatch')
-          success_examples_path = Path('/tmp/rea-success-examples-state.json')
-          if success_examples_path.exists():
-              success_examples_payload = json.loads(success_examples_path.read_text(encoding='utf-8'))
-              if (not isinstance(success_examples_payload, dict) or success_examples_payload.get('schema_version') != 1
-                      or not isinstance(success_examples_payload.get('records'), list) or len(success_examples_payload['records']) > 12):
-                  raise SystemExit('REA successful examples export is invalid')
-              data['rea_success_examples'] = success_examples_payload['records']
-          else:
-              prior_examples = local_state.get('rea_success_examples', [])
-              if not isinstance(prior_examples, list) or len(prior_examples) > 12:
-                  raise SystemExit('previous REA successful examples are invalid')
-              data['rea_success_examples'] = prior_examples
           local_state = json.loads(Path('/tmp/autonomous-loop-state.json').read_text(encoding='utf-8'))
+          expected_examples = json.loads(Path('/tmp/rea-success-examples-state.json').read_text(encoding='utf-8')).get('records') if Path('/tmp/rea-success-examples-state.json').exists() else local_state.get('rea_success_examples', [])
+          if durable.get('rea_success_examples', []) != expected_examples:
+              raise SystemExit('REA successful examples durable read-back mismatch')
           if durable.get('self_improvement_history') != local_state.get('self_improvement_history'):
               raise SystemExit('self-improvement durable read-back mismatch')
           if durable.get('goal_autopilot') != local_state.get('goal_autopilot'):
