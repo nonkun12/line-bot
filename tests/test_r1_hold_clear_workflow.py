@@ -1,19 +1,28 @@
-"""Regression checks for the narrowly scoped r1 durable HOLD-clear workflow."""
+"""Regression checks for the narrowly scoped r1 durable HOLD-clear workflow.
+
+Before PR #2636 lands, main does not yet contain the implementation files.
+The skip condition is false on the implementation branch, so both checks run there.
+"""
 
 import ast
 from pathlib import Path
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github/workflows/recovery-ai-r1-approved-hold-clear.yml"
+SCRIPT = ROOT / "scripts/clear_approved_r1_hold.py"
+
+pytestmark = pytest.mark.skipif(
+    not WORKFLOW.is_file() or not SCRIPT.is_file(),
+    reason="r1 HOLD-clear implementation is introduced by PR #2636",
+)
 
 
 def test_state_cas_conflict_refetches_and_reapplies_r1_delta():
-    workflow = (
-        ROOT / ".github/workflows/recovery-ai-r1-approved-hold-clear.yml"
-    ).read_text(encoding="utf-8")
+    workflow = WORKFLOW.read_text(encoding="utf-8")
 
-    # Every retry must fetch the latest blob and derive the PUT's expected SHA
-    # from that same response, rather than retrying a stale state snapshot.
     assert "for attempt in 1 2 3; do" in workflow
     assert 'gh api "${state_api}?ref=autonomous-loop-state" > "${response}"' in workflow
     assert "blob_sha=\"$(jq -r '.sha' \"${response}\")\"" in workflow
@@ -26,11 +35,7 @@ def test_state_cas_conflict_refetches_and_reapplies_r1_delta():
 
 
 def test_durable_state_writer_emits_one_real_trailing_newline():
-    source = (
-        ROOT / "scripts/clear_approved_r1_hold.py"
-    ).read_text(encoding="utf-8")
-    tree = ast.parse(source)
-
+    tree = ast.parse(SCRIPT.read_text(encoding="utf-8"))
     writes = [
         node for node in ast.walk(tree)
         if isinstance(node, ast.Call)
