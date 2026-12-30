@@ -272,7 +272,7 @@ def test_policy_run_accepts_pending_rea_candidate_without_checking_out_candidate
     # commit remains available in the repository object database.
     _git(repo, "checkout", "--detach", base)
     assert _git(repo, "rev-parse", "HEAD") == base
-    assert _git(repo, "cat-file", "-e", f"{produced}^{{commit}}") is None
+    assert _git(repo, "cat-file", "-e", f"{produced}^{{commit}}") == ""
 
     result = verify_policy_run(policy, rows, repo, base)
 
