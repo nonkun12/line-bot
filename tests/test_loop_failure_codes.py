@@ -56,3 +56,9 @@ def test_provider_authentication_failures_are_not_task_failures():
     code = extract_safe_failure_code("AuthenticationError: provider rejected credentials")
     assert code == "provider_authentication_failed"
     assert failure_code_category(code) == "provider_error"
+
+
+def test_goal_worker_candidate_evidence_failure_maps_to_invalid_evidence_code():
+    code = extract_safe_failure_code("goal_worker_candidate_evidence_invalid")
+    assert code == "invalid_failure_code_evidence"
+    assert is_safe_failure_code(code)
