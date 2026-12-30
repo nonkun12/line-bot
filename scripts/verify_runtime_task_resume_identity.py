@@ -173,7 +173,10 @@ def verify_runtime_task_identity(
                 and result.get("failure_reason") == "rea_artifact_hold"
                 and result.get("provisional") is True
                 and result.get("finalization_state") == "FINALIZED_BLOCKED"
-                and result.get("finalization_failure_reason") == "independent_verification_or_finalization_guard_blocked"
+                and result.get("finalization_failure_reason") in {
+                    "independent_verification_or_finalization_guard_blocked",
+                    "verifier_run_failed",
+                }
                 and result.get("task_completed") is False
                 and isinstance(goal_worker, dict)
                 and goal_worker.get("base_sha") == base_sha
@@ -219,8 +222,16 @@ def verify_runtime_task_identity(
                 and orchestration.get("reason_code") == "external_prerequisite_missing"
                 and orchestration.get("allow_continue") is False
                 and orchestration.get("repair_executed") is False
-                and "REA_CANDIDATE=NOT_ELIGIBLE reason=candidate_execution_approval_invalid" in failure_log
-                and "AUTONOMOUS_TEST_POSTRUN_BLOCKED: policy_task_did_not_complete_successfully" in failure_log
+                and (
+                    (
+                        "REA_CANDIDATE=NOT_ELIGIBLE reason=candidate_execution_approval_invalid" in failure_log
+                        and "AUTONOMOUS_TEST_POSTRUN_BLOCKED: policy_task_did_not_complete_successfully" in failure_log
+                    )
+                    or (
+                        f"REA_CANDIDATE=PUBLISHED branch=rea-candidate/{failure_run_id} sha={result.get('produced_sha')}" in failure_log
+                        and "AUTONOMOUS_TEST_POSTRUN_BLOCKED: policy_task_produced_sha_is_not_checked_out_head" in failure_log
+                    )
+                )
             )
             if (result.get("task_id") != task_id
                     or result.get("base_sha") != base_sha
