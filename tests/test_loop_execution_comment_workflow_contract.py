@@ -6,7 +6,8 @@ def test_workflow_validator_accepts_exact_task_execution_approval_comment():
     workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
     runtime = Path("scripts/run_guarded_runtime.py").read_text(encoding="utf-8")
     contract = json.loads(Path("core/distributed_loop_contract.json").read_text(encoding="utf-8"))
-    assert contract["commands"]["execution_approval"]["pattern"]
+    assert contract["commands"]["execution_approval"]["prefix"] == "/distributed-loop execute_task_id="
+    assert contract["commands"]["execution_approval"]["suffix"] == " confirm_execution=true reviewed=true"
     assert "parse_issue_comment" in workflow
     assert "parse_issue_comment" in runtime
     assert "execute_task_id=([a-z0-9][a-z0-9._-]{2,99})" not in workflow
