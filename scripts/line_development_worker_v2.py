@@ -26,6 +26,7 @@ if str(_ROOT) not in sys.path:
 
 from core.local_model_client import LocalModelClient, LocalModelError, create_local_model_client_from_env
 from core.openrouter_model_client import OpenRouterModelError, create_openrouter_model_client_from_env
+from core.loop_failure_codes import extract_safe_failure_code
 from core.self_improvement_policy import SelfImprovementDecision, assess_self_improvement
 
 ROOT = _ROOT
@@ -1080,6 +1081,15 @@ Return only one concise pytest function under 1400 characters.
     return None, "append_only_test_anchor_or_size_invalid"
 
 
+def emit_machine_readable_failure(detail: object) -> str | None:
+    """Emit one allowlisted failure code without exposing raw worker output."""
+    code = extract_safe_failure_code(detail)
+    if code is None:
+        return None
+    print(f"GOAL_WORKER_FAILURE_CODE={code}", flush=True)
+    return code
+
+
 def validate_plan_with_bounded_repairs(
     client: LocalModelClient,
     instruction: str,
@@ -1692,6 +1702,7 @@ def main() -> int:
             if ok:
                 plan = repair_plan
         if not ok:
+            emit_machine_readable_failure(detail)
             print("Rejected plan:", detail, flush=True)
             return 1
         if detail == "no_change":

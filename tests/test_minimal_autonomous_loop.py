@@ -2270,6 +2270,13 @@ def test_artifact_stop_state_does_not_emit_untrusted_exception_text(monkeypatch,
 
 
 
+def test_safe_child_worker_failure_code_reads_explicit_worker_failure_marker():
+    output = "GOAL_WORKER_SANDBOX=CHILD_STDOUT " + json.dumps(
+        "GOAL_WORKER_FAILURE_CODE=invalid_change_count_repair_failed"
+    )
+    assert loop._safe_child_worker_failure_code(output) == "invalid_change_count_repair_failed"
+
+
 def test_safe_child_worker_failure_code_extracts_only_allowlisted_codes():
     output = chr(10).join([
         'GOAL_WORKER_SANDBOX=CHILD_STDERR ' + json.dumps('RuntimeError: existing_test_missing'),
@@ -2296,6 +2303,40 @@ def test_safe_child_worker_failure_code_ignores_malformed_markers():
 def test_safe_child_worker_failure_code_never_promotes_transient_retry_signals():
     output = 'GOAL_WORKER_SANDBOX=CHILD_STDERR ' + json.dumps('provider_service_unavailable')
     assert loop._safe_child_worker_failure_code(output) is None
+
+
+def test_run_task_persists_explicit_invalid_change_count_worker_failure_code(monkeypatch, tmp_path):
+    task = {
+        "id": "invalid-change-count-worker-failure-test",
+        "instruction": "run one bounded test",
+        "allowed_paths": ["tests/test_one.py"],
+    }
+    sha = "c" * 40
+    monkeypatch.setattr(loop, "_git_head", lambda: sha)
+    monkeypatch.setattr(loop, "run_lfm3_shadow_advisory", lambda *args, **kwargs: None)
+
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
+        marker = "GOAL_WORKER_SANDBOX=CHILD_STDOUT " + json.dumps(
+            "GOAL_WORKER_FAILURE_CODE=invalid_change_count_repair_failed"
+        ) + "\n"
+        kwargs["stdout"].write(marker)
+        Path(env["AUTONOMOUS_SUMMARY_PATH"]).write_text(json.dumps({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "status": "FAIL",
+            "exit_code": 1,
+            "base_sha": sha,
+            "produced_sha": sha,
+            "task_id": task["id"],
+            "run_nonce": env["AUTONOMOUS_RUN_NONCE"],
+        }), encoding="utf-8")
+        return _FakeProcess(env, lambda _: None, returncode=1)
+
+    monkeypatch.setattr(loop.subprocess, "Popen", fake_popen)
+    result = loop.run_task(task, 1, tmp_path / "stop", summary_dir=tmp_path)
+
+    assert result["status"] == "FAIL"
+    assert result["failure_code"] == "invalid_change_count_repair_failed"
+    assert result["child_failure_code"] == "invalid_change_count_repair_failed"
 
 
 def test_run_task_preserves_safe_child_failure_code_without_raw_output(monkeypatch, tmp_path):

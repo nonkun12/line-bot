@@ -134,9 +134,21 @@ def _safe_child_worker_failure_code(output: str) -> str | None:
         except (TypeError, ValueError):
             continue
         if isinstance(decoded, str):
+            from core.loop_failure_codes import failure_code_category
+            explicit = re.findall(
+                r"(?m)^GOAL_WORKER_FAILURE_CODE=([a-z][a-z0-9_]{0,79})$",
+                decoded,
+            )
+            for candidate_code in explicit:
+                if (
+                    is_safe_failure_code(candidate_code)
+                    and failure_code_category(candidate_code) not in {
+                        "rate_limited", "service_unavailable", "network_transient",
+                    }
+                ):
+                    matches.append(candidate_code)
             code = extract_safe_failure_code(decoded)
             if code is not None:
-                from core.loop_failure_codes import failure_code_category
                 # Child text is diagnostic, never retry authority. Do not promote
                 # transient-looking strings into retry-eligible result fields.
                 if failure_code_category(code) not in {
