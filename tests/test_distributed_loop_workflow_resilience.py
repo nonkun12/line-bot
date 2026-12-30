@@ -52,8 +52,9 @@ def test_goal_runtime_bridge_sets_pythonpath_for_scripts_package_imports():
 def test_exact_task_comment_dispatch_is_bounded_and_preserves_task_identity():
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "startsWith(github.event.comment.body, '/distributed-loop task_id=')" in text
-    assert r"^/distributed-loop[[:space:]]task_id=([a-z0-9][a-z0-9._-]{2,99})$" in text
-    assert 'SELECTED_TASK_ID="${BASH_REMATCH[1]}"' in text
+    assert "parse_command" in text
+    assert 'SELECTED_TASK_ID="$command_task_id"' in text
+    assert "task_id_pattern" in (ROOT / "core" / "distributed_loop_contract.json").read_text(encoding="utf-8")
     assert 'refill_args+=(--task-id "$SELECTED_TASK_ID")' in text
 
 def test_queue_progress_runs_once_with_real_inputs_without_help_preflight():
