@@ -80,7 +80,7 @@ jobs:
           set -euo pipefail
           python - <<'PY'
           import os
-          expected = "fix(recovery): validate exact one-time squash title before state access"
+          expected = "fix(recovery): align one-time review title across PR, workflow, and regression test"
           message = os.environ.get("COMMIT_MESSAGE", "")
           title = message.splitlines()[0] if message else ""
           if title != expected:
