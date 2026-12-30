@@ -701,3 +701,36 @@ def test_obsidian_resume_identity_rejects_unbound_or_unsafe_evidence(mutate, mes
     mutate(data)
     with pytest.raises(ValueError, match=message):
         verify_runtime_task_identity(**data)
+
+
+
+def test_obsidian_verified_candidate_after_global_hold_read_failure_is_reviewable_without_authority():
+    data = _valid_obsidian_provisional_rea_hold()
+    row = data["result_rows"][0]
+    row["finalization_state"] = "FINALIZED_PENDING_REVIEW"
+    row["finalization_failure_reason"] = None
+    row["recovery_ai"]["independent_verification"] = {
+        "status": "VERIFIED_PENDING_REVIEW",
+        "candidate_branch": f"rea-candidate/{data['failure_run_id']}",
+        "candidate_sha": row["produced_sha"],
+        "verification_run_id": 88,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "merge_deploy_authorized": False,
+        "recovery_ai_resume_authorized": False,
+    }
+    data["failure_log"] = (
+        f"REA_CANDIDATE=PUBLISHED branch=rea-candidate/{data['failure_run_id']} sha={row['produced_sha']}\\n"
+        "REA_INDEPENDENT_VERIFICATION=DISPATCHED\\n"
+        "REA_VERIFICATION_RECONCILIATION=VERIFIED_PENDING_REVIEW\\n"
+        "REA_VERIFICATION_REASON=exact_sha_verification_passed_review_required\\n"
+        "Global HOLD state could not be re-read after independent verification\\n"
+        "REA_TASK_FINALIZATION=VERIFIED_PENDING_REVIEW\\n"
+        "REA_TASK_FINALIZATION_REASON=independent_verification_passed_human_review_required"
+    )
+    result = verify_runtime_task_identity(**data)
+    assert result["status"] == "RUNTIME_TASK_IDENTITY_VERIFIED_NO_RESUME_AUTHORITY"
+    assert result["hold_preserved"] is True
+    assert result["execution_authorized"] is False
+    assert result["hold_clear_authorized"] is False
