@@ -244,3 +244,67 @@ def test_workflow_attempt_and_receipt_schema_are_bound(path, value, message):
     with pytest.raises(ValueError, match=message):
         validate_resume_evidence(**data)
 
+
+def _failure_artifact_record():
+    return {
+        "task_id": TASK_ID,
+        "status": "FAIL",
+        "exit_code": 84,
+        "child_exit_code": 84,
+        "base_sha": "c" * 40,
+        "produced_sha": "c" * 40,
+        "recovery_ai": {
+            "recorded": True,
+            "status": "FAIL",
+            "decision": {
+                "action": "HOLD",
+                "task_id": TASK_ID,
+                "requires_human": True,
+                "fingerprint": FINGERPRINT,
+            },
+        },
+    }
+
+
+def test_exact_failure_artifact_binds_task_and_fingerprint_when_log_is_generic():
+    data = _valid_inputs()
+    record = data["durable_state"]["recovery_ai"]["tasks"][TASK_ID]
+    record["failure_provenance"] = {
+        "source_run_id": 101,
+        "source_run_attempt": 1,
+        "result_status": "FAIL",
+        "exit_code": 84,
+        "base_sha": "c" * 40,
+        "produced_sha": "c" * 40,
+    }
+    data["failure_log"] = "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=1"
+    data["failure_results"] = [_failure_artifact_record()]
+    result = validate_resume_evidence(**data)
+    assert result["failure_fingerprint"] == FINGERPRINT
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda item: item.update(task_id="another-task"), "exactly one result"),
+        (lambda item: item["recovery_ai"]["decision"].update(fingerprint="c" * 64), "does not bind task"),
+        (lambda item: item.update(exit_code=1), "does not bind task"),
+    ],
+)
+def test_failure_artifact_must_bind_exact_task_and_durable_provenance(change, message):
+    data = _valid_inputs()
+    record = data["durable_state"]["recovery_ai"]["tasks"][TASK_ID]
+    record["failure_provenance"] = {
+        "source_run_id": 101,
+        "source_run_attempt": 1,
+        "result_status": "FAIL",
+        "exit_code": 84,
+        "base_sha": "c" * 40,
+        "produced_sha": "c" * 40,
+    }
+    data["failure_log"] = "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=1"
+    artifact_record = _failure_artifact_record()
+    change(artifact_record)
+    data["failure_results"] = [artifact_record]
+    with pytest.raises(ValueError, match=message):
+        validate_resume_evidence(**data)
