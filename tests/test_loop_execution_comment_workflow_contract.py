@@ -45,9 +45,32 @@ def test_owner_can_dispatch_exact_goal_task_from_issue_comment():
 
 def test_exact_admission_requires_execute_confirmation_and_owner():
     workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
-    exact_gate = workflow.split('EXACT_TASK_ID=""', 1)[1].split('if [ "${AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY', 1)[0]
-    assert "execute_task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2)" in exact_gate
-    assert "confirm_execution=true" in exact_gate
-    assert "reviewed=true$" in exact_gate
+    runtime = Path("scripts/run_guarded_runtime.py").read_text(encoding="utf-8")
+    exact_gate = workflow.split('EXACT_TASK_ID=""', 1)[1].split(
+        'if [ "${AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY', 1
+    )[0]
+
+    # The legacy command remains a catalog-admission selector only.
+    assert (
+        r"/distributed-loop[[:space:]]task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2)$"
+        in exact_gate
+    )
     assert 'ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "OWNER"' in exact_gate
-    assert "/distributed-loop[[:space:]]task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2)" not in exact_gate
+    assert 'ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "MEMBER"' in exact_gate
+    assert 'ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "COLLABORATOR"' in exact_gate
+
+    # Execution approval is a distinct exact command, with both confirmations
+    # and OWNER association required at the workflow admission boundary.
+    assert (
+        r"execute_task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2)"
+        r"[[:space:]]confirm_execution=true[[:space:]]reviewed=true$"
+    ) in exact_gate
+    assert 'ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "OWNER"' in exact_gate
+
+    # The guarded runtime's execution-preapproval parser accepts execute_task_id,
+    # never the legacy task_id admission-only command.
+    assert (
+        r'"/distributed-loop execute_task_id=([a-z0-9][a-z0-9._-]{2,99}) confirm_execution=true reviewed=true"'
+        in runtime
+    )
+    assert r'"/distributed-loop task_id=' not in runtime
