@@ -73,7 +73,12 @@ def test_exact_catalog_task_admission_is_bound_and_discovery_still_requires_anal
     admission = text.index("- name: Policy-admit one verified test-only task")
     next_step = text.find("\\n      - name:", admission + 1)
     block = text[admission:] if next_step < 0 else text[admission:next_step]
-    assert "ISSUE_COMMENT_AUTHOR_ASSOCIATION" in block
+    env_start = block.index("        env:\n")
+    run_start = block.index("        run: |", env_start)
+    admission_env = block[env_start:run_start]
+    assert "ISSUE_COMMENT_AUTHOR_ASSOCIATION:" in admission_env
+    assert "github.event.comment.author_association || ''" in admission_env
+    assert '[[ "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "OWNER" || "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "MEMBER" || "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "COLLABORATOR" ]]' in block
     assert "EXACT_TASK_ID" in block
     assert "obsidian-search-notes-invalid-utf8-boundary-20261230-r2" in block
     assert 'registered.get("execution_approved") is not True' in block
