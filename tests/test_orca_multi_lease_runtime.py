@@ -363,3 +363,23 @@ def test_no_change_with_uncommitted_patch_stays_pending_for_rea():
                for row in result["workers"].values())
     assert all(task["status"] == "leased" for task in store.state["tasks"])
     assert store.state["results"] == []
+
+
+def test_worker_factory_failure_releases_claim_without_spending_attempt():
+    store = MemoryStore()
+    def broken_factory(*_args):
+        raise RuntimeError("worktree_setup_failed")
+    result = run_parallel(
+        store=store, workers=workers()[:1], task_ids=["task-a"],
+        catalog={"tasks": [{"id": "task-a", "instruction": INSTRUCTION, "allowed_paths": ["tests/"]}]},
+        expected_base_sha=BASE, approval_verifier=lambda *_: True,
+        worker_factory=broken_factory, now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        receipt_validator=lambda *_: {"status": "PASS", "produced_sha": BASE},
+    )
+    assert result["workers"]["task-a"]["status"] == "NOT_STARTED"
+    assert result["workers"]["task-a"]["attempt_consumed"] is False
+    task = next(row for row in store.state["tasks"] if row["task_id"] == "task-a")
+    assert task["status"] == "queued"
+    assert task["attempts"] == 0
+    assert store.state["leases"] == {}
+    assert store.state["results"][0]["status"] == "not_started"
