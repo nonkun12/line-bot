@@ -67,6 +67,8 @@ def _verified_pending_review_candidate(
         or candidate_run.get("event") != "workflow_dispatch"
         or candidate_run.get("head_branch") != f"rea-candidate/{failure_run_id}"
         or candidate_run.get("head_sha") != candidate_sha
+        or type(candidate_run.get("run_attempt")) is not int
+        or candidate_run.get("run_attempt") < 1
         or candidate_run.get("run_attempt") != candidate_receipt.get("run_attempt")
         or not isinstance(candidate_run.get("repository"), dict)
         or candidate_run["repository"].get("full_name") != REPOSITORY
