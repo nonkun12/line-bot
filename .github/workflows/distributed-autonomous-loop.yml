@@ -2031,6 +2031,17 @@ jobs:
             --verification /tmp/rea-verification-reconciliation.json \
             --patch /tmp/rea-success-example.patch
 
+      - name: Export worker examples after verified REA recording
+        if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success'
+        env:
+          RECOVERY_RAG_DB_PATH: /tmp/recovery-rag.sqlite3
+          RECOVERY_RAG_NAMESPACE: distributed-loop
+        run: |
+          set -euo pipefail
+          python -m scripts.rea_success_examples_state --mode export \\
+            --output /tmp/rea-success-examples-state.json \\
+            --db "$RECOVERY_RAG_DB_PATH" --namespace "$RECOVERY_RAG_NAMESPACE"
+
       - name: Reconcile legacy finalized task after independent REA verification
         id: reconcile_rea_task
         if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success'
