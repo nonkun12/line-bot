@@ -25,7 +25,7 @@ def parse_issue_comment(body: object, author_association: object) -> dict[str, A
     if not isinstance(body, str) or not isinstance(author_association, str):
         return None
     for name, spec in load_contract()["commands"].items():
-        match = re.fullmatch(spec["pattern"].replace("[[:space:]]", r"\\s"), body)
+        match = re.fullmatch(spec["pattern"], body)
         if match is None or author_association not in spec["roles"] or spec["max_tasks"] != 1:
             continue
         return {"kind": name, "task_id": match.group(1), "max_tasks": 1}
