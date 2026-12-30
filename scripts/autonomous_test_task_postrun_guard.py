@@ -232,7 +232,7 @@ def verify_policy_run(
     paired_sources = [source for source, test in TARGETS if test == target]
     if len(paired_sources) != 1 or source_path != paired_sources[0]:
         raise ValueError("admitted_source_path_does_not_match_allowlisted_test")
-    if not isinstance(source_function, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)?", source_function):
+    if not isinstance(source_function, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?", source_function):
         raise ValueError("admitted_source_function_invalid")
     if not rows:
         raise ValueError("policy_task_execution_evidence_missing_or_ambiguous")

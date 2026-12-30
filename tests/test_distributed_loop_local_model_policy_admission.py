@@ -98,7 +98,7 @@ def test_postrun_guard_accepts_only_tmp_path_direct_writes_and_class_method_targ
     before = "from core.obsidian import ObsidianVault\\n"
     after = before + (
         "\\ndef test_search_notes_invalid_utf8_boundary(tmp_path):\\n"
-        "    (tmp_path / 'a-invalid.md').write_bytes(b'\\\\xff')\\n"
+        "    (tmp_path / 'a-invalid.md').write_bytes(bytes([255]))\\n"
         "    (tmp_path / 'z-valid.md').write_text('needle', encoding='utf-8')\\n"
         "    vault = ObsidianVault(tmp_path)\\n"
         "    assert vault.search_notes('needle') == ['z-valid.md']\\n"
