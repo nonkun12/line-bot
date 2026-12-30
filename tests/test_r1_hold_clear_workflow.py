@@ -15,7 +15,7 @@ def test_state_cas_conflict_refetches_and_reapplies_r1_delta():
     # Each attempt reads the latest contents SHA and reapplies only the r1 delta.
     assert "for attempt in 1 2 3; do" in workflow
     assert 'gh api "${state_api}?ref=autonomous-loop-state" > "${response}"' in workflow
-    assert 'blob_sha="$(jq -r '.sha' "${response}")"' in workflow
+    assert "blob_sha=\"$(jq -r '.sha' \"${response}\")\"" in workflow
     assert 'python -m scripts.clear_approved_r1_hold --durable-state "${state_file}"' in workflow
     assert '--arg sha "${blob_sha}"' in workflow
     assert 'gh api --method PUT "${state_api}" --input -' in workflow
