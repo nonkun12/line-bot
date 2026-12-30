@@ -737,7 +737,7 @@ def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
         allowed_test_paths = {test_path for _, test_path in TARGETS}
         if (
             not isinstance(task_id, str)
-            or not re.fullmatch(r"review-coverage-gap-[a-f0-9]{10}", task_id)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", task_id)
             or allowed_paths[0] not in allowed_test_paths
         ):
             raise ValueError("run_local_policy_target_not_allowlisted")
