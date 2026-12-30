@@ -903,15 +903,23 @@ jobs:
           # Do not execute model-generated test code until a verified isolated sandbox exists.
           # Static AST checks are defense-in-depth, not an execution boundary.
           EXACT_TASK_ID=""
-          # Preserve the legacy catalog-admission command and its established
-          # trust associations. This path admits only; it is not execution approval.
-          if [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2)$ ]] \
-            && [[ "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "OWNER" || "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "MEMBER" || "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "COLLABORATOR" ]]; then
-            EXACT_TASK_ID="${BASH_REMATCH[1]}"
-          # Execution approval is a separate, stricter OWNER-only command.
-          elif [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]execute_task_id=(obsidian-search-notes-invalid-utf8-boundary-20261230-r2|agent-events-empty-payload-immutable-20261230-r1|agent-events-empty-payload-immutable-20261230-r2)[[:space:]]confirm_execution=true[[:space:]]reviewed=true$ ]] \
-            && [[ "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "OWNER" ]]; then
-            EXACT_TASK_ID="${BASH_REMATCH[1]}"
+          # Command grammar, role policy, and registered task membership share
+          # the canonical contract; this selector grants admission only.
+          parsed_admission="$(python - "$ISSUE_COMMENT_BODY" "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" <<'PY'
+          import sys
+          from core.distributed_loop_contract import parse_issue_comment, task_target
+
+          parsed = parse_issue_comment(sys.argv[1], sys.argv[2])
+          if (
+              parsed is not None
+              and parsed.get("kind") in {"catalog_admission", "execution_approval"}
+              and task_target(parsed.get("task_id", "")) is not None
+          ):
+              print(parsed["task_id"])
+          PY
+          )"
+          if [ -n "$parsed_admission" ]; then
+            EXACT_TASK_ID="$parsed_admission"
           fi
           if [ "${AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY:-false}" != "true" ]; then
             reason=sandbox_not_provisioned
