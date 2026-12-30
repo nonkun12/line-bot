@@ -566,7 +566,8 @@ jobs:
           )"
           RESUME_TASK_ID=""
           if [ -n "$parsed_command" ]; then
-            IFS=          refill_args=()
+                      fi
+          refill_args=()
           if [ -n "$SELECTED_TASK_ID" ]; then
             refill_args+=(--task-id "$SELECTED_TASK_ID")
           fi
