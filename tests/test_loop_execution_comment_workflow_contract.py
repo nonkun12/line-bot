@@ -47,7 +47,7 @@ def test_owner_can_dispatch_exact_goal_task_from_issue_comment():
 def test_exact_admission_requires_execute_confirmation_and_owner():
     workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
     runtime = Path("scripts/run_guarded_runtime.py").read_text(encoding="utf-8")
-    exact_gate = workflow.split('EXACT_TASK_ID=""', 1)[1].split(
+    exact_gate = workflow.split("# The shared contract validates exact command syntax", 1)[1].split(
         'if [ "${AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY', 1
     )[0]
 
