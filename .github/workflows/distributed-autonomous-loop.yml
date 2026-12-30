@@ -1847,6 +1847,7 @@ jobs:
               expected_base_sha=base_sha,
               observed_head_sha=head_sha,
               changed_paths=changed_paths,
+              expected_run_id=int(os.environ["GITHUB_RUN_ID"]),
           )
           if decision.get("allowed") is not True:
               print("REA_CANDIDATE=NOT_ELIGIBLE reason=" + str(decision.get("reason_code", "unknown")))
