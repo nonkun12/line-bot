@@ -570,7 +570,7 @@ def test_refill_drops_completed_existing_entries_and_refills_with_new_work(tmp_p
     report = build_queue(queue, catalog, state, output)
     result = json.loads(output.read_text(encoding="utf-8"))
 
-    assert report["skipped_completed_ids"] == ["task-completed"]
+    assert report["skipped_catalog_completed_ids"] == ["task-completed"]
     assert report["retained_existing"] == 0
     assert report["added_ids"] == ["task-next"]
     assert [task["id"] for task in result["tasks"]] == ["task-next"]
@@ -1498,3 +1498,35 @@ def test_refill_allows_evidence_verified_recovery_only_resume_with_empty_goal_le
 
     assert report["resume_task_id"] == task["id"]
     assert [item["id"] for item in json.loads(output.read_text(encoding="utf-8"))["tasks"]] == [task["id"]]
+
+
+def test_refill_replenishes_only_reviewed_eligible_tasks_within_cap(tmp_path: Path):
+    unapproved = {**_task("task-unapproved"), "execution_approved": False}
+    held = _task("task-held")
+    completed_task = _task("task-completed")
+    ready_one = _task("task-ready-one")
+    ready_two = _task("task-ready-two")
+    queue, catalog, completed = _inputs(
+        tmp_path,
+        candidates=[unapproved, held, completed_task, ready_one, ready_two],
+    )
+    state = json.loads(completed.read_text(encoding="utf-8"))
+    state["completed"] = ["task-completed"]
+    state["recovery_ai"]["tasks"]["task-held"] = {"held": True}
+    completed.write_text(json.dumps(state), encoding="utf-8")
+    queue_before = queue.read_bytes()
+    catalog_before = catalog.read_bytes()
+    state_before = completed.read_bytes()
+    output = tmp_path / "runtime.json"
+
+    report = build_queue(queue, catalog, completed, output)
+    runtime = json.loads(output.read_text(encoding="utf-8"))
+
+    assert report["added_ids"] == ["task-ready-one", "task-ready-two"]
+    assert report["skipped_catalog_unapproved_ids"] == ["task-unapproved"]
+    assert report["skipped_catalog_held_ids"] == ["task-held"]
+    assert report["skipped_catalog_completed_ids"] == ["task-completed"]
+    assert [task["id"] for task in runtime["tasks"]] == ["task-ready-one", "task-ready-two"]
+    assert queue.read_bytes() == queue_before
+    assert catalog.read_bytes() == catalog_before
+    assert completed.read_bytes() == state_before
