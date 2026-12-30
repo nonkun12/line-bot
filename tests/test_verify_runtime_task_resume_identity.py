@@ -318,3 +318,22 @@ def test_authenticated_workflow_dispatch_approval_rejects_unbound_actor():
     })
     with pytest.raises(ValueError, match="catalog-preapproved failed task evidence"):
         verify_runtime_task_identity(**data)
+
+
+@pytest.mark.parametrize(
+    ("scope", "actor"),
+    [
+        ("catalog_preapproved_execution", "nonkun12"),
+        ("execution", "catalog-preapproved"),
+    ],
+)
+def test_authenticated_dispatch_approval_rejects_mismatched_scope_actor(scope, actor):
+    data = _valid_catalog_preapproved()
+    approval = data["result_rows"][0]["execution_approval"]
+    approval.update({
+        "scope": scope,
+        "actor": actor,
+        "reason_code": "authenticated_workflow_dispatch_approval",
+    })
+    with pytest.raises(ValueError, match="catalog-preapproved failed task evidence"):
+        verify_runtime_task_identity(**data)
