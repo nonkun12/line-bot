@@ -465,4 +465,3 @@ def test_provisional_rea_hold_resume_evidence_fails_closed_on_mismatch(mutate):
     data["failure_results"] = [row]
     with pytest.raises(ValueError, match="failure artifact does not bind task"):
         validate_resume_evidence(**data)
-
