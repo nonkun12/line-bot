@@ -105,7 +105,7 @@ def record_verified(db_path: Path, namespace: str, catalog_path: Path, results_p
             or verification.get("patch_authorized") is not False):
         return False
     candidate_sha = verification.get("candidate_sha")
-    if not isinstance(candidate_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", candidate_sha):
+    if not isinstance(candidate_sha, str) or not re.fullmatch(r"[0-9a-f]{40,64}", candidate_sha):
         return False
     rows = [json.loads(line) for line in results_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     successful = [row for row in rows if isinstance(row, dict) and row.get("status") == "PASS"
@@ -122,7 +122,7 @@ def record_verified(db_path: Path, namespace: str, catalog_path: Path, results_p
         return False
     instruction = _safe_text(matches[0].get("instruction"), "instruction", 4000)
     patch = _sanitize_patch(patch_path.read_text(encoding="utf-8"))
-    evidence_sha = candidate_sha.lower()
+    evidence_sha = hashlib.sha256((candidate_sha + "\n" + patch).encode("utf-8")).hexdigest()
     record_successful_worker_example(
         db_path, namespace=namespace, task_id=task_id, instruction=instruction,
         patch_output=patch, evidence_sha256=evidence_sha,
