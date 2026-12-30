@@ -203,3 +203,41 @@ def test_persists_invalid_evidence_hold_with_matching_canonical_failure_code(tmp
     assert record["held"] is True
     assert record["last_category"] == "invalid_evidence"
     assert "last_failure_code" not in record
+
+
+def test_persists_new_failure_hold_after_previous_hold_was_reviewed_and_cleared(tmp_path):
+    durable, local, results, local_data, _ = _fixture(tmp_path)
+    task_id = "task-failed"
+    new_record = local_data["tasks"][task_id]
+    old_fingerprint = "c" * 64
+    resumed_at = "2026-12-30T01:36:22.437299+00:00"
+    new_record["fingerprints"] = [old_fingerprint, new_record["last_fingerprint"]]
+    new_record["resume_requires_review"] = False
+    new_record["resumed_at"] = resumed_at
+    local.write_text(json.dumps(local_data), encoding="utf-8")
+
+    durable_data = json.loads(durable.read_text(encoding="utf-8"))
+    durable_data["recovery_ai"]["tasks"][task_id] = {
+        "held": False,
+        "consecutive_failures": 0,
+        "fingerprints": [old_fingerprint],
+        "last_fingerprint": old_fingerprint,
+        "hold_reason": "repair_budget_exhausted",
+        "hold_category": "unknown",
+        "last_category": "unknown",
+        "last_decision_action": "HOLD",
+        "last_decision_reason": "repair_budget_exhausted",
+        "resume_requires_review": False,
+        "resumed_at": resumed_at,
+    }
+    durable.write_text(json.dumps(durable_data), encoding="utf-8")
+
+    assert persist_failure_hold(durable, local, results) == task_id
+    saved = json.loads(durable.read_text(encoding="utf-8"))
+    record = saved["recovery_ai"]["tasks"][task_id]
+    assert record["held"] is True
+    assert record["hold_reason"] == new_record["hold_reason"]
+    assert record["hold_category"] == new_record["hold_category"]
+    assert record["fingerprints"] == [old_fingerprint, new_record["last_fingerprint"]]
+    assert record["resume_requires_review"] is False
+    assert record["resumed_at"] == resumed_at

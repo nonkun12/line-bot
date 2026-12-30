@@ -173,7 +173,12 @@ def persist_failure_hold(durable_path: Path, recovery_path: Path, results_path: 
         retained = old_fingerprints[-19:]
         if retained and new_fingerprints[:-1][-len(retained):] != retained:
             raise ValueError("Recovery AI fingerprint history is not monotonic")
-        for key in ("hold_reason", "hold_category", "resume_requires_review", "resumed_at"):
+        protected_metadata = (
+            ("hold_reason", "hold_category", "resume_requires_review", "resumed_at")
+            if previous.get("held") is True
+            else ("resume_requires_review", "resumed_at")
+        )
+        for key in protected_metadata:
             if key in previous and incoming.get(key) != previous[key]:
                 raise ValueError(f"Recovery AI metadata changed unexpectedly: {key}")
 
