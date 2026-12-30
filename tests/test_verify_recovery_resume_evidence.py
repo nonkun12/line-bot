@@ -411,6 +411,34 @@ def _provisional_obsidian_failure_record():
     }
 
 
+def test_exact_candidate_with_failed_independent_verifier_can_be_reviewed_after_repair():
+    data = _valid_inputs()
+    task_id = "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
+    data["task_id"] = task_id
+    data["durable_state"]["recovery_ai"]["tasks"] = {
+        task_id: {"held": False, "resume_requires_review": True, "last_fingerprint": FINGERPRINT}
+    }
+    data["failure_run"]["id"] = 101
+    data["failure_run"]["head_sha"] = "c" * 40
+    row = _provisional_obsidian_failure_record()
+    row["finalization_failure_reason"] = "verifier_run_failed"
+    data["failure_log"] = (
+        f"REA_CANDIDATE=PUBLISHED branch=rea-candidate/101 sha={row['produced_sha']}\\n"
+        "REA_INDEPENDENT_VERIFICATION=DISPATCHED\\n"
+        "REA_VERIFICATION_RECONCILIATION=BLOCKED\\n"
+        "REA_VERIFICATION_REASON=verifier_run_failed\\n"
+        "AUTONOMOUS_TEST_POSTRUN_BLOCKED: policy_task_produced_sha_is_not_checked_out_head"
+    )
+    data["failure_results"] = [row]
+
+    result = validate_resume_evidence(**data)
+
+    assert result["status"] == "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW"
+    assert result["task_id"] == task_id
+    assert result["execution_authorized"] is False
+    assert result["hold_clear_authorized"] is False
+
+
 def test_exact_provisional_rea_hold_artifact_can_be_reviewed_after_repair():
     data = _valid_inputs()
     task_id = "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"

@@ -222,6 +222,7 @@ def test_policy_run_validates_append_only_provisional_candidate_pending_rea(tmp_
         },
     })
 
+    _git(repo, "checkout", "--detach", base)
     result = verify_policy_run(policy, rows, repo, base)
 
     assert result["status"] == "POLICY_GUARD_PROVISIONAL_PENDING_REA"

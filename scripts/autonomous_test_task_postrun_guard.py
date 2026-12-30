@@ -300,7 +300,12 @@ def verify_policy_run(
         ["git", "rev-parse", "HEAD"], cwd=repo_root,
         check=True, capture_output=True, text=True,
     ).stdout.strip()
-    if head_sha != produced_sha:
+    if provisional_candidate:
+        subprocess.run(
+            ["git", "cat-file", "-e", produced_sha + "^{commit}"],
+            cwd=repo_root, check=True, capture_output=True, text=True,
+        )
+    elif head_sha != produced_sha:
         raise ValueError("policy_task_produced_sha_is_not_checked_out_head")
     subprocess.run(
         ["git", "merge-base", "--is-ancestor", base_sha, produced_sha],
