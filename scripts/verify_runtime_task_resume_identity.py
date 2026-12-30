@@ -14,7 +14,7 @@ from typing import Any
 
 REPOSITORY = "nonkun12/line-bot"
 WORKFLOW = ".github/workflows/distributed-autonomous-loop.yml"
-TASK_ID_RE = re.compile(r"^review-coverage-gap-[a-f0-9]{10}$")
+TASK_ID_RE = re.compile(r"^(?:review-coverage-gap-[a-f0-9]{10}|review-agent-events-task-id-validation-20261229)$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 
