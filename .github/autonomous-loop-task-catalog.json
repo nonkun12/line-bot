@@ -680,7 +680,8 @@
       "instruction": "tests/test_obsidian.py のみに、新しい固有名の pytest 回帰テストを1件だけ追加してください。ObsidianVault.search_notes が、不正な UTF-8 バイト列を含む Markdown ファイルを UnicodeError として安全にスキップし、その後の正常な Markdown ファイルから検索語を見つけて正しい相対パスだけを返すことを確認してください。例として a-invalid.md に不正 UTF-8 bytes、z-valid.md に検索語を含む UTF-8 テキストを書き込み、search_notes の結果が [\"z-valid.md\"] になることを検証してください。既存テスト関数・assert・fixture・parametrize・class は変更・削除・改名・移動せず、ファイル末尾に新しいテスト関数を1件だけ追記してください。同じ入力・条件・期待結果の既存テストが見つかった場合は変更せず NO_CHANGE と理由を報告してください。変更可能なのは tests/test_obsidian.py のみです。実装コード、workflow、catalog、state、他のテストは変更禁止。外部通信、シークレット参照、OS操作は禁止。マージ・デプロイは禁止。",
       "allowed_paths": [
         "tests/test_obsidian.py"
-      ]
+      ],
+      "execution_approved": true
     }
   ]
 }
