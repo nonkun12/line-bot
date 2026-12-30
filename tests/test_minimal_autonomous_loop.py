@@ -2416,6 +2416,30 @@ def test_run_task_preserves_safe_runtime_error_code_from_summary(monkeypatch, tm
 
     assert result["status"] == "FAIL"
     assert result["failure_reason"] == "worker_sandbox_launch_failed"
+    assert result["failure_evidence"] == {
+        "reason_code": "worker_sandbox_launch_failed",
+        "exception_class": "WorkerSandboxError",
+        "raw_output_included": False,
+    }
+
+
+def test_safe_runtime_failure_evidence_rejects_unbounded_or_raw_payload():
+    assert loop._safe_runtime_failure_evidence({
+        "failure_evidence": {
+            "reason_code": "worker_execution_not_patch_ready",
+            "exception_class": "WorkerSandboxError",
+            "raw_output_included": False,
+            "raw_output": "must not escape",
+        }
+    }) == {
+        "reason_code": "worker_execution_not_patch_ready",
+        "exception_class": "WorkerSandboxError",
+        "raw_output_included": False,
+    }
+    assert loop._safe_runtime_failure_evidence({
+        "runtime_error_code": "bad code",
+        "runtime_error_class": "WorkerSandboxError",
+    }) is None
 
 
 def test_goal_worker_candidate_evidence_failure_keeps_canonical_recovery_code(monkeypatch, tmp_path: Path):

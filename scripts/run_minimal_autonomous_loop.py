@@ -155,6 +155,38 @@ def _safe_child_worker_failure_code(output: str) -> str | None:
     }
     return min(matches, key=lambda code: (-severity.get(failure_code_category(code) or "", -1), -len(code), code))
 
+def _safe_runtime_failure_evidence(payload: dict[str, object]) -> dict[str, object] | None:
+    """Preserve only bounded runtime reason/class evidence; never copy raw output."""
+    evidence = payload.get("failure_evidence")
+    if isinstance(evidence, dict):
+        code = evidence.get("reason_code")
+        exception_class = evidence.get("exception_class")
+        if (
+            isinstance(code, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,79}", code)
+            and isinstance(exception_class, str)
+            and re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,79}", exception_class)
+            and evidence.get("raw_output_included") is False
+        ):
+            return {
+                "reason_code": code,
+                "exception_class": exception_class,
+                "raw_output_included": False,
+            }
+    code = payload.get("runtime_error_code")
+    exception_class = payload.get("runtime_error_class")
+    if (
+        isinstance(code, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,79}", code)
+        and isinstance(exception_class, str)
+        and re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,79}", exception_class)
+    ):
+        return {
+            "reason_code": code,
+            "exception_class": exception_class,
+            "raw_output_included": False,
+        }
+    return None
+
+
 def _safe_child_worker_exit_code(output: str) -> int | None:
     """Extract only the bounded numeric exit code from the trusted sandbox marker."""
     if not isinstance(output, str) or not output:
@@ -1501,6 +1533,8 @@ def run_task(
         ).hexdigest(),
         "failure_reason": (str(payload.get("failure_reason", "")) if status == "BLOCKED" else failure_reason),
         **({"failure_code": safe_failure_code} if safe_failure_code is not None else ({"failure_code": child_failure_code} if child_failure_code is not None else {})),
+        **({"failure_evidence": _safe_runtime_failure_evidence(payload)} if _safe_runtime_failure_evidence(payload) is not None else {}),
+        **({"child_failure_code": child_failure_code} if child_failure_code is not None else {}),
         **({"execution_approval": _sanitized_execution_approval(payload.get("execution_approval"))} if _sanitized_execution_approval(payload.get("execution_approval")) is not None else {}),
         **({"rea": payload["rea"]} if status == "BLOCKED" and isinstance(payload.get("rea"), dict) else {}),
         **({"gate_evidence": payload["gate_evidence"]} if status == "BLOCKED" and isinstance(payload.get("gate_evidence"), dict) else {}),
