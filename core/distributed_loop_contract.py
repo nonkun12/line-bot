@@ -38,3 +38,8 @@ def task_target(task_id: str) -> str | None:
 def transition_allowed(previous: str, following: str) -> bool:
     transitions = load_contract()["state_transitions"]
     return following in transitions.get(previous, [])
+
+
+VALID_GATE_STATUSES = frozenset(load_contract()["gate_statuses"])
+VALID_NEXT_ACTIONS = frozenset(load_contract()["next_actions"])
+TASK_STATE_TRANSITIONS = load_contract()["state_transitions"]
