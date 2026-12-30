@@ -328,11 +328,16 @@ def test_policy_run_skips_only_explicit_policy_skipped_status(tmp_path):
     assert result == {"status": "POLICY_GUARD_SKIPPED", "reason": "no_policy_admission"}
 
 
-def test_policy_run_requires_produced_commit_to_be_checked_out_head(tmp_path):
+def test_policy_run_accepts_exact_produced_commit_without_checking_it_out(tmp_path):
     repo, target, base, produced, policy, rows = _policy_git_repo(tmp_path)
     _git(repo, "checkout", "--detach", base)
-    with pytest.raises(ValueError, match="produced_sha_is_not_checked_out_head"):
-        verify_policy_run(policy, rows, repo, base)
+
+    result = verify_policy_run(policy, rows, repo, base)
+
+    assert result["status"] == "POLICY_GUARD_PASS"
+    assert result["task_id"] == "task-1"
+    assert result["change"] == "APPENDED_ONE_TEST"
+    assert _git(repo, "rev-parse", "HEAD") == base
 
 
 def test_policy_run_rejects_uncommitted_or_untracked_changes(tmp_path):
