@@ -53,3 +53,9 @@ def transition_allowed(previous: str, following: str) -> bool:
 VALID_GATE_STATUSES = frozenset(load_contract()["gate_statuses"])
 VALID_NEXT_ACTIONS = frozenset(load_contract()["next_actions"])
 TASK_STATE_TRANSITIONS = load_contract()["state_transitions"]
+
+
+CONTROL_TOWER_TASK_ID_PATTERN = load_contract()["control_tower_task_id_pattern"]
+
+def decision_transition_allowed(gate_status: str, next_action: str) -> bool:
+    return next_action in load_contract()["decision_transitions"].get(gate_status, [])
