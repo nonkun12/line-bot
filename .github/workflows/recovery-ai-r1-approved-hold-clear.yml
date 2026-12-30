@@ -37,9 +37,11 @@ jobs:
             blob_sha="$(jq -r '.sha' "${response}")"
             jq -r '.content' "${response}" | base64 --decode > "${state_file}"
             python -m scripts.clear_approved_r1_hold --durable-state "${state_file}"
-            encoded="$(base64 -w0 "${state_file}")"
-            payload="$(jq -n --arg message "chore: clear only owner-approved r1 Recovery AI HOLD" --arg content "${encoded}" --arg sha "${blob_sha}" --arg branch "autonomous-loop-state" '{message:$message,content:$content,sha:$sha,branch:$branch}')"
-            if printf '%s' "${payload}" | gh api --method PUT "${state_api}" --input - > "/tmp/state-update-${attempt}.json"; then
+            encoded_file="/tmp/state-content-${attempt}.b64"
+            payload_file="/tmp/state-payload-${attempt}.json"
+            base64 -w0 "${state_file}" > "${encoded_file}"
+            jq -n --arg message "chore: clear only owner-approved r1 Recovery AI HOLD" --rawfile content "${encoded_file}" --arg sha "${blob_sha}" --arg branch "autonomous-loop-state" '{message:$message,content:$content,sha:$sha,branch:$branch}' > "${payload_file}"
+            if gh api --method PUT "${state_api}" --input "${payload_file}" > "/tmp/state-update-${attempt}.json"; then
               updated=1
               break
             fi
