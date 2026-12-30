@@ -522,7 +522,11 @@ class RecoveryStore:
             raise ValueError("OWNER approval timestamp is outside the authorized window")
         data = self._read()
         record = data["tasks"].get(expected_task_id)
-        if not isinstance(record, dict) or record.get("held") is not True:
+        if not isinstance(record, dict):
+            raise ValueError("the exact r1 task record is missing")
+        if record.get("held") is False and self._has_approved_r1_hold_exception(expected_task_id, record):
+            return
+        if record.get("held") is not True:
             raise ValueError("the exact r1 task is not currently held")
         if record.get("hold_category") != "security_violation":
             raise ValueError("the exact r1 task does not have the approved security HOLD")
@@ -562,7 +566,7 @@ class RecoveryStore:
                 and (comment.get("issue_url") or "").endswith("/issues/2615")
                 and user.get("login") == "nonkun12"
                 and comment.get("author_association") == "OWNER"
-                and comment.get("body", "").rstrip("\\n") == expected_body
+                and comment.get("body", "").rstrip("\n") == expected_body
                 and comment.get("created_at") == approval.get("created_at")
             )
         except (OSError, subprocess.SubprocessError, ValueError, TypeError, json.JSONDecodeError):
