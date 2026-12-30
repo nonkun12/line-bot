@@ -300,10 +300,9 @@ def verify_policy_run(
         ["git", "rev-parse", "HEAD"], cwd=repo_root,
         check=True, capture_output=True, text=True,
     ).stdout.strip()
-    if provisional_candidate:
-        if head_sha != base_sha:
-            raise ValueError("policy_task_base_sha_is_not_checked_out_head")
-    elif head_sha != produced_sha:
+    # A provisional candidate remains unmerged and is verified by its exact base-to-produced diff below.
+    # This job intentionally keeps its trusted checkout separate from the candidate commit.
+    if not provisional_candidate and head_sha != produced_sha:
         raise ValueError("policy_task_produced_sha_is_not_checked_out_head")
     subprocess.run(
         ["git", "merge-base", "--is-ancestor", base_sha, produced_sha],
