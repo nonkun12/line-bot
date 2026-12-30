@@ -13,6 +13,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from core.distributed_loop_contract import is_valid_task_id
+
 
 class ExecutionApprovalError(ValueError):
     """The requested task-bound execution approval is invalid."""
@@ -20,7 +22,6 @@ class ExecutionApprovalError(ValueError):
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _DIGEST = re.compile(r"^[0-9a-f]{64}$")
-_TASK_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{2,99}$")
 
 
 def canonical_allowed_paths_sha256(paths: list[str]) -> str:
@@ -59,7 +60,7 @@ def validate_task_bound_approval(
     if len(tasks) != 1 or not isinstance(tasks[0], dict):
         raise ExecutionApprovalError("exactly_one_runtime_task_required")
     task = tasks[0]
-    if not isinstance(task_id, str) or not _TASK_ID.fullmatch(task_id):
+    if not is_valid_task_id(task_id):
         raise ExecutionApprovalError("approval_task_id_invalid")
     if task.get("id") != task_id:
         raise ExecutionApprovalError("approval_task_id_mismatch")
