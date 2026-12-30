@@ -26,8 +26,8 @@ def test_record_requires_exact_rea_pass_and_patch(tmp_path):
     catalog, results = tmp_path / "catalog.json", tmp_path / "results.jsonl"
     verification, patch = tmp_path / "verification.json", tmp_path / "patch.diff"
     catalog.write_text(json.dumps({"tasks": [{"id": "known-task", "instruction": "Add guard"}]}), encoding="utf-8")
-    results.write_text(json.dumps({"task_id": "known-task", "status": "PASS"}) + "\\n", encoding="utf-8")
-    patch.write_text("diff --git a/a.py b/a.py\\n+pass\\n", encoding="utf-8")
+    results.write_text(json.dumps({"task_id": "known-task", "status": "PASS"}) + "\n", encoding="utf-8")
+    patch.write_text("diff --git a/a.py b/a.py\n+pass\n", encoding="utf-8")
     verification.write_text(json.dumps({"status": "VERIFIED_PENDING_REVIEW",
         "reason_code": "exact_sha_verification_passed_review_required", "candidate_sha": "b" * 40,
         "execution_authorized": False, "patch_authorized": False}), encoding="utf-8")
