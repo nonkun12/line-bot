@@ -290,6 +290,35 @@ def test_obsidian_append_only_guard_blocked_after_rea_pass_identity_is_verified_
         "REA_TASK_FINALIZATION_REASON=independent_verification_passed_human_review_required\n"
         "AUTONOMOUS_TEST_POSTRUN_BLOCKED: admitted_source_function_import_missing_or_ambiguous"
     )
+    candidate_run_id = 202
+    data["candidate_verification_run"] = {
+        "id": candidate_run_id,
+        "path": ".github/workflows/rea-independent-verification.yml",
+        "conclusion": "success",
+        "status": "completed",
+        "event": "workflow_dispatch",
+        "head_branch": f"rea-candidate/{data['failure_run_id']}",
+        "head_sha": row["produced_sha"],
+        "run_attempt": 1,
+        "repository": {"full_name": "nonkun12/line-bot"},
+    }
+    data["candidate_verification_receipt"] = {
+        "schema_version": 2,
+        "run_id": candidate_run_id,
+        "run_attempt": 1,
+        "verified_sha": row["produced_sha"],
+        "base_sha": row["base_sha"],
+        "test_outcome": "SUCCESS",
+        "identity_outcome": "SUCCESS",
+        "risk": "LOW",
+        "risk_basis": "trusted_default_branch_scanner_read_only_commit_diff_scan",
+        "rea_finding_count": 0,
+        "rea_diff_sha256": row["post_generation_rea"]["diff_sha256"],
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "merge_deploy_authorized": False,
+    }
 
     result = verify_runtime_task_identity(**data)
 
