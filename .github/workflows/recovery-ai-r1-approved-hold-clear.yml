@@ -1,0 +1,66 @@
+name: Clear the specifically approved r1 Recovery AI HOLD
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: write
+  issues: read
+
+concurrency:
+  group: recovery-ai-r1-approved-hold-clear
+  cancel-in-progress: false
+
+jobs:
+  clear-r1-hold-only:
+    if: github.event.pull_request.merged == true && github.event.pull_request.number == 2636 && github.repository == 'nonkun12/line-bot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout merged main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+      - name: Reapply r1-only delta with GitHub contents SHA compare-and-swap
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          state_api="repos/${GITHUB_REPOSITORY}/contents/.autonomous-loop-state.json"
+          updated=0
+          for attempt in 1 2 3; do
+            response="/tmp/state-response-${attempt}.json"
+            state_file="/tmp/autonomous-loop-state-${attempt}.json"
+            gh api "${state_api}?ref=autonomous-loop-state" > "${response}"
+            blob_sha="$(jq -r '.sha' "${response}")"
+            jq -r '.content' "${response}" | base64 --decode > "${state_file}"
+            python -m scripts.clear_approved_r1_hold --durable-state "${state_file}"
+            encoded="$(base64 -w0 "${state_file}")"
+            payload="$(jq -n --arg message "chore: clear only owner-approved r1 Recovery AI HOLD" --arg content "${encoded}" --arg sha "${blob_sha}" --arg branch "autonomous-loop-state" '{message:$message,content:$content,sha:$sha,branch:$branch}')"
+            if printf '%s' "${payload}" | gh api --method PUT "${state_api}" --input - > "/tmp/state-update-${attempt}.json"; then
+              updated=1
+              break
+            fi
+            echo "CAS conflict or transient API failure on attempt ${attempt}; refetching latest state and reapplying r1-only delta."
+            sleep 1
+          done
+          if [ "${updated}" -ne 1 ]; then
+            echo "::error::State CAS failed after 3 fresh-read/reapply attempts; HOLD remains unchanged."
+            exit 1
+          fi
+          gh api "${state_api}?ref=autonomous-loop-state" --jq '.content' | base64 --decode > /tmp/r1-state-readback.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          state = json.loads(Path("/tmp/r1-state-readback.json").read_text(encoding="utf-8"))
+          record = state["recovery_ai"]["tasks"]["agent-events-empty-payload-immutable-20261230-r1"]
+          assert record["held"] is False
+          assert record["consecutive_failures"] == 1
+          assert record["hold_category"] == "security_violation"
+          assert record["last_category"] == "security_violation"
+          assert record["hold_clear_approval"]["comment_id"] == 8233742553
+          assert record["hold_clear_approval"]["decision"] == "CLEAR_HOLD_ONLY"
+          print("R1_DURABLE_READBACK=PASS")
+          PY

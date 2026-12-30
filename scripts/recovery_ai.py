@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import tempfile
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -85,8 +86,9 @@ class RecoveryDecision:
 class RecoveryStore:
     """Small JSON state store with atomic replacement and fail-closed reads/writes."""
 
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, *, approval_verifier=None):
         self.path = Path(path)
+        self._approval_verifier = approval_verifier
 
     def ensure_initialized(self) -> None:
         """Create the canonical empty state once; never overwrite an existing file."""
@@ -484,6 +486,123 @@ class RecoveryStore:
         record["resume_requires_review"] = True
         self._write(data)
 
+    def clear_approved_r1_hold_only(self, task_id: str, *, approval_record: dict) -> None:
+        """Clear only the exact r1 HOLD with the immutable OWNER approval receipt."""
+        expected_task_id = "agent-events-empty-payload-immutable-20261230-r1"
+        expected_body = (
+            "HOLD解除承認: agent-events-empty-payload-immutable-20261230-r1 のHOLD解除と、"
+            "r2タスク1件の単独LOOP実行を承認します（2026-12-31）"
+        )
+        if task_id != expected_task_id:
+            raise ValueError("approved HOLD clear is restricted to the exact r1 task ID")
+        if not isinstance(approval_record, dict) or set(approval_record) != {
+            "repository", "issue_number", "comment_id", "author_login",
+            "author_association", "body", "created_at",
+        }:
+            raise ValueError("OWNER approval record is missing or malformed")
+        if (
+            approval_record.get("repository") != "nonkun12/line-bot"
+            or approval_record.get("issue_number") != 2615
+            or approval_record.get("comment_id") != 8233742553
+            or approval_record.get("author_login") != "nonkun12"
+            or approval_record.get("author_association") != "OWNER"
+            or approval_record.get("body", "").rstrip("\n") != expected_body
+        ):
+            raise ValueError("OWNER approval record does not match the authorized r1 receipt")
+        if not self._live_r1_approval_matches(approval_record, expected_body):
+            raise ValueError("live GitHub OWNER approval verification failed")
+        created_at = approval_record.get("created_at")
+        if not isinstance(created_at, str):
+            raise ValueError("OWNER approval timestamp is missing")
+        try:
+            parsed = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("OWNER approval timestamp is invalid") from exc
+        if parsed.tzinfo is None or parsed.astimezone(timezone.utc).date().isoformat() != "2026-12-30":
+            raise ValueError("OWNER approval timestamp is outside the authorized window")
+        data = self._read()
+        record = data["tasks"].get(expected_task_id)
+        if not isinstance(record, dict):
+            raise ValueError("the exact r1 task record is missing")
+        if record.get("held") is False and self._has_approved_r1_hold_exception(expected_task_id, record):
+            return
+        if record.get("held") is not True:
+            raise ValueError("the exact r1 task is not currently held")
+        if record.get("hold_category") != "security_violation":
+            raise ValueError("the exact r1 task does not have the approved security HOLD")
+        if record.get("hold_clear_approval") is not None:
+            raise ValueError("the exact r1 HOLD already has a clear receipt")
+        # Preserve failure counters, fingerprints, failure provenance and categories.
+        record["held"] = False
+        record["hold_clear_approval"] = {
+            "repository": approval_record["repository"],
+            "issue_number": approval_record["issue_number"],
+            "comment_id": approval_record["comment_id"],
+            "author_login": approval_record["author_login"],
+            "author_association": approval_record["author_association"],
+            "body_sha256": hashlib.sha256(expected_body.encode("utf-8")).hexdigest(),
+            "created_at": created_at,
+            "decision": "CLEAR_HOLD_ONLY",
+        }
+        record["hold_cleared_at"] = utc_now()
+        self._write(data)
+
+    def _live_r1_approval_matches(self, approval: dict, expected_body: str) -> bool:
+        """Re-fetch the immutable GitHub comment; unavailable verification fails closed."""
+        if self._approval_verifier is not None:
+            try:
+                return self._approval_verifier(dict(approval)) is True
+            except Exception:
+                return False
+        try:
+            result = subprocess.run(
+                ["gh", "api", "repos/nonkun12/line-bot/issues/comments/8233742553"],
+                check=True, capture_output=True, text=True, timeout=10,
+            )
+            comment = json.loads(result.stdout)
+            user = comment.get("user") or {}
+            return (
+                comment.get("id") == 8233742553
+                and (comment.get("issue_url") or "").endswith("/issues/2615")
+                and user.get("login") == "nonkun12"
+                and comment.get("author_association") == "OWNER"
+                and comment.get("body", "").rstrip("\n") == expected_body
+                and comment.get("created_at") == approval.get("created_at")
+            )
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError, json.JSONDecodeError):
+            return False
+
+    def _has_approved_r1_hold_exception(self, task_id: str, record: dict) -> bool:
+        receipt = record.get("hold_clear_approval")
+        body = (
+            "HOLD解除承認: agent-events-empty-payload-immutable-20261230-r1 のHOLD解除と、"
+            "r2タスク1件の単独LOOP実行を承認します（2026-12-31）"
+        )
+        if not (
+            task_id == "agent-events-empty-payload-immutable-20261230-r1"
+            and record.get("held") is False
+            and isinstance(receipt, dict)
+            and receipt.get("repository") == "nonkun12/line-bot"
+            and receipt.get("issue_number") == 2615
+            and receipt.get("comment_id") == 8233742553
+            and receipt.get("author_login") == "nonkun12"
+            and receipt.get("author_association") == "OWNER"
+            and receipt.get("decision") == "CLEAR_HOLD_ONLY"
+            and receipt.get("body_sha256") == hashlib.sha256(body.encode("utf-8")).hexdigest()
+            and isinstance(receipt.get("created_at"), str)
+        ):
+            return False
+        approval = {
+            "repository": receipt["repository"],
+            "issue_number": receipt["issue_number"],
+            "comment_id": receipt["comment_id"],
+            "author_login": receipt["author_login"],
+            "author_association": receipt["author_association"],
+            "body": body,
+            "created_at": receipt["created_at"],
+        }
+        return self._live_r1_approval_matches(approval, body)
+
     def request_resume_review_for_goal_hold(self, task_id: str, *, cause_fixed: bool) -> None:
         """Stage review for a Goal-only HELD task without fabricating a Recovery hold."""
         task_id = _safe_id(task_id)
@@ -533,7 +652,12 @@ class RecoveryStore:
             review = record.get("resume_requires_review", False)
             if not isinstance(review, bool):
                 raise RecoveryStateError("recovery resume-review state ambiguous")
-            if record["held"] or review:
+            approved_r1_exception = self._has_approved_r1_hold_exception(task_id, record)
+            security_hold = (
+                record.get("hold_category") == "security_violation"
+                or (record["held"] and record.get("last_category") == "security_violation")
+            )
+            if (record["held"] and not approved_r1_exception) or (security_hold and not approved_r1_exception) or review:
                 blocked_task_ids.append(task_id)
         blocked_task_ids.sort()
         return {
@@ -567,11 +691,16 @@ class RecoveryStore:
             review = record.get("resume_requires_review", False)
             if not isinstance(review, bool):
                 raise RecoveryStateError("recovery resume-review state ambiguous")
-            if stored_task_id == task_id and (record["held"] or review):
+            approved_r1_exception = self._has_approved_r1_hold_exception(stored_task_id, record)
+            if stored_task_id == task_id and (
+                (record["held"] and not approved_r1_exception) or review
+            ):
                 blocked_task_ids.append(stored_task_id)
             # Security violations remain global even when another task is evaluated.
-            if record.get("hold_category") == "security_violation" or (
-                record["held"] and record.get("last_category") == "security_violation"
+            if not approved_r1_exception and (
+                record.get("hold_category") == "security_violation" or (
+                    record["held"] and record.get("last_category") == "security_violation"
+                )
             ):
                 blocked_task_ids.append(stored_task_id)
 
