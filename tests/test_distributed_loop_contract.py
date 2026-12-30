@@ -5,13 +5,18 @@ from core.distributed_loop_contract import (
     VALID_GATE_STATUSES,
     VALID_NEXT_ACTIONS,
     load_contract,
+    parse_command,
     parse_issue_comment,
     task_target,
     transition_allowed,
+    decision_transition_allowed,
 )
 
 
 def test_exact_command_contract_preserves_role_and_single_task_boundaries():
+    assert parse_command(
+        "/distributed-loop execute_task_id=task-123 confirm_execution=true reviewed=true"
+    ) == {"kind": "execution_approval", "task_id": "task-123", "max_tasks": 1}
     assert parse_issue_comment(
         "/distributed-loop execute_task_id=task-123 confirm_execution=true reviewed=true",
         "OWNER",
@@ -56,6 +61,8 @@ def test_gate_states_and_task_state_transitions_are_canonical():
     assert transition_allowed("RUNNING", "HOLD")
     assert not transition_allowed("HOLD", "PASS")
     assert not transition_allowed("PASS", "RUNNING")
+    assert decision_transition_allowed("PASS", "SELECT_REGISTERED_TASK")
+    assert not decision_transition_allowed("BLOCKED", "SELECT_REGISTERED_TASK")
 
 
 def test_control_tower_decision_consumes_canonical_gate_state_sets():
