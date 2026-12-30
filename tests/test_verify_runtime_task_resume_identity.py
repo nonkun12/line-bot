@@ -281,3 +281,59 @@ def test_catalog_preapproved_identity_accepts_exact_legacy_analyzer_report_missi
     assert result["hold_preserved"] is True
     assert result["execution_authorized"] is False
     assert result["hold_clear_authorized"] is False
+
+
+def test_authenticated_workflow_dispatch_approval_binds_exact_failed_task_without_authority():
+    data = _valid_catalog_preapproved()
+    task_id = "review-agent-events-task-id-validation-20261229"
+    data["task_id"] = task_id
+    data["runtime_queue"]["tasks"][0]["id"] = task_id
+    data["runtime_catalog"]["tasks"][0]["id"] = task_id
+    result = data["result_rows"][0]
+    approval = result["execution_approval"]
+    result["task_id"] = task_id
+    approval.update({
+        "scope": "execution",
+        "actor": "nonkun12",
+        "reason_code": "authenticated_workflow_dispatch_approval",
+        "task_id": task_id,
+    })
+    result["recovery_ai"]["decision"]["task_id"] = task_id
+    old_task = data["durable_state"]["recovery_ai"]["tasks"].pop(TASK_ID)
+    data["durable_state"]["recovery_ai"]["tasks"][task_id] = old_task
+    verified = verify_runtime_task_identity(**data)
+    assert verified["task_id"] == task_id
+    assert verified["hold_preserved"] is True
+    assert verified["execution_authorized"] is False
+    assert verified["hold_clear_authorized"] is False
+
+
+def test_authenticated_workflow_dispatch_approval_rejects_unbound_actor():
+    data = _valid_catalog_preapproved()
+    approval = data["result_rows"][0]["execution_approval"]
+    approval.update({
+        "scope": "execution",
+        "actor": "untrusted-actor",
+        "reason_code": "authenticated_workflow_dispatch_approval",
+    })
+    with pytest.raises(ValueError, match="catalog-preapproved failed task evidence"):
+        verify_runtime_task_identity(**data)
+
+
+@pytest.mark.parametrize(
+    ("scope", "actor"),
+    [
+        ("catalog_preapproved_execution", "nonkun12"),
+        ("execution", "catalog-preapproved"),
+    ],
+)
+def test_authenticated_dispatch_approval_rejects_mismatched_scope_actor(scope, actor):
+    data = _valid_catalog_preapproved()
+    approval = data["result_rows"][0]["execution_approval"]
+    approval.update({
+        "scope": scope,
+        "actor": actor,
+        "reason_code": "authenticated_workflow_dispatch_approval",
+    })
+    with pytest.raises(ValueError, match="catalog-preapproved failed task evidence"):
+        verify_runtime_task_identity(**data)
