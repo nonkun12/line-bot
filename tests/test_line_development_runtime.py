@@ -140,6 +140,60 @@ def test_obsidian_review_gap_has_bounded_deterministic_plan(monkeypatch, tmp_pat
     assert runtime._is_provider_free_autonomous_task("review-coverage-gap-4d4b38db3b")
 
 
+def test_obsidian_invalid_utf8_boundary_task_has_deterministic_append_plan(monkeypatch, tmp_path):
+    chosen = "tests/test_obsidian.py"
+    task_id = "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
+    target = tmp_path / chosen
+    target.parent.mkdir(parents=True, exist_ok=True)
+    original = (worker.ROOT / chosen).read_text(encoding="utf-8")
+    target.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(worker, "ROOT", tmp_path)
+
+    assert runtime._DETERMINISTIC_AUTONOMOUS_TASK_TARGETS[task_id] == chosen
+    assert runtime._is_provider_free_autonomous_task(task_id)
+    plan, error = runtime._deterministic_autonomous_test_plan(chosen, task_id)
+
+    assert error is None
+    assert plan is not None
+    assert plan["source"] == "deterministic_autonomous_task"
+    assert plan["no_change"] is False
+    assert len(plan["changes"]) == 1
+    change = plan["changes"][0]
+    assert change["file"] == chosen
+    assert change["old"] == original.splitlines(keepends=True)[-1]
+    assert len(change["old"]) <= 1200
+    assert len(change["new"]) <= 1800
+    candidate = original.replace(change["old"], change["new"], 1)
+    compile(candidate, chosen, "exec")
+    assert "test_search_notes_skips_invalid_utf8_boundary" in candidate
+    assert 'write_bytes(b"\\xff")' in candidate
+    assert 'write_text("needle", encoding="utf-8")' in candidate
+    assert worker.validate_plan(plan, chosen) == (True, chosen)
+
+
+def test_obsidian_invalid_utf8_boundary_task_plan_is_idempotent_and_target_bound(monkeypatch, tmp_path):
+    chosen = "tests/test_obsidian.py"
+    task_id = "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
+    target = tmp_path / chosen
+    target.parent.mkdir(parents=True, exist_ok=True)
+    source = (worker.ROOT / chosen).read_text(encoding="utf-8")
+    target.write_text(
+        source + '\n\ndef test_search_notes_skips_invalid_utf8_boundary(tmp_path: Path) -> None:\n    pass\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(worker, "ROOT", tmp_path)
+
+    plan, error = runtime._deterministic_autonomous_test_plan(chosen, task_id)
+    assert error is None
+    assert plan == {"no_change": True, "source": "deterministic_autonomous_task"}
+
+    wrong_target, wrong_error = runtime._deterministic_autonomous_test_plan(
+        "tests/test_stocks.py", task_id
+    )
+    assert wrong_target is None
+    assert wrong_error == "deterministic_target_mismatch"
+
+
 def test_obsidian_review_gap_plan_is_idempotent_and_target_bound(monkeypatch, tmp_path):
     chosen = "tests/test_obsidian.py"
     target = tmp_path / chosen
