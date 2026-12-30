@@ -21,14 +21,18 @@ def load_contract() -> dict[str, Any]:
     return data
 
 def parse_command(body: object) -> dict[str, Any] | None:
-    """Parse exact command syntax without assigning an actor identity."""
+    """Parse exact command syntax from shared prefixes, suffixes, and ID grammars."""
     if not isinstance(body, str):
         return None
-    for name, spec in load_contract()["commands"].items():
-        match = re.fullmatch(spec["pattern"], body)
-        if match is None or spec["max_tasks"] != 1:
+    contract = load_contract()
+    for name, spec in contract["commands"].items():
+        id_pattern = contract.get(spec["id_pattern"])
+        if not isinstance(id_pattern, str) or spec.get("max_tasks") != 1:
             continue
-        return {"kind": name, "task_id": match.group(1), "max_tasks": 1}
+        pattern = re.escape(spec["prefix"]) + f"({id_pattern})" + re.escape(spec["suffix"])
+        match = re.fullmatch(pattern, body)
+        if match is not None:
+            return {"kind": name, "task_id": match.group(1), "max_tasks": 1}
     return None
 
 def parse_issue_comment(body: object, author_association: object) -> dict[str, Any] | None:
