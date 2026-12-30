@@ -31,7 +31,7 @@ def _safe_text(value: object, field: str, maximum: int) -> str:
 def _sanitize_patch(value: str) -> str:
     patch = _safe_text(value, "patch", MAX_PATCH)
     for pattern in _SECRET_PATTERNS:
-        patch = pattern.sub(r"\1[REDACTED]", patch)
+        patch = pattern.sub("[REDACTED]", patch)
     if re.search(r"(?i)(private[_ -]?key|password\s*[:=])", patch):
         raise ValueError("patch contains sensitive material")
     return patch
