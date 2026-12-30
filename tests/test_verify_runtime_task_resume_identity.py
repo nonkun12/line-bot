@@ -245,6 +245,34 @@ def _valid_obsidian_provisional_rea_hold():
     }
 
 
+def test_obsidian_published_candidate_postrun_hold_identity_is_verified_without_resume_authority():
+    data = _valid_obsidian_provisional_rea_hold()
+    row = data["result_rows"][0]
+    row["finalization_failure_reason"] = "verifier_run_failed"
+    data["failure_log"] = (
+        f"REA_CANDIDATE=PUBLISHED branch=rea-candidate/77 sha={row['produced_sha']}\\n"
+        "AUTONOMOUS_TEST_POSTRUN_BLOCKED: policy_task_produced_sha_is_not_checked_out_head"
+    )
+    result = verify_runtime_task_identity(**data)
+    assert result["status"] == "RUNTIME_TASK_IDENTITY_VERIFIED_NO_RESUME_AUTHORITY"
+    assert result["task_id"] == data["task_id"]
+    assert result["hold_preserved"] is True
+    assert result["execution_authorized"] is False
+    assert result["hold_clear_authorized"] is False
+
+
+def test_obsidian_published_candidate_identity_rejects_mismatched_source_run_or_sha():
+    data = _valid_obsidian_provisional_rea_hold()
+    row = data["result_rows"][0]
+    row["finalization_failure_reason"] = "verifier_run_failed"
+    data["failure_log"] = (
+        f"REA_CANDIDATE=PUBLISHED branch=rea-candidate/78 sha={row['produced_sha']}\\n"
+        "AUTONOMOUS_TEST_POSTRUN_BLOCKED: policy_task_produced_sha_is_not_checked_out_head"
+    )
+    with pytest.raises(ValueError, match="Obsidian failed task evidence"):
+        verify_runtime_task_identity(**data)
+
+
 def test_obsidian_provisional_rea_hold_identity_is_verified_without_resume_authority():
     data = _valid_obsidian_provisional_rea_hold()
     result = verify_runtime_task_identity(**data)
