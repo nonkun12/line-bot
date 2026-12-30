@@ -723,7 +723,7 @@ def _safe_api_error_detail(exc: Exception) -> str:
 def _referenced_implementation_context(instruction: str) -> str:
     """Extract one bounded, read-only implementation function named in a task."""
     match = re.search(
-        r"\b(?P<name>[A-Za-z_]\w*)\s+\((?P<path>scripts/[A-Za-z0-9_./-]+\.py):(?P<line>\d+)\)",
+        r"\b(?P<name>[A-Za-z_]\w*)\s+\((?P<path>(?:scripts|core)/[A-Za-z0-9_./-]+\.py):(?P<line>\d+)\)",
         instruction,
     )
     if match is None:
@@ -732,8 +732,10 @@ def _referenced_implementation_context(instruction: str) -> str:
     if relative.is_absolute() or ".." in relative.parts:
         return ""
     target = (ROOT / relative).resolve()
+    allowed_roots = ((ROOT / "scripts").resolve(), (ROOT / "core").resolve())
+    if not any(target == allowed_root or allowed_root in target.parents for allowed_root in allowed_roots):
+        return ""
     try:
-        target.relative_to((ROOT / "scripts").resolve())
         source = target.read_text(encoding="utf-8")
         tree = ast.parse(source, filename=str(relative))
     except (OSError, SyntaxError, ValueError):
@@ -776,6 +778,52 @@ def _unwrap_single_test_code_fence(response: str) -> str:
     if not code_lines or not code_lines[0].lstrip().startswith("def test_"):
         return response
     return source
+
+
+def _is_safe_tmp_path_write_target(node: ast.AST) -> bool:
+    """Allow writes only to one direct child filename of pytest's tmp_path."""
+    filename = None
+    if (
+        isinstance(node, ast.BinOp)
+        and isinstance(node.op, ast.Div)
+        and isinstance(node.left, ast.Name)
+        and node.left.id == "tmp_path"
+        and isinstance(node.right, ast.Constant)
+        and isinstance(node.right.value, str)
+    ):
+        filename = node.right.value
+    elif (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "joinpath"
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "tmp_path"
+        and len(node.args) == 1
+        and not node.keywords
+        and isinstance(node.args[0], ast.Constant)
+        and isinstance(node.args[0].value, str)
+    ):
+        filename = node.args[0].value
+    return bool(
+        filename
+        and filename not in {".", ".."}
+        and "/" not in filename
+        and "\\" not in filename
+    )
+
+
+def _is_allowed_tmp_path_write(node: ast.AST) -> bool:
+    """Recognize narrowly scoped Path.write_bytes/write_text calls."""
+    if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+        return False
+    if node.func.attr not in {"write_bytes", "write_text"}:
+        return False
+    if not _is_safe_tmp_path_write_target(node.func.value) or len(node.args) != 1:
+        return False
+    allowed_keywords = {"encoding", "errors", "newline"} if node.func.attr == "write_text" else set()
+    return all(keyword.arg in allowed_keywords for keyword in node.keywords) and all(
+        keyword.arg is not None for keyword in node.keywords
+    )
 
 
 def build_append_only_test_plan(
@@ -920,7 +968,12 @@ Return only one concise pytest function under 1400 characters.
         "is_dir", "is_file", "iterdir", "mkdir", "open", "read", "read_bytes",
         "read_text", "remove", "rename", "replace", "resolve", "rmdir",
         "rglob", "run", "send", "spawn", "stat", "system", "touch", "unlink",
-        "urlopen", "write", "write_bytes", "write_text",
+        "urlopen", "write",
+    }
+    allowed_tmp_write_attributes = {
+        id(node.func)
+        for node in ast.walk(function)
+        if _is_allowed_tmp_path_write(node)
     }
     for node in ast.walk(function):
         if isinstance(node, (ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal)):
@@ -932,10 +985,18 @@ Return only one concise pytest function under 1400 characters.
         if isinstance(node, ast.Call):
             if isinstance(node.func, ast.Name) and node.func.id in forbidden_names:
                 return None, "append_only_test_unsafe_operation"
-            if isinstance(node.func, ast.Attribute) and node.func.attr in forbidden_attributes:
-                return None, "append_only_test_unsafe_operation"
+            if isinstance(node.func, ast.Attribute):
+                if node.func.attr in {"write_bytes", "write_text"} and id(node.func) not in allowed_tmp_write_attributes:
+                    return None, "append_only_test_unsafe_operation"
+                if node.func.attr in forbidden_attributes:
+                    return None, "append_only_test_unsafe_operation"
         if isinstance(node, ast.Attribute) and (
-            node.attr in forbidden_attributes or node.attr.startswith("__")
+            node.attr in forbidden_attributes
+            or (
+                node.attr in {"write_bytes", "write_text"}
+                and id(node) not in allowed_tmp_write_attributes
+            )
+            or node.attr.startswith("__")
         ):
             return None, "append_only_test_unsafe_operation"
 

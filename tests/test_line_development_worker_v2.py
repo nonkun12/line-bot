@@ -152,6 +152,85 @@ def test_append_only_plan_includes_referenced_implementation_function(monkeypatc
     assert "invalid RAG record" in prompt
 
 
+
+
+def test_append_only_plan_includes_core_referenced_implementation_function(monkeypatch, tmp_path):
+    core = tmp_path / "core"
+    tests = tmp_path / "tests"
+    core.mkdir()
+    tests.mkdir()
+    (core / "obsidian.py").write_text(
+        "class ObsidianVault:\\n"
+        "    def search_notes(self, keyword):\\n"
+        "        return keyword\\n",
+        encoding="utf-8",
+    )
+    target = tests / "test_obsidian.py"
+    original = "def test_existing():\\n    assert True\\n"
+    target.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(worker, "ROOT", tmp_path)
+    captured = {}
+
+    class CaptureCompletions:
+        def create(self, **kwargs):
+            captured.update(kwargs)
+            return _Response("def test_invalid_utf8_is_skipped():\\n    assert True\\n")
+
+    client = type("Client", (), {"chat": type("Chat", (), {"completions": CaptureCompletions()})()})()
+    instruction = "Add one regression for search_notes (core/obsidian.py:2)"
+    plan, error = worker.build_append_only_test_plan(
+        client, instruction, "tests/test_obsidian.py", original
+    )
+
+    assert error == ""
+    assert plan is not None
+    prompt = captured["messages"][1]["content"]
+    assert "Referenced implementation (read-only context)" in prompt
+    assert "def search_notes(self, keyword):" in prompt
+
+
+def test_append_only_test_generation_allows_only_tmp_path_child_writes(monkeypatch, tmp_path):
+    target = tmp_path / "tests" / "test_sample.py"
+    target.parent.mkdir()
+    original = "def test_existing_contract():\\n    assert True\\n"
+    target.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(worker, "ROOT", tmp_path)
+    generated = (
+        "def test_invalid_utf8_fixture(tmp_path):\\n"
+        "    (tmp_path / 'invalid.md').write_bytes(b'\\\\xff')\\n"
+        "    (tmp_path / 'valid.md').write_text('needle', encoding='utf-8')\\n"
+        "    assert True\\n"
+    )
+
+    plan, error = worker.build_append_only_test_plan(
+        FakeClient([generated]), "Add one focused boundary regression",
+        "tests/test_sample.py", original
+    )
+
+    assert error == ""
+    assert plan is not None
+
+
+def test_append_only_test_generation_rejects_tmp_path_escape_writes(monkeypatch, tmp_path):
+    target = tmp_path / "tests" / "test_sample.py"
+    target.parent.mkdir()
+    original = "def test_existing_contract():\\n    assert True\\n"
+    target.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(worker, "ROOT", tmp_path)
+    unsafe_outputs = [
+        "def test_escape(tmp_path):\\n    (tmp_path.parent / 'outside.md').write_text('x')\\n",
+        "def test_traversal(tmp_path):\\n    (tmp_path / '../outside.md').write_bytes(b'x')\\n",
+    ]
+
+    for generated in unsafe_outputs:
+        plan, error = worker.build_append_only_test_plan(
+            FakeClient([generated]), "Add one focused boundary regression",
+            "tests/test_sample.py", original,
+        )
+        assert plan is None
+        assert error == "append_only_test_unsafe_operation"
+
+
 def test_referenced_implementation_context_rejects_path_escape(monkeypatch, tmp_path):
     scripts = tmp_path / "scripts"
     scripts.mkdir()
