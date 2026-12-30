@@ -488,4 +488,3 @@ def test_shared_task_contract_rejects_invalid_identity_instruction_and_paths():
     ):
         with pytest.raises(ValueError):
             validate_task_fields(invalid, instruction_limit=20, max_paths=1)
-
