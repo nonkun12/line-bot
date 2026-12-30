@@ -1445,10 +1445,14 @@ def test_goal_runtime_parent_launches_isolated_worker_and_rechecks_patch(monkeyp
         return guarded_runtime.subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(guarded_runtime.subprocess, "run", fake_git)
+    original_instruction = "Run the deterministic regression test"
+    augmented_instruction = original_instruction + "\\n\\nAdvisory context and history"
+    original_instruction_sha = hashlib.sha256(original_instruction.encode("utf-8")).hexdigest()
     result = guarded_runtime._run_sandboxed_goal_worker(
-        "Run the deterministic regression test",
+        augmented_instruction,
         expected_base_sha=base_sha,
         trusted_shared_stop_checker=lambda: False,
+        task_instruction_sha256=original_instruction_sha,
     )
     assert result == 84
     assert observed["command"] == ["-m", "scripts.run_guarded_runtime"]
@@ -1466,9 +1470,7 @@ def test_goal_runtime_parent_launches_isolated_worker_and_rechecks_patch(monkeyp
     assert receipt["task_id_sha256"] == hashlib.sha256(task_id.encode("utf-8")).hexdigest()
     assert len(receipt["task_id_sha256"]) == 64
     assert os.environ["AUTONOMOUS_WORKER_TASK_ID_SHA256"] == receipt["task_id_sha256"]
-    assert receipt["instruction_sha256"] == hashlib.sha256(
-        "Run the deterministic regression test".encode("utf-8")
-    ).hexdigest()
+    assert receipt["instruction_sha256"] == original_instruction_sha
     assert receipt["base_sha"] == base_sha
     assert receipt["rea_gate"] == "PASS"
     assert receipt["execution_authorized"] is False
