@@ -2019,7 +2019,7 @@ jobs:
           RECOVERY_RAG_NAMESPACE: distributed-loop
         run: |
           set -euo pipefail
-          if [ -z "\${CANDIDATE_BRANCH:-}" ] || [ -z "\${CANDIDATE_SHA:-}" ]; then
+          if [ -z "${CANDIDATE_BRANCH:-}" ] || [ -z "${CANDIDATE_SHA:-}" ]; then
             echo "::error::Missing exact REA candidate identity"; exit 1
           fi
           git fetch --no-tags --depth=2 origin "$CANDIDATE_BRANCH"
