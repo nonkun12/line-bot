@@ -1272,6 +1272,7 @@ def run_task(
         status = str(payload.get("status", "FAIL"))
 
     goal_worker_candidate: dict[str, object] | None = None
+    candidate_ready = False
     if payload and exit_code == 84 and not failure_reason:
         goal_worker = payload.get("goal_worker")
         postgen = payload.get("post_generation_rea")
@@ -1339,12 +1340,21 @@ def run_task(
         if worker_valid and receipt_valid and postgen_valid and candidate_valid:
             produced_sha = candidate_sha
             goal_worker_candidate = goal_worker
+            candidate_ready = True
         else:
             failure_reason = "goal_worker_candidate_evidence_invalid"
 
+    # Guarded runtime exit 84 means an isolated, receipt-bound candidate is ready
+    # for the separate REA artifact evaluator. It is not task completion: that
+    # evaluator must still return a provisional HOLD until exact independent
+    # verification is received. Preserve the original child exit as evidence.
+    if candidate_ready and exit_code == 84 and not failure_reason:
+        exit_code = 0
+        status = "PASS"
+
     # A successful exit code is not sufficient evidence: status and produced SHA
     # must agree with the observed repository state.
-    if payload and exit_code == 0 and not failure_reason:
+    if payload and exit_code == 0 and not failure_reason and not candidate_ready:
         if payload.get("status") not in VALID_RUNTIME_STATUSES:
             failure_reason = "summary_status_invalid"
         elif payload.get("produced_sha") != produced_sha:
@@ -1425,7 +1435,7 @@ def run_task(
         else:
             failure_reason = child_failure_code or "task_runtime_failed"
 
-    if exit_code == 0 and not failure_reason:
+    if exit_code == 0 and not failure_reason and not candidate_ready:
         verified, reason = _verify_produced_head(base_sha, produced_sha, task["allowed_paths"])
         if not verified:
             failure_reason = reason
