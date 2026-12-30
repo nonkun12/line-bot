@@ -102,6 +102,13 @@ def test_rejects_os_rename_even_without_direct_os_root_check():
 
 
 
+def test_admitted_source_module_is_derived_from_source_not_test_target():
+    from scripts.autonomous_test_task_postrun_guard import _module_name_for_source_path
+
+    assert _module_name_for_source_path("core/obsidian.py") == "core.obsidian"
+    assert _module_name_for_source_path("tests/test_obsidian.py") == "tests.test_obsidian"
+
+
 def test_append_only_guard_requires_exact_admitted_function_import_and_call():
     before = "def test_existing():\n    assert True\n"
     correct = (
