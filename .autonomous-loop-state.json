@@ -157,7 +157,7 @@
   "recovery_ai": {
     "checkpoint": null,
     "schema_version": 1,
-    "state_updated_at": "2026-12-30T08:51:30.369916+00:00",
+    "state_updated_at": "2026-12-30T09:35:29.589430+00:00",
     "tasks": {
       "ai-speaker-empty-transcript-no-brain-call": {
         "consecutive_failures": 0,
@@ -567,7 +567,7 @@
         "updated_at": "2026-10-12T15:11:02.566779+00:00"
       },
       "obsidian-search-notes-invalid-utf8-boundary-20261230-r2": {
-        "consecutive_failures": 1,
+        "consecutive_failures": 0,
         "failure_provenance": {
           "base_sha": "86ee1ca8417fc24c8f69a0a87fb4495316224dae",
           "exit_code": 1,
@@ -582,7 +582,7 @@
         "fingerprints": [
           "d8f0e78b168dbe81140878fb2e6deb72d110a4f877e008e41ab2e5963dcf5fdb"
         ],
-        "held": true,
+        "held": false,
         "hold_category": "invalid_task",
         "hold_reason": "non_repairable_failure",
         "last_category": "invalid_task",
@@ -590,6 +590,8 @@
         "last_decision_reason": "non_repairable_failure",
         "last_failure_code": "invalid_change_count_repair_failed",
         "last_fingerprint": "d8f0e78b168dbe81140878fb2e6deb72d110a4f877e008e41ab2e5963dcf5fdb",
+        "resume_requires_review": true,
+        "resumed_at": "2026-12-30T09:35:29.589417+00:00",
         "same_fingerprint_attempts": 1,
         "updated_at": "2026-12-30T08:51:24.763391+00:00"
       },
