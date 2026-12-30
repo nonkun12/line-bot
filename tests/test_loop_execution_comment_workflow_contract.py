@@ -5,13 +5,22 @@ def test_workflow_validator_accepts_exact_task_execution_approval_comment():
     workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
     runtime = Path("scripts/run_guarded_runtime.py").read_text(encoding="utf-8")
 
-    approval_pattern = (
-        r"execute_task_id=([a-z0-9][a-z0-9._-]{2,99})"
-        r"[[:space:]]confirm_execution=true[[:space:]]reviewed=true"
-    )
-    assert approval_pattern in workflow
+    from core.distributed_loop_contract import parse_command, parse_issue_comment
+
+    # Command grammar is asserted against the canonical contract parser rather
+    # than a duplicated regex literal in the Workflow adapter.
+    valid = "/distributed-loop execute_task_id=agent-events-empty-payload-immutable-20261230-r2 confirm_execution=true reviewed=true"
+    assert parse_command(valid) == {
+        "kind": "execution_approval",
+        "task_id": "agent-events-empty-payload-immutable-20261230-r2",
+        "max_tasks": 1,
+    }
+    assert parse_issue_comment(valid, "OWNER") == parse_command(valid)
+    assert parse_issue_comment(valid, "MEMBER") is None
+    assert parse_command(valid + " extra") is None
     assert "startsWith(github.event.comment.body, '/distributed-loop execute_task_id=')" in workflow
-    assert "parse_issue_comment" in runtime
+    assert "parse_issue_comment" in workflow
+    assert "parse_command" in runtime
 
 
 def test_execution_approval_comment_remains_single_task_bounded():
