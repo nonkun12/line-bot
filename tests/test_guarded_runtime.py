@@ -321,3 +321,23 @@ def test_issue_comment_task_approval_rejects_non_owner_and_wrong_task(tmp_path, 
 
         assert evidence["gate"] == "BLOCKED"
         assert evidence["execution_authorized"] is False
+
+def test_write_summary_persists_only_machine_readable_runtime_failure_evidence(tmp_path, monkeypatch):
+    import json
+
+    summary_path = tmp_path / "summary.json"
+    monkeypatch.setattr(guarded_runtime, "_git", lambda *args: "a" * 40)
+    monkeypatch.setenv("AUTONOMOUS_RUNTIME_ERROR_CODE", "guarded_runtime_system_exit")
+    monkeypatch.setenv("AUTONOMOUS_RUNTIME_ERROR_CLASS", "SystemExit")
+    monkeypatch.setenv("AUTONOMOUS_RUNTIME_ERROR_DETAIL", "secret token and traceback must not be persisted")
+
+    guarded_runtime._write_summary("FAIL", 1, "a" * 40, summary_path)
+
+    payload = json.loads(summary_path.read_text(encoding="utf-8"))
+    assert payload["failure_evidence"] == {
+        "reason_code": "guarded_runtime_system_exit",
+        "exception_class": "SystemExit",
+        "raw_output_included": False,
+    }
+    assert "secret token" not in summary_path.read_text(encoding="utf-8")
+    assert "AUTONOMOUS_RUNTIME_ERROR_DETAIL" not in payload
