@@ -298,6 +298,10 @@ def test_obsidian_append_only_guard_blocked_after_rea_pass_identity_is_verified_
     assert result["execution_authorized"] is False
     assert result["hold_clear_authorized"] is False
 
+    row["independent_verification"]["candidate_sha"] = "0" * 40
+    with pytest.raises(ValueError, match="Obsidian failed task evidence"):
+        verify_runtime_task_identity(**data)
+
 
 def test_obsidian_provisional_rea_hold_identity_is_verified_without_resume_authority():
     data = _valid_obsidian_provisional_rea_hold()
