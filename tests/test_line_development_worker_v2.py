@@ -2339,3 +2339,28 @@ def test_distributed_loop_litert_uses_only_verified_local_gemma(monkeypatch):
     monkeypatch.setenv("RSI_LOCAL_MODEL_BASE_URL", "http://example.com:9379/v1")
     with pytest.raises(LocalModelError, match="litert_local_model_configuration_not_allowed"):
         worker.create_model_client_from_env()
+
+
+def test_agent_events_empty_payload_task_has_exact_deterministic_plan():
+    from core.line_development_runtime import (
+        _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS,
+        _deterministic_autonomous_test_plan,
+    )
+
+    task_id = "agent-events-empty-payload-immutable-20261230-r1"
+    target = "tests/test_agent_events.py"
+    assert _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS[task_id] == target
+
+    plan, error = _deterministic_autonomous_test_plan(target, task_id)
+    assert error is None
+    assert plan is not None
+    assert plan["source"] == "deterministic_autonomous_task"
+    assert plan["no_change"] is False
+    assert plan["changes"][0]["file"] == target
+    assert "test_event_without_payload_uses_empty_immutable_mapping" in plan["changes"][0]["new"]
+
+    wrong_target, wrong_error = _deterministic_autonomous_test_plan(
+        "tests/test_agent_events.py.bak", task_id
+    )
+    assert wrong_target is None
+    assert wrong_error == "deterministic_target_mismatch"
