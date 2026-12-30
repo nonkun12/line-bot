@@ -51,6 +51,70 @@ def _check_run(
         raise ValueError("workflow commit SHA mismatch")
 
 
+def _verified_pending_review_candidate(
+    result: dict[str, Any],
+    *,
+    failure_run_id: int,
+    candidate_run: dict[str, Any] | None,
+    candidate_receipt: dict[str, Any] | None,
+) -> bool:
+    verified = result.get("independent_verification")
+    if (
+        result.get("finalization_state") != "FINALIZED_PENDING_REVIEW"
+        or result.get("review_state") != "HUMAN_REVIEW_REQUIRED"
+        or not isinstance(verified, dict)
+        or verified.get("status") != "VERIFIED_PENDING_REVIEW"
+        or verified.get("candidate_branch") != f"rea-candidate/{failure_run_id}"
+        or verified.get("candidate_sha") != result.get("produced_sha")
+        or type(verified.get("verification_run_id")) is not int
+        or not isinstance(candidate_run, dict)
+        or not isinstance(candidate_receipt, dict)
+    ):
+        return False
+    candidate_sha = result.get("produced_sha")
+    candidate_run_id = verified["verification_run_id"]
+    _check_run(
+        candidate_run,
+        run_id=candidate_run_id,
+        workflow_path=REA_WORKFLOW,
+        conclusion="success",
+        expected_sha=candidate_sha,
+    )
+    if (
+        candidate_run.get("event") != "workflow_dispatch"
+        or candidate_run.get("status") != "completed"
+        or candidate_run.get("head_branch") != f"rea-candidate/{failure_run_id}"
+    ):
+        return False
+    postgen = result.get("post_generation_rea")
+    if not isinstance(postgen, dict):
+        return False
+    finding_count = candidate_receipt.get("rea_finding_count")
+    if (
+        candidate_receipt.get("schema_version") != 2
+        or candidate_receipt.get("run_id") != candidate_run_id
+        or candidate_receipt.get("run_attempt") != candidate_run.get("run_attempt")
+        or candidate_receipt.get("verified_sha") != candidate_sha
+        or candidate_receipt.get("base_sha") != result.get("base_sha")
+        or candidate_receipt.get("test_outcome") != "SUCCESS"
+        or candidate_receipt.get("identity_outcome") != "SUCCESS"
+        or candidate_receipt.get("risk") not in {"LOW", "MEDIUM"}
+        or candidate_receipt.get("risk_basis") != "trusted_default_branch_scanner_read_only_commit_diff_scan"
+        or type(finding_count) is not int
+        or finding_count < 0
+        or candidate_receipt.get("rea_diff_sha256") != postgen.get("diff_sha256")
+        or any(candidate_receipt.get(key) is not False for key in (
+            "execution_authorized", "patch_authorized", "hold_clear_authorized", "merge_deploy_authorized"
+        ))
+        or any(verified.get(key) is not False for key in (
+            "execution_authorized", "patch_authorized", "hold_clear_authorized",
+            "merge_deploy_authorized", "recovery_ai_resume_authorized",
+        ))
+    ):
+        return False
+    return True
+
+
 def _is_provisional_rea_hold_result(
     result: dict[str, Any],
     *,
@@ -59,6 +123,8 @@ def _is_provisional_rea_hold_result(
     base_sha: str,
     fingerprint: str,
     failure_log: str,
+    candidate_run: dict[str, Any] | None = None,
+    candidate_receipt: dict[str, Any] | None = None,
 ) -> bool:
     """Validate the exact task result blocked only at provisional REA handoff."""
     approval = result.get("execution_approval")
@@ -76,19 +142,11 @@ def _is_provisional_rea_hold_result(
     orchestration = tower.get("orchestration") if isinstance(tower, dict) else None
     instruction_digest = result.get("instruction_sha256")
     paths_digest = result.get("allowed_paths_sha256")
-    verified_independent = result.get("independent_verification")
-    verified_pending_review = (
-        result.get("finalization_state") == "FINALIZED_PENDING_REVIEW"
-        and result.get("review_state") == "HUMAN_REVIEW_REQUIRED"
-        and isinstance(verified_independent, dict)
-        and verified_independent.get("status") == "VERIFIED_PENDING_REVIEW"
-        and verified_independent.get("candidate_branch") == f"rea-candidate/{failure_run_id}"
-        and verified_independent.get("candidate_sha") == result.get("produced_sha")
-        and type(verified_independent.get("verification_run_id")) is int
-        and all(verified_independent.get(key) is False for key in (
-            "execution_authorized", "patch_authorized", "hold_clear_authorized",
-            "merge_deploy_authorized", "recovery_ai_resume_authorized",
-        ))
+    verified_pending_review = _verified_pending_review_candidate(
+        result,
+        failure_run_id=failure_run_id,
+        candidate_run=candidate_run,
+        candidate_receipt=candidate_receipt,
     )
     return (
         task_id == "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
@@ -232,6 +290,8 @@ def validate_resume_evidence(
     rea_run: dict[str, Any],
     rea_receipt: dict[str, Any],
     failure_results: list[dict[str, Any]] | None = None,
+    candidate_verification_run: dict[str, Any] | None = None,
+    candidate_verification_receipt: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Validate one task's failure, exact-SHA test and REA evidence."""
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", task_id):
@@ -294,6 +354,8 @@ def validate_resume_evidence(
             base_sha=failure_run.get("head_sha", ""),
             fingerprint=fingerprint,
             failure_log=failure_log,
+            candidate_run=candidate_verification_run,
+            candidate_receipt=candidate_verification_receipt,
         )
         if not provisional_rea_hold and (
             not isinstance(provenance, dict)
@@ -428,6 +490,8 @@ def main() -> int:
     parser.add_argument("--pytest-receipt-file", required=True)
     parser.add_argument("--rea-run-file", required=True)
     parser.add_argument("--rea-receipt-file", required=True)
+    parser.add_argument("--candidate-verification-run-file")
+    parser.add_argument("--candidate-verification-receipt-file")
     parser.add_argument("--evidence-output", required=True)
     args = parser.parse_args()
 
@@ -447,6 +511,14 @@ def main() -> int:
             pytest_receipt=_read_json(args.pytest_receipt_file),
             rea_run=_read_json(args.rea_run_file),
             rea_receipt=_read_json(args.rea_receipt_file),
+            candidate_verification_run=(
+                _read_json(args.candidate_verification_run_file)
+                if args.candidate_verification_run_file else None
+            ),
+            candidate_verification_receipt=(
+                _read_json(args.candidate_verification_receipt_file)
+                if args.candidate_verification_receipt_file else None
+            ),
         )
     except (OSError, UnicodeError, ValueError) as exc:
         print(f"Recovery resume evidence blocked: {type(exc).__name__}: {exc}")
