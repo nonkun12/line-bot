@@ -13,17 +13,17 @@ from scripts.rea_rag import record_successful_worker_example
 MAX_RECORDS = 12
 MAX_PATCH = 12000
 _SECRET_PATTERNS = (
-    re.compile(r"(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s]+"),
-    re.compile(r"(?i)(api[_-]?key\\s*[:=]\\s*)[^\\s,;]+"),
-    re.compile(r"(?i)\\bgh[pousr]_[A-Za-z0-9]{20,}\\b"),
-    re.compile(r"(?i)\\bsk-[A-Za-z0-9_-]{20,}\\b"),
+    re.compile(r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s]+"),
+    re.compile(r"(?i)(api[_-]?key\s*[:=]\s*)[^\s,;]+"),
+    re.compile(r"(?i)\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
+    re.compile(r"(?i)\bsk-[A-Za-z0-9_-]{20,}\b"),
 )
 
 
 def _safe_text(value: object, field: str, maximum: int) -> str:
     if not isinstance(value, str) or not value.strip() or len(value) > maximum:
         raise ValueError(f"invalid {field}")
-    if any(ord(char) < 32 and char not in "\\n\\r\\t" for char in value):
+    if any(ord(char) < 32 and char not in "\n\r\t" for char in value):
         raise ValueError(f"invalid {field}")
     return value.strip()
 
@@ -31,8 +31,8 @@ def _safe_text(value: object, field: str, maximum: int) -> str:
 def _sanitize_patch(value: str) -> str:
     patch = _safe_text(value, "patch", MAX_PATCH)
     for pattern in _SECRET_PATTERNS:
-        patch = pattern.sub(r"\\1[REDACTED]", patch)
-    if re.search(r"(?i)(private[_ -]?key|password\\s*[:=])", patch):
+        patch = pattern.sub(r"\1[REDACTED]", patch)
+    if re.search(r"(?i)(private[_ -]?key|password\s*[:=])", patch):
         raise ValueError("patch contains sensitive material")
     return patch
 
@@ -84,14 +84,14 @@ def export_state(db_path: Path, output_path: Path, namespace: str) -> int:
         if row.get("source") != "rea_success_example" or meta.get("status") != "PASS":
             continue
         try:
-            instruction, patch = content.split("instruction:\\n", 1)[1].split("\\npatch_output:\\n", 1)
+            instruction, patch = content.split("instruction:\n", 1)[1].split("\npatch_output:\n", 1)
             records.append({"task_id": meta["task_id"], "evidence_sha256": meta["evidence_sha256"],
                             "instruction": instruction, "patch_output": patch})
         except (KeyError, IndexError, ValueError):
             continue
     clean = validate_records(records[-MAX_RECORDS:])
     output_path.write_text(json.dumps({"schema_version": 1, "records": clean},
-                                      ensure_ascii=False, sort_keys=True) + "\\n", encoding="utf-8")
+                                      ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
     return len(clean)
 
 
