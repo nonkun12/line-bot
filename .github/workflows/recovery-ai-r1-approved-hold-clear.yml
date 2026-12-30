@@ -38,7 +38,7 @@ jobs:
             jq -r '.content' "${response}" | base64 --decode > "${state_file}"
             python -m scripts.clear_approved_r1_hold --durable-state "${state_file}"
             encoded="$(base64 -w0 "${state_file}")"
-            payload="$(jq -n --arg message "chore: clear only owner-approved r1 Recovery AI HOLD" --arg content "${encoded}" --arg sha "${blob_sha}" '{message:$message,content:$content,sha:$sha}')"
+            payload="$(jq -n --arg message "chore: clear only owner-approved r1 Recovery AI HOLD" --arg content "${encoded}" --arg sha "${blob_sha}" --arg branch "autonomous-loop-state" '{message:$message,content:$content,sha:$sha,branch:$branch}')"
             if printf '%s' "${payload}" | gh api --method PUT "${state_api}" --input - > "/tmp/state-update-${attempt}.json"; then
               updated=1
               break
