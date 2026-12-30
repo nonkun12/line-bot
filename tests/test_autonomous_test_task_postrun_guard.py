@@ -182,6 +182,69 @@ def _policy_git_repo(tmp_path: Path):
     return repo, target, base, produced, policy, rows
 
 
+def test_policy_run_validates_append_only_provisional_candidate_pending_rea(tmp_path):
+    repo, target, base, produced, policy, rows = _policy_git_repo(tmp_path)
+    row = rows[0]
+    row.update({
+        "status": "BLOCKED",
+        "exit_code": 1,
+        "failure_reason": "rea_artifact_hold",
+        "provisional": True,
+        "finalization_state": "PROVISIONAL",
+        "task_completed": False,
+        "post_generation_rea": {
+            "status": "PASS",
+            "base_sha": base,
+            "target_sha": produced,
+            "diagnostic_only": False,
+            "publish_gate_passed": False,
+            "diff_sha256": "a" * 64,
+        },
+        "rea_artifact": {
+            "status": "HOLD",
+            "reason_code": "verification_incomplete",
+            "diff_scan": "PASS",
+            "stop_state": "INACTIVE",
+            "hold_state": "CLEAR",
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "merge_deploy_authorized": False,
+        },
+        "recovery_ai": {"recorded": False, "status": "PROVISIONAL"},
+        "control_tower": {
+            "recorded": False,
+            "orchestration": {
+                "phase": "PROVISIONAL",
+                "allow_continue": False,
+                "repair_executed": False,
+            },
+        },
+    })
+
+    result = verify_policy_run(policy, rows, repo, base)
+
+    assert result["status"] == "POLICY_GUARD_PROVISIONAL_PENDING_REA"
+    assert result["change"] == "APPENDED_ONE_TEST"
+    assert result["test_function"] == "test_added"
+
+
+def test_policy_run_rejects_provisional_candidate_without_exact_rea_pass(tmp_path):
+    repo, target, base, produced, policy, rows = _policy_git_repo(tmp_path)
+    row = rows[0]
+    row.update({
+        "status": "BLOCKED",
+        "exit_code": 1,
+        "failure_reason": "rea_artifact_hold",
+        "provisional": True,
+        "finalization_state": "PROVISIONAL",
+        "task_completed": False,
+        "post_generation_rea": {"status": "BLOCKED", "base_sha": base, "target_sha": produced},
+    })
+    with pytest.raises(ValueError, match="policy_task_did_not_complete_successfully"):
+        verify_policy_run(policy, rows, repo, base)
+
+
 def test_policy_run_blocks_when_admitted_task_execution_evidence_is_missing(tmp_path):
     repo, target, base, produced, policy, _ = _policy_git_repo(tmp_path)
     with pytest.raises(ValueError, match="policy_task_execution_evidence_missing_or_ambiguous"):

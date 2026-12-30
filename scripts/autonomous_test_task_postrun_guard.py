@@ -208,6 +208,49 @@ def _git_text(repo_root: Path, revision: str, path: str) -> str:
     return result.stdout
 
 
+def _is_provisional_rea_candidate(row: dict[str, Any], expected_base_sha: str) -> bool:
+    """Accept only a fully bound provisional candidate while independent REA is pending."""
+    postgen = row.get("post_generation_rea")
+    rea = row.get("rea_artifact")
+    recovery = row.get("recovery_ai")
+    control_tower = row.get("control_tower")
+    orchestration = control_tower.get("orchestration") if isinstance(control_tower, dict) else None
+    return (
+        row.get("status") == "BLOCKED"
+        and row.get("exit_code") == 1
+        and row.get("failure_reason") == "rea_artifact_hold"
+        and row.get("provisional") is True
+        and row.get("finalization_state") == "PROVISIONAL"
+        and row.get("task_completed") is False
+        and isinstance(postgen, dict)
+        and postgen.get("status") == "PASS"
+        and postgen.get("base_sha") == expected_base_sha
+        and postgen.get("target_sha") == row.get("produced_sha")
+        and postgen.get("diagnostic_only") is False
+        and postgen.get("publish_gate_passed") is False
+        and isinstance(postgen.get("diff_sha256"), str)
+        and re.fullmatch(r"[0-9a-f]{64}", postgen["diff_sha256"]) is not None
+        and isinstance(rea, dict)
+        and rea.get("status") == "HOLD"
+        and rea.get("reason_code") == "verification_incomplete"
+        and rea.get("diff_scan") == "PASS"
+        and rea.get("stop_state") == "INACTIVE"
+        and rea.get("hold_state") == "CLEAR"
+        and all(rea.get(key) is False for key in (
+            "execution_authorized", "patch_authorized", "hold_clear_authorized", "merge_deploy_authorized"
+        ))
+        and isinstance(recovery, dict)
+        and recovery.get("recorded") is False
+        and recovery.get("status") == "PROVISIONAL"
+        and isinstance(control_tower, dict)
+        and control_tower.get("recorded") is False
+        and isinstance(orchestration, dict)
+        and orchestration.get("phase") == "PROVISIONAL"
+        and orchestration.get("allow_continue") is False
+        and orchestration.get("repair_executed") is False
+    )
+
+
 def verify_policy_run(
     policy: object,
     rows: list[dict[str, Any]],
@@ -239,7 +282,11 @@ def verify_policy_run(
     matching = [row for row in rows if row.get("task_id") == task_id]
     if len(matching) == 1 and len(rows) == 1:
         row = matching[0]
-        if row.get("status") not in {"PASS", "NO_CHANGE"} or row.get("exit_code") != 0:
+        provisional_candidate = _is_provisional_rea_candidate(row, expected_base_sha)
+        if not (
+            (row.get("status") in {"PASS", "NO_CHANGE"} and row.get("exit_code") == 0)
+            or provisional_candidate
+        ):
             raise ValueError("policy_task_did_not_complete_successfully")
     else:
         raise ValueError("policy_task_execution_evidence_missing_or_ambiguous")
@@ -320,7 +367,7 @@ def verify_policy_run(
         before, after, expected_module=expected_module, expected_function=source_function
     )
     return {
-        "status": "POLICY_GUARD_PASS",
+        "status": "POLICY_GUARD_PROVISIONAL_PENDING_REA" if provisional_candidate else "POLICY_GUARD_PASS",
         "task_id": task_id,
         "change": "APPENDED_ONE_TEST",
         "test_function": function_name,
