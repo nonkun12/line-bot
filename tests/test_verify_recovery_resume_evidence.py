@@ -482,6 +482,10 @@ def test_exact_candidate_with_append_only_import_guard_blocked_after_rea_pass_ca
     assert result["execution_authorized"] is False
     assert result["hold_clear_authorized"] is False
 
+    row["independent_verification"]["candidate_sha"] = "0" * 40
+    with pytest.raises(ValueError, match="failure artifact does not bind task"):
+        validate_resume_evidence(**data)
+
 
 def test_exact_provisional_rea_hold_artifact_can_be_reviewed_after_repair():
     data = _valid_inputs()
