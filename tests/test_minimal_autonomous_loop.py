@@ -2318,7 +2318,7 @@ def test_run_task_persists_explicit_invalid_change_count_worker_failure_code(mon
     def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
         marker = "GOAL_WORKER_SANDBOX=CHILD_STDOUT " + json.dumps(
             "GOAL_WORKER_FAILURE_CODE=invalid_change_count_repair_failed"
-        ) + "\\n"
+        ) + "\n"
         kwargs["stdout"].write(marker)
         Path(env["AUTONOMOUS_SUMMARY_PATH"]).write_text(json.dumps({
             "timestamp": datetime.now(timezone.utc).isoformat(),
