@@ -229,6 +229,60 @@ def test_policy_run_validates_append_only_provisional_candidate_pending_rea(tmp_
     assert result["test_function"] == "test_added"
 
 
+def test_policy_run_accepts_pending_rea_candidate_without_checking_out_candidate(tmp_path):
+    repo, target, base, produced, policy, rows = _policy_git_repo(tmp_path)
+    row = rows[0]
+    row.update({
+        "status": "BLOCKED",
+        "exit_code": 1,
+        "failure_reason": "rea_artifact_hold",
+        "provisional": True,
+        "finalization_state": "PROVISIONAL",
+        "task_completed": False,
+        "post_generation_rea": {
+            "status": "PASS",
+            "base_sha": base,
+            "target_sha": produced,
+            "diagnostic_only": False,
+            "publish_gate_passed": False,
+            "diff_sha256": "a" * 64,
+        },
+        "rea_artifact": {
+            "status": "HOLD",
+            "reason_code": "verification_incomplete",
+            "diff_scan": "PASS",
+            "stop_state": "INACTIVE",
+            "hold_state": "CLEAR",
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "merge_deploy_authorized": False,
+        },
+        "recovery_ai": {"recorded": False, "status": "PROVISIONAL"},
+        "control_tower": {
+            "recorded": False,
+            "orchestration": {
+                "phase": "PROVISIONAL",
+                "allow_continue": False,
+                "repair_executed": False,
+            },
+        },
+    })
+    # Keep the workflow checkout at the base commit while the exact candidate
+    # commit remains available in the repository object database.
+    _git(repo, "checkout", "--detach", base)
+    assert _git(repo, "rev-parse", "HEAD") == base
+    assert _git(repo, "cat-file", "-e", f"{produced}^{{commit}}") is None
+
+    result = verify_policy_run(policy, rows, repo, base)
+
+    assert result["status"] == "POLICY_GUARD_PROVISIONAL_PENDING_REA"
+    assert result["task_id"] == "task-1"
+    assert result["change"] == "APPENDED_ONE_TEST"
+    assert result["test_function"] == "test_added"
+    assert _git(repo, "rev-parse", "HEAD") == base
+
+
 def test_policy_run_rejects_provisional_candidate_without_exact_rea_pass(tmp_path):
     repo, target, base, produced, policy, rows = _policy_git_repo(tmp_path)
     row = rows[0]
