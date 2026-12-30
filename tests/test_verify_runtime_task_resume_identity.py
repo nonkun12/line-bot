@@ -444,6 +444,7 @@ def _valid_obsidian_policy_admitted():
     result["execution_approval"].update({
         "actor": f"policy-admission-run-{data['failure_run_id']}",
         "reason_code": "run_local_test_policy_admission",
+        "task_id": OBSIDIAN_TASK_ID,
         "instruction_sha256": instruction_digest,
         "allowed_paths_sha256": paths_digest,
     })
