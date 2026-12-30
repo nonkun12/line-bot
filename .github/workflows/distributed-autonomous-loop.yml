@@ -1965,7 +1965,17 @@ jobs:
         run: |
           set -euo pipefail
           issue_file=/tmp/rea-global-hold-control-issue.json
-          if ! gh api "repos/$REPOSITORY/issues/$GLOBAL_HOLD_CONTROL_ISSUE" > "$issue_file"; then
+          read_ok=false
+          for attempt in 1 2 3; do
+            if gh api "repos/$REPOSITORY/issues/$GLOBAL_HOLD_CONTROL_ISSUE" > "$issue_file"; then
+              read_ok=true
+              break
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              sleep "$((attempt * 2))"
+            fi
+          done
+          if [ "$read_ok" != "true" ]; then
             echo "::error::Global HOLD state could not be re-read after independent verification"
             exit 1
           fi

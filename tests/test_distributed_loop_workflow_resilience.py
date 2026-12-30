@@ -273,3 +273,19 @@ def test_task_bound_approval_heredoc_uses_column_zero_shell_delimiter():
     assert "done <<'APPROVALS'" in approval
     assert "--approved-candidate-id" in approval
     assert "$candidate_id" in approval
+
+
+
+def test_post_rea_global_hold_recheck_retries_read_and_remains_fail_closed():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    start = text.index("- name: Recheck emergency STOP and Global HOLD before reconciliation")
+    end = text.index("- name: Reconcile legacy finalized task after independent REA verification", start)
+    step = text[start:end]
+    assert "read_ok=false" in step
+    assert "for attempt in 1 2 3" in step
+    assert 'if gh api "repos/$REPOSITORY/issues/$GLOBAL_HOLD_CONTROL_ISSUE" > "$issue_file"; then' in step
+    assert 'sleep "$((attempt * 2))"' in step
+    assert 'if [ "$read_ok" != "true" ]; then' in step
+    assert "Global HOLD state could not be re-read after independent verification" in step
+    assert "exit 1" in step
+    assert "scripts.rea_finalization_guard" in step
