@@ -1526,6 +1526,19 @@ def build_plan(client: LocalModelClient, instruction: str, chosen: str, context:
     )
     if test_output:
         prompt += f"\n\nPytest failure:\n{test_output[-3000:]}"
+    rag_db = os.environ.get("REA_RAG_DB_PATH", "").strip()
+    task_id = os.environ.get("AUTONOMOUS_TASK_ID", "").strip()
+    if rag_db and task_id:
+        try:
+            from scripts.rea_rag import build_successful_few_shot_context
+            examples = build_successful_few_shot_context(
+                rag_db, namespace=os.environ.get("REA_RAG_NAMESPACE", "distributed-loop"),
+                task_id=task_id, limit=2,
+            )
+            if examples:
+                prompt += f"\n\n{examples}"
+        except (OSError, ValueError, RuntimeError):
+            pass  # Historical examples are optional; never block the current task.
     return parse_plan(ask(client, system, prompt, max_tokens=MAX_RESPONSE_TOKENS))
 
 
