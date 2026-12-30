@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 
@@ -78,9 +79,13 @@ def test_exact_catalog_task_admission_is_bound_and_discovery_still_requires_anal
     admission_env = block[env_start:run_start]
     assert "ISSUE_COMMENT_AUTHOR_ASSOCIATION:" in admission_env
     assert "github.event.comment.author_association || ''" in admission_env
-    assert '[[ "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "OWNER" || "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "MEMBER" || "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" == "COLLABORATOR" ]]' in block
+    assert "parse_issue_comment" in block
+    contract = json.loads((ROOT / "core" / "distributed_loop_contract.json").read_text(encoding="utf-8"))
+    assert contract["commands"]["catalog_admission"]["roles"] == ["OWNER", "MEMBER", "COLLABORATOR"]
+    assert contract["commands"]["execution_approval"]["roles"] == ["OWNER"]
     assert "EXACT_TASK_ID" in block
-    assert "obsidian-search-notes-invalid-utf8-boundary-20261230-r2" in block
+    assert "expected_paths = {" not in block
+    assert "expected_sources = {" not in block
     assert 'registered.get("execution_approved") is not True' in block
     assert 'max_tasks != "1"' in block
     assert 'queue.get("max_tasks_per_run") != 1' in block
@@ -135,7 +140,9 @@ def test_policy_task_comment_uses_goal_runtime_and_does_not_select_orca():
     resolver = text.index("- name: Resolve exact single-task dispatch identity")
     runner = text.index("- name: Run one bounded autonomous task", resolver)
     block = text[resolver:runner]
-    assert 'r"/orca-task task_id=([a-z0-9][a-z0-9._-]{2,99})"' in block
+    assert "parse_issue_comment" in block
+    assert "matches_task_id" in block
+    assert 'r"/orca-task task_id=' not in block
     assert 'r"/distributed-loop task_id=' not in block
     assert 'DISPATCH_TASK_ID: ${{ inputs.orca_task_id || \'\' }}' in block
     assert 'ORCA_EXPECTED_TASK_ID=' in block
@@ -143,5 +150,5 @@ def test_policy_task_comment_uses_goal_runtime_and_does_not_select_orca():
     admission = text.index("- name: Policy-admit one verified test-only task")
     admission_end = text.index("- name: Create bounded review-only task issues", admission)
     policy_block = text[admission:admission_end]
-    assert '[[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]task_id=' in policy_block
+    assert "parse_issue_comment" in policy_block
     assert 'status": "POLICY_ADMITTED"' in policy_block
