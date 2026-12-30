@@ -296,3 +296,11 @@ def test_post_rea_global_hold_recheck_retries_read_and_remains_fail_closed():
     assert "Global HOLD state could not be re-read after independent verification" in step
     assert "exit 1" in step
     assert "scripts.rea_finalization_guard" in step
+
+
+def test_distributed_loop_skips_all_render_network_steps():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    wake = text.split("- name: Wake Render before LINE final report", 1)[1].split("- name: Publish cloud Orca runtime snapshot to Render", 1)[0]
+    publish = text.split("- name: Publish cloud Orca runtime snapshot to Render", 1)[1].split("- name: Notify LINE of distributed loop final report", 1)[0]
+    assert "github.event_name == 'workflow_dispatch' && github.event.inputs.enable_render_network == 'true'" in wake
+    assert "github.event_name == 'workflow_dispatch' && github.event.inputs.enable_render_network == 'true'" in publish
