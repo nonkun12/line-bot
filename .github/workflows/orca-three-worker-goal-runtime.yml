@@ -562,7 +562,8 @@ jobs:
             --source-run-id "$GITHUB_RUN_ID" \
             --source-run-attempt "$GITHUB_RUN_ATTEMPT" \
             --source-sha "$GITHUB_SHA" \
-            --workflow "$ORCA_SOURCE_WORKFLOW_PATH"
+            --workflow "$ORCA_SOURCE_WORKFLOW_PATH" \
+            --allow-exhausted-parent-for-child
 
       - name: Upload signed worker receipts for Recovery AI
         if: always() && steps.execute.outcome != 'skipped'
