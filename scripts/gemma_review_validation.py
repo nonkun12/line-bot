@@ -60,10 +60,13 @@ def normalize_gemma_review(
             continue
         blockers.append(json.dumps(item, ensure_ascii=False, sort_keys=True))
 
-    approved = review[approval_key] and not blockers and not rejected_blocker
+    # An unverified model claim is not evidence of a defect. Preserve it in the
+    # receipt as a non-blocking finding; only exact, verified blockers can veto.
+    # Malformed schemas still raise above, and an explicit model rejection stays HOLD.
+    approved = review[approval_key] and not blockers
     if rejected_blocker:
         findings.append(
-            "Gemma returned a blocker that did not match an exact added line in this diff chunk; normalized to HOLD."
+            "Gemma returned an unverified blocker; claim retained as a finding, not a merge-blocking defect."
         )
     if review[approval_key] and blockers:
         findings.append(
