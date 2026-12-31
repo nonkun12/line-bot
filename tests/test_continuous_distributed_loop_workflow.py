@@ -298,25 +298,28 @@ def test_agent_events_empty_payload_r2_is_catalog_and_workflow_allowlisted():
 
 
 def test_runtime_rea_is_rechecked_with_exact_verifier_receipt_and_metadata_after_wait():
-    source = WORKFLOW.read_text(encoding="utf-8")
-    wait_step = source.split("      - name: Wait for exact independent verification and reconcile evidence", 1)[1].split("      - name:", 1)[0]
-    finalize_step = source.split("      - name: Re-evaluate runtime REA with exact independent receipt", 1)[1].split("      - name:", 1)[0]
-    wait_helper = (Path(__file__).resolve().parents[1] / "scripts" / "rea_verification_wait.py").read_text(encoding="utf-8")
+    root = Path(__file__).resolve().parents[1]
+    source = (root / ".github" / "workflows" / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    wait_step = source.split("      - name: Wait for exact independent verification and reconcile evidence", 1)[1].split("\\n      - name:", 1)[0]
+    finalize_step = source.split("      - name: Re-evaluate runtime REA with exact independent receipt", 1)[1].split("\\n      - name:", 1)[0]
+    wait_helper = (root / "scripts" / "rea_verification_wait.py").read_text(encoding="utf-8")
     assert '"independent_receipt": receipt' in wait_helper
     assert '"independent_run_metadata": {' in wait_helper
     assert "rea_artifact_runtime_finalize" in finalize_step
     assert "steps.rea_finalization_guard.outcome == 'success'" in finalize_step
-    finalize_helper = (Path(__file__).resolve().parents[1] / "scripts" / "rea_artifact_runtime_finalize.py").read_text(encoding="utf-8")
+    finalize_helper = (root / "scripts" / "rea_artifact_runtime_finalize.py").read_text(encoding="utf-8")
     assert 'result.get("execution_authorized") is not False' in finalize_helper
     assert 'result.get("merge_deploy_authorized") is not False' in finalize_helper
 
 
 def test_exact_owner_approved_task_does_not_depend_on_work_finder_report():
-    source = WORKFLOW.read_text(encoding="utf-8")
-    policy = source.split("      - name: Policy-admit one verified test-only task (run-local only)", 1)[1].split("      - name: Create bounded review-only task issues", 1)[0]
-    exact = policy.index('elif [ -n "$EXACT_TASK_ID" ]')
+    root = Path(__file__).resolve().parents[1]
+    source = (root / ".github" / "workflows" / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    policy = source.split("      - name: Policy-admit one verified test-only task (run-local only)", 1)[1].split("\\n      - name:", 1)[0]
+    exact = policy.index('elif [ -n "$EXACT_TASK_ID" ]; then')
     analyzer_required = policy.index('elif [ -s /tmp/catalog-exhaustion-report.json ]')
     analyzer_missing = policy.index('reason=analyzer_report_missing')
-    assert exact < analyzer_required < analyzer_missing
-    assert 'reason=analyzer_report_missing' in policy
+    assert analyzer_required < exact < analyzer_missing
+    assert 'POLICY_BLOCKED' in policy[exact:analyzer_missing]
+    assert 'POLICY_SKIPPED' in policy[analyzer_missing:]
     assert 'EXACT_TASK_ID' in policy[analyzer_missing - 1000:analyzer_missing + 1000]
