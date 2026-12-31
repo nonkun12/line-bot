@@ -2069,7 +2069,7 @@ jobs:
 
       - name: Re-evaluate runtime REA with exact independent receipt
         id: post_verifier_rea
-        if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success' && steps.post_verifier_rea.outcome == 'success'
+        if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success'
         run: |
           set -euo pipefail
           PYTHONPATH="$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}" python -m scripts.rea_artifact_runtime_finalize \
@@ -2082,7 +2082,7 @@ jobs:
           cat /tmp/rea-post-verifier-artifact.jsonl >> "$GITHUB_STEP_SUMMARY"
 
       - name: Persist bounded worker example after exact independent REA PASS
-        if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success'
+        if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success' && steps.post_verifier_rea.outcome == 'success'
         env:
           CANDIDATE_BRANCH: ${{ steps.publish_rea_candidate.outputs.branch }}
           CANDIDATE_SHA: ${{ steps.publish_rea_candidate.outputs.candidate_sha }}
@@ -2103,7 +2103,7 @@ jobs:
             --patch /tmp/rea-success-example.patch
 
       - name: Export worker examples after verified REA recording
-        if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success'
+        if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success' && steps.post_verifier_rea.outcome == 'success'
         env:
           RECOVERY_RAG_DB_PATH: /tmp/recovery-rag.sqlite3
           RECOVERY_RAG_NAMESPACE: distributed-loop
@@ -2115,7 +2115,7 @@ jobs:
 
       - name: Reconcile legacy finalized task after independent REA verification
         id: reconcile_rea_task
-        if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success'
+        if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success' && steps.post_verifier_rea.outcome == 'success'
         run: |
           set -euo pipefail
           if [ -f /tmp/rea-provisional-finalization.json ]; then
