@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
