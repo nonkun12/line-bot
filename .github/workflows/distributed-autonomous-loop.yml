@@ -39,6 +39,11 @@ on:
         required: false
         default: false
         type: boolean
+      diagnostic_only:
+        description: 'Replay exact task refill diagnostics only; never start workers or contact Render'
+        required: false
+        default: false
+        type: boolean
       request_id:
         description: 'Optional correlation ID for a LINE-queued request'
         required: false
@@ -140,7 +145,7 @@ concurrency:
 jobs:
   minimal-loop:
     if: >-
-      github.event_name == 'schedule' ||
+      (github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.resume_task_id == '') ||
       (
         github.event_name == 'workflow_dispatch' &&
@@ -194,7 +199,8 @@ jobs:
         github.event.label.name == 'distributed-loop-max4' &&
         github.event.sender.login == 'nonkun12' &&
         github.event.pull_request.user.login == 'nonkun12'
-      )
+      ) &&
+      (github.event_name != 'workflow_dispatch' || github.event.inputs.diagnostic_only != 'true'))
     # Pin a known LTS image while diagnosing hosted-runner namespace behavior.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -3378,3 +3384,92 @@ jobs:
             exit 1
           fi
           echo "LITERT_LM_CLEANUP=PASS"
+
+  diagnostic-only:
+    if: github.event_name == 'workflow_dispatch' && inputs.diagnostic_only == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout trusted main revision without credentials
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install refill diagnostic dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check -r requirements.txt
+
+      - name: Load durable state read-only
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! git fetch --no-tags --quiet origin refs/heads/autonomous-loop-state:refs/remotes/origin/autonomous-loop-state; then
+            echo "::error::Durable autonomous-loop-state branch is unavailable; diagnostic refused."
+            exit 1
+          fi
+          git show origin/autonomous-loop-state:.autonomous-loop-state.json > /tmp/autonomous-loop-state.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          state = json.loads(Path("/tmp/autonomous-loop-state.json").read_text(encoding="utf-8"))
+          recovery = state.get("recovery_ai")
+          if not isinstance(recovery, dict) or recovery.get("schema_version") != 1 or not isinstance(recovery.get("tasks"), dict) or "checkpoint" not in recovery:
+              raise SystemExit("durable Recovery AI state invalid; refusing diagnostic")
+          Path("/tmp/line-bot-self-improvement.jsonl").write_text("", encoding="utf-8")
+          print("DIAGNOSTIC_DURABLE_STATE=READ_ONLY_VALID")
+          PY
+
+      - name: Replay exact task refill without task execution
+        id: refill_diagnostic
+        shell: bash
+        env:
+          PYTHONPATH: .
+        run: |
+          set -uo pipefail
+          task_id='render-client-service-readiness-deadline-timeout-20261231'
+          set +e
+          python -m scripts.autonomous_task_refill \
+            --queue .github/autonomous-loop-tasks.json \
+            --catalog .github/autonomous-loop-task-catalog.json \
+            --completed-state /tmp/autonomous-loop-state.json \
+            --output /tmp/diagnostic-runtime-queue.json \
+            --history /tmp/line-bot-self-improvement.jsonl \
+            --max-tasks 1 \
+            --task-id "$task_id" 2>&1 | tee /tmp/refill-diagnostic.json
+          rc=${PIPESTATUS[0]}
+          set -e
+          printf 'DIAGNOSTIC_REFILL_EXIT_CODE=%s\n' "$rc" | tee /tmp/refill-diagnostic-status.txt
+          if [ -s /tmp/diagnostic-runtime-queue.json ]; then
+            python - <<'PY'
+          import json
+          from pathlib import Path
+          queue = json.loads(Path("/tmp/diagnostic-runtime-queue.json").read_text(encoding="utf-8"))
+          if queue.get("tasks") and any(task.get("id") != "render-client-service-readiness-deadline-timeout-20261231" for task in queue["tasks"]):
+              raise SystemExit("diagnostic queue contained an unexpected task")
+          print("DIAGNOSTIC_QUEUE_ONLY_EXACT_TASK=PASS")
+          PY
+          fi
+          # Refill exit 0 means eligible; exit 2 is a recorded fail-closed diagnosis.
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then exit "$rc"; fi
+
+      - name: Archive sanitized diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: refill-diagnostic-only-${{ github.run_id }}
+          path: |
+            /tmp/refill-diagnostic.json
+            /tmp/refill-diagnostic-status.txt
+            /tmp/autonomous-loop-state.json
+          if-no-files-found: ignore
+          retention-days: 14

@@ -325,3 +325,31 @@ def test_owner_reviewed_resume_identity_reaches_goal_bridge_after_refill():
     assert 'if [ -n "$RESUME_TASK_ID" ]; then' in step
     bridge = (ROOT / "scripts" / "goal_runtime_bridge.py").read_text(encoding="utf-8")
     assert 'os.environ.get("GOAL_RESUME_TASK_ID", "").strip()' in bridge
+
+
+
+def test_diagnostic_only_mode_isolated_from_task_and_render_execution():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert "diagnostic_only:" in text
+    assert "default: false" in text.split("diagnostic_only:", 1)[1].split("request_id:", 1)[0]
+    minimal = text.split("  minimal-loop:", 1)[1].split("    # Pin a known LTS image", 1)[0]
+    assert "github.event.inputs.diagnostic_only != 'true'" in minimal
+    diagnostic = text.split("  diagnostic-only:", 1)[1]
+    assert "if: github.event_name == 'workflow_dispatch' && inputs.diagnostic_only == true" in diagnostic
+    assert "permissions:\n      contents: read" in diagnostic
+    assert "scripts.autonomous_task_refill" in diagnostic
+    assert "render-client-service-readiness-deadline-timeout-20261231" in diagnostic
+    assert "upload-artifact@v4" in diagnostic
+    for forbidden in (
+        "Run one bounded autonomous task",
+        "goal_runtime_bridge.py",
+        "orca_multi_lease",
+        "onrender.com",
+        "/internal/push",
+        "curl ",
+        "secrets.",
+        "AUTO_DEPLOY: 'true'",
+    ):
+        assert forbidden not in diagnostic
+    assert "diagnostic-only" in diagnostic
+    assert "workflow_dispatch" in diagnostic
