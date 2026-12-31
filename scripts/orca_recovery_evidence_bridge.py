@@ -63,6 +63,9 @@ def build_recovery_hold(
         for row in receipts:
             if row not in durable_receipts:
                 raise RecoveryEvidenceBridgeError("multi_lease_receipt_not_in_authoritative_queue")
+    worker_outcomes = evidence.get("worker_outcomes", {})
+    if not isinstance(worker_outcomes, dict):
+        raise RecoveryEvidenceBridgeError("multi_lease_worker_outcomes_invalid")
     failed = []
     for row in receipts:
         if not isinstance(row, dict):
@@ -91,11 +94,35 @@ def build_recovery_hold(
                 ))
             ):
                 raise RecoveryEvidenceBridgeError("multi_lease_failure_hold_invalid")
+            outcome = worker_outcomes.get(row["task_id"])
+            diagnosis = None
+            if isinstance(outcome, dict) and outcome.get("status") == "FAILED":
+                candidate = outcome.get("recovery_diagnosis")
+                if isinstance(candidate, dict):
+                    expected_identity = {
+                        "task_id": row["task_id"],
+                        "source_run_id": int(run_id),
+                        "source_run_attempt": run_attempt,
+                        "source_sha": source_sha,
+                    }
+                    if any(candidate.get(key) != value for key, value in expected_identity.items()):
+                        raise RecoveryEvidenceBridgeError("multi_lease_diagnosis_provenance_mismatch")
+                    if any(candidate.get(key) is not False for key in (
+                        "execution_authorized", "patch_authorized",
+                        "hold_clear_authorized", "merge_deploy_authorized",
+                    )):
+                        raise RecoveryEvidenceBridgeError("multi_lease_diagnosis_authority_invalid")
+                    diagnosis = candidate
             failed.append({
                 "task_id": row["task_id"], "lease_id": row["lease_id"],
                 "status": "failed", "attempt": row.get("attempt"),
                 "evidence_sha256": row["evidence_sha256"],
                 "reason_code": hold.get("reason_code", "worker_failure_receipt"),
+                "recovery_diagnosis": diagnosis,
+                "diagnosis_status": (
+                    diagnosis.get("status") if isinstance(diagnosis, dict)
+                    else "DIAGNOSIS_MISSING_HOLD"
+                ),
             })
     return {
         "schema_version": 1,
