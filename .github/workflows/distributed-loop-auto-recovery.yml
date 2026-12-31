@@ -912,6 +912,7 @@ jobs:
               summary.write("- Status: **" + status + "**\n")
               summary.write("- Reason: `" + reason + "`\n")
               summary.write("- Repair executed: " + ("yes" if result.get("repair_executed") is True else "no") + "\n")
+              summary.write("- Sandbox probe: " + str(result.get("sandbox_probe_status", "NOT_RUN")) + "\n")
               summary.write("- HOLD cleared / task resumed / merge / deploy: **not authorized**\n")
           print("AUTO_RECOVERY_DECISION=" + status + " reason=" + reason)
           PY
