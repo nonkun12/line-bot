@@ -15,7 +15,7 @@ from typing import Any
 REPOSITORY = "nonkun12/line-bot"
 WORKFLOW = ".github/workflows/distributed-autonomous-loop.yml"
 OBSIDIAN_TASK_ID = "obsidian-search-notes-invalid-utf8-boundary-20261230-r2"
-TASK_ID_RE = re.compile(r"^(?:review-coverage-gap-[a-f0-9]{10}|review-agent-events-task-id-validation-20261229|obsidian-search-notes-invalid-utf8-boundary-20261230-r2)$")
+TASK_ID_RE = re.compile(r"^(?:review-coverage-gap-[a-f0-9]{10}|review-agent-events-task-id-validation-20261229|obsidian-search-notes-invalid-utf8-boundary-20261230-r2|render-client-service-readiness-deadline-timeout-20261231)$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -115,9 +115,10 @@ def verify_runtime_task_identity(
     if admission.get("status") == "POLICY_ADMITTED":
         catalog_digest = hashlib.sha256(runtime_catalog_bytes).hexdigest()
         obsidian_task = task_id == OBSIDIAN_TASK_ID
+        render_client_task = task_id == "render-client-service-readiness-deadline-timeout-20261231"
         if (admission.get("version") != 1
                 or admission.get("policy_version") != "test-only-append-v1"
-                or (not obsidian_task and admission.get("execution_scope") != "one_test_file_append_only")
+                or (not (obsidian_task or render_client_task) and admission.get("execution_scope") != "one_test_file_append_only")
                 or admission.get("admitted_task_id") != task_id
                 or admission.get("base_sha") != base_sha
                 or admission.get("admitted_catalog_sha256") != catalog_digest
@@ -313,6 +314,81 @@ def verify_runtime_task_identity(
                 expected_category = "invalid_evidence"
             expected_reason = "non_repairable_failure"
             policy_version = "test-only-append-v1"
+        elif render_client_task:
+            if (paths != ["tests/test_render_client.py"]
+                    or not instruction.startswith(
+                        "tests/test_render_client.py のみに、新しい固有名の pytest 回帰テストを1件だけ末尾に追加してください。対象実装は render_client.wait_for_service_running です。"
+                    )
+                    or admission.get("admitted_source_path") != "render_client.py"
+                    or admission.get("admitted_source_function") != "wait_for_service_running"
+                    or admission.get("exact_task_dispatch") is not True
+                    or admission.get("execution_approved") is not True
+                    or type(admission.get("max_tasks")) is not int
+                    or admission.get("max_tasks") != 1
+                    or admission.get("local_model_provider") != "litert-lm"
+                    or admission.get("local_model_name") != "gemma4-e2b"
+                    or admission.get("local_model_inference_verified") is not True):
+                raise ValueError("Render client runtime task scope or admission receipt is invalid")
+            consumption = approval.get("consumption") if isinstance(approval, dict) else None
+            failure_evidence = result.get("failure_evidence")
+            rea = result.get("rea")
+            tower = result.get("control_tower")
+            orchestration = tower.get("orchestration") if isinstance(tower, dict) else None
+            if (result.get("task_id") != task_id
+                    or result.get("status") != "FAIL"
+                    or result.get("exit_code") != 1
+                    or result.get("child_exit_code") != 1
+                    or result.get("failure_reason") != "worker_execution_not_patch_ready"
+                    or result.get("produced_sha") != base_sha
+                    or not isinstance(failure_evidence, dict)
+                    or failure_evidence.get("reason_code") != "worker_execution_not_patch_ready"
+                    or failure_evidence.get("exception_class") != "WorkerSandboxError"
+                    or failure_evidence.get("raw_output_included") is not False
+                    or not isinstance(approval, dict)
+                    or approval.get("gate") != "PASS"
+                    or approval.get("scope") != "run_local_test_policy"
+                    or approval.get("actor") != f"policy-admission-run-{failure_run_id}"
+                    or approval.get("reason_code") != "run_local_test_policy_admission"
+                    or approval.get("task_id") != task_id
+                    or approval.get("instruction_sha256") != instruction_digest
+                    or approval.get("allowed_paths_sha256") != paths_digest
+                    or approval.get("base_sha") != base_sha
+                    or approval.get("execution_authorized") is not True
+                    or not isinstance(consumption, dict)
+                    or consumption.get("gate") != "PASS"
+                    or consumption.get("reason_code") != "approval_consumed_once"
+                    or not isinstance(consumption.get("marker_ref"), str)
+                    or not consumption["marker_ref"].startswith("refs/heads/rsi-approval-consumed/")
+                    or consumption.get("marker_sha") != base_sha
+                    or not isinstance(decision, dict)
+                    or decision.get("action") != "HOLD"
+                    or decision.get("reason") != "repair_budget_exhausted"
+                    or decision.get("task_id") != task_id
+                    or not isinstance(rea, dict)
+                    or rea.get("gate") != "PASS"
+                    or rea.get("mode") != "OBSERVE_ONLY"
+                    or rea.get("target_sha") != base_sha
+                    or rea.get("scanner_status") != "PASS"
+                    or rea.get("finding_count") != 0
+                    or rea.get("execution_authorized") is not False
+                    or rea.get("patch_authorized") is not False
+                    or rea.get("hold_clear_authorized") is not False
+                    or rea.get("merge_deploy_authorized") is not False
+                    or not isinstance(tower, dict)
+                    or tower.get("recorded") is not True
+                    or not isinstance(orchestration, dict)
+                    or orchestration.get("phase") != "HOLD"
+                    or orchestration.get("next_action") != "HOLD_FOR_REVIEW"
+                    or orchestration.get("reason_code") != "recovery_ai_requires_hold"
+                    or orchestration.get("allow_continue") is not False
+                    or orchestration.get("task_id") != task_id
+                    or orchestration.get("repair_executed") is not False):
+                raise ValueError("Render client failed task evidence does not bind the exact held task")
+            expected_category = "unknown"
+            expected_reason = "repair_budget_exhausted"
+            policy_version = "test-only-append-v1"
+            if "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=1" not in failure_log:
+                raise ValueError("failed run log does not identify the exact Render client task failure")
         else:
             if (paths != ["tests/test_line_development_worker_v2.py"]
                     or not instruction.startswith(
