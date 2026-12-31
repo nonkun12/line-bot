@@ -3273,7 +3273,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Build signed three-worker Recovery evidence
-        if: always() && env.TRIGGER_MODE == 'normal' && steps.upload_durable_evidence.outcome == 'success' && steps.run_task.outcome == 'failure'
+        if: always() && env.TRIGGER_MODE == 'normal' && env.ENABLE_THREE_WORKER_TRIAL == 'true' && steps.upload_durable_evidence.outcome == 'success' && steps.run_task.outcome == 'failure'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -3290,7 +3290,7 @@ jobs:
           python -m scripts.orca_recovery_evidence_bridge
 
       - name: Sign exact failed Loop worker receipts
-        if: always() && env.TRIGGER_MODE == 'normal' && steps.upload_durable_evidence.outcome == 'success' && steps.run_task.outcome == 'failure'
+        if: always() && env.TRIGGER_MODE == 'normal' && env.ENABLE_THREE_WORKER_TRIAL == 'true' && steps.upload_durable_evidence.outcome == 'success' && steps.run_task.outcome == 'failure'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ORCA_APPROVAL_PRIVATE_KEY_PEM: ${{ secrets.ORCA_APPROVAL_PRIVATE_KEY_PEM }}
@@ -3329,7 +3329,7 @@ jobs:
 
       - name: Upload exact Loop three-worker recovery artifact
         id: upload_three_worker_recovery_artifact
-        if: always() && env.TRIGGER_MODE == 'normal' && steps.upload_durable_evidence.outcome == 'success' && steps.run_task.outcome == 'failure'
+        if: always() && env.TRIGGER_MODE == 'normal' && env.ENABLE_THREE_WORKER_TRIAL == 'true' && steps.upload_durable_evidence.outcome == 'success' && steps.run_task.outcome == 'failure'
         uses: actions/upload-artifact@v4
         with:
           name: orca-three-worker-results-${{ github.run_id }}-${{ github.run_attempt }}
@@ -3345,7 +3345,7 @@ jobs:
           retention-days: 14
 
       - name: Dispatch atomic Recovery AI child-task admission
-        if: always() && env.TRIGGER_MODE == 'normal' && steps.run_task.outcome == 'failure' && steps.upload_three_worker_recovery_artifact.outcome == 'success'
+        if: always() && env.TRIGGER_MODE == 'normal' && env.ENABLE_THREE_WORKER_TRIAL == 'true' && steps.run_task.outcome == 'failure' && steps.upload_three_worker_recovery_artifact.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
