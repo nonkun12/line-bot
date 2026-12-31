@@ -182,20 +182,27 @@ def verify_append_only_test_change(
             )
         else:
             class_name, method_name = expected_parts
-            called = (
-                any(
-                    isinstance(node, ast.Call)
-                    and isinstance(node.func, ast.Name)
-                    and node.func.id == class_name
-                    for node in ast.walk(added)
-                )
-                and any(
-                    isinstance(node, ast.Call)
-                    and isinstance(node.func, ast.Attribute)
-                    and node.func.attr == method_name
-                    for node in ast.walk(added)
-                )
+            constructor_called = any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == class_name
+                for node in ast.walk(added)
             )
+            # A dataclass constructor invokes __post_init__ automatically.
+            # Treat only the exact AgentEvent constructor as evidence for this
+            # admitted source method; arbitrary helper calls remain insufficient.
+            if expected_module == "core.agent_events" and class_name == "AgentEvent" and method_name == "__post_init__":
+                called = constructor_called
+            else:
+                called = (
+                    constructor_called
+                    and any(
+                        isinstance(node, ast.Call)
+                        and isinstance(node.func, ast.Attribute)
+                        and node.func.attr == method_name
+                        for node in ast.walk(added)
+                    )
+                )
         if not called:
             raise ValueError("appended_test_does_not_call_admitted_source_function")
     return name
