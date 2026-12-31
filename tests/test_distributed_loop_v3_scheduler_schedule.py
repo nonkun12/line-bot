@@ -68,7 +68,7 @@ def test_v3_remains_the_root_scheduler_when_bounded_chaining_is_opted_in():
 
 def test_scheduler_documentation_matches_three_worker_runtime_contract():
     workflow = Path(".github/workflows/distributed-loop-v3-30m-scheduler.yml").read_text(encoding="utf-8")
-    docs = Path("docs/DISTRIBUTED_LOOP_30M_SCHEDULER.md").read_text(encoding="utf-8")
+    docs = Path("docs/rea/DISTRIBUTED_LOOP_30M_SCHEDULER.md").read_text(encoding="utf-8")
 
     assert 'cron: "17,47 * * * *"' in workflow
     assert "max_tasks=3" in workflow
