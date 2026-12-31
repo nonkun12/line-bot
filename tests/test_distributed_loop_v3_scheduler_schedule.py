@@ -28,14 +28,14 @@ def test_v3_scheduler_dispatch_uses_only_declared_loop_inputs():
     assert '-f orca_multi_lease_task_ids_json="$TASK_IDS_JSON"' in dispatch
     assert "-f policy_dispatch=30m_scheduler" in dispatch
     assert "steps.worker_batch.outputs.ready == 'true'" in dispatch
-    assert "Require one exact current-SHA signed three-worker batch" in scheduler
-    assert "no single-worker fallback" in scheduler
+    assert "Require one exact current-SHA Ed25519-verified three-worker batch" in scheduler
+    assert "No single-worker fallback" in scheduler
     assert "orca_multi_lease_task_ids_json:" in declared
 
 
 def test_v3_scheduler_never_falls_back_to_one_worker_when_three_worker_batch_is_missing():
     scheduler = Path(".github/workflows/distributed-loop-v3-30m-scheduler.yml").read_text(encoding="utf-8")
-    gate = scheduler.split("name: Require one exact current-SHA signed three-worker batch", 1)[1].split(
+    gate = scheduler.split("name: Require one exact current-SHA Ed25519-verified three-worker batch", 1)[1].split(
         "name: Dispatch three-worker distributed development cycle", 1
     )[0]
     assert "scripts.orca_multi_lease_scheduler_selection" in gate
