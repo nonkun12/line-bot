@@ -185,3 +185,16 @@ def test_owner_reviewed_resume_command_enters_exact_catalog_policy_admission():
     assert 'parsed.get("kind") in {"catalog_admission", "execution_approval", "resume"}' in block
     assert 'EXACT_TASK_ID="$parsed_admission"' in block
     assert 'elif [ -n "$EXACT_TASK_ID" ]' in block
+
+
+def test_policy_json_snapshots_are_normalized_and_report_newlines_are_real():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    admission = text.split("- name: Policy-admit one verified test-only task", 1)[1].split(
+        "- name: Run one bounded autonomous task", 1
+    )[0]
+    assert 'json.loads(path.read_text(encoding="utf-8"))' in admission
+    assert 'json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2) + "\\n"' in admission
+    assert "POLICY_JSON_INPUT=BLOCKED" in admission
+    assert r'held_tasks_resumed":false}\\\\n\'' not in admission
+    assert r'held_tasks_resumed":false}\\n\'' in admission
+    assert "POLICY_JSON_INPUT=PASS" in admission
