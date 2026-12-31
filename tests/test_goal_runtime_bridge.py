@@ -823,3 +823,34 @@ def test_runtime_diagnostic_call_site_uses_sanitizer_not_raw_output():
     assert "_safe_runtime_diagnostic(" in source
     assert '"stdout_tail"' not in source
     assert '"stderr_tail"' not in source
+
+
+def test_safe_runtime_diagnostic_extracts_child_stderr_traceback_without_raw_output(tmp_path):
+    from scripts.goal_runtime_bridge import _safe_runtime_diagnostic
+
+    stdout = tmp_path / "child.stdout"
+    stderr = tmp_path / "child.stderr"
+    child_stderr = (
+        "Traceback (most recent call last):\n"
+        '  File "/runner/work/repo/scripts/worker.py", line 42, in execute\n'
+        "WorkerSandboxError: token=ghp_secret password=hidden\n"
+    )
+    stdout.write_text(
+        "GOAL_WORKER_SANDBOX=CHILD_STDERR " + json.dumps(child_stderr) + "\n"
+        "GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=1\n",
+        encoding="utf-8",
+    )
+    stderr.write_text("", encoding="utf-8")
+
+    diagnostic = _safe_runtime_diagnostic(stdout, stderr, 1)
+    rendered = json.dumps(diagnostic, sort_keys=True)
+
+    assert diagnostic["stderr_exception_type"] == "WorkerSandboxError"
+    assert diagnostic["stderr_traceback_frames"] == [
+        {"file": "worker.py", "line": 42, "function": "execute"}
+    ]
+    assert diagnostic["worker_exit_codes"] == [1]
+    assert diagnostic["raw_output_included"] is False
+    assert "ghp_secret" not in rendered
+    assert "hidden" not in rendered
+    assert "/runner/work" not in rendered
