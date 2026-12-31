@@ -32,11 +32,14 @@ def _valid_expiry(value: object, *, now: datetime) -> bool:
 
 
 def select_three_task_ids(
-    state: object, *, base_sha: str, now: datetime | None = None
+    state: object, *, base_sha: str, public_keys: dict[str, str],
+    now: datetime | None = None
 ) -> list[str] | None:
     """Return exactly one eligible three-task batch; never alter queue state."""
     if not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha):
         raise ValueError("base_sha_invalid")
+    if not isinstance(public_keys, dict) or not public_keys:
+        raise ValueError("approval_public_keys_missing")
     if not isinstance(state, dict) or state.get("global_hold") is not False or state.get("emergency_stop") is not False:
         return None
     tasks = state.get("tasks")
@@ -53,14 +56,11 @@ def select_three_task_ids(
             or not isinstance(approval, dict)
             or approval.get("base_sha") != base_sha
             or approval.get("task_id") != row.get("task_id")
-            or not isinstance(approval.get("approval_id"), str)
-            or not approval.get("approval_id")
-            or not isinstance(approval.get("key_id"), str)
-            or not approval.get("key_id")
-            or not isinstance(approval.get("signature"), str)
-            or not approval.get("signature")
-            or not _valid_expiry(approval.get("expires_at"), now=observed_now)
         ):
+            continue
+        try:
+            verify_ed25519_approval(approval, row, public_keys, now=observed_now)
+        except ApprovalVerificationError:
             continue
         task_id = row.get("task_id")
         if isinstance(task_id, str):
@@ -94,12 +94,13 @@ def main() -> int:
     args = parser.parse_args()
     try:
         state = json.loads(Path(args.state).read_text(encoding="utf-8"))
-        task_ids = select_three_task_ids(state, base_sha=args.base_sha)
+        public_keys = json.loads(os.environ.get("ORCA_APPROVAL_PUBLIC_KEYS_JSON", ""))
+        task_ids = select_three_task_ids(state, base_sha=args.base_sha, public_keys=public_keys)
     except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
         task_ids = None
         reason = str(exc) if isinstance(exc, ValueError) else "state_unreadable"
     else:
-        reason = "exact_current_sha_signed_batch_ready" if task_ids else "no_unique_current_sha_signed_three_task_batch"
+        reason = "exact_current_sha_ed25519_verified_batch_ready" if task_ids else "no_unique_current_sha_ed25519_verified_three_task_batch"
     with Path(args.output).open("a", encoding="utf-8") as output:
         output.write("ready=" + ("true" if task_ids else "false") + "\n")
         if task_ids:
