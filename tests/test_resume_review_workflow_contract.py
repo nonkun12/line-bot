@@ -64,3 +64,13 @@ def test_review_registration_uses_exact_attempt_scoped_artifact_name():
     source = REVIEW.read_text(encoding="utf-8")
     assert 'export SOURCE_RUN_ATTEMPT="$attempt"' in source
     assert 'expected = f"minimal-autonomous-loop-{run_id}-{attempt}"' in source
+
+
+
+def test_resume_review_confirmation_supplies_catalog_for_goal_autopilot_identity():
+    source = (ROOT / ".github" / "workflows" / "recovery-ai-resume-review.yml").read_text(encoding="utf-8")
+    confirmation = source.split("Confirm and verify review in durable state", 1)[1].split(
+        "Commit verified state update", 1
+    )[0]
+    assert "--catalog-file" in confirmation
+    assert ".github/autonomous-loop-task-catalog.json" in confirmation
