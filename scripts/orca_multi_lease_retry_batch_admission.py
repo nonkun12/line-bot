@@ -36,6 +36,10 @@ def prepare_retry_batch_consumption(
     *,
     expected_task_ids: list[str],
     now: datetime | None = None,
+    create_child_tasks: bool = False,
+    private_key=None,
+    key_id: str | None = None,
+    recovery_evidence_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Return one validated queue-state transition consuming all three approvals.
 
@@ -119,7 +123,7 @@ def prepare_retry_batch_consumption(
                 or task.get("base_sha") != binding["source_sha"]
                 or type(task.get("attempts")) is not int
                 or type(task.get("max_attempts")) is not int
-                or task["attempts"] >= task["max_attempts"]
+                or (not create_child_tasks and task["attempts"] >= task["max_attempts"])
                 or receipt is not latest
                 or receipt.get("status") != "failed"
                 or receipt.get("task_id") != task_id
@@ -135,16 +139,42 @@ def prepare_retry_batch_consumption(
             ledger = consume_signed_retry_admission(
                 ledger, approval, binding, public_keys, now=now
             )
-            task["status"] = "review_pending"
-            task["updated_at"] = now_utc.isoformat().replace("+00:00", "Z")
-            consumed_rows.append({
-                "approval_id": approval["approval_id"],
-                "nonce": approval["nonce"],
-                "task_id": task_id,
-                "failed_receipt_sha256": receipt["evidence_sha256"],
-                "proposed_retry_attempt": task["attempts"] + 1,
-                "consumed_at": now_utc.isoformat().replace("+00:00", "Z"),
-            })
+            if create_child_tasks:
+                from scripts.orca_child_task_approval import make_child_task
+                if (private_key is None or not isinstance(key_id, str) or not key_id
+                        or not isinstance(recovery_evidence_sha256, str)
+                        or len(recovery_evidence_sha256) != 64):
+                    raise AtomicRetryBatchAdmissionError("child_retry_signing_context_missing")
+                child = make_child_task(
+                    task, parent_lease_id=lease_id,
+                    failed_receipt_sha256=receipt["evidence_sha256"],
+                    recovery_evidence_sha256=recovery_evidence_sha256,
+                    queue_revision=state["revision"], private_key=private_key,
+                    key_id=key_id, now=now_utc,
+                )
+                if any(row.get("task_id") == child["task_id"] for row in candidate["tasks"]):
+                    raise AtomicRetryBatchAdmissionError("child_task_id_collision")
+                candidate["tasks"].append(child)
+                consumed_rows.append({
+                    "approval_id": approval["approval_id"],
+                    "nonce": approval["nonce"],
+                    "task_id": task_id,
+                    "child_task_id": child["task_id"],
+                    "failed_receipt_sha256": receipt["evidence_sha256"],
+                    "proposed_retry_attempt": 1,
+                    "consumed_at": now_utc.isoformat().replace("+00:00", "Z"),
+                })
+            else:
+                task["status"] = "review_pending"
+                task["updated_at"] = now_utc.isoformat().replace("+00:00", "Z")
+                consumed_rows.append({
+                    "approval_id": approval["approval_id"],
+                    "nonce": approval["nonce"],
+                    "task_id": task_id,
+                    "failed_receipt_sha256": receipt["evidence_sha256"],
+                    "proposed_retry_attempt": task["attempts"] + 1,
+                    "consumed_at": now_utc.isoformat().replace("+00:00", "Z"),
+                })
 
         candidate["consumed_retry_approvals"].extend(consumed_rows)
         candidate["revision"] = state["revision"] + 1
