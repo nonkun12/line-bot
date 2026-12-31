@@ -395,3 +395,78 @@ def test_cli_fails_closed_when_admitted_policy_results_file_is_missing(tmp_path,
 
     assert main() == 2
     assert "policy_admitted_results_file_missing" in capsys.readouterr().out
+
+def _render_client_test_only_policy_repo(tmp_path):
+    from scripts.autonomous_task_target_allowlist import TEST_ONLY_TASK_SOURCES, TEST_ONLY_TASK_TARGETS
+
+    task_id = "render-client-service-readiness-deadline-timeout-20261231"
+    target = TEST_ONLY_TASK_TARGETS[task_id]
+    source_path, source_function = TEST_ONLY_TASK_SOURCES[task_id]
+    repo = tmp_path / "render-client-policy-repo"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    _git(repo, "config", "user.name", "Test")
+    source = repo / source_path
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text("def wait_for_service_running():\n    return True\n", encoding="utf-8")
+    test_file = repo / target
+    test_file.parent.mkdir(parents=True, exist_ok=True)
+    before = "def test_existing_render_client_case():\n    assert True\n"
+    test_file.write_text(before, encoding="utf-8")
+    _git(repo, "add", source_path, target)
+    _git(repo, "commit", "-m", "base")
+    base = _git(repo, "rev-parse", "HEAD")
+    after = (
+        "from render_client import wait_for_service_running\n"
+        + before
+        + "\ndef test_render_client_deadline_boundary_added():\n"
+        + "    assert wait_for_service_running() is True\n"
+    )
+    test_file.write_text(after, encoding="utf-8")
+    _git(repo, "add", target)
+    _git(repo, "commit", "-m", "append render client test")
+    produced = _git(repo, "rev-parse", "HEAD")
+    policy = {
+        "status": "POLICY_ADMITTED",
+        "admitted_task_id": task_id,
+        "admitted_allowed_path": target,
+        "admitted_source_path": source_path,
+        "admitted_source_function": source_function,
+    }
+    rows = [{
+        "task_id": task_id,
+        "status": "PASS",
+        "exit_code": 0,
+        "base_sha": base,
+        "produced_sha": produced,
+    }]
+    return repo, base, policy, rows
+
+
+def test_policy_run_accepts_exact_render_client_test_only_target(tmp_path):
+    repo, base, policy, rows = _render_client_test_only_policy_repo(tmp_path)
+
+    result = verify_policy_run(policy, rows, repo, base)
+
+    assert result["status"] == "POLICY_GUARD_PASS"
+    assert result["task_id"] == "render-client-service-readiness-deadline-timeout-20261231"
+    assert result["change"] == "APPENDED_ONE_TEST"
+    assert result["test_function"] == "test_render_client_deadline_boundary_added"
+
+
+def test_policy_run_rejects_render_client_target_with_mismatched_task_identity(tmp_path):
+    repo, base, policy, rows = _render_client_test_only_policy_repo(tmp_path)
+    policy["admitted_task_id"] = "unrelated-task"
+    rows[0]["task_id"] = "unrelated-task"
+
+    with pytest.raises(ValueError, match="admitted_source_path_does_not_match_allowlisted_test"):
+        verify_policy_run(policy, rows, repo, base)
+
+
+def test_policy_run_rejects_render_client_target_with_mismatched_source_function(tmp_path):
+    repo, base, policy, rows = _render_client_test_only_policy_repo(tmp_path)
+    policy["admitted_source_function"] = "other_function"
+
+    with pytest.raises(ValueError, match="admitted_source_path_does_not_match_allowlisted_test"):
+        verify_policy_run(policy, rows, repo, base)
