@@ -304,14 +304,13 @@ def test_one_worker_signing_secret_is_not_exposed_to_non_main_dispatch_refs():
     assert "refs/heads/fix/canary-bwrap-apparmor-profile')" not in workflow
 
 
-def test_three_worker_workflow_requires_same_sha_real_one_worker_success_and_apparmor():
+def test_three_worker_workflow_does_not_depend_on_one_worker_canary_and_keeps_sandbox():
     from pathlib import Path
 
     workflow = Path(".github/workflows/orca-three-worker-goal-runtime.yml").read_text(encoding="utf-8")
-    assert "Require a real successful one-worker canary on this exact main SHA" in workflow
-    assert "single_worker_success_proof_missing_for_exact_main_sha" in workflow
-    assert "single_worker_task_execution_not_proven" in workflow
-    assert 'row.get("status") != "REVIEW_PENDING"' in workflow
+    assert "Require a real successful one-worker canary on this exact main SHA" not in workflow
+    assert "single_worker_success_proof_missing_for_exact_main_sha" not in workflow
+    assert "One-worker canary is diagnostic only" in workflow
     assert "actions: read" in workflow
     assert "apparmor-profiles apparmor-utils iproute2" in workflow
     assert "ip link set lo up" in workflow
