@@ -10,31 +10,13 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.orca_multi_lease_queue import claim_batch, fail_lease, new_state
 from scripts.orca_multi_lease_retry_batch_admission import (
     AtomicRetryBatchAdmissionError,
-    consume_retry_batch_atomically,
+    prepare_retry_batch_consumption,
 )
 from scripts.orca_signed_retry_admission import build_signed_retry_admission
 
 NOW = datetime(2026, 12, 31, 10, 0, tzinfo=timezone.utc)
 BASE = "a" * 40
 TASK_IDS = ["task-a", "task-b", "task-c"]
-
-
-class FakeStore:
-    def __init__(self, state):
-        self.state = state
-        self.ref_sha = "1" * 40
-
-    def load(self):
-        return self.ref_sha, self.state
-
-    def commit(self, *, expected_ref_sha, new_state):
-        if expected_ref_sha != self.ref_sha:
-            raise RuntimeError("stale_ref")
-        if new_state["revision"] != self.state["revision"] + 1:
-            raise RuntimeError("revision_not_sequential")
-        self.state = new_state
-        self.ref_sha = "2" * 40
-        return self.ref_sha
 
 
 def fixture():
@@ -44,11 +26,11 @@ def fixture():
         "approval": {"task_id": task_id, "base_sha": BASE, "approval_id": "approval-" + task_id},
     } for task_id in TASK_IDS]
     workers = [{
-        "owner": "worker-" + task_id, "run_id": "700001:1",
+        "owner": "worker-" + task_id, "run_id": "700001-" + str(i),
         "source_run_id": "700001", "source_run_attempt": 2,
         "source_workflow": ".github/workflows/orca-three-worker-goal-runtime.yml",
         "source_repository": "nonkun12/line-bot",
-    } for task_id in TASK_IDS]
+    } for i, task_id in enumerate(TASK_IDS)]
     state, leases = claim_batch(
         new_state(tasks=tasks), expected_revision=0, workers=workers,
         approval_verifier=lambda *_: True, task_validator=lambda *_: True,
@@ -61,7 +43,7 @@ def fixture():
             run_id=lease["run_id"], base_sha=BASE,
             evidence_sha256=("d" if lease["task_id"] == "task-a" else
                              "e" if lease["task_id"] == "task-b" else "f") * 64,
-            now=NOW,
+            retryable=False, now=NOW,
         )
     private = Ed25519PrivateKey.generate()
     public = {"test-key": base64.b64encode(
@@ -77,88 +59,70 @@ def fixture():
         "queue_revision": state["revision"], "recovery_evidence_sha256": "c" * 64,
     }
     bindings, admissions = [], []
-    for lease in leases:
+    for i, lease in enumerate(leases):
         binding = {**shared, "task_id": lease["task_id"], "lease_id": lease["lease_id"]}
         bindings.append(binding)
         admissions.append(build_signed_retry_admission(
             binding, private, key_id="test-key", now=NOW,
             approval_id="approval-" + lease["task_id"],
-            nonce=("1" if lease["task_id"] == "task-a" else
-                   "2" if lease["task_id"] == "task-b" else "3") * 32,
+            nonce=str(i + 1) * 32,
         ))
-    return FakeStore(state), bindings, admissions, public
+    return state, bindings, admissions, public
 
 
-def test_exact_three_signed_approvals_consumed_in_one_queue_cas():
-    store, bindings, admissions, public = fixture()
-    before_revision = store.state["revision"]
-    result = consume_retry_batch_atomically(
-        store, admissions, bindings, public,
+def prepare(state, bindings, admissions, public):
+    return prepare_retry_batch_consumption(
+        state, admissions, bindings, public,
         expected_task_ids=TASK_IDS, now=NOW,
     )
-    assert result["status"] == "BATCH_CONSUMED_FOR_REVIEW"
-    assert result["task_ids"] == TASK_IDS
-    assert result["queue_revision"] == before_revision + 1
-    assert store.state["retry_admission_ledger"]["revision"] == 3
-    assert len(store.state["retry_admission_ledger"]["consumed_nonces"]) == 3
-    assert all(row["status"] == "failed" for row in store.state["tasks"])
-    for field in ("retry_authorized", "dispatch_authorized", "repair_executed",
-                  "hold_clear_authorized", "resume_authorized",
-                  "patch_authorized", "merge_deploy_authorized"):
-        assert result[field] is False
 
 
-def test_missing_or_duplicate_worker_never_consumes_partial_batch():
-    store, bindings, admissions, public = fixture()
-    before = store.state
+def test_exact_three_signed_approvals_return_one_atomic_queue_transition():
+    state, bindings, admissions, public = fixture()
+    updated = prepare(state, bindings, admissions, public)
+    assert updated["revision"] == state["revision"] + 1
+    assert len(updated["consumed_retry_approvals"]) == 3
+    assert {row["task_id"] for row in updated["consumed_retry_approvals"]} == set(TASK_IDS)
+    assert all(row["status"] == "review_pending" for row in updated["tasks"])
+    assert all(row["status"] == "failed" for row in state["tasks"])
+    assert all(row["status"] == "failed" for row in updated["results"])
+
+
+def test_missing_duplicate_or_unknown_worker_never_returns_partial_state():
+    state, bindings, admissions, public = fixture()
     with pytest.raises(AtomicRetryBatchAdmissionError, match="exact_three"):
-        consume_retry_batch_atomically(
-            store, admissions[:2], bindings[:2], public,
+        prepare_retry_batch_consumption(
+            state, admissions[:2], bindings[:2], public,
             expected_task_ids=TASK_IDS, now=NOW,
         )
+    duplicate = [admissions[0], admissions[1], dict(admissions[1])]
     with pytest.raises(AtomicRetryBatchAdmissionError):
-        consume_retry_batch_atomically(
-            store, [admissions[0], admissions[1], admissions[1]],
-            bindings, public, expected_task_ids=TASK_IDS, now=NOW,
-        )
-    assert store.state is before
+        prepare(state, bindings, duplicate, public)
+    assert len(state["consumed_retry_approvals"]) == 0
+    assert all(row["status"] == "failed" for row in state["tasks"])
 
 
-def test_one_invalid_signature_or_binding_leaves_all_three_unconsumed():
-    store, bindings, admissions, public = fixture()
-    before = store.state
+def test_bad_signature_or_mismatched_source_never_returns_partial_state():
+    state, bindings, admissions, public = fixture()
     tampered = [dict(row) for row in admissions]
     tampered[1]["source_sha"] = "9" * 40
     with pytest.raises(AtomicRetryBatchAdmissionError):
-        consume_retry_batch_atomically(
-            store, tampered, bindings, public,
-            expected_task_ids=TASK_IDS, now=NOW,
-        )
-    assert store.state is before
+        prepare(state, bindings, tampered, public)
     wrong = [dict(row) for row in bindings]
     wrong[2]["source_run_attempt"] = 3
     with pytest.raises(AtomicRetryBatchAdmissionError):
-        consume_retry_batch_atomically(
-            store, admissions, wrong, public,
-            expected_task_ids=TASK_IDS, now=NOW,
-        )
-    assert store.state is before
+        prepare(state, wrong, admissions, public)
+    assert len(state["consumed_retry_approvals"]) == 0
 
 
-def test_stale_queue_revision_and_cas_conflict_fail_closed():
-    store, bindings, admissions, public = fixture()
+def test_replay_stale_queue_revision_and_hold_fail_closed():
+    state, bindings, admissions, public = fixture()
+    updated = prepare(state, bindings, admissions, public)
+    with pytest.raises(AtomicRetryBatchAdmissionError, match="replay_rejected"):
+        prepare(updated, bindings, admissions, public)
     stale = [dict(row, queue_revision=row["queue_revision"] + 1) for row in bindings]
-    with pytest.raises(AtomicRetryBatchAdmissionError, match="shared_binding"):
-        consume_retry_batch_atomically(
-            store, admissions, stale, public,
-            expected_task_ids=TASK_IDS, now=NOW,
-        )
-    original_commit = store.commit
-    store.commit = lambda **_kwargs: (_ for _ in ()).throw(RuntimeError("stale_ref"))
-    with pytest.raises(AtomicRetryBatchAdmissionError, match="atomic_consume_failed"):
-        consume_retry_batch_atomically(
-            store, admissions, bindings, public,
-            expected_task_ids=TASK_IDS, now=NOW,
-        )
-    assert "retry_admission_ledger" not in store.state
-    store.commit = original_commit
+    with pytest.raises(AtomicRetryBatchAdmissionError):
+        prepare(state, stale, admissions, public)
+    held = dict(state, global_hold=True)
+    with pytest.raises(AtomicRetryBatchAdmissionError, match="safety_hold_active"):
+        prepare(held, bindings, admissions, public)
