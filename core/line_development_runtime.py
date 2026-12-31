@@ -747,16 +747,16 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
         if f"def {name}(" in source:
             return {"no_change": True, "source": "deterministic_autonomous_task"}, None
         lines = source.splitlines(keepends=True)
-        if not lines or not lines[-1].endswith("\\n"):
+        if not lines or not lines[-1].endswith("\n"):
             return None, "deterministic_anchor_invalid:agent_role_length"
         anchor = lines[-1]
         if source.count(anchor) != 1:
             return None, "deterministic_anchor_not_unique:agent_role_length"
         addition = (
-            "\\n"
-            f"def {name}() -> None:\\n"
-            "    with pytest.raises(ValueError, match='role must be a non-empty string <= 200 characters'):\\n"
-            "        _event(role='r' * 201)\\n"
+            "\n"
+            f"def {name}() -> None:\n"
+            "    with pytest.raises(ValueError, match='role must be a non-empty string <= 200 characters'):\n"
+            "        _event(role='r' * 201)\n"
         )
         replacement = anchor + addition
         if len(anchor) > 1200 or len(replacement) > 1800:
