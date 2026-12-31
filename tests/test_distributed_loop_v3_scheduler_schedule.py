@@ -25,6 +25,8 @@ def test_v3_scheduler_dispatch_uses_only_declared_loop_inputs():
         assert re.search(rf"^      {re.escape(name)}:", declared, re.MULTILINE), name
     assert "-f max_tasks=3" in dispatch
     assert "-f enable_three_worker_trial=true" in dispatch
+    # Exact signed Orca task IDs are already supplied; issue-wide discovery only adds latency.
+    assert "-f enable_task_discovery=false" in dispatch
     assert '-f orca_multi_lease_task_ids_json="$TASK_IDS_JSON"' in dispatch
     assert "-f policy_dispatch=30m_scheduler" in dispatch
     assert "steps.worker_batch.outputs.ready == 'true'" in dispatch
