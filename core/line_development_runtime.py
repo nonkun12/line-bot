@@ -812,6 +812,45 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
             "changes": [{"file": chosen, "old": anchor, "new": replacement}],
         }, None
 
+    if task_id == "render-health-probe-no-redirect-regression-20261231" and chosen == "tests/test_render_client.py":
+        source = (worker.ROOT / chosen).read_text(encoding="utf-8")
+        name = "test_mcp_health_probe_disables_redirect_following"
+        if f"def {name}(" in source:
+            return {"no_change": True, "source": "deterministic_autonomous_task"}, None
+        lines = source.splitlines(keepends=True)
+        if not lines or not lines[-1].endswith("\n"):
+            return None, "deterministic_anchor_invalid:render_health_redirect"
+        anchor = lines[-1]
+        if source.count(anchor) != 1:
+            return None, "deterministic_anchor_not_unique:render_health_redirect"
+        addition = (
+            "\n"
+            f"def {name}(monkeypatch):\n"
+            '    monkeypatch.setenv("MCP_HEALTH_URL", "https://example.test/health")\n'
+            "    seen = {}\n"
+            "    def fake_get(url, **kwargs):\n"
+            "        seen.update(url=url, kwargs=kwargs)\n"
+            "        return _FakeResponse({\"ok\": True}, status_code=200)\n"
+            "    monkeypatch.setattr(render_client.requests, \"get\", fake_get)\n"
+            "    assert render_client._mcp_http_is_hibernate_rate_limited() is False\n"
+            '    assert seen["url"] == "https://example.test/health"\n'
+            '    assert seen["kwargs"]["headers"] == {"Accept": "application/json"}\n'
+            '    assert seen["kwargs"]["allow_redirects"] is False\n'
+        )
+        replacement = anchor + addition
+        if len(anchor) > 1200 or len(replacement) > 1800:
+            return None, "deterministic_plan_too_large:render_health_redirect"
+        candidate = source.replace(anchor, replacement, 1)
+        try:
+            compile(candidate, chosen, "exec")
+        except (SyntaxError, IndentationError) as exc:
+            return None, f"deterministic_plan_invalid:{type(exc).__name__}:{exc.msg}"
+        return {
+            "no_change": False,
+            "source": "deterministic_autonomous_task",
+            "changes": [{"file": chosen, "old": anchor, "new": replacement}],
+        }, None
+
     if task_id == "chain-job-ai-rejects-more-than-max-results-20261127" and chosen == "tests/test_chain_job_ai.py":
         target = worker.ROOT / chosen
         source = target.read_text(encoding="utf-8")
