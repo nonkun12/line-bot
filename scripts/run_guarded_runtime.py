@@ -701,11 +701,36 @@ def _write_summary(
         re.fullmatch(r"[a-z][a-z0-9_]{0,79}", runtime_error_code)
         and re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,79}", runtime_error_class)
     ):
-        payload["failure_evidence"] = {
+        failure_evidence = {
             "reason_code": runtime_error_code,
             "exception_class": runtime_error_class,
             "raw_output_included": False,
         }
+        raw_diagnostics = os.environ.get("AUTONOMOUS_RUNTIME_DIAGNOSTICS_JSON", "")
+        if raw_diagnostics:
+            try:
+                candidate = json.loads(raw_diagnostics)
+            except (TypeError, ValueError):
+                candidate = None
+            allowed = {
+                "worker_returncode", "patch_exists", "patch_size",
+                "expected_patch_ready_returncode", "metadata_schema_valid",
+                "base_sha_matches", "worker_head_sha_matches",
+                "worker_returncode_matches", "patch_size_matches",
+                "patch_digest_matches",
+            }
+            if isinstance(candidate, dict) and set(candidate).issubset(allowed):
+                if (
+                    type(candidate.get("worker_returncode")) is int
+                    and type(candidate.get("patch_exists")) is bool
+                    and type(candidate.get("patch_size")) is int
+                    and all(type(candidate.get(key)) is bool for key in allowed - {
+                        "worker_returncode", "patch_exists", "patch_size",
+                        "expected_patch_ready_returncode",
+                    })
+                ):
+                    failure_evidence["diagnostics"] = candidate
+        payload["failure_evidence"] = failure_evidence
     if status == "BLOCKED" and exit_code in {81, 82}:
         reason_code = approval_evidence.get("reason_code") if isinstance(approval_evidence, dict) else None
         if not isinstance(reason_code, str) or not reason_code.strip():
@@ -1063,6 +1088,18 @@ def _run_sandboxed_goal_worker(
         print("GOAL_WORKER_SANDBOX=NO_CHANGE", flush=True)
         return 0
     if result.returncode != 84 or not patch_bytes:
+        os.environ["AUTONOMOUS_RUNTIME_DIAGNOSTICS_JSON"] = json.dumps({
+            "worker_returncode": int(result.returncode),
+            "patch_exists": bool(patch_bytes),
+            "patch_size": len(patch_bytes),
+            "expected_patch_ready_returncode": 84,
+            "metadata_schema_valid": metadata.get("schema") == "goal-worker-patch-v1",
+            "base_sha_matches": metadata.get("base_sha") == expected_base_sha,
+            "worker_head_sha_matches": metadata.get("worker_head_sha") == expected_base_sha,
+            "worker_returncode_matches": metadata.get("worker_returncode") == result.returncode,
+            "patch_size_matches": metadata.get("patch_size") == len(patch_bytes),
+            "patch_digest_matches": metadata.get("patch_sha256") == hashlib.sha256(patch_bytes).hexdigest(),
+        }, sort_keys=True)
         raise WorkerSandboxError("worker_execution_not_patch_ready")
 
     changed_paths = metadata.get("changed_paths")
