@@ -60,6 +60,11 @@ def test_wait_records_pass_as_pending_review_without_authority(monkeypatch):
     assert result["hold_clear_authorized"] is False
     assert result["recovery_ai_resume_authorized"] is False
     assert result["merge_deploy_authorized"] is False
+    assert result["independent_receipt"]["run_id"] == RUN_ID
+    assert result["independent_run_metadata"]["id"] == RUN_ID
+    assert result["independent_run_metadata"]["head_sha"] == SHA
+    assert result["independent_run_metadata"]["status"] == "completed"
+    assert result["independent_run_metadata"]["conclusion"] == "success"
     assert calls["count"] == 1
 
 
