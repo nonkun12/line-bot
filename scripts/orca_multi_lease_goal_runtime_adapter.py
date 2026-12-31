@@ -273,11 +273,26 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
             if entry["id"] in catalog_by_id:
                 raise MultiLeaseAdapterError("runtime_catalog_duplicate_task_id")
             catalog_by_id[entry["id"]] = entry
+    queue_tasks_by_id = {
+        row.get("task_id"): row for row in state["tasks"] if isinstance(row, dict)
+    }
     for child_id in requested_task_ids:
-        child = next((row for row in state["tasks"] if row.get("task_id") == child_id), None)
+        child = queue_tasks_by_id.get(child_id)
         if not isinstance(child, dict) or not child.get("recovery_parent_task_id"):
             continue
-        parent_entry = catalog_by_id.get(child["recovery_parent_task_id"])
+        # Resolve the root catalog entry through the durable parent chain so
+        # repeated child generations remain executable without mutating the
+        # trusted static catalog.
+        ancestor_id = child["recovery_parent_task_id"]
+        visited = {child_id}
+        parent_entry = None
+        while isinstance(ancestor_id, str) and ancestor_id not in visited:
+            visited.add(ancestor_id)
+            parent_entry = catalog_by_id.get(ancestor_id)
+            if isinstance(parent_entry, dict):
+                break
+            ancestor = queue_tasks_by_id.get(ancestor_id)
+            ancestor_id = ancestor.get("recovery_parent_task_id") if isinstance(ancestor, dict) else None
         if not isinstance(parent_entry, dict):
             raise MultiLeaseAdapterError("recovery_child_parent_catalog_missing")
         instruction = parent_entry.get("instruction")
