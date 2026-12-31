@@ -73,7 +73,7 @@ def test_exact_three_child_tasks_are_created_atomically_and_parents_stay_failed(
     state, bindings, admissions, public, private = _fixture()
     updated = prepare_retry_batch_consumption(
         state, admissions, bindings, public, expected_task_ids=PARENTS,
-        now=NOW, create_child_tasks=True, private_key=private, key_id="test-key",
+        now=NOW, private_key=private, key_id="test-key",
         recovery_evidence_sha256="c" * 64,
     )
     assert updated["revision"] == state["revision"] + 1
@@ -96,7 +96,7 @@ def test_child_approval_rejects_parent_or_failure_evidence_tampering():
     state, bindings, admissions, public, private = _fixture()
     updated = prepare_retry_batch_consumption(
         state, admissions, bindings, public, expected_task_ids=PARENTS,
-        now=NOW, create_child_tasks=True, private_key=private, key_id="test-key",
+        now=NOW, private_key=private, key_id="test-key",
         recovery_evidence_sha256="c" * 64,
     )
     child = next(row for row in updated["tasks"] if row.get("recovery_parent_task_id"))
@@ -110,7 +110,7 @@ def test_child_approval_cannot_be_replayed_for_another_child():
     state, bindings, admissions, public, private = _fixture()
     updated = prepare_retry_batch_consumption(
         state, admissions, bindings, public, expected_task_ids=PARENTS,
-        now=NOW, create_child_tasks=True, private_key=private, key_id="test-key",
+        now=NOW, private_key=private, key_id="test-key",
         recovery_evidence_sha256="c" * 64,
     )
     children = [row for row in updated["tasks"] if row.get("recovery_parent_task_id")]
