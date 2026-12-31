@@ -100,6 +100,33 @@ def build_receipt_evidence(
                         safe[key] = value
                     elif key != "changed_paths" and isinstance(value, str) and len(value) <= 256:
                         safe[key] = value
+                if status == "FAILED":
+                    # Convert only canonical failure evidence into a non-authorizing
+                    # Recovery AI diagnosis plan. Raw exception text never crosses
+                    # the artifact boundary.
+                    from scripts.orca_recovery_failure_evidence import build_worker_failure_diagnosis
+                    from scripts.orca_recovery_diagnosis import RecoveryDiagnosisError
+                    try:
+                        safe["recovery_diagnosis"] = build_worker_failure_diagnosis(
+                            worker_result=outcome,
+                            task_id=task_id,
+                            source_run_id=int(run_id),
+                            source_run_attempt=run_attempt,
+                            source_sha=base_sha,
+                        )
+                    except RecoveryDiagnosisError as exc:
+                        reason = str(exc)
+                        if not re.fullmatch(r"[a-z][a-z0-9_]{2,79}", reason):
+                            reason = "failure_diagnosis_blocked"
+                        safe["recovery_diagnosis"] = {
+                            "schema_version": 1,
+                            "status": "DIAGNOSIS_REQUIRES_GATE",
+                            "reason_code": reason,
+                            "execution_authorized": False,
+                            "patch_authorized": False,
+                            "hold_clear_authorized": False,
+                            "merge_deploy_authorized": False,
+                        }
                 safe_worker_outcomes[task_id] = safe
     else:
         safe_worker_outcomes = {}
