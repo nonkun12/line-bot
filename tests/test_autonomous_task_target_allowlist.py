@@ -41,3 +41,15 @@ def test_allowlist_includes_task_lifecycle_and_recovery_discovery_pairs():
         ("scripts/line_development_worker_v2.py", "tests/test_line_development_worker_v2.py"),
     }
     assert expected.issubset(set(TARGETS))
+
+
+
+def test_test_only_task_targets_are_exact_task_id_bound_existing_test_files():
+    from scripts.autonomous_task_target_allowlist import TEST_ONLY_TASK_TARGETS
+
+    assert TEST_ONLY_TASK_TARGETS == {
+        "render-client-service-readiness-deadline-timeout-20261231": "tests/test_render_client.py",
+    }
+    root = Path(__file__).resolve().parents[1]
+    assert (root / TEST_ONLY_TASK_TARGETS["render-client-service-readiness-deadline-timeout-20261231"]).is_file()
+    assert "tests/test_render_client.py" not in {test for _, test in TARGETS}
