@@ -384,6 +384,109 @@ jobs:
           echo "Multi-lease failure receipts were matched against the immutable queue commit snapshot and exposed to Recovery AI as read-only HOLD evidence." >> "$GITHUB_STEP_SUMMARY"
           echo "Retry / resume / HOLD clear / execution / patch / merge / deploy remain unauthorized." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Validate exact three-worker Recovery AI diagnosis handoff (read-only)
+        id: diagnosis_handoff
+        if: steps.evidence.outcome == 'success'
+        env:
+          RECOVERY_EVIDENCE_DIR: ${{ runner.temp }}/recovery-evidence
+          SOURCE_RUN_ID: ${{ env.SOURCE_RUN_ID }}
+          SOURCE_RUN_ATTEMPT: ${{ env.SOURCE_RUN_ATTEMPT }}
+          SOURCE_SHA: ${{ env.SOURCE_SHA }}
+          REPOSITORY: ${{ env.REPOSITORY }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, re
+          from pathlib import Path
+
+          root = Path(os.environ["RECOVERY_EVIDENCE_DIR"])
+          source_path = root / "orca-multi-lease-queue.json"
+          output_path = root / "recovery-diagnosis-handoff.json"
+          source = {
+              "repository": os.environ["REPOSITORY"],
+              "run_id": os.environ["SOURCE_RUN_ID"],
+              "run_attempt": int(os.environ["SOURCE_RUN_ATTEMPT"]),
+              "workflow": ".github/workflows/distributed-autonomous-loop.yml",
+              "base_sha": os.environ["SOURCE_SHA"],
+          }
+          def hold(reason, plans=None):
+              result = {
+                  "schema_version": 1, "status": "HOLD",
+                  "reason_code": reason, "source": source,
+                  "plans": plans or [],
+                  "execution_authorized": False, "repair_authorized": False,
+                  "patch_authorized": False, "hold_clear_authorized": False,
+                  "resume_authorized": False, "merge_deploy_authorized": False,
+              }
+              output_path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                  out.write("status=HOLD\n")
+                  out.write("reason=" + reason + "\n")
+              print("RECOVERY_DIAGNOSIS_HANDOFF=HOLD reason=" + reason)
+          if not source_path.is_file():
+              hold("multi_lease_evidence_missing")
+              raise SystemExit(0)
+          try:
+              evidence = json.loads(source_path.read_text(encoding="utf-8"))
+          except (OSError, UnicodeError, json.JSONDecodeError):
+              hold("multi_lease_evidence_unreadable")
+              raise SystemExit(0)
+          if evidence.get("source") != source:
+              hold("source_run_identity_mismatch")
+              raise SystemExit(0)
+          rows = evidence.get("results")
+          outcomes = evidence.get("worker_outcomes")
+          if not isinstance(rows, list) or len(rows) != 3 or not all(isinstance(row, dict) for row in rows):
+              hold("exact_three_worker_receipts_required")
+              raise SystemExit(0)
+          ids = [row.get("task_id") for row in rows]
+          if (any(not isinstance(item, str) or not item for item in ids)
+              or len(set(ids)) != 3 or any(row.get("status") != "failed" for row in rows)):
+              hold("three_failed_distinct_receipts_required")
+              raise SystemExit(0)
+          if not isinstance(outcomes, dict) or set(outcomes) != set(ids):
+              hold("worker_outcomes_do_not_match_receipts")
+              raise SystemExit(0)
+          plans = []
+          for task_id in sorted(ids):
+              outcome = outcomes[task_id]
+              plan = outcome.get("recovery_diagnosis") if isinstance(outcome, dict) else None
+              if not isinstance(outcome, dict) or outcome.get("status") != "FAILED" or not isinstance(plan, dict):
+                  hold("worker_diagnosis_plan_missing")
+                  raise SystemExit(0)
+              if (plan.get("schema_version") != 1 or plan.get("task_id") != task_id
+                  or plan.get("source_run_id") != int(source["run_id"])
+                  or plan.get("source_run_attempt") != source["run_attempt"]
+                  or plan.get("source_sha") != source["base_sha"]):
+                  hold("worker_diagnosis_identity_mismatch")
+                  raise SystemExit(0)
+              for key in ("execution_authorized", "patch_authorized", "hold_clear_authorized", "merge_deploy_authorized"):
+                  if plan.get(key) is not False:
+                      hold("worker_diagnosis_authority_flag_invalid")
+                      raise SystemExit(0)
+              plans.append(plan)
+          ready = all(plan.get("status") == "DIAGNOSIS_PLAN_READY"
+                      and plan.get("required_worker_count") == 3
+                      and plan.get("worker_roles") == ["independent_diagnosis", "repair_candidate", "regression_verification"]
+                      for plan in plans)
+          result = {
+              "schema_version": 1,
+              "status": "THREE_WORKER_DIAGNOSIS_READY" if ready else "HOLD",
+              "reason_code": "exact_three_worker_plans_validated" if ready else "one_or_more_root_causes_require_gate",
+              "source": source, "plans": plans,
+              "required_worker_count": 3 if ready else 0,
+              "execution_authorized": False, "repair_authorized": False,
+              "patch_authorized": False, "hold_clear_authorized": False,
+              "resume_authorized": False, "merge_deploy_authorized": False,
+          }
+          output_path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write("status=" + result["status"] + "\n")
+              out.write("reason=" + result["reason_code"] + "\n")
+          print("RECOVERY_DIAGNOSIS_HANDOFF=" + result["status"])
+          PY
+          echo "Recovery AI diagnosis plans were validated against all three exact source receipts. This handoff is read-only; signed admission, repair, regression verification, rerun, and independent REA remain separate mandatory gates." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Admit exact single-task REPAIR_ONCE or hold multi-lease retry
         id: retry_admission
         env:
