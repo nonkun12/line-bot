@@ -508,10 +508,10 @@ jobs:
                   "retry_authorized": False,
                   "merge_deploy_authorized": False,
               }
-              output_path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+              output_path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-                  out.write("status=PRE_EXECUTION_BLOCKED_HOLD\\n")
-                  out.write("reason=" + result["reason_code"] + "\\n")
+                  out.write("status=PRE_EXECUTION_BLOCKED_HOLD\n")
+                  out.write("reason=" + result["reason_code"] + "\n")
               print("RECOVERY_DIAGNOSIS_HANDOFF=PRE_EXECUTION_BLOCKED_HOLD")
               raise SystemExit(0)
           outcomes = evidence.get("worker_outcomes")
@@ -1258,33 +1258,3 @@ jobs:
           SOURCE_SHA: ${{ steps.source_identity.outputs.source_sha }}
           DIAGNOSIS_RUN_ID: ${{ github.run_id }}
           DIAGNOSIS_RUN_ATTEMPT: ${{ github.run_attempt }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          gh workflow run orca-recovery-atomic-three-worker-retry.yml \
-            --repo "$REPOSITORY" --ref main \
-            -f source_run_id="$SOURCE_RUN_ID" \
-            -f source_run_attempt="$SOURCE_RUN_ATTEMPT" \
-            -f source_sha="$SOURCE_SHA" \
-            -f source_workflow=".github/workflows/distributed-autonomous-loop.yml" \
-            -f diagnosis_run_id="$DIAGNOSIS_RUN_ID" \
-            -f diagnosis_run_attempt="$DIAGNOSIS_RUN_ATTEMPT"
-          retry_run_id=""
-          for attempt in $(seq 1 15); do
-            retry_run_id="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/orca-recovery-atomic-three-worker-retry.yml/runs?per_page=100" | jq -sr --arg source "$SOURCE_RUN_ID" --arg started "$started_at" '
-              [.[] | .workflow_runs[]? |
-               select(.event == "workflow_dispatch") |
-               select(.created_at >= $started) |
-               select((.display_title // .name // "") | contains("source_run_id=" + $source))]
-              | sort_by(.created_at) | last | .id // empty')"
-            if [ -n "$retry_run_id" ]; then
-              echo "ATOMIC_THREE_WORKER_RETRY_RUN_ID=$retry_run_id" >> "$GITHUB_OUTPUT"
-              echo "Recovery AI dispatched the exact diagnosis handoff to atomic signed admission: https://github.com/$REPOSITORY/actions/runs/$retry_run_id" >> "$GITHUB_STEP_SUMMARY"
-              echo "Signed approval, exact source receipts, STOP/Global HOLD, and queue CAS remain mandatory; no approval or authority was bypassed." >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            sleep 2
-          done
-          echo "::error::Atomic three-worker retry dispatch could not be confirmed."
-          exit 1

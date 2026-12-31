@@ -161,7 +161,7 @@ def build_recovery_hold(
         "evidence_sha256": hashlib.sha256(
             json.dumps(evidence, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest(),
-        "requires_human": bool(failed),
+        "requires_human": bool(failed or pre_execution_blocks),
         "retry_authorized": False,
         "resume_authorized": False,
         "hold_clear_authorized": False,

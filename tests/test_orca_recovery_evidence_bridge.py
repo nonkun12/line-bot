@@ -70,6 +70,7 @@ def test_bridge_routes_expired_lease_to_pre_execution_hold_without_worker_failur
         run_attempt=2, source_sha="a" * 40,
     )
     assert result["status"] == "PRE_EXECUTION_BLOCKED"
+    assert result["requires_human"] is True
     assert result["failed_receipts"] == []
     assert result["pre_execution_blocks"][0]["worker_execution_proven"] is False
     assert result["pre_execution_blocks"][0]["reason_code"] == "worker_lease_expired"
