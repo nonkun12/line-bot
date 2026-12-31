@@ -307,8 +307,8 @@ def test_runtime_rea_is_rechecked_with_exact_verifier_receipt_and_metadata_after
     assert "rea_artifact_runtime_finalize" in finalize_step
     assert "steps.rea_finalization_guard.outcome == 'success'" in finalize_step
     finalize_helper = (Path(__file__).resolve().parents[1] / "scripts" / "rea_artifact_runtime_finalize.py").read_text(encoding="utf-8")
-    assert '"execution_authorized": False' in finalize_helper
-    assert '"merge_deploy_authorized": False' in finalize_helper
+    assert 'result.get("execution_authorized") is not False' in finalize_helper
+    assert 'result.get("merge_deploy_authorized") is not False' in finalize_helper
 
 
 def test_exact_owner_approved_task_does_not_depend_on_work_finder_report():
