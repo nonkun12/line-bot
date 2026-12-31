@@ -2386,20 +2386,20 @@ def test_agent_events_empty_payload_r2_has_exact_append_only_plan():
     assert error is None and plan is not None
     source = (worker.ROOT / target).read_text(encoding="utf-8")
     expected_addition = (
-        "\\n"
-        f"def {name}() -> None:\\n"
-        "    event = AgentEvent(\\n"
-        '        event_id="evt-empty-payload",\\n'
-        '        task_id="task-empty-payload",\\n'
-        '        agent_id="creator",\\n'
-        '        role="idea",\\n'
-        '        event_type="proposal_created",\\n'
-        '        status="COMPLETED",\\n'
-        "        payload=None,\\n"
-        "    )\\n"
-        "    assert dict(event.payload) == {}\\n"
-        "    with pytest.raises(TypeError):\\n"
-        '        event.payload["count"] = 1\\n'
+        "\n"
+        f"def {name}() -> None:\n"
+        "    event = AgentEvent(\n"
+        '        event_id="evt-empty-payload",\n'
+        '        task_id="task-empty-payload",\n'
+        '        agent_id="creator",\n'
+        '        role="idea",\n'
+        '        event_type="proposal_created",\n'
+        '        status="COMPLETED",\n'
+        "        payload=None,\n"
+        "    )\n"
+        "    assert dict(event.payload) == {}\n"
+        "    with pytest.raises(TypeError):\n"
+        '        event.payload["count"] = 1\n'
     )
     if f"def {name}(" in source:
         assert plan == {"no_change": True, "source": "deterministic_autonomous_task"}
