@@ -23,6 +23,7 @@ def fixture():
     tasks = [{
         "task_id": task_id, "base_sha": BASE, "status": "queued",
         "attempts": 0, "max_attempts": 3, "active_lease_id": None,
+        "instruction_sha256": "a" * 64, "allowed_paths": ["tests/test_example.py"],
         "approval": {"task_id": task_id, "base_sha": BASE, "approval_id": "approval-" + task_id},
     } for task_id in TASK_IDS]
     workers = [{
