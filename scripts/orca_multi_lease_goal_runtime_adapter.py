@@ -121,6 +121,10 @@ def build_receipt_evidence(
                         safe["recovery_diagnosis"] = {
                             "schema_version": 1,
                             "status": "DIAGNOSIS_REQUIRES_GATE",
+                            "task_id": task_id,
+                            "source_run_id": int(run_id),
+                            "source_run_attempt": run_attempt,
+                            "source_sha": base_sha,
                             "reason_code": reason,
                             "execution_authorized": False,
                             "patch_authorized": False,
