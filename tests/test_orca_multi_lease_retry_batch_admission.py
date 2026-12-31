@@ -108,7 +108,7 @@ def test_missing_duplicate_or_unknown_worker_never_returns_partial_state():
 
 
 def test_bad_signature_or_mismatched_source_never_returns_partial_state():
-    state, bindings, admissions, public = fixture()
+    state, bindings, admissions, public, private = fixture()
     tampered = [dict(row) for row in admissions]
     tampered[1]["source_sha"] = "9" * 40
     with pytest.raises(AtomicRetryBatchAdmissionError):
@@ -121,7 +121,7 @@ def test_bad_signature_or_mismatched_source_never_returns_partial_state():
 
 
 def test_replay_stale_queue_revision_and_hold_fail_closed():
-    state, bindings, admissions, public = fixture()
+    state, bindings, admissions, public, private = fixture()
     updated = prepare(state, bindings, admissions, public)
     with pytest.raises(AtomicRetryBatchAdmissionError, match="queue_revision_mismatch"):
         prepare(updated, bindings, admissions, public, private)
