@@ -53,10 +53,6 @@ def test_bridge_converts_exact_failed_receipt_to_read_only_recovery_hold():
         assert result[key] is False
 
 
-@pytest.mark.parametrize("field,value", [
-    ("run_id", "700002"), ("run_attempt", 3), ("base_sha", "d" * 40),
-])
-
 def test_bridge_routes_expired_lease_to_pre_execution_hold_without_worker_failure():
     evidence = _evidence()
     row = evidence["results"][0]
@@ -81,6 +77,10 @@ def test_bridge_routes_expired_lease_to_pre_execution_hold_without_worker_failur
                 "execution_authorized", "patch_authorized", "merge_deploy_authorized"):
         assert result[key] is False
 
+
+@pytest.mark.parametrize("field,value", [
+    ("run_id", "700002"), ("run_attempt", 3), ("base_sha", "d" * 40),
+])
 
 def test_bridge_rejects_source_run_mismatch(field, value):
     evidence = _evidence()
