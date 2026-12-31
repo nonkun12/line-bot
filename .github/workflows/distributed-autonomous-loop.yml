@@ -912,6 +912,27 @@ jobs:
           POLICY_REPORT=/tmp/autonomous-loop-policy-admission.json
           cp /tmp/autonomous-loop-runtime-queue.json "$POLICY_QUEUE"
           cp .github/autonomous-loop-task-catalog.json "$POLICY_CATALOG"
+          # Normalize both run-local snapshots as exactly one JSON document before
+          # any admission reader consumes them. Invalid input remains fail-closed.
+          python - "$POLICY_QUEUE" "$POLICY_CATALOG" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          for raw_path in sys.argv[1:]:
+              path = Path(raw_path)
+              try:
+                  payload = json.loads(path.read_text(encoding="utf-8"))
+              except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                  raise SystemExit("POLICY_JSON_INPUT=BLOCKED file=" + path.name + " reason=" + type(exc).__name__) from exc
+              if not isinstance(payload, dict):
+                  raise SystemExit("POLICY_JSON_INPUT=BLOCKED file=" + path.name + " reason=document_not_object")
+              path.write_text(
+                  json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+                  encoding="utf-8",
+              )
+              print("POLICY_JSON_INPUT=PASS file=" + path.name)
+          PY
           if [ -s /tmp/catalog-exhaustion-report.json ]; then
             cp /tmp/catalog-exhaustion-report.json "$REVIEW_REPORT"
           else
@@ -1075,7 +1096,7 @@ jobs:
             # An exact owner-approved task with no analyzer report is not an
             # analyzer skip. If the earlier STOP gate did not admit it, preserve
             # the queue and report a hard safety block instead of POLICY_SKIPPED.
-            printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_BLOCKED","reason":"exact_task_stop_gate_active_or_unverifiable","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\\n' > "$POLICY_REPORT"
+            printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_BLOCKED","reason":"exact_task_stop_gate_active_or_unverifiable","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' > "$POLICY_REPORT"
           else
             if [ -s /tmp/catalog-exhaustion-report.json ]; then
               cp /tmp/catalog-exhaustion-report.json "$REVIEW_REPORT"
@@ -1083,7 +1104,7 @@ jobs:
             else
               reason=analyzer_report_missing
             fi
-            printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_SKIPPED","reason":"%s","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\\n' "$reason" > "$POLICY_REPORT"
+            printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_SKIPPED","reason":"%s","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' "$reason" > "$POLICY_REPORT"
           fi
           if python - <<'PY'
           import hashlib
