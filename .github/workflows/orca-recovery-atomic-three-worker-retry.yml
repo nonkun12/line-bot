@@ -19,7 +19,15 @@ on:
       source_workflow:
         description: "Exact allowlisted source workflow path"
         required: false
-        default: ".github/workflows/orca-three-worker-goal-runtime.yml"
+        default: ".github/workflows/distributed-autonomous-loop.yml"
+        type: string
+      diagnosis_run_id:
+        description: "Exact successful Recovery AI diagnosis workflow run ID"
+        required: true
+        type: string
+      diagnosis_run_attempt:
+        description: "Exact Recovery AI diagnosis run attempt"
+        required: true
         type: string
 
 permissions:
@@ -49,6 +57,8 @@ jobs:
       SOURCE_RUN_ATTEMPT: ${{ inputs.source_run_attempt }}
       SOURCE_SHA: ${{ inputs.source_sha }}
       SOURCE_WORKFLOW: ${{ inputs.source_workflow }}
+      DIAGNOSIS_RUN_ID: ${{ inputs.diagnosis_run_id }}
+      DIAGNOSIS_RUN_ATTEMPT: ${{ inputs.diagnosis_run_attempt }}
       ORCA_APPROVAL_KEY_ID: iphone-ed25519-01
       ORCA_STATE_BRANCH: orca-state
       ORCA_MULTI_LEASE_STATE_PATH: state/multi-lease-queue.json
@@ -78,11 +88,8 @@ jobs:
           if not isinstance(run, dict) or run.get("status") != "completed":
               raise SystemExit("source_run_completion_timeout")
           source_workflow = os.environ["SOURCE_WORKFLOW"]
-          allowed = {
-              ".github/workflows/distributed-autonomous-loop.yml",
-              ".github/workflows/orca-three-worker-goal-runtime.yml",
-          }
-          if source_workflow not in allowed: raise SystemExit("source_workflow_untrusted")
+          if source_workflow != ".github/workflows/distributed-autonomous-loop.yml":
+              raise SystemExit("source_workflow_requires_recovery_diagnosis_handoff")
           workflow_file = source_workflow.rsplit("/", 1)[-1]
           wf = api(f"repos/{repo}/actions/workflows/{workflow_file}")
           head_repo = run.get("head_repository")
@@ -102,6 +109,107 @@ jobs:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           path: ${{ runner.temp }}/orca-retry-source
+
+      - name: Download exact Recovery AI diagnosis handoff
+        uses: actions/download-artifact@v4
+        with:
+          name: bounded-auto-recovery-${{ inputs.source_run_id }}-${{ inputs.source_run_attempt }}
+          run-id: ${{ inputs.diagnosis_run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: ${{ runner.temp }}/orca-recovery-diagnosis
+
+      - name: Validate exact Recovery AI diagnosis handoff before approval consumption
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, re, subprocess
+          from pathlib import Path
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          source_id = os.environ["SOURCE_RUN_ID"]
+          source_attempt = os.environ["SOURCE_RUN_ATTEMPT"]
+          source_sha = os.environ["SOURCE_SHA"]
+          diagnosis_id = os.environ["DIAGNOSIS_RUN_ID"]
+          diagnosis_attempt = os.environ["DIAGNOSIS_RUN_ATTEMPT"]
+          if not re.fullmatch(r"[1-9][0-9]{0,19}", diagnosis_id):
+              raise SystemExit("diagnosis_run_id_invalid")
+          if not re.fullmatch(r"[1-9][0-9]{0,5}", diagnosis_attempt):
+              raise SystemExit("diagnosis_run_attempt_invalid")
+
+          def api(path):
+              return json.loads(subprocess.run(
+                  ["gh", "api", path], check=True, capture_output=True,
+                  text=True, timeout=20,
+              ).stdout)
+
+          run = api(f"repos/{repo}/actions/runs/{diagnosis_id}")
+          workflow = api(f"repos/{repo}/actions/workflows/distributed-loop-auto-recovery.yml")
+          head_repo = run.get("head_repository")
+          if (run.get("workflow_id") != workflow.get("id")
+              or run.get("head_branch") != "main"
+              or not isinstance(head_repo, dict) or head_repo.get("full_name") != repo
+              or run.get("run_attempt") != int(diagnosis_attempt)
+              or run.get("status") != "completed"
+              or run.get("conclusion") != "success"):
+              raise SystemExit("diagnosis_run_not_exact_successful_recovery_ai_run")
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "orca-recovery-diagnosis"
+          matches = list(root.rglob("recovery-diagnosis-handoff.json"))
+          if len(matches) != 1:
+              raise SystemExit("diagnosis_handoff_missing_or_ambiguous")
+          handoff = json.loads(matches[0].read_text(encoding="utf-8"))
+          expected_source = {
+              "repository": repo,
+              "run_id": source_id,
+              "run_attempt": int(source_attempt),
+              "workflow": os.environ["SOURCE_WORKFLOW"],
+              "base_sha": source_sha,
+          }
+          if handoff.get("schema_version") != 1 or handoff.get("status") != "THREE_WORKER_DIAGNOSIS_READY":
+              raise SystemExit("diagnosis_handoff_not_ready")
+          if handoff.get("source") != expected_source or handoff.get("required_worker_count") != 3:
+              raise SystemExit("diagnosis_handoff_source_identity_mismatch")
+          source_path = Path(os.environ["RUNNER_TEMP"]) / "orca-retry-source" / "orca-multi-lease-queue.json"
+          if not source_path.is_file():
+              raise SystemExit("source_multi_lease_evidence_missing")
+          source_evidence = json.loads(source_path.read_text(encoding="utf-8"))
+          rows = source_evidence.get("results")
+          if (not isinstance(rows, list) or len(rows) != 3
+              or any(not isinstance(row, dict) or row.get("status") != "failed" for row in rows)):
+              raise SystemExit("source_exact_three_failed_receipts_missing")
+          receipt_ids = [row.get("task_id") for row in rows]
+          if (any(not isinstance(x, str) or not x for x in receipt_ids)
+              or len(set(receipt_ids)) != 3):
+              raise SystemExit("source_receipt_task_ids_invalid")
+          plans = handoff.get("plans")
+          if not isinstance(plans, list) or len(plans) != 3:
+              raise SystemExit("diagnosis_handoff_requires_exact_three_plans")
+          task_ids = [p.get("task_id") if isinstance(p, dict) else None for p in plans]
+          if (any(not isinstance(x, str) or not x for x in task_ids)
+              or len(set(task_ids)) != 3 or set(task_ids) != set(receipt_ids)):
+              raise SystemExit("diagnosis_handoff_task_ids_do_not_match_source_receipts")
+          required_roles = ["independent_diagnosis", "repair_candidate", "regression_verification"]
+          for key in ("execution_authorized", "repair_authorized", "patch_authorized",
+                      "hold_clear_authorized", "resume_authorized", "merge_deploy_authorized"):
+              if handoff.get(key) is not False:
+                  raise SystemExit("diagnosis_handoff_authority_flag_invalid")
+          for plan in plans:
+              if (plan.get("status") != "DIAGNOSIS_PLAN_READY"
+                  or plan.get("schema_version") != 1
+                  or plan.get("source_run_id") != int(source_id)
+                  or plan.get("source_run_attempt") != int(source_attempt)
+                  or plan.get("source_sha") != source_sha
+                  or plan.get("required_worker_count") != 3
+                  or plan.get("worker_roles") != required_roles):
+                  raise SystemExit("diagnosis_plan_identity_or_role_mismatch")
+              for key in ("execution_authorized", "patch_authorized",
+                          "hold_clear_authorized", "merge_deploy_authorized"):
+                  if plan.get(key) is not False:
+                      raise SystemExit("diagnosis_plan_authority_flag_invalid")
+          print("RECOVERY_AI_DIAGNOSIS_HANDOFF=EXACT_THREE_PASS")
+          PY
 
       - name: Checkout trusted main
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
