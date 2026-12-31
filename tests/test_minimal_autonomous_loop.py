@@ -1953,6 +1953,34 @@ def test_registered_catalog_accepts_exact_owner_approved_obsidian_task_id(tmp_pa
     assert registered[-1]["repair_approved"] is False
 
 
+def test_registered_catalog_accepts_exact_render_client_test_only_task(tmp_path, monkeypatch):
+    task_id = "render-client-service-readiness-deadline-timeout-20261231"
+    test_path = "tests/test_render_client.py"
+    sha = "a" * 40
+    _run_local_policy_catalog_fixture(
+        tmp_path, monkeypatch, sha, task_id=task_id, test_path=test_path,
+        task_already_registered=True,
+    )
+
+    registered = loop._load_registered_catalog(sha)
+
+    assert registered[-1]["id"] == task_id
+    assert registered[-1]["allowed_paths"] == [test_path]
+    assert registered[-1]["execution_approved"] is True
+    assert registered[-1]["repair_approved"] is False
+
+
+def test_registered_catalog_rejects_render_client_test_path_for_other_task(tmp_path, monkeypatch):
+    sha = "b" * 40
+    _run_local_policy_catalog_fixture(
+        tmp_path, monkeypatch, sha, task_id="other-render-client-test-task",
+        test_path="tests/test_render_client.py",
+    )
+
+    with pytest.raises(ValueError, match="run_local_policy_target_not_allowlisted"):
+        loop._load_registered_catalog(sha)
+
+
 @pytest.mark.parametrize("task_id", ["", "../escape", "contains space", "x" * 101])
 def test_registered_catalog_rejects_malformed_policy_task_ids(tmp_path, monkeypatch, task_id):
     sha = "f" * 40

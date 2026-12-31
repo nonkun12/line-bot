@@ -777,12 +777,15 @@ def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
             or report.get("admitted_allowed_path") != allowed_paths[0]
         ):
             raise ValueError("run_local_policy_evidence_mismatch")
-        from scripts.autonomous_task_target_allowlist import TARGETS
+        from scripts.autonomous_task_target_allowlist import TARGETS, TEST_ONLY_TASK_TARGETS
         allowed_test_paths = {test_path for _, test_path in TARGETS}
         if (
             not isinstance(task_id, str)
             or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", task_id)
-            or allowed_paths[0] not in allowed_test_paths
+            or (
+                allowed_paths[0] not in allowed_test_paths
+                and TEST_ONLY_TASK_TARGETS.get(task_id) != allowed_paths[0]
+            )
         ):
             raise ValueError("run_local_policy_target_not_allowlisted")
         policy_tasks = policy_catalog.get("tasks")

@@ -3099,7 +3099,8 @@ jobs:
             | python scripts/orca_status_publisher.py
 
       - name: Notify LINE of distributed loop final report
-        if: always()
+        # Test-only owner-approved runs must not contact the Render-hosted LINE bridge.
+        if: always() && env.AUTONOMOUS_TEST_ADMISSION_POLICY != 'true'
         continue-on-error: true
         env:
           LINE_INTERNAL_PUSH_KEY: ${{ secrets.INTERNAL_PUSH_KEY }}

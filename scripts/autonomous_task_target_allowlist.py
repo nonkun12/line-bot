@@ -113,3 +113,10 @@ TARGETS = (
     ("core/voice_contract.py", "tests/test_voice_contract.py"),
     ("core/voice_pipeline.py", "tests/test_voice_pipeline.py"),
 )
+
+
+# Exact run-local test-only targets are keyed by task ID and are deliberately
+# excluded from the generic paired-source discovery allowlist.
+TEST_ONLY_TASK_TARGETS = {
+    "render-client-service-readiness-deadline-timeout-20261231": "tests/test_render_client.py",
+}
