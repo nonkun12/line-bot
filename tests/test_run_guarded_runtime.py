@@ -1897,3 +1897,87 @@ def test_write_summary_persists_only_bounded_runtime_error_code(monkeypatch, tmp
     assert payload["runtime_error_code"] == "worker_sandbox_launch_failed"
     assert payload["runtime_error_class"] == "WorkerSandboxError"
     assert "AUTONOMOUS_RUNTIME_ERROR" not in payload
+
+def _render_client_resume_policy_fixture(monkeypatch, tmp_path, comment_body, association="OWNER"):
+    from scripts.autonomous_task_target_allowlist import TEST_ONLY_TASK_SOURCES, TEST_ONLY_TASK_TARGETS
+
+    task_id = "render-client-service-readiness-deadline-timeout-20261231"
+    test_path = TEST_ONLY_TASK_TARGETS[task_id]
+    source_path, source_function = TEST_ONLY_TASK_SOURCES[task_id]
+    base_sha = "d" * 40
+    instruction = "Append the reviewed render-client deadline regression test."
+    report_path = tmp_path / "policy-report.json"
+    catalog_path = tmp_path / "policy-catalog.json"
+    event_path = tmp_path / "event.json"
+    report_path.write_text(json.dumps({
+        "status": "POLICY_ADMITTED",
+        "admitted_task_id": task_id,
+        "admitted_allowed_path": test_path,
+        "base_sha": base_sha,
+    }), encoding="utf-8")
+    catalog_path.write_text(json.dumps({"tasks": [{
+        "id": task_id,
+        "instruction": instruction,
+        "allowed_paths": [test_path],
+        "execution_approved": True,
+    }]}), encoding="utf-8")
+    _bind_policy_catalog_digest(report_path, catalog_path)
+    event_path.write_text(json.dumps({
+        "repository": {"full_name": "nonkun12/line-bot"},
+        "issue": {"pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2651"}},
+        "comment": {
+            "body": comment_body,
+            "author_association": association,
+            "user": {"login": "nonkun12"},
+        },
+    }), encoding="utf-8")
+    monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_REPORT_PATH", report_path)
+    monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_CATALOG_PATH", catalog_path)
+    monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_POLICY", "true")
+    monkeypatch.setenv("GITHUB_RUN_ID", "52870199999")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "issue_comment")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_path))
+    monkeypatch.setenv("GITHUB_ACTOR", "nonkun12")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
+    monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_CATALOG", str(catalog_path))
+    monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps([test_path]))
+    monkeypatch.delenv("AUTONOMOUS_LOOP_EXECUTION_ENABLED", raising=False)
+    return task_id, base_sha, instruction, source_path, source_function
+
+
+def test_run_local_render_client_resume_comment_is_accepted(monkeypatch, tmp_path):
+    task_id = "render-client-service-readiness-deadline-timeout-20261231"
+    comment = f"/distributed-loop resume_task_id={task_id} confirm_cause_fixed=true reviewed=true"
+    task_id, base_sha, instruction, _, _ = _render_client_resume_policy_fixture(
+        monkeypatch, tmp_path, comment
+    )
+
+    result = guarded_runtime._verify_catalog_execution_approval(base_sha, instruction)
+
+    assert result["gate"] == "PASS"
+    assert result["execution_authorized"] is True
+    assert result["task_id"] == task_id
+    assert result["scope"] == "run_local_test_policy"
+
+
+@pytest.mark.parametrize(
+    ("comment_task_id", "association"),
+    [
+        ("another-task", "OWNER"),
+        ("render-client-service-readiness-deadline-timeout-20261231", "MEMBER"),
+    ],
+)
+def test_run_local_render_client_resume_comment_rejects_wrong_task_or_non_owner(
+    monkeypatch, tmp_path, comment_task_id, association
+):
+    comment = f"/distributed-loop resume_task_id={comment_task_id} confirm_cause_fixed=true reviewed=true"
+    _, base_sha, instruction, _, _ = _render_client_resume_policy_fixture(
+        monkeypatch, tmp_path, comment, association
+    )
+
+    result = guarded_runtime._verify_catalog_execution_approval(base_sha, instruction)
+
+    assert result["gate"] == "BLOCKED"
+    assert result["execution_authorized"] is False
