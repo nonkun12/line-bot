@@ -13,7 +13,6 @@ def test_v3_scheduler_summary_matches_actual_cron_minutes():
     assert cron.group(1) == "17,47 * * * *"
 
 
-
 def test_v3_scheduler_dispatch_uses_only_declared_loop_inputs():
     scheduler = Path(".github/workflows/distributed-loop-v3-30m-scheduler.yml").read_text(encoding="utf-8")
     loop = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
@@ -65,3 +64,19 @@ def test_v3_remains_the_root_scheduler_when_bounded_chaining_is_opted_in():
     # Both owners serialize dispatch decisions through the same lock.
     assert "group: distributed-loop-dispatch-control" in scheduler
     assert "group: distributed-loop-dispatch-control" in continuation
+
+
+def test_scheduler_documentation_matches_three_worker_runtime_contract():
+    workflow = Path(".github/workflows/distributed-loop-v3-30m-scheduler.yml").read_text(encoding="utf-8")
+    docs = Path("docs/rea/DISTRIBUTED_LOOP_30M_SCHEDULER.md").read_text(encoding="utf-8")
+
+    assert 'cron: "17,47 * * * *"' in workflow
+    assert "max_tasks=3" in workflow
+    assert "max_tasks=1" not in workflow
+    assert "17,47 * * * *" in docs
+    assert "max_tasks=3" in docs
+    assert "max_tasks=1" not in docs
+    assert "current" in docs and "SHA" in docs
+    assert "Ed25519" in docs
+    assert "no single-worker fallback" in docs
+    assert "schedule" in docs and "three-worker evidence" in docs
