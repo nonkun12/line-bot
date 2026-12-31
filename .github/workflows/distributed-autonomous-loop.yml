@@ -3289,7 +3289,8 @@ jobs:
           from scripts.orca_multi_lease_recovery import RECOVERABLE_PARENT_BATCHES
           path = Path("/tmp/orca-multi-lease-queue.json")
           if not path.is_file() or not path.stat().st_size:
-              raise SystemExit("three_worker_recovery_evidence_missing")
+              print(json.dumps({"dispatch": False, "reason": "three_worker_recovery_evidence_missing"}))
+              raise SystemExit(0)
           evidence = json.loads(path.read_text(encoding="utf-8"))
           expected = {
               "repository": os.environ["REPOSITORY"],
@@ -3321,7 +3322,8 @@ jobs:
           decision="$(cat "$RUNNER_TEMP/recovery-dispatch-decision.json")"
           eligible="$(python -c 'import json,sys; print("true" if json.load(open(sys.argv[1])).get("dispatch") is True else "false")' "$RUNNER_TEMP/recovery-dispatch-decision.json")"
           if [ "$eligible" != "true" ]; then
-            echo "RECOVERY_CHILD_DISPATCH=HOLD reason=not_exact_three_failed_allowlisted_tasks" >> "$GITHUB_STEP_SUMMARY"
+            reason="$(python -c 'import json,sys; print(json.load(open(sys.argv[1])).get("reason", "not_exact_three_failed_allowlisted_tasks"))' "$RUNNER_TEMP/recovery-dispatch-decision.json")"
+            echo "RECOVERY_CHILD_DISPATCH=HOLD reason=$reason" >> "$GITHUB_STEP_SUMMARY"
             echo "Partial failures, NOT_STARTED, pending REA, and mixed outcomes are preserved as evidence; no automatic child execution is started."
             exit 0
           fi
