@@ -2376,20 +2376,45 @@ def test_agent_events_empty_payload_r2_has_exact_append_only_plan():
         _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS,
         _deterministic_autonomous_test_plan,
     )
+
     task_id = "agent-events-empty-payload-immutable-20261230-r2"
     target = "tests/test_agent_events.py"
+    name = "test_event_none_payload_is_normalized_to_immutable_empty_mapping"
     assert _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS[task_id] == target
+
     plan, error = _deterministic_autonomous_test_plan(target, task_id)
-    assert error is None and plan is not None and plan["no_change"] is False
-    change = plan["changes"][0]
+    assert error is None and plan is not None
     source = (worker.ROOT / target).read_text(encoding="utf-8")
-    candidate = source.replace(change["old"], change["new"], 1)
-    assert source.endswith(change["old"])
-    assert candidate.startswith(source)
-    assert candidate.count("def test_event_none_payload_is_normalized_to_immutable_empty_mapping(") == 1
+    expected_addition = (
+        "\n"
+        f"def {name}() -> None:\n"
+        "    event = AgentEvent(\n"
+        '        event_id="evt-empty-payload",\n'
+        '        task_id="task-empty-payload",\n'
+        '        agent_id="creator",\n'
+        '        role="idea",\n'
+        '        event_type="proposal_created",\n'
+        '        status="COMPLETED",\n'
+        "        payload=None,\n"
+        "    )\n"
+        "    assert dict(event.payload) == {}\n"
+        "    with pytest.raises(TypeError):\n"
+        '        event.payload["count"] = 1\n'
+    )
+    if f"def {name}(" in source:
+        assert plan == {"no_change": True, "source": "deterministic_autonomous_task"}
+        assert source.endswith(expected_addition)
+    else:
+        assert plan["no_change"] is False
+        change = plan["changes"][0]
+        assert source.endswith(change["old"])
+        assert change["new"] == change["old"] + expected_addition
+        candidate = source.replace(change["old"], change["new"], 1)
+        assert candidate.startswith(source)
+        assert candidate.endswith(expected_addition)
+        assert candidate.count(f"def {name}(") == 1
+
     assert _deterministic_autonomous_test_plan("tests/test_agent_events.py.bak", task_id)[1] == "deterministic_target_mismatch"
-
-
 def test_build_plan_adds_rea_pass_few_shot_context_when_available(monkeypatch):
     captured = {}
     monkeypatch.setenv("REA_RAG_DB_PATH", "/tmp/rea-rag.sqlite3")

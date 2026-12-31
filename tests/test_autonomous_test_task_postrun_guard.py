@@ -149,6 +149,42 @@ def test_append_only_guard_accepts_admitted_symbol_in_existing_multi_symbol_impo
     ) == "test_new"
 
 
+def test_append_only_guard_accepts_agent_event_constructor_for_implicit_post_init():
+    before = (
+        "from core.agent_events import AgentEvent\n"
+        "\ndef test_existing():\n    assert True\n"
+    )
+    after = before + (
+        "\ndef test_new():\n"
+        "    event = AgentEvent(event_id='e', task_id='t', agent_id='a', role='r', "
+        "event_type='proposal_created', status='COMPLETED', payload=None)\n"
+        "    assert dict(event.payload) == {}\n"
+    )
+    assert verify_append_only_test_change(
+        before, after,
+        expected_module="core.agent_events",
+        expected_function="AgentEvent.__post_init__",
+    ) == "test_new"
+
+
+def test_append_only_guard_does_not_treat_helper_as_agent_event_constructor():
+    before = (
+        "from core.agent_events import AgentEvent\n"
+        "\ndef test_existing():\n    assert True\n"
+    )
+    after = before + (
+        "\ndef test_new():\n"
+        "    event = _event(payload=None)\n"
+        "    assert dict(event.payload) == {}\n"
+    )
+    with pytest.raises(ValueError, match="appended_test_does_not_call_admitted_source_function"):
+        verify_append_only_test_change(
+            before, after,
+            expected_module="core.agent_events",
+            expected_function="AgentEvent.__post_init__",
+        )
+
+
 def test_append_only_guard_rejects_imported_target_that_is_not_called():
     before = "def test_existing():\n    assert True\n"
     produced = (
