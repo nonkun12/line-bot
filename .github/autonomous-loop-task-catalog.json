@@ -701,7 +701,7 @@
     },
     {
       "id": "agent-events-empty-payload-immutable-20261230-r2",
-      "instruction": "tests/test_agent_events.py のみに、新しい固有名の pytest 回帰テストを1件だけ追加してください。テスト関数内で `from core.agent_events import AgentEvent` を行い、AgentEvent(...) で payload=None のイベントを直接構築し、`AgentEvent.__post_init__(event)` を明示的に呼び出してください。dict(event.payload) == {} と event.payload への代入が TypeError になることを検証してください。既存テストを変更せず、ファイル末尾に追記してください。変更可能なのは指定テストファイル1つだけです。外部通信・シークレット参照・OS操作・マージ・デプロイは禁止。",
+      "instruction": "tests/test_agent_events.py のみに、新しい固有名の pytest 回帰テストを1件だけ追加してください。既存のモジュールレベル `from core.agent_events import AgentEvent` を利用し、AgentEvent(...) で payload=None のイベントを直接構築した後、`AgentEvent.__post_init__(event)` を明示的に呼び出してください。dict(event.payload) == {} と event.payload への代入が TypeError になることを検証してください。既存テストを変更せず、ファイル末尾に追記してください。変更可能なのは指定テストファイル1つだけです。外部通信・シークレット参照・OS操作・マージ・デプロイは禁止。",
       "allowed_paths": [
         "tests/test_agent_events.py"
       ],
