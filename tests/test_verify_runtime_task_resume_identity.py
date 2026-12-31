@@ -734,3 +734,131 @@ def test_obsidian_verified_candidate_after_global_hold_read_failure_is_reviewabl
     assert result["hold_preserved"] is True
     assert result["execution_authorized"] is False
     assert result["hold_clear_authorized"] is False
+
+
+def _valid_render_client_worker_failure():
+    task_id = "render-client-service-readiness-deadline-timeout-20261231"
+    base_sha = "4" * 40
+    fingerprint = "b" * 64
+    instruction = (
+        "tests/test_render_client.py のみに、新しい固有名の pytest 回帰テストを1件だけ末尾に追加してください。"
+        "対象実装は render_client.wait_for_service_running です。"
+        "サービス状態が timeout_sec の期限を超えても suspended のままの場合、期限判定で RuntimeError を送出してください。"
+    )
+    paths = ["tests/test_render_client.py"]
+    task = {"id": task_id, "instruction": instruction, "allowed_paths": paths}
+    catalog = {"tasks": [{**task, "execution_approved": True}]}
+    catalog_bytes = json.dumps(catalog, ensure_ascii=False, separators=(",", ":")).encode()
+    instruction_digest = hashlib.sha256(instruction.encode()).hexdigest()
+    paths_digest = hashlib.sha256(json.dumps(paths, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+    admission = {
+        "version": 1, "status": "POLICY_ADMITTED", "policy_version": "test-only-append-v1",
+        "admitted_task_id": task_id, "base_sha": base_sha,
+        "admitted_catalog_sha256": hashlib.sha256(catalog_bytes).hexdigest(),
+        "admitted_allowed_path": paths[0], "persistent_catalog_modified": False,
+        "durable_state_modified": False, "held_tasks_resumed": False,
+        "admitted_source_path": "render_client.py",
+        "admitted_source_function": "wait_for_service_running",
+        "exact_task_dispatch": True, "execution_approved": True, "max_tasks": 1,
+        "local_model_provider": "litert-lm", "local_model_name": "gemma4-e2b",
+        "local_model_inference_verified": True,
+    }
+    result = {
+        "task_id": task_id, "status": "FAIL", "exit_code": 1, "child_exit_code": 1,
+        "base_sha": base_sha, "produced_sha": base_sha,
+        "instruction_sha256": instruction_digest, "allowed_paths_sha256": paths_digest,
+        "failure_reason": "worker_execution_not_patch_ready",
+        "failure_evidence": {
+            "reason_code": "worker_execution_not_patch_ready",
+            "exception_class": "WorkerSandboxError", "raw_output_included": False,
+        },
+        "execution_approval": {
+            "gate": "PASS", "reason_code": "run_local_test_policy_admission",
+            "execution_authorized": True, "scope": "run_local_test_policy",
+            "actor": "policy-admission-run-77", "task_id": task_id,
+            "instruction_sha256": instruction_digest, "allowed_paths_sha256": paths_digest,
+            "base_sha": base_sha,
+            "consumption": {
+                "gate": "PASS", "reason_code": "approval_consumed_once",
+                "marker_ref": "refs/heads/rsi-approval-consumed/" + "c" * 64,
+                "marker_sha": base_sha,
+            },
+        },
+        "rea": {
+            "gate": "PASS", "mode": "OBSERVE_ONLY", "target_sha": base_sha,
+            "scanner_status": "PASS", "finding_count": 0,
+            "execution_authorized": False, "patch_authorized": False,
+            "hold_clear_authorized": False, "merge_deploy_authorized": False,
+        },
+        "recovery_ai": {
+            "recorded": True, "status": "FAIL",
+            "decision": {
+                "action": "HOLD", "reason": "repair_budget_exhausted",
+                "task_id": task_id, "fingerprint": fingerprint,
+            },
+        },
+        "control_tower": {
+            "recorded": True,
+            "orchestration": {
+                "phase": "HOLD", "next_action": "HOLD_FOR_REVIEW",
+                "reason_code": "recovery_ai_requires_hold", "allow_continue": False,
+                "task_id": task_id, "repair_executed": False,
+            },
+        },
+    }
+    return {
+        "task_id": task_id, "failure_run_id": 77,
+        "runtime_queue": {"version": 1, "max_tasks_per_run": 1, "tasks": [task]},
+        "runtime_catalog": catalog, "runtime_catalog_bytes": catalog_bytes,
+        "admission": admission, "result_rows": [result],
+        "failure_run": {
+            "id": 77, "run_attempt": 1,
+            "path": ".github/workflows/distributed-autonomous-loop.yml",
+            "conclusion": "failure", "head_sha": base_sha,
+            "repository": {"full_name": "nonkun12/line-bot"},
+        },
+        "failure_log": "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=1",
+        "durable_state": {"recovery_ai": {"tasks": {task_id: {
+            "held": True, "last_category": "unknown",
+            "last_decision_action": "HOLD",
+            "last_decision_reason": "repair_budget_exhausted",
+            "last_fingerprint": fingerprint,
+        }}}},
+    }
+
+
+def test_render_client_worker_failure_identity_is_verified_without_resume_authority():
+    data = _valid_render_client_worker_failure()
+    verified = verify_runtime_task_identity(**data)
+    assert verified["task_id"] == data["task_id"]
+    assert verified["failure_run_id"] == 77
+    assert verified["policy_version"] == "test-only-append-v1"
+    assert verified["hold_preserved"] is True
+    assert verified["execution_authorized"] is False
+    assert verified["hold_clear_authorized"] is False
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda d: d["runtime_queue"]["tasks"][0].update(allowed_paths=["tests/test_other.py"]),
+         "differs from its admitted catalog"),
+        (lambda d: d["admission"].update(admitted_source_function="other"),
+         "Render client runtime task scope"),
+        (lambda d: d["result_rows"][0]["failure_evidence"].update(exception_class="RuntimeError"),
+         "Render client failed task evidence"),
+        (lambda d: d["result_rows"][0]["execution_approval"]["consumption"].update(marker_sha="0" * 40),
+         "Render client failed task evidence"),
+        (lambda d: d["result_rows"][0]["recovery_ai"]["decision"].update(fingerprint="0" * 64),
+         "durable Recovery AI HOLD"),
+        (lambda d: d["result_rows"][0]["rea"].update(hold_clear_authorized=True),
+         "Render client failed task evidence"),
+        (lambda d: d["result_rows"][0]["control_tower"]["orchestration"].update(allow_continue=True),
+         "Render client failed task evidence"),
+    ],
+)
+def test_render_client_worker_failure_identity_rejects_mismatched_evidence(mutate, message):
+    data = _valid_render_client_worker_failure()
+    mutate(data)
+    with pytest.raises(ValueError, match=message):
+        verify_runtime_task_identity(**data)
