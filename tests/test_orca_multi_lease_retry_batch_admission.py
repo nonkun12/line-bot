@@ -23,6 +23,7 @@ def fixture():
     tasks = [{
         "task_id": task_id, "base_sha": BASE, "status": "queued",
         "attempts": 0, "max_attempts": 3, "active_lease_id": None,
+        "instruction_sha256": "a" * 64, "allowed_paths": ["tests/test_example.py"],
         "approval": {"task_id": task_id, "base_sha": BASE, "approval_id": "approval-" + task_id},
     } for task_id in TASK_IDS]
     workers = [{
@@ -67,62 +68,67 @@ def fixture():
             approval_id="approval-" + lease["task_id"],
             nonce=str(i + 1) * 32,
         ))
-    return state, bindings, admissions, public
+    return state, bindings, admissions, public, private
 
 
-def prepare(state, bindings, admissions, public):
+def prepare(state, bindings, admissions, public, private):
     return prepare_retry_batch_consumption(
         state, admissions, bindings, public,
-        expected_task_ids=TASK_IDS, now=NOW,
+        expected_task_ids=TASK_IDS, now=NOW, private_key=private,
+        key_id="test-key", recovery_evidence_sha256="c" * 64,
     )
 
 
 def test_exact_three_signed_approvals_return_one_atomic_queue_transition():
-    state, bindings, admissions, public = fixture()
-    updated = prepare(state, bindings, admissions, public)
+    state, bindings, admissions, public, private = fixture()
+    updated = prepare(state, bindings, admissions, public, private)
     assert updated["revision"] == state["revision"] + 1
     assert len(updated["consumed_retry_approvals"]) == 3
     assert {row["task_id"] for row in updated["consumed_retry_approvals"]} == set(TASK_IDS)
-    assert all(row["status"] == "review_pending" for row in updated["tasks"])
+    parents = [row for row in updated["tasks"] if row["task_id"] in TASK_IDS]
+    children = [row for row in updated["tasks"] if row.get("recovery_parent_task_id")]
+    assert all(row["status"] == "failed" for row in parents)
+    assert len(children) == 3 and all(row["status"] == "queued" for row in children)
     assert all(row["status"] == "failed" for row in state["tasks"])
     assert all(row["status"] == "failed" for row in updated["results"])
 
 
 def test_missing_duplicate_or_unknown_worker_never_returns_partial_state():
-    state, bindings, admissions, public = fixture()
+    state, bindings, admissions, public, private = fixture()
     with pytest.raises(AtomicRetryBatchAdmissionError, match="exact_three"):
         prepare_retry_batch_consumption(
             state, admissions[:2], bindings[:2], public,
-            expected_task_ids=TASK_IDS, now=NOW,
+            expected_task_ids=TASK_IDS, now=NOW, private_key=private,
+            key_id="test-key", recovery_evidence_sha256="c" * 64,
         )
     duplicate = [admissions[0], admissions[1], dict(admissions[1])]
     with pytest.raises(AtomicRetryBatchAdmissionError):
-        prepare(state, bindings, duplicate, public)
+        prepare(state, bindings, duplicate, public, private)
     assert len(state["consumed_retry_approvals"]) == 0
     assert all(row["status"] == "failed" for row in state["tasks"])
 
 
 def test_bad_signature_or_mismatched_source_never_returns_partial_state():
-    state, bindings, admissions, public = fixture()
+    state, bindings, admissions, public, private = fixture()
     tampered = [dict(row) for row in admissions]
     tampered[1]["source_sha"] = "9" * 40
     with pytest.raises(AtomicRetryBatchAdmissionError):
-        prepare(state, bindings, tampered, public)
+        prepare(state, bindings, tampered, public, private)
     wrong = [dict(row) for row in bindings]
     wrong[2]["source_run_attempt"] = 3
     with pytest.raises(AtomicRetryBatchAdmissionError):
-        prepare(state, wrong, admissions, public)
+        prepare(state, wrong, admissions, public, private)
     assert len(state["consumed_retry_approvals"]) == 0
 
 
 def test_replay_stale_queue_revision_and_hold_fail_closed():
-    state, bindings, admissions, public = fixture()
-    updated = prepare(state, bindings, admissions, public)
+    state, bindings, admissions, public, private = fixture()
+    updated = prepare(state, bindings, admissions, public, private)
     with pytest.raises(AtomicRetryBatchAdmissionError, match="queue_revision_mismatch"):
-        prepare(updated, bindings, admissions, public)
+        prepare(updated, bindings, admissions, public, private)
     stale = [dict(row, queue_revision=row["queue_revision"] + 1) for row in bindings]
     with pytest.raises(AtomicRetryBatchAdmissionError):
-        prepare(state, stale, admissions, public)
+        prepare(state, stale, admissions, public, private)
     held = dict(state, global_hold=True)
     with pytest.raises(AtomicRetryBatchAdmissionError, match="safety_hold_active"):
-        prepare(held, bindings, admissions, public)
+        prepare(held, bindings, admissions, public, private)

@@ -16,6 +16,11 @@ on:
         description: "Exact source run commit SHA"
         required: true
         type: string
+      source_workflow:
+        description: "Exact allowlisted source workflow path"
+        required: false
+        default: ".github/workflows/orca-three-worker-goal-runtime.yml"
+        type: string
 
 permissions:
   actions: read
@@ -33,7 +38,7 @@ jobs:
     timeout-minutes: 15
     environment: orca-admission
     permissions:
-      actions: read
+      actions: write
       contents: write
       issues: read
     env:
@@ -43,6 +48,7 @@ jobs:
       SOURCE_RUN_ID: ${{ inputs.source_run_id }}
       SOURCE_RUN_ATTEMPT: ${{ inputs.source_run_attempt }}
       SOURCE_SHA: ${{ inputs.source_sha }}
+      SOURCE_WORKFLOW: ${{ inputs.source_workflow }}
       ORCA_APPROVAL_KEY_ID: iphone-ed25519-01
       ORCA_STATE_BRANCH: orca-state
       ORCA_MULTI_LEASE_STATE_PATH: state/multi-lease-queue.json
@@ -55,7 +61,7 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
-          import json, os, re, subprocess
+          import json, os, re, subprocess, time
           repo = os.environ["GITHUB_REPOSITORY"]
           run_id, attempt, sha = os.environ["SOURCE_RUN_ID"], os.environ["SOURCE_RUN_ATTEMPT"], os.environ["SOURCE_SHA"]
           if not re.fullmatch(r"[1-9][0-9]{0,19}", run_id): raise SystemExit("source_run_id_invalid")
@@ -63,8 +69,22 @@ jobs:
           if not re.fullmatch(r"[0-9a-f]{40}", sha): raise SystemExit("source_sha_invalid")
           def api(path):
               return json.loads(subprocess.run(["gh","api",path],check=True,capture_output=True,text=True,timeout=20).stdout)
-          run = api(f"repos/{repo}/actions/runs/{run_id}")
-          wf = api(f"repos/{repo}/actions/workflows/orca-three-worker-goal-runtime.yml")
+          run = None
+          for _ in range(60):
+              run = api(f"repos/{repo}/actions/runs/{run_id}")
+              if run.get("status") == "completed":
+                  break
+              time.sleep(10)
+          if not isinstance(run, dict) or run.get("status") != "completed":
+              raise SystemExit("source_run_completion_timeout")
+          source_workflow = os.environ["SOURCE_WORKFLOW"]
+          allowed = {
+              ".github/workflows/distributed-autonomous-loop.yml",
+              ".github/workflows/orca-three-worker-goal-runtime.yml",
+          }
+          if source_workflow not in allowed: raise SystemExit("source_workflow_untrusted")
+          workflow_file = source_workflow.rsplit("/", 1)[-1]
+          wf = api(f"repos/{repo}/actions/workflows/{workflow_file}")
           head_repo = run.get("head_repository")
           if (run.get("workflow_id") != wf.get("id") or run.get("head_branch") != "main"
               or not isinstance(head_repo,dict) or head_repo.get("full_name") != repo
@@ -139,7 +159,48 @@ jobs:
           python -m scripts.orca_multi_lease_recovery_retry_batch \
             --evidence "$EVIDENCE" --hold "$HOLD" --receipts "$RECEIPTS" \
             --output "$OUTPUT" --source-run-id "$SOURCE_RUN_ID" \
-            --source-run-attempt "$SOURCE_RUN_ATTEMPT" --source-sha "$SOURCE_SHA"
+            --source-run-attempt "$SOURCE_RUN_ATTEMPT" --source-sha "$SOURCE_SHA" \
+            --source-workflow "$SOURCE_WORKFLOW"
+
+      - name: Dispatch exactly three queued child tasks
+        if: success()
+        env:
+          RESULT: ${{ runner.temp }}/orca-retry-batch-result.json
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          result = json.loads(Path(os.environ["RESULT"]).read_text(encoding="utf-8"))
+          child_ids = result.get("child_task_ids")
+          if (result.get("status") != "THREE_SIGNED_CHILD_TASKS_QUEUED"
+              or not isinstance(child_ids, list) or len(child_ids) != 3
+              or len(set(child_ids)) != 3
+              or any(not isinstance(x, str) or not x for x in child_ids)):
+              raise SystemExit("recovery_child_dispatch_contract_invalid")
+          ref = json.loads(subprocess.run(
+              ["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/git/ref/heads/main"],
+              check=True, capture_output=True, text=True, timeout=20,
+          ).stdout)
+          main_sha = ref.get("object", {}).get("sha")
+          if main_sha != os.environ["SOURCE_SHA"]:
+              raise SystemExit("recovery_child_dispatch_blocked_main_sha_changed")
+          task_ids_json = json.dumps(child_ids, separators=(",", ":"))
+          subprocess.run([
+              "gh", "workflow", "run", "distributed-autonomous-loop.yml",
+              "--ref", "main",
+              "-f", "max_tasks=3",
+              "-f", "enable_three_worker_trial=true",
+              "-f", "enable_task_discovery=false",
+              "-f", "policy_dispatch=manual",
+              "-f", "orca_multi_lease_task_ids_json=" + task_ids_json,
+              "-f", "request_id=recovery-" + os.environ["GITHUB_RUN_ID"],
+          ], check=True, timeout=30)
+          print("EXACT_THREE_CHILD_WORKFLOW_DISPATCH=ACCEPTED")
+          PY
 
       - name: Publish bounded admission result
         if: always()
@@ -158,9 +219,12 @@ jobs:
           with summary.open("a",encoding="utf-8") as out:
               out.write("# Recovery AI atomic three-worker retry\n\n")
               out.write(f"- Status: **{data.get('status')}**\n")
-              out.write(f"- Tasks: **{len(data.get('task_ids',[]))}**\n")
+              out.write(f"- Parent tasks: **{len(data.get('parent_task_ids',[]))}**\n")
+              out.write(f"- Child tasks: **{len(data.get('child_task_ids',[]))}**\n")
               out.write(f"- Queue revision: **{data.get('queue_revision')}**\n")
-              out.write("- Task state: **review_pending; not worker-claimable**\n")
+              out.write("- Parent state: **failed; original attempt limit preserved**\n")
+              out.write("- Child state: **queued; one bounded attempt each**\n")
+              out.write("- Worker dispatch: **attempted only after exact main-SHA check**\n")
               out.write("- Worker dispatch / repair / resume / HOLD clear / patch / merge / deploy: **not authorized**\n")
           PY
 

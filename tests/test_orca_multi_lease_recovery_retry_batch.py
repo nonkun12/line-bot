@@ -110,13 +110,21 @@ def run(store, evidence, hold, bundle, public, private):
     )
 
 
-def test_exact_three_failures_are_consumed_in_one_cas_and_remain_review_pending():
+def test_exact_three_failures_create_children_in_one_cas_and_preserve_parents():
     store, evidence, hold, bundle, public, private = fixture()
     result = run(store, evidence, hold, bundle, public, private)
-    assert result["status"] == "THREE_WORKER_RETRY_APPROVALS_CONSUMED"
+    assert result["status"] == "THREE_SIGNED_CHILD_TASKS_QUEUED"
     assert result["queue_revision"] == 5
     assert result["workers_started"] is False
-    assert all(row["status"] == "review_pending" for row in store.state["tasks"])
+    assert len(result["parent_task_ids"]) == 3
+    assert len(result["child_task_ids"]) == 3
+    assert len(set(result["child_task_ids"])) == 3
+    parents = [row for row in store.state["tasks"] if row["task_id"] in TASK_IDS]
+    children = [row for row in store.state["tasks"] if row.get("recovery_parent_task_id")]
+    assert len(parents) == len(children) == 3
+    assert all(row["status"] == "failed" for row in parents)
+    assert all(row["status"] == "queued" and row["attempts"] == 0
+               and row["max_attempts"] == 1 for row in children)
     assert len(store.state["consumed_retry_approvals"]) == 3
 
 

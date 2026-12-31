@@ -56,11 +56,17 @@ def consume_exact_three_worker_retry(
     private_key: Ed25519PrivateKey, key_id: str, repository: str,
     source_run_id: str, source_run_attempt: int, source_sha: str,
     artifact_sha256: str, recovery_evidence_sha256: str,
+    source_workflow: str = ".github/workflows/orca-three-worker-goal-runtime.yml",
     now: datetime | None = None,
 ) -> dict[str, Any]:
+    if source_workflow not in {
+        ".github/workflows/distributed-autonomous-loop.yml",
+        ".github/workflows/orca-three-worker-goal-runtime.yml",
+    }:
+        raise RecoveryRetryBatchError("source_workflow_untrusted")
     expected_source = {
         "repository": repository,
-        "workflow": ".github/workflows/orca-three-worker-goal-runtime.yml",
+        "workflow": source_workflow,
         "run_id": source_run_id,
         "run_attempt": source_run_attempt,
         "base_sha": source_sha,
@@ -148,17 +154,38 @@ def consume_exact_three_worker_retry(
     updated = prepare_retry_batch_consumption(
         state, admissions, bindings, public_keys,
         expected_task_ids=sorted(task_ids), now=current,
+        private_key=private_key, key_id=key_id,
+        recovery_evidence_sha256=recovery_evidence_sha256,
     )
     commit_sha = store.commit(expected_ref_sha=ref_sha, new_state=updated)
     readback_ref, readback = store.load()
     if readback_ref != commit_sha or readback.get("revision") != updated["revision"]:
         raise RecoveryRetryBatchError("retry_batch_durable_readback_mismatch")
-    statuses = {row.get("task_id"): row.get("status") for row in readback.get("tasks", [])}
-    if any(statuses.get(task_id) != "review_pending" for task_id in task_ids):
-        raise RecoveryRetryBatchError("retry_batch_task_readback_mismatch")
+    tasks_by_id = {row.get("task_id"): row for row in readback.get("tasks", [])}
+    child_ids = []
+    for task_id in task_ids:
+        parent = tasks_by_id.get(task_id)
+        child_id = next((row.get("child_task_id") for row in readback.get("consumed_retry_approvals", [])
+                         if row.get("task_id") == task_id), None)
+        child = tasks_by_id.get(child_id)
+        original_parent = task_by_id.get(task_id)
+        if (not isinstance(parent, dict) or not isinstance(original_parent, dict)
+                or parent.get("status") != "failed"
+                or parent.get("attempts") != original_parent.get("attempts")
+                or parent.get("max_attempts") != original_parent.get("max_attempts")
+                or parent.get("base_sha") != original_parent.get("base_sha")
+                or parent.get("active_lease_id") is not None
+                or not isinstance(child, dict) or child.get("status") != "queued"
+                or child.get("recovery_parent_task_id") != task_id
+                or child.get("max_attempts") != 1):
+            raise RecoveryRetryBatchError("child_task_durable_readback_mismatch")
+        child_ids.append(child_id)
+    if len(set(child_ids)) != 3:
+        raise RecoveryRetryBatchError("child_task_set_not_exact_three")
     return {
-        "status": "THREE_WORKER_RETRY_APPROVALS_CONSUMED",
-        "task_ids": sorted(task_ids), "queue_revision": readback["revision"],
+        "status": "THREE_SIGNED_CHILD_TASKS_QUEUED",
+        "parent_task_ids": sorted(task_ids), "child_task_ids": sorted(child_ids),
+        "queue_revision": readback["revision"],
         "queue_commit_sha": commit_sha, "workers_started": False,
         "repair_executed": False, "review_pending": True,
         "execution_authorized": False, "hold_clear_authorized": False,
@@ -175,6 +202,7 @@ def main() -> int:
     parser.add_argument("--source-run-id", required=True)
     parser.add_argument("--source-run-attempt", type=int, required=True)
     parser.add_argument("--source-sha", required=True)
+    parser.add_argument("--source-workflow", default=".github/workflows/orca-three-worker-goal-runtime.yml")
     args = parser.parse_args()
     repository = os.environ["GITHUB_REPOSITORY"]
     branch = os.environ.get("ORCA_STATE_BRANCH", "orca-state")
@@ -198,6 +226,7 @@ def main() -> int:
         source_run_attempt=args.source_run_attempt, source_sha=args.source_sha,
         artifact_sha256=_file_sha256(args.receipts),
         recovery_evidence_sha256=_file_sha256(args.hold),
+        source_workflow=args.source_workflow,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, sort_keys=True, indent=2) + "\n", encoding="utf-8")
