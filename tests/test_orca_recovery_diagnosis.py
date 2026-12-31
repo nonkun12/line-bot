@@ -36,14 +36,17 @@ def test_allowlisted_test_regression_creates_three_worker_repair_plan():
     assert plan["merge_deploy_authorized"] is False
 
 
-@pytest.mark.parametrize("code", [
-    "outside_allowed_paths", "protected_file", "existing_test_modified", "sha_mismatch"
+@pytest.mark.parametrize(("code", "expected_cause"), [
+    ("outside_allowed_paths", "candidate_scope_violation"),
+    ("protected_file", "protected_path_touched"),
+    ("existing_test_modified", "protected_test_modified"),
+    ("sha_mismatch", "source_identity_mismatch"),
 ])
-def test_security_or_identity_failures_remain_held(code):
+def test_security_or_identity_failures_remain_held(code, expected_cause):
     plan = build_root_cause_repair_plan(_evidence(failure_code=code))
     assert plan["disposition"] == "HOLD"
     assert plan["required_worker_count"] == 0
-    assert plan["root_cause"] is None
+    assert plan["root_cause"] == expected_cause
     assert plan["hold_clear_authorized"] is False
 
 
