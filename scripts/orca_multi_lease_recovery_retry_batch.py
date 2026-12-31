@@ -162,8 +162,13 @@ def consume_exact_three_worker_retry(
         child_id = next((row.get("child_task_id") for row in readback.get("consumed_retry_approvals", [])
                          if row.get("task_id") == task_id), None)
         child = tasks_by_id.get(child_id)
-        if (not isinstance(parent, dict) or parent.get("status") != "failed"
-                or parent.get("max_attempts") != 1
+        original_parent = task_by_id.get(task_id)
+        if (not isinstance(parent, dict) or not isinstance(original_parent, dict)
+                or parent.get("status") != "failed"
+                or parent.get("attempts") != original_parent.get("attempts")
+                or parent.get("max_attempts") != original_parent.get("max_attempts")
+                or parent.get("base_sha") != original_parent.get("base_sha")
+                or parent.get("active_lease_id") is not None
                 or not isinstance(child, dict) or child.get("status") != "queued"
                 or child.get("recovery_parent_task_id") != task_id
                 or child.get("max_attempts") != 1):
