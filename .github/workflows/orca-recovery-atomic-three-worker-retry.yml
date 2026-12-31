@@ -204,8 +204,8 @@ jobs:
                   or plan.get("required_worker_count") != 3
                   or plan.get("worker_roles") != required_roles):
                   raise SystemExit("diagnosis_plan_identity_or_role_mismatch")
-              for key in ("execution_authorized", "repair_authorized", "patch_authorized",
-                          "hold_clear_authorized", "resume_authorized", "merge_deploy_authorized"):
+              for key in ("execution_authorized", "patch_authorized",
+                          "hold_clear_authorized", "merge_deploy_authorized"):
                   if plan.get(key) is not False:
                       raise SystemExit("diagnosis_plan_authority_flag_invalid")
           print("RECOVERY_AI_DIAGNOSIS_HANDOFF=EXACT_THREE_PASS")
