@@ -3311,11 +3311,9 @@ jobs:
                   "task_ids": sorted(set(ids))}))
           else:
               outcomes = evidence.get("worker_outcomes")
-              if isinstance(outcomes, dict) and (
-                  set(outcomes) != set(ids)
+              if (not isinstance(outcomes, dict) or set(outcomes) != set(ids)
                   or any(not isinstance(outcomes.get(task_id), dict)
-                         or outcomes[task_id].get("status") != "FAILED" for task_id in ids)
-              ):
+                         or outcomes[task_id].get("status") != "FAILED" for task_id in ids)):
                   raise SystemExit("three_worker_outcome_receipts_mismatch")
               print(json.dumps({"dispatch": True, "task_ids": sorted(ids)}))
           PY
