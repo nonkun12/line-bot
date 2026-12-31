@@ -274,14 +274,17 @@ def _verify_catalog_execution_approval(start_sha: str, instruction: str) -> dict
                 or not hmac.compare_digest(hashlib.sha256(catalog_bytes).hexdigest(), catalog_digest)
             ):
                 return blocked
-            from scripts.autonomous_task_target_allowlist import TARGETS
+            from scripts.autonomous_task_target_allowlist import TARGETS, TEST_ONLY_TASK_TARGETS
             allowed_test_paths = {test_path for _, test_path in TARGETS}
             admitted_path = policy_report.get("admitted_allowed_path")
             if (
                 policy_report.get("status") != "POLICY_ADMITTED"
                 or policy_report.get("admitted_task_id") != task_id
                 or policy_report.get("base_sha") != start_sha
-                or admitted_path not in allowed_test_paths
+                or (
+                    admitted_path not in allowed_test_paths
+                    and TEST_ONLY_TASK_TARGETS.get(task_id) != admitted_path
+                )
                 or paths != [admitted_path]
             ):
                 return blocked
