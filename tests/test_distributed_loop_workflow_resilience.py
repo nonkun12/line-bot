@@ -305,6 +305,8 @@ def test_distributed_loop_skips_all_render_network_steps():
     assert "github.event_name == 'workflow_dispatch' && github.event.inputs.enable_render_network == 'true'" in wake
     assert "github.event_name == 'workflow_dispatch' && github.event.inputs.enable_render_network == 'true'" in publish
     notify = text.split("- name: Notify LINE of distributed loop final report", 1)[1].split("- name: Upload durable run evidence", 1)[0]
+    assert "github.event_name == 'workflow_dispatch'" in notify
+    assert "github.event.inputs.enable_render_network == 'true'" in notify
     assert "env.AUTONOMOUS_TEST_ADMISSION_POLICY != 'true'" in notify
     assert "line-bot-yvea.onrender.com/internal/push" in notify
 
