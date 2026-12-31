@@ -83,9 +83,16 @@ def _deterministic_targets() -> dict[str, str] | None:
     """Load the runtime's deterministic target allowlist; fail closed on import errors."""
     try:
         from core.line_development_runtime import _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS
+        from scripts.autonomous_task_target_allowlist import TEST_ONLY_TASK_TARGETS
+        targets = dict(_DETERMINISTIC_AUTONOMOUS_TASK_TARGETS)
+        for task_id, path in TEST_ONLY_TASK_TARGETS.items():
+            existing = targets.get(task_id)
+            if existing is not None and existing != path:
+                return None
+            targets[task_id] = path
+        return targets
     except Exception:
         return None
-    return _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS
 
 
 
