@@ -369,3 +369,11 @@ def test_owner_issue_comment_routes_only_to_diagnostic_job():
     assert "Run one bounded autonomous task" not in diagnostic
     assert "goal_runtime_bridge.py" not in diagnostic
     assert "onrender.com" not in diagnostic
+
+
+def test_goal_runtime_uses_run_local_policy_catalog_for_execution_preapproval():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    step = text.split("- name: Admit exact owner-approved task or consult local Gemma 4 E2B", 1)[1].split("- name: Resolve exact single-task dispatch identity", 1)[0]
+    assert "APPROVAL_QUEUE_PATH: ${{ env.AUTONOMOUS_LOOP_TASK_QUEUE || '/tmp/autonomous-loop-policy-runtime-queue.json' }}" in step
+    assert "APPROVAL_CATALOG_PATH: /tmp/autonomous-loop-policy-runtime-catalog.json" in step
+    assert "APPROVAL_CATALOG_PATH: ${{ env.AUTONOMOUS_LOOP_TASK_CATALOG || '.github/autonomous-loop-task-catalog.json' }}" not in step

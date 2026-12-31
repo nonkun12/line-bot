@@ -1151,7 +1151,7 @@ jobs:
         if: success() && env.TRIGGER_MODE == 'normal' && env.ENABLE_THREE_WORKER_TRIAL != 'true'
         env:
           APPROVAL_QUEUE_PATH: ${{ env.AUTONOMOUS_LOOP_TASK_QUEUE || '/tmp/autonomous-loop-policy-runtime-queue.json' }}
-          APPROVAL_CATALOG_PATH: ${{ env.AUTONOMOUS_LOOP_TASK_CATALOG || '.github/autonomous-loop-task-catalog.json' }}
+          APPROVAL_CATALOG_PATH: /tmp/autonomous-loop-policy-runtime-catalog.json
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
           RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b
           RSI_LOCAL_MODEL_NAME: gemma4-e2b
