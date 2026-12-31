@@ -3272,6 +3272,85 @@ jobs:
             /tmp/orca-goal-runtime-diagnostic.json
           if-no-files-found: ignore
 
+      - name: Dispatch protected Recovery AI child-task workflow for exact failed batch
+        if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && env.TRIGGER_MODE == 'normal' && env.MAX_TASKS == '3' && env.ENABLE_THREE_WORKER_TRIAL == 'true' && steps.upload_durable_evidence.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+          SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
+          SOURCE_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY' > "$RUNNER_TEMP/recovery-dispatch-decision.json"
+          import json, os
+          from pathlib import Path
+          from scripts.orca_multi_lease_recovery import RECOVERABLE_PARENT_BATCHES
+          path = Path("/tmp/orca-multi-lease-queue.json")
+          if not path.is_file() or not path.stat().st_size:
+              print(json.dumps({"dispatch": False, "reason": "three_worker_recovery_evidence_missing"}))
+              raise SystemExit(0)
+          evidence = json.loads(path.read_text(encoding="utf-8"))
+          expected = {
+              "repository": os.environ["REPOSITORY"],
+              "run_id": os.environ["SOURCE_RUN_ID"],
+              "run_attempt": int(os.environ["SOURCE_RUN_ATTEMPT"]),
+              "workflow": ".github/workflows/distributed-autonomous-loop.yml",
+              "base_sha": os.environ["SOURCE_SHA"],
+          }
+          rows = evidence.get("results") if isinstance(evidence, dict) else None
+          ids = [row.get("task_id") for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+          exact_batch = len(rows or []) == 3 and len(ids) == 3 and len(set(ids)) == 3 and any(
+              set(ids) == set(batch) for batch in RECOVERABLE_PARENT_BATCHES)
+          if evidence.get("source") != expected:
+              raise SystemExit("three_worker_recovery_source_identity_mismatch")
+          if not exact_batch or any(row.get("status") != "failed" for row in rows):
+              print(json.dumps({"dispatch": False,
+                  "reason": "not_exact_three_failed_allowlisted_tasks",
+                  "task_ids": sorted(set(ids))}))
+          else:
+              outcomes = evidence.get("worker_outcomes")
+              if (not isinstance(outcomes, dict) or set(outcomes) != set(ids)
+                  or any(not isinstance(outcomes.get(task_id), dict)
+                         or outcomes[task_id].get("status") != "FAILED" for task_id in ids)):
+                  raise SystemExit("three_worker_outcome_receipts_mismatch")
+              print(json.dumps({"dispatch": True, "task_ids": sorted(ids)}))
+          PY
+          decision="$(cat "$RUNNER_TEMP/recovery-dispatch-decision.json")"
+          eligible="$(python -c 'import json,sys; print("true" if json.load(open(sys.argv[1])).get("dispatch") is True else "false")' "$RUNNER_TEMP/recovery-dispatch-decision.json")"
+          if [ "$eligible" != "true" ]; then
+            reason="$(python -c 'import json,sys; print(json.load(open(sys.argv[1])).get("reason", "not_exact_three_failed_allowlisted_tasks"))' "$RUNNER_TEMP/recovery-dispatch-decision.json")"
+            echo "RECOVERY_CHILD_DISPATCH=HOLD reason=$reason" >> "$GITHUB_STEP_SUMMARY"
+            echo "Partial failures, NOT_STARTED, pending REA, and mixed outcomes are preserved as evidence; no automatic child execution is started."
+            exit 0
+          fi
+          gh workflow run orca-three-worker-goal-runtime.yml \
+            --repo "$REPOSITORY" --ref main \
+            -f source_run_id="$SOURCE_RUN_ID" \
+            -f source_run_attempt="$SOURCE_RUN_ATTEMPT" \
+            -f source_sha="$SOURCE_SHA"
+          recovery_run_id=""
+          for attempt in $(seq 1 15); do
+            recovery_run_id="$(gh api "repos/$REPOSITORY/actions/workflows/orca-three-worker-goal-runtime.yml/runs?event=workflow_dispatch&per_page=100" | jq -r --arg source "$SOURCE_RUN_ID" '
+              [.workflow_runs[]? |
+               select((.display_title // .name // "") | contains("source_run_id=" + $source))]
+              | sort_by(.created_at) | last | .id // empty')"
+            if [ -n "$recovery_run_id" ]; then
+              echo "RECOVERY_CHILD_RUN_ID=$recovery_run_id" >> "$GITHUB_OUTPUT"
+              {
+                echo "RECOVERY_CHILD_DISPATCH=CONFIRMED"
+                echo "Recovery workflow run: https://github.com/$REPOSITORY/actions/runs/$recovery_run_id"
+                echo "The protected orca-admission environment approval is still required."
+                echo "Independent REA PASS remains mandatory; patch application, merge and deploy remain disabled."
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Protected Recovery AI child workflow dispatch could not be confirmed."
+          exit 1
+
       - name: Dispatch bounded Recovery AI for failed Loop
         if: always() && !cancelled() && env.TRIGGER_MODE == 'normal' && steps.upload_durable_evidence.outcome == 'success'
         env:

@@ -10,8 +10,9 @@ from scripts.orca_multi_lease_admit import admit_batch, AdmissionError
 from scripts.orca_multi_lease_queue import validate_state, claim_batch, fail_lease
 
 from scripts.orca_multi_lease_recovery import (
-    PARENT_TASK_IDS, RecoveryReadmissionError, build_recovery_child_catalog,
-    build_recovery_readback, verify_recovery_hold_readback,
+    PARENT_TASK_IDS, SIGNED_TRIAL_TASK_IDS, RecoveryReadmissionError,
+    build_recovery_child_catalog, build_recovery_readback,
+    verify_recovery_hold_readback,
 )
 from scripts.orca_multi_lease_queue import new_state
 
@@ -61,6 +62,68 @@ def _catalog():
         "allowed_paths": [f"tests/{index}.py"],
     } for index, task_id in enumerate(PARENT_TASK_IDS)]}
 
+
+def _state_for_batch(task_ids, source_run_id="51699999999"):
+    state = new_state()
+    for index, task_id in enumerate(task_ids):
+        digest = f"{index + 41:064x}"
+        state["tasks"].append({
+            "task_id": task_id, "base_sha": "a" * 40,
+            "allowed_paths": [f"tests/test_{index}.py"],
+            "instruction_sha256": "b" * 64, "status": "failed",
+            "attempts": 1, "max_attempts": 1, "active_lease_id": None,
+            "approval": {"approval_id": f"old-{index}"},
+        })
+        state["results"].append({
+            "lease_id": f"{index + 101:064x}", "task_id": task_id,
+            "owner": f"worker-{index}", "run_id": f"source:{index}",
+            "base_sha": "a" * 40, "status": "failed", "attempt": 1,
+            "evidence_sha256": digest,
+            "source_repository": "nonkun12/line-bot",
+            "source_run_id": source_run_id, "source_run_attempt": 2,
+            "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+            "recorded_at": "2026-12-31T00:00:00Z",
+            "recovery_ai_hold": {
+                "decision": "HOLD", "reason_code": "worker_failure_receipt",
+                "fingerprint": digest, "requires_human": True,
+                "retry_authorized": False, "resume_authorized": False,
+                "hold_clear_authorized": False, "execution_authorized": False,
+                "patch_authorized": False, "merge_deploy_authorized": False,
+            },
+        })
+    return state
+
+
+def test_recovery_readback_and_child_catalog_accept_exact_signed_trial_batch():
+    state = _state_for_batch(SIGNED_TRIAL_TASK_IDS)
+    evidence, hold = build_recovery_readback(
+        state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot")
+    assert [row["task_id"] for row in hold["failed_receipts"]] == list(SIGNED_TRIAL_TASK_IDS)
+    catalog = {"version": 1, "tasks": [{
+        "id": task_id, "execution_approved": True,
+        "instruction": f"Add a scoped regression test for {task_id}",
+        "allowed_paths": [f"tests/test_{index}.py"],
+    } for index, task_id in enumerate(SIGNED_TRIAL_TASK_IDS)]}
+    updated, children = build_recovery_child_catalog(
+        state=state, catalog=catalog, run_id="51700000011",
+        run_attempt=1, recovery_hold=hold)
+    assert len(children) == 3
+    assert {row["parent_task_id"] for row in children} == set(SIGNED_TRIAL_TASK_IDS)
+    assert all(row["max_attempts"] == 1 for row in state["tasks"])
+    assert all(row["recovery_requires_human_approval"] is True for row in updated["tasks"][3:])
+    assert verify_recovery_hold_readback(evidence=evidence, hold=hold, state=state)
+
+
+def test_recovery_readback_rejects_two_complete_parent_batches_as_ambiguous():
+    state = _state_for_batch(PARENT_TASK_IDS)
+    trial = _state_for_batch(SIGNED_TRIAL_TASK_IDS)
+    state["tasks"].extend(trial["tasks"])
+    for index, receipt in enumerate(trial["results"], start=201):
+        receipt["lease_id"] = f"{index:064x}"
+    state["results"].extend(trial["results"])
+    with pytest.raises(RecoveryReadmissionError, match="recovery_parent_batch_not_unique"):
+        build_recovery_readback(
+            state=state, queue_ref_sha="1" * 40, repository="nonkun12/line-bot")
 
 def test_builds_three_fresh_child_ids_with_exact_immutable_hold_lineage():
     state = _state()
@@ -236,6 +299,7 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts(max_
     assert store.state["tasks"][:3] == original_parents
     queued = [row for row in store.state["tasks"] if row["status"] == "queued"]
     assert {row["task_id"] for row in queued} == {row["task_id"] for row in children}
+    assert all(row["max_attempts"] == 1 for row in queued)
     assert all(row["recovery_human_approved_readmission"] is True for row in queued)
     assert all(row["recovery_evidence_sha256"] == recovery_hold["evidence_sha256"] for row in queued)
     assert all(row["recovery_source_evidence_sha256"] == next(
@@ -270,6 +334,41 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts(max_
                for row in child_receipts)
     assert all(row["recovery_source_lease_id"] for row in child_receipts)
     assert all(row["recovery_source_evidence_sha256"] for row in child_receipts)
+
+
+def test_loop_dispatches_recovery_only_for_exact_failed_three_worker_batch():
+    from pathlib import Path
+
+    workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    marker = "Dispatch protected Recovery AI child-task workflow for exact failed batch"
+    assert marker in workflow
+    start = workflow.index(marker)
+    end = workflow.index("Dispatch bounded Recovery AI for failed Loop", start)
+    block = workflow[start:end]
+    assert "env.MAX_TASKS == '3'" in block
+    assert "env.ENABLE_THREE_WORKER_TRIAL == 'true'" in block
+    assert "RECOVERABLE_PARENT_BATCHES" in block
+    assert 'row.get("status") != "failed"' in block
+    assert "source_run_id" in block
+    assert "source_run_attempt" in block
+    assert "source_sha" in block
+    assert "Partial failures, NOT_STARTED, pending REA" in block
+
+
+def test_protected_recovery_workflow_binds_source_artifact_and_runs_independent_rea():
+    from pathlib import Path
+
+    workflow = Path(".github/workflows/orca-three-worker-goal-runtime.yml").read_text(encoding="utf-8")
+    assert "source_run_id:" in workflow
+    assert "source_run_attempt:" in workflow
+    assert "source_sha:" in workflow
+    assert "minimal-autonomous-loop-${{ inputs.source_run_id }}-${{ inputs.source_run_attempt }}" in workflow
+    assert "source_loop_evidence_durable_queue_mismatch" in workflow
+    assert "environment: orca-admission" in workflow
+    assert "ORCA_RECOVERY_ENVIRONMENT_REVIEWERS_VERIFIED" in workflow
+    assert "orca_admission_reviewers_not_verified" in workflow
+    assert "python -m scripts.orca_three_worker_trial" in workflow
+    assert "timeout-minutes: 60" in workflow
 
 
 def test_repair_authorization_parent_revalidation_accepts_real_three_parent_hold():

@@ -118,6 +118,18 @@ def test_rejects_expired_or_mismatched_approval():
     ) is None
 
 
+def test_selects_exact_signed_trial_recovery_child_batch():
+    parents = sorted(SIGNED_TRIAL_BATCH)
+    child_ids = [parent + "-r51700000011a1" for parent in parents]
+    fixture = _state(task_ids=child_ids)
+    selected = select_three_task_ids(
+        fixture["state"], base_sha="a" * 40, public_keys=fixture["public_keys"]
+    )
+    assert selected is not None
+    assert set(selected) == set(child_ids)
+    assert len(selected) == 3
+
+
 def test_rejects_ambiguous_multiple_complete_batches():
     fixture = _state()
     state = fixture["state"]

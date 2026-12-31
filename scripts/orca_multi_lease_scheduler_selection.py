@@ -11,21 +11,18 @@ from typing import Any
 
 from scripts.orca_approval_verifier import ApprovalVerificationError, verify_ed25519_approval
 from scripts.orca_multi_lease_queue import MultiLeaseError, validate_state
-from scripts.orca_multi_lease_recovery import PARENT_TASK_IDS
+from scripts.orca_multi_lease_recovery import (
+    PARENT_TASK_IDS, SIGNED_TRIAL_TASK_IDS, RECOVERABLE_PARENT_BATCHES,
+)
 
 BASE_BATCH = frozenset(PARENT_TASK_IDS)
 # The protected admission workflow signs this exact legacy trial batch.
 # Keep it selectable as a complete atomic batch; otherwise admission succeeds
 # but the 30-minute scheduler can never dispatch those approved tasks.
-SIGNED_TRIAL_BATCH = frozenset({
-    "agent-event-id-length-boundary-20261231",
-    "agent-parent-task-id-length-boundary-20261231",
-    "agent-role-length-boundary-20261231",
-})
+SIGNED_TRIAL_BATCH = frozenset(SIGNED_TRIAL_TASK_IDS)
+_RECOVERY_PARENT_IDS = tuple(PARENT_TASK_IDS) + tuple(SIGNED_TRIAL_TASK_IDS)
 _CHILD = re.compile(
-    r"^(task-refill-read-json-test-20261102|"
-    r"proposal-generator-unknown-goal-status-exclusion-regression-20261125|"
-    r"queue-progress-rejects-whitespace-only-task-id-20261204)"
+    r"^(" + "|".join(re.escape(task_id) for task_id in _RECOVERY_PARENT_IDS) + r")"
     r"-r([1-9][0-9]{0,19}a[1-9][0-9]{0,3})$"
 )
 
@@ -86,7 +83,7 @@ def select_three_task_ids(
             parent, suffix = match.groups()
             recovery_groups.setdefault(suffix, {})[parent] = task_id
     for by_parent in recovery_groups.values():
-        if set(by_parent) == BASE_BATCH:
+        if any(set(by_parent) == set(batch) for batch in RECOVERABLE_PARENT_BATCHES):
             batches.append(tuple(sorted(by_parent.values())))
 
     if len(batches) != 1:

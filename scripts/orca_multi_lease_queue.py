@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
@@ -412,6 +413,98 @@ def expire_leases(state, *, expected_revision, now=None):
             "recovery_source_evidence_sha256", "recovery_decision_fingerprint",
             "recovery_evidence_sha256", "recovery_queue_revision", "recovery_queue_ref_sha",
             "recovery_human_approved_readmission",
+        ):
+            if key in lease:
+                receipt[key] = lease[key]
+        result["results"].append(receipt)
+    result["revision"] += 1
+    validate_state(result)
+    return result
+
+
+def expire_source_run_leases(
+    state, *, expected_revision, source_run_id, source_run_attempt,
+    source_workflow, source_repository, base_sha, task_ids, now=None,
+):
+    """CAS-expire exactly three leases from one completed source run.
+
+    Unlike expire_leases(), this scoped transition never touches unrelated
+    expired leases. It only terminalizes a fully expired, exhausted,
+    provenance-matched three-worker batch.
+    """
+    current = _time(now)
+    result = _cas(state, expected_revision)
+    if (not isinstance(source_run_id, str) or not source_run_id.isdigit()
+            or int(source_run_id) <= 0
+            or type(source_run_attempt) is not int or source_run_attempt <= 0
+            or source_workflow != ".github/workflows/distributed-autonomous-loop.yml"
+            or not isinstance(source_repository, str) or source_repository.count("/") != 1
+            or not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha)
+            or not isinstance(task_ids, (list, tuple)) or len(task_ids) != 3
+            or any(not isinstance(item, str) or not item.strip() for item in task_ids)
+            or len(set(task_ids)) != 3):
+        raise MultiLeaseError("source_run_expiry_identity_invalid")
+
+    same_run_leases = [
+        lease for lease in result["leases"].values()
+        if isinstance(lease, dict) and lease.get("source_run_id") == source_run_id
+    ]
+    if any(
+        lease.get("source_run_attempt") != source_run_attempt
+        or lease.get("source_workflow") != source_workflow
+        or lease.get("source_repository") != source_repository
+        or lease.get("base_sha") != base_sha
+        for lease in same_run_leases
+    ):
+        raise MultiLeaseError("source_run_expiry_provenance_ambiguous")
+    if (len(same_run_leases) != 3
+            or {lease.get("task_id") for lease in same_run_leases} != set(task_ids)):
+        raise MultiLeaseError("source_run_expiry_requires_exact_three_leases")
+
+    tasks_by_id = {task["task_id"]: task for task in result["tasks"]}
+    for lease in same_run_leases:
+        lease_id = lease.get("lease_id")
+        task_id = lease.get("task_id")
+        task = tasks_by_id.get(task_id)
+        if (not isinstance(lease_id, str) or not isinstance(task, dict)
+                or task.get("status") != "leased"
+                or task.get("active_lease_id") != lease_id
+                or task.get("attempts") != lease.get("attempt")
+                or task.get("attempts") < task.get("max_attempts")
+                or _parse(lease.get("expires_at")) > current
+                or any(row.get("lease_id") == lease_id for row in result["results"])):
+            raise MultiLeaseError("source_run_expiry_lease_not_terminal")
+    for lease in same_run_leases:
+        lease_id = lease["lease_id"]
+        task = tasks_by_id[lease["task_id"]]
+        del result["leases"][lease_id]
+        task["active_lease_id"] = None
+        task["status"] = "failed"
+        task["updated_at"] = _iso(current)
+        digest = hashlib.sha256(("expired:" + lease_id).encode()).hexdigest()
+        receipt = {
+            "lease_id": lease_id, "task_id": task["task_id"],
+            "owner": lease["owner"], "run_id": lease["run_id"],
+            "base_sha": base_sha, "status": "expired",
+            "attempt": lease["attempt"], "evidence_sha256": digest,
+            "recorded_at": _iso(current),
+            "source_run_id": source_run_id,
+            "source_run_attempt": source_run_attempt,
+            "source_workflow": source_workflow,
+            "source_repository": source_repository,
+            "recovery_ai_hold": {
+                "decision": "HOLD", "reason_code": "worker_lease_expired",
+                "fingerprint": digest, "requires_human": True,
+                "retry_authorized": False, "resume_authorized": False,
+                "hold_clear_authorized": False, "execution_authorized": False,
+                "patch_authorized": False, "merge_deploy_authorized": False,
+            },
+        }
+        for key in (
+            "recovery_parent_task_id", "recovery_source_lease_id",
+            "recovery_source_evidence_sha256", "recovery_decision_fingerprint",
+            "recovery_evidence_sha256", "recovery_queue_revision",
+            "recovery_queue_ref_sha", "recovery_human_approved_readmission",
         ):
             if key in lease:
                 receipt[key] = lease[key]

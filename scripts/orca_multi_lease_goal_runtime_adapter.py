@@ -75,7 +75,13 @@ def build_receipt_evidence(
                 raise MultiLeaseAdapterError("multi_lease_worker_outcomes_incomplete")
             safe_worker_outcomes = {}
             receipt_ids = set(matched_ids)
-            pending_without_terminal_receipt = {"PATCH_PENDING_REA", "PROVISIONAL_PENDING_REA", "QUARANTINED"}
+            # NOT_STARTED and REA-pending outcomes have no terminal queue
+            # receipt by design. Preserve them in the source-run evidence
+            # without fabricating a failure receipt or retry authorization.
+            pending_without_terminal_receipt = {
+                "NOT_STARTED", "PATCH_PENDING_REA",
+                "PROVISIONAL_PENDING_REA", "QUARANTINED",
+            }
             for task_id, outcome in worker_outcomes.items():
                 status = outcome.get("status")
                 lease_id = outcome.get("lease_id")
