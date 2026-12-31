@@ -53,6 +53,12 @@ def verify_ed25519_approval(
 ) -> bool:
     if not isinstance(task, dict) or not isinstance(public_keys, dict):
         raise ApprovalVerificationError("verification_input_invalid")
+    if isinstance(approval, dict) and approval.get("schema_version") == 2:
+        from scripts.orca_child_task_approval import verify_child_task_approval
+        return verify_child_task_approval(
+            approval, task, public_keys, now=now or (clock() if clock else None),
+            max_ttl_seconds=min(max_ttl_seconds, 900),
+        )
     try:
         payload = canonical_payload(approval)
     except (TypeError, ValueError) as exc:
