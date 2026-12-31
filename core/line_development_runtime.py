@@ -721,15 +721,7 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
         addition = (
             "\n"
             f"def {name}() -> None:\n"
-            "    event = AgentEvent(\n"
-            '        event_id="evt-empty-payload",\n'
-            '        task_id="task-empty-payload",\n'
-            '        agent_id="creator",\n'
-            '        role="idea",\n'
-            '        event_type="proposal_created",\n'
-            '        status="COMPLETED",\n'
-            "        payload=None,\n"
-            "    )\n"
+            "    event = _event(payload=None)\n"
             "    assert dict(event.payload) == {}\n"
             "    with pytest.raises(TypeError):\n"
             '        event.payload["count"] = 1\n'
@@ -737,134 +729,6 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
         replacement = anchor + addition
         if len(anchor) > 1200 or len(replacement) > 1800:
             return None, "deterministic_plan_too_large:agent_events_empty_payload"
-        candidate = source.replace(anchor, replacement, 1)
-        try:
-            compile(candidate, chosen, "exec")
-        except (SyntaxError, IndentationError) as exc:
-            return None, f"deterministic_plan_invalid:{type(exc).__name__}:{exc.msg}"
-        return {
-            "no_change": False,
-            "source": "deterministic_autonomous_task",
-            "changes": [{"file": chosen, "old": anchor, "new": replacement}],
-        }, None
-
-    if task_id == "agent-role-length-boundary-20261231" and chosen == "tests/test_agent_events.py":
-        target = worker.ROOT / chosen
-        source = target.read_text(encoding="utf-8")
-        name = "test_agent_event_role_rejects_more_than_maximum_length"
-        if f"def {name}(" in source:
-            return {"no_change": True, "source": "deterministic_autonomous_task"}, None
-        lines = source.splitlines(keepends=True)
-        if not lines or not lines[-1].endswith("\n"):
-            return None, "deterministic_anchor_invalid:agent_role_length"
-        anchor = lines[-1]
-        if source.count(anchor) != 1:
-            return None, "deterministic_anchor_not_unique:agent_role_length"
-        addition = (
-            "\n"
-            f"def {name}() -> None:\n"
-            "    with pytest.raises(ValueError, match='role must be a non-empty string <= 200 characters'):\n"
-            "        _event(role='r' * 201)\n"
-        )
-        replacement = anchor + addition
-        if len(anchor) > 1200 or len(replacement) > 1800:
-            return None, "deterministic_plan_too_large:agent_role_length"
-        candidate = source.replace(anchor, replacement, 1)
-        try:
-            compile(candidate, chosen, "exec")
-        except (SyntaxError, IndentationError) as exc:
-            return None, f"deterministic_plan_invalid:{type(exc).__name__}:{exc.msg}"
-        return {
-            "no_change": False,
-            "source": "deterministic_autonomous_task",
-            "changes": [{"file": chosen, "old": anchor, "new": replacement}],
-        }, None
-
-    if task_id == "agent-parent-task-id-length-boundary-20261231" and chosen == "tests/test_agent_events.py":
-        target = worker.ROOT / chosen
-        source = target.read_text(encoding="utf-8")
-        name = "test_agent_event_parent_task_id_rejects_more_than_maximum_length"
-        if f"def {name}(" in source:
-            return {"no_change": True, "source": "deterministic_autonomous_task"}, None
-        lines = source.splitlines(keepends=True)
-        if not lines or not lines[-1].endswith("\n"):
-            return None, "deterministic_anchor_invalid:agent_parent_task_id_length"
-        anchor = lines[-1]
-        if source.count(anchor) != 1:
-            return None, "deterministic_anchor_not_unique:agent_parent_task_id_length"
-        addition = (
-            "\n"
-            f"def {name}() -> None:\n"
-            "    with pytest.raises(ValueError, match='parent_task_id must be null or a non-empty string <= 128 characters'):\n"
-            "        _event(parent_task_id='p' * 129)\n"
-        )
-        replacement = anchor + addition
-        if len(anchor) > 1200 or len(replacement) > 1800:
-            return None, "deterministic_plan_too_large:agent_parent_task_id_length"
-        candidate = source.replace(anchor, replacement, 1)
-        try:
-            compile(candidate, chosen, "exec")
-        except (SyntaxError, IndentationError) as exc:
-            return None, f"deterministic_plan_invalid:{type(exc).__name__}:{exc.msg}"
-        return {
-            "no_change": False,
-            "source": "deterministic_autonomous_task",
-            "changes": [{"file": chosen, "old": anchor, "new": replacement}],
-        }, None
-
-    if task_id == "agent-parent-task-id-max-boundary-accept-20261231" and chosen == "tests/test_agent_events.py":
-        target = worker.ROOT / chosen
-        source = target.read_text(encoding="utf-8")
-        name = "test_agent_event_parent_task_id_accepts_maximum_length"
-        if f"def {name}(" in source:
-            return {"no_change": True, "source": "deterministic_autonomous_task"}, None
-        lines = source.splitlines(keepends=True)
-        if not lines or not lines[-1].endswith("\n"):
-            return None, "deterministic_anchor_invalid:agent_parent_task_id_max"
-        anchor = lines[-1]
-        if source.count(anchor) != 1:
-            return None, "deterministic_anchor_not_unique:agent_parent_task_id_max"
-        addition = (
-            "\n"
-            f"def {name}() -> None:\n"
-            "    event = _event(parent_task_id='p' * 128)\n"
-            "    assert event.parent_task_id == 'p' * 128\n"
-        )
-        replacement = anchor + addition
-        if len(anchor) > 1200 or len(replacement) > 1800:
-            return None, "deterministic_plan_too_large:agent_parent_task_id_max"
-        candidate = source.replace(anchor, replacement, 1)
-        try:
-            compile(candidate, chosen, "exec")
-        except (SyntaxError, IndentationError) as exc:
-            return None, f"deterministic_plan_invalid:{type(exc).__name__}:{exc.msg}"
-        return {
-            "no_change": False,
-            "source": "deterministic_autonomous_task",
-            "changes": [{"file": chosen, "old": anchor, "new": replacement}],
-        }, None
-
-    if task_id == "agent-event-id-length-boundary-20261231" and chosen == "tests/test_agent_events.py":
-        target = worker.ROOT / chosen
-        source = target.read_text(encoding="utf-8")
-        name = "test_agent_event_id_rejects_more_than_maximum_length"
-        if f"def {name}(" in source:
-            return {"no_change": True, "source": "deterministic_autonomous_task"}, None
-        lines = source.splitlines(keepends=True)
-        if not lines or not lines[-1].endswith("\n"):
-            return None, "deterministic_anchor_invalid:agent_event_id_length"
-        anchor = lines[-1]
-        if source.count(anchor) != 1:
-            return None, "deterministic_anchor_not_unique:agent_event_id_length"
-        addition = (
-            "\n"
-            f"def {name}() -> None:\n"
-            "    with pytest.raises(ValueError, match='event_id must be a non-empty string <= 200 characters'):\n"
-            "        _event(event_id='x' * 201)\n"
-        )
-        replacement = anchor + addition
-        if len(anchor) > 1200 or len(replacement) > 1800:
-            return None, "deterministic_plan_too_large:agent_event_id_length"
         candidate = source.replace(anchor, replacement, 1)
         try:
             compile(candidate, chosen, "exec")
@@ -891,7 +755,15 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
         addition = (
             "\n"
             f"def {name}() -> None:\n"
-            "    event = _event(payload=None)\n"
+            "    event = AgentEvent(\n"
+            '        event_id="evt-empty-payload",\n'
+            '        task_id="task-empty-payload",\n'
+            '        agent_id="creator",\n'
+            '        role="idea",\n'
+            '        event_type="proposal_created",\n'
+            '        status="COMPLETED",\n'
+            "        payload=None,\n"
+            "    )\n"
             "    assert dict(event.payload) == {}\n"
             "    with pytest.raises(TypeError):\n"
             '        event.payload["count"] = 1\n'
