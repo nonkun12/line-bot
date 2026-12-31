@@ -1,14 +1,14 @@
-name: Distributed Loop v3 10-Minute Scheduler
+name: Distributed Loop v3 30-Minute Scheduler
 run-name: Distributed Loop v3 Scheduler (scheduler_run_id=${{ github.run_id }})
 
-# Loop v3 scheduler: sole 10-minute root owner; Chain Job AI only continues verified roots.
+# Loop v3 scheduler: sole 30-minute root owner; Chain Job AI only continues verified roots.
 on:
   # Scheduled and manually requested starts only; merging a config change
   # must never bootstrap an unrequested development run.
   schedule:
-    # Run six times per hour; each slot is independently guarded against duplicate or unsafe dispatch.
+    # Run two batches per hour; each batch admits three workers (six worker executions/hour).
     # The cooldown below remains the authoritative duplicate-dispatch guard.
-    - cron: "*/10 * * * *"
+    - cron: "17,47 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -413,13 +413,13 @@ jobs:
           print(json.dumps({"decision": decision, "scheduler_run_id": record["scheduler_run_id"]}))
           PY
           {
-            echo "# 10-minute Distributed LOOP v3 Scheduler"
+            echo "# 30-minute Distributed LOOP v3 Scheduler"
             echo "- Trigger: ${GITHUB_EVENT_NAME}"
             echo "- Decision: $(python -c 'import json; print(json.load(open("scheduler-decision.json"))["decision"])')"
             echo "- Kill switch: ${CONTROL_TOWER_KILL_SWITCH}"
             echo "- Global HOLD: issue #${GLOBAL_HOLD_CONTROL_ISSUE}; decision=${GLOBAL_HOLD_STATE:-UNKNOWN_BLOCKED}"
             echo "- Billing gate: owner-confirmed account-level hard budget; standard ubuntu-latest runner"
-            echo "- Scheduler triggers: every 10 minutes (UTC minutes 0, 10, 20, 30, 40, 50), with a 9-minute dispatch cooldown"
+            echo "- Scheduler triggers: every 30 minutes (UTC minutes 17 and 47), with a 9-minute dispatch cooldown"
             echo "- Target task limit: 3 (signed Orca batch only; no single-worker fallback)"
             echo "- Execution approval: DENY"
             echo "- Merge/deploy: not performed by scheduler"
