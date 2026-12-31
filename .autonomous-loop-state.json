@@ -168,7 +168,7 @@
   "recovery_ai": {
     "checkpoint": null,
     "schema_version": 1,
-    "state_updated_at": "2026-12-31T07:17:20.842273+00:00",
+    "state_updated_at": "2026-12-31T07:54:27.598886+00:00",
     "tasks": {
       "agent-event-id-length-boundary-20261231": {
         "consecutive_failures": 1,
@@ -239,6 +239,33 @@
         "review_state": "HUMAN_REVIEW_REQUIRED",
         "same_fingerprint_attempts": 1,
         "updated_at": "2026-12-31T06:20:16.184063+00:00"
+      },
+      "agent-parent-task-id-max-boundary-accept-20261231": {
+        "consecutive_failures": 1,
+        "fingerprints": [
+          "911ca2ab3fa70d046bbf9dd84463ed653327c60d45a26c11447a04bdaac407aa"
+        ],
+        "held": true,
+        "hold_category": "invalid_evidence",
+        "hold_reason": "non_repairable_failure",
+        "independent_verification": {
+          "candidate_branch": "rea-candidate/52926382842",
+          "candidate_sha": "c05ae58bc905e612633ea114d5733f008672546c",
+          "execution_authorized": false,
+          "hold_clear_authorized": false,
+          "merge_deploy_authorized": false,
+          "patch_authorized": false,
+          "recovery_ai_resume_authorized": false,
+          "status": "VERIFIED_PENDING_REVIEW",
+          "verification_run_id": 52926609062
+        },
+        "last_category": "invalid_evidence",
+        "last_decision_action": "HOLD",
+        "last_decision_reason": "non_repairable_failure",
+        "last_fingerprint": "911ca2ab3fa70d046bbf9dd84463ed653327c60d45a26c11447a04bdaac407aa",
+        "review_state": "HUMAN_REVIEW_REQUIRED",
+        "same_fingerprint_attempts": 1,
+        "updated_at": "2026-12-31T07:54:26.484301+00:00"
       },
       "agent-role-length-boundary-20261231": {
         "consecutive_failures": 1,
@@ -2444,11 +2471,6 @@
   ],
   "self_improvement_history": [
     {
-      "kind": "success",
-      "task_id": "queue-progress-ignores-unrelated-pass-results-regression",
-      "detail": "task passed or verified no-change"
-    },
-    {
       "record_type": "cycle_memory",
       "outcome": "PASS",
       "cause": "development gate passed",
@@ -3948,6 +3970,18 @@
       "target_path": "",
       "recurring_patterns": [],
       "cycle_id": "52921696962"
+    },
+    {
+      "record_type": "cycle_memory",
+      "outcome": "BLOCKED",
+      "cause": "development cycle blocked",
+      "improvements": [
+        "resolve safety or evidence block before retry"
+      ],
+      "next_action": "require evidence and safety review before resume",
+      "target_path": "",
+      "recurring_patterns": [],
+      "cycle_id": "52926382842"
     }
   ],
   "version": 1
