@@ -1,0 +1,174 @@
+name: Recovery AI Atomic Three-Worker Retry Admission
+run-name: Recovery AI atomic retry batch (source_run_id=${{ inputs.source_run_id }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Exact failed Orca three-worker run ID"
+        required: true
+        type: string
+      source_run_attempt:
+        description: "Exact source run attempt"
+        required: true
+        type: string
+      source_sha:
+        description: "Exact source run commit SHA"
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+  issues: read
+
+concurrency:
+  group: orca-recovery-three-worker-retry
+  cancel-in-progress: false
+
+jobs:
+  consume-exact-three-signed-approvals:
+    if: github.repository == 'nonkun12/line-bot' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: orca-admission
+    permissions:
+      actions: read
+      contents: write
+      issues: read
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+      SOURCE_RUN_ATTEMPT: ${{ inputs.source_run_attempt }}
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      ORCA_APPROVAL_KEY_ID: iphone-ed25519-01
+      ORCA_STATE_BRANCH: orca-state
+      ORCA_MULTI_LEASE_STATE_PATH: state/multi-lease-queue.json
+      ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
+      ORCA_APPROVAL_PRIVATE_KEY_PEM: ${{ secrets.ORCA_APPROVAL_PRIVATE_KEY_PEM }}
+      CONTROL_TOWER_KILL_SWITCH: ${{ vars.CONTROL_TOWER_KILL_SWITCH || 'false' }}
+    steps:
+      - name: Validate exact completed failed source run
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, re, subprocess
+          repo = os.environ["GITHUB_REPOSITORY"]
+          run_id, attempt, sha = os.environ["SOURCE_RUN_ID"], os.environ["SOURCE_RUN_ATTEMPT"], os.environ["SOURCE_SHA"]
+          if not re.fullmatch(r"[1-9][0-9]{0,19}", run_id): raise SystemExit("source_run_id_invalid")
+          if not re.fullmatch(r"[1-9][0-9]{0,5}", attempt): raise SystemExit("source_run_attempt_invalid")
+          if not re.fullmatch(r"[0-9a-f]{40}", sha): raise SystemExit("source_sha_invalid")
+          def api(path):
+              return json.loads(subprocess.run(["gh","api",path],check=True,capture_output=True,text=True,timeout=20).stdout)
+          run = api(f"repos/{repo}/actions/runs/{run_id}")
+          wf = api(f"repos/{repo}/actions/workflows/orca-three-worker-goal-runtime.yml")
+          head_repo = run.get("head_repository")
+          if (run.get("workflow_id") != wf.get("id") or run.get("head_branch") != "main"
+              or not isinstance(head_repo,dict) or head_repo.get("full_name") != repo
+              or run.get("head_sha") != sha or run.get("run_attempt") != int(attempt)
+              or run.get("status") != "completed" or run.get("conclusion") != "failure"):
+              raise SystemExit("source_run_not_exact_completed_failure")
+          print("SOURCE_RUN_IDENTITY=PASS")
+          PY
+
+      - name: Download exact three-worker evidence artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: orca-three-worker-results-${{ inputs.source_run_id }}-${{ inputs.source_run_attempt }}
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: ${{ runner.temp }}/orca-retry-source
+
+      - name: Checkout trusted main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install verification dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Verify STOP and Global HOLD
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          from scripts.global_hold_control import evaluate_global_hold_issue
+          from core.emergency_stop import get_status, local_stop_active
+          def block(reason): raise SystemExit("RECOVERY_RETRY_BLOCKED=" + reason)
+          if os.environ.get("CONTROL_TOWER_KILL_SWITCH","false").lower() != "false": block("kill_switch_active")
+          if local_stop_active(Path.cwd()): block("stop_file_active")
+          try:
+              issue = json.loads(subprocess.run(["gh","api",f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/1786"],check=True,capture_output=True,text=True,timeout=20).stdout)
+              hold = evaluate_global_hold_issue(issue, issue_number=1786, owner="nonkun12")
+              if hold.get("dispatch") != "true": block("global_hold_active_or_unverified")
+              if get_status(os.environ["GITHUB_REPOSITORY"],os.environ["GH_TOKEN"]): block("emergency_stop_active")
+          except SystemExit: raise
+          except Exception as exc: block("safety_state_unverified_" + type(exc).__name__)
+          print("RECOVERY_RETRY_SAFETY=PASS")
+          PY
+
+      - name: Consume exact three signed retry approvals in one queue CAS
+        env:
+          EVIDENCE: ${{ runner.temp }}/orca-retry-source/orca-multi-lease-queue.json
+          HOLD: ${{ runner.temp }}/orca-retry-source/orca-recovery-hold-evidence.json
+          RECEIPTS: ${{ runner.temp }}/orca-retry-source/orca-signed-worker-receipts.json
+          OUTPUT: ${{ runner.temp }}/orca-retry-batch-result.json
+        run: |
+          set -euo pipefail
+          test -n "$ORCA_APPROVAL_PRIVATE_KEY_PEM"
+          test -n "$ORCA_APPROVAL_PUBLIC_KEYS_JSON"
+          test -s "$EVIDENCE"
+          test -s "$HOLD"
+          test -s "$RECEIPTS"
+          python -m scripts.orca_multi_lease_recovery_retry_batch \
+            --evidence "$EVIDENCE" --hold "$HOLD" --receipts "$RECEIPTS" \
+            --output "$OUTPUT" --source-run-id "$SOURCE_RUN_ID" \
+            --source-run-attempt "$SOURCE_RUN_ATTEMPT" --source-sha "$SOURCE_SHA"
+
+      - name: Publish bounded admission result
+        if: always()
+        env:
+          RESULT: ${{ runner.temp }}/orca-retry-batch-result.json
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          path = Path(os.environ["RESULT"])
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          if not path.is_file():
+              summary.write_text("# Recovery AI atomic three-worker retry\n\n- Result: **BLOCKED; no approval batch consumed**\n",encoding="utf-8")
+              raise SystemExit(0)
+          data=json.loads(path.read_text(encoding="utf-8"))
+          with summary.open("a",encoding="utf-8") as out:
+              out.write("# Recovery AI atomic three-worker retry\n\n")
+              out.write(f"- Status: **{data.get('status')}**\n")
+              out.write(f"- Tasks: **{len(data.get('task_ids',[]))}**\n")
+              out.write(f"- Queue revision: **{data.get('queue_revision')}**\n")
+              out.write("- Task state: **review_pending; not worker-claimable**\n")
+              out.write("- Worker dispatch / repair / resume / HOLD clear / patch / merge / deploy: **not authorized**\n")
+          PY
+
+      - name: Upload atomic retry admission receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: orca-recovery-three-worker-retry-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/orca-retry-batch-result.json
+          if-no-files-found: ignore
+          retention-days: 14
