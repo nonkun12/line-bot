@@ -48,6 +48,7 @@ def test_test_only_task_targets_are_exact_task_id_bound_existing_test_files():
     from scripts.autonomous_task_target_allowlist import TEST_ONLY_TASK_TARGETS
 
     assert TEST_ONLY_TASK_TARGETS == {
+        "agent-role-length-boundary-20261231": "tests/test_agent_events.py",
         "agent-parent-task-id-length-boundary-20261231": "tests/test_agent_events.py",
         "render-health-probe-no-redirect-regression-20261231": "tests/test_render_client.py",
         "agent-event-id-length-boundary-20261231": "tests/test_agent_events.py",
@@ -60,6 +61,7 @@ def test_test_only_task_targets_are_exact_task_id_bound_existing_test_files():
     from scripts.autonomous_task_target_allowlist import TEST_ONLY_TASK_SOURCES
 
     assert TEST_ONLY_TASK_SOURCES == {
+        "agent-role-length-boundary-20261231": ("core/agent_events.py", "AgentEvent.__post_init__"),
         "agent-parent-task-id-length-boundary-20261231": ("core/agent_events.py", "AgentEvent.__post_init__"),
         "render-health-probe-no-redirect-regression-20261231": ("render_client.py", "_mcp_http_is_hibernate_rate_limited"),
         "agent-event-id-length-boundary-20261231": ("core/agent_events.py", "AgentEvent.__post_init__"),

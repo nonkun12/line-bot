@@ -738,6 +738,14 @@
       "allowed_paths": [
         "tests/test_agent_events.py"
       ]
+    },
+    {
+      "id": "agent-role-length-boundary-20261231",
+      "execution_approved": true,
+      "instruction": "tests/test_agent_events.py のみに、新しい固有名の pytest 回帰テストを1件だけ末尾に追加してください。対象実装は core/agent_events.py の AgentEvent.__post_init__ です。role が201文字の場合に ValueError('role must be a non-empty string <= 200 characters') で拒否されることを確認してください。_event(role='r' * 201) を使い、pytest.raises で検証してください。新しいテスト関数名 test_agent_event_role_rejects_more_than_maximum_length を使い、既存テスト・fixture・assert を変更しないでください。変更可能なのは tests/test_agent_events.py のみ。実ネットワーク・DB・外部通信・シークレット・OS操作は禁止。実装・workflow・catalog・state・他のテスト変更、マージ・デプロイは禁止。",
+      "allowed_paths": [
+        "tests/test_agent_events.py"
+      ]
     }
   ]
 }
