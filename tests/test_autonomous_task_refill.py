@@ -1536,3 +1536,89 @@ def test_refill_replenishes_only_reviewed_eligible_tasks_within_cap(tmp_path: Pa
     assert queue.read_bytes() == queue_before
     assert catalog.read_bytes() == catalog_before
     assert completed.read_bytes() == state_before
+
+
+
+def test_refill_allows_exact_reviewed_goal_pending_resume_with_verified_evidence(tmp_path: Path):
+    task = _task("render-client-service-readiness-deadline-timeout-20261231")
+    task["allowed_paths"] = ["tests/test_render_client.py"]
+    queue, catalog, _ = _inputs(tmp_path, candidates=[task])
+    state = _write(
+        tmp_path / "state.json",
+        {
+            "version": 1,
+            "completed": [],
+            "recovery_ai": {
+                "schema_version": 1,
+                "tasks": {
+                    task["id"]: {
+                        "held": False,
+                        "resume_requires_review": False,
+                        "resumed_at": "2026-12-31T00:58:57Z",
+                        "resume_reviewed_at": "2026-12-31T01:13:47Z",
+                        "resume_reviewed_evidence_status": "VERIFIED",
+                        "resume_reviewed_repair_sha": "d5bfdc62b5183a23cf0212702c16c1668f5e38b5",
+                        "resume_reviewed_failure_run_id": 52871747677,
+                        "resume_reviewed_pytest_run_id": 52874724580,
+                        "resume_reviewed_rea_run_id": 52875183982,
+                    },
+                },
+                "checkpoint": None,
+            },
+            "goal_autopilot": {
+                "goal_id": "distributed-loop-main-goal-v1",
+                "tasks": [{
+                    "task_id": task["id"],
+                    "status": "PENDING",
+                    "execution_authorized": True,
+                    "instruction": task["instruction"],
+                    "allowed_paths": task["allowed_paths"],
+                }],
+            },
+        },
+    )
+    output = tmp_path / "runtime.json"
+
+    report = build_queue(queue, catalog, state, output, resume_task_id=task["id"])
+
+    assert report["resume_task_id"] == task["id"]
+    assert [item["id"] for item in json.loads(output.read_text(encoding="utf-8"))["tasks"]] == [task["id"]]
+
+
+def test_refill_rejects_goal_pending_resume_without_verified_evidence(tmp_path: Path):
+    task = _task("render-client-service-readiness-deadline-timeout-20261231")
+    task["allowed_paths"] = ["tests/test_render_client.py"]
+    queue, catalog, _ = _inputs(tmp_path, candidates=[task])
+    state = _write(
+        tmp_path / "state.json",
+        {
+            "version": 1,
+            "completed": [],
+            "recovery_ai": {
+                "schema_version": 1,
+                "tasks": {
+                    task["id"]: {
+                        "held": False,
+                        "resume_requires_review": False,
+                        "resumed_at": "2026-12-31T00:58:57Z",
+                        "resume_reviewed_at": "2026-12-31T01:13:47Z",
+                    },
+                },
+                "checkpoint": None,
+            },
+            "goal_autopilot": {
+                "goal_id": "distributed-loop-main-goal-v1",
+                "tasks": [{
+                    "task_id": task["id"],
+                    "status": "PENDING",
+                    "execution_authorized": True,
+                    "instruction": task["instruction"],
+                    "allowed_paths": task["allowed_paths"],
+                }],
+            },
+        },
+    )
+    output = tmp_path / "runtime.json"
+
+    with pytest.raises(ValueError, match="resume task lacks exact catalog approval and completed Recovery AI review"):
+        build_queue(queue, catalog, state, output, resume_task_id=task["id"])
