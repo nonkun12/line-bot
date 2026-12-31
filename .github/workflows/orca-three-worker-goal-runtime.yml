@@ -326,7 +326,8 @@ jobs:
         )
       )
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    # Three independent REA verifications may each wait for their exact check run.
+    timeout-minutes: 60
     environment: orca-admission
     permissions:
       actions: write
