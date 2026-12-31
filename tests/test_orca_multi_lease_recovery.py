@@ -299,6 +299,7 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts(max_
     assert store.state["tasks"][:3] == original_parents
     queued = [row for row in store.state["tasks"] if row["status"] == "queued"]
     assert {row["task_id"] for row in queued} == {row["task_id"] for row in children}
+    assert all(row["max_attempts"] == 1 for row in queued)
     assert all(row["recovery_human_approved_readmission"] is True for row in queued)
     assert all(row["recovery_evidence_sha256"] == recovery_hold["evidence_sha256"] for row in queued)
     assert all(row["recovery_source_evidence_sha256"] == next(
