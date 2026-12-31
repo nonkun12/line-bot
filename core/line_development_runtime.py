@@ -721,7 +721,6 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
         addition = (
             "\n"
             f"def {name}() -> None:\n"
-            "    from core.agent_events import AgentEvent\n"
             "    event = AgentEvent(\n"
             '        event_id="evt-empty-payload",\n'
             '        task_id="task-empty-payload",\n'
