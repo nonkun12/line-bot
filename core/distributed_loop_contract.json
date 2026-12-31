@@ -112,7 +112,8 @@
     "agent-events-empty-payload-immutable-20261230-r1": "tests/test_agent_events.py",
     "agent-events-empty-payload-immutable-20261230-r2": "tests/test_agent_events.py",
     "render-client-service-readiness-deadline-timeout-20261231": "tests/test_render_client.py",
-    "render-health-probe-no-redirect-regression-20261231": "tests/test_render_client.py"
+    "render-health-probe-no-redirect-regression-20261231": "tests/test_render_client.py",
+    "agent-parent-task-id-max-boundary-accept-20261231": "tests/test_agent_events.py"
   },
   "task_sources": {
     "obsidian-search-notes-invalid-utf8-boundary-20261230-r2": [
@@ -134,6 +135,10 @@
     "render-health-probe-no-redirect-regression-20261231": [
       "render_client.py",
       "_mcp_http_is_hibernate_rate_limited"
+    ],
+    "agent-parent-task-id-max-boundary-accept-20261231": [
+      "core/agent_events.py",
+      "AgentEvent.__post_init__"
     ]
   },
   "gate_statuses": [
