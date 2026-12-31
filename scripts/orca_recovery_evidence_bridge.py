@@ -97,6 +97,8 @@ def build_recovery_hold(
             outcome = worker_outcomes.get(row["task_id"])
             diagnosis = None
             if isinstance(outcome, dict) and outcome.get("status") == "FAILED":
+                if outcome.get("lease_id") != row["lease_id"]:
+                    raise RecoveryEvidenceBridgeError("multi_lease_worker_outcome_lease_mismatch")
                 candidate = outcome.get("recovery_diagnosis")
                 if isinstance(candidate, dict):
                     expected_identity = {
