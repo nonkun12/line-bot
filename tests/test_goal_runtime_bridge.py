@@ -862,14 +862,14 @@ def test_safe_runtime_diagnostic_falls_back_to_merged_stdout_traceback(tmp_path)
     stdout = tmp_path / "child.stdout"
     stderr = tmp_path / "child.stderr"
     stdout.write_text(
-        "ordinary output with token=ghp_stdout_secret\\n"
-        "Traceback (most recent call last):\\n"
-        '  File "/runner/work/repo/scripts/autonomous_worker_sandbox.py", line 611, in run\\n'
-        "WorkerSandboxError: password=stdout-secret api_key=stdout-key\\n",
+        "ordinary output with token=ghp_stdout_secret\n"
+        "Traceback (most recent call last):\n"
+        '  File "/runner/work/repo/scripts/autonomous_worker_sandbox.py", line 611, in run\n'
+        "WorkerSandboxError: password=stdout-secret api_key=stdout-key\n",
         encoding="utf-8",
     )
     stderr.write_text(
-        "ordinary stderr with password=stderr-secret\\n",
+        "ordinary stderr with password=stderr-secret\n",
         encoding="utf-8",
     )
 
