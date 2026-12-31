@@ -74,3 +74,16 @@ def test_resume_review_confirmation_supplies_catalog_for_goal_autopilot_identity
     )[0]
     assert "--catalog-file" in confirmation
     assert ".github/autonomous-loop-task-catalog.json" in confirmation
+
+
+
+def test_resume_review_catalog_argument_uses_single_shell_continuation():
+    source = (ROOT / ".github" / "workflows" / "recovery-ai-resume-review.yml").read_text(encoding="utf-8")
+    confirmation = source.split("Confirm and verify review in durable state", 1)[1].split(
+        "Commit verified state update", 1
+    )[0]
+    lines = confirmation.splitlines()
+    index = next(i for i, line in enumerate(lines) if '--rea-run-id "$REA_RUN_ID"' in line)
+    assert lines[index].endswith("\\")
+    assert not lines[index].endswith("\\\\")
+    assert "--catalog-file" in lines[index + 1]
