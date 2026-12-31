@@ -64,6 +64,14 @@ jobs:
         id: e2e
         env:
           CI_OPERATIONAL_E2E: "1"
+          # Dummy credentials satisfy import-time configuration only; tests
+          # monkeypatch provider clients and never contact external services.
+          CHANNEL_ACCESS_TOKEN: "ci-dummy-channel-access-token"
+          CHANNEL_SECRET: "ci-dummy-channel-secret"
+          GROQ_API_KEY: "gsk_ci_dummy_key"
+          MCP_SERVER_URL: "http://127.0.0.1:9"
+          MCP_API_KEY: "ci-dummy-mcp-key"
+          INTERNAL_PUSH_KEY: "ci-dummy-internal-push-key"
         run: |
           set -euo pipefail
           python -m pytest -q \
