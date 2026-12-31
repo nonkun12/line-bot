@@ -67,6 +67,7 @@ def build_recovery_hold(
     if not isinstance(worker_outcomes, dict):
         raise RecoveryEvidenceBridgeError("multi_lease_worker_outcomes_invalid")
     failed = []
+    pre_execution_blocks = []
     for row in receipts:
         if not isinstance(row, dict):
             raise RecoveryEvidenceBridgeError("multi_lease_receipt_invalid")
@@ -81,6 +82,29 @@ def build_recovery_hold(
             or not re.fullmatch(r"[0-9a-f]{64}", row["evidence_sha256"])
         ):
             raise RecoveryEvidenceBridgeError("multi_lease_receipt_provenance_mismatch")
+        if row["status"] == "expired":
+            hold = row.get("recovery_ai_hold")
+            if (
+                not isinstance(hold, dict)
+                or hold.get("decision") != "HOLD"
+                or hold.get("reason_code") != "worker_lease_expired"
+                or hold.get("fingerprint") != row["evidence_sha256"]
+                or hold.get("requires_human") is not True
+                or any(hold.get(k) is not False for k in (
+                    "retry_authorized", "resume_authorized", "hold_clear_authorized",
+                    "execution_authorized", "patch_authorized", "merge_deploy_authorized",
+                ))
+            ):
+                raise RecoveryEvidenceBridgeError("multi_lease_expired_hold_invalid")
+            pre_execution_blocks.append({
+                "task_id": row["task_id"],
+                "lease_id": row["lease_id"],
+                "status": "expired_before_terminal_worker_receipt",
+                "attempt": row.get("attempt"),
+                "evidence_sha256": row["evidence_sha256"],
+                "reason_code": "worker_lease_expired",
+                "worker_execution_proven": False,
+            })
         if row["status"] == "failed":
             hold = row.get("recovery_ai_hold")
             if (
@@ -129,10 +153,11 @@ def build_recovery_hold(
     return {
         "schema_version": 1,
         "mode": "READ_ONLY",
-        "status": "REVIEW_REQUIRED" if failed else "NO_FAILURE_RECEIPTS",
+        "status": "REVIEW_REQUIRED" if failed else ("PRE_EXECUTION_BLOCKED" if pre_execution_blocks else "NO_FAILURE_RECEIPTS"),
         "source": source,
         "queue": queue,
         "failed_receipts": failed,
+        "pre_execution_blocks": pre_execution_blocks,
         "evidence_sha256": hashlib.sha256(
             json.dumps(evidence, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest(),
