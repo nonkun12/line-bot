@@ -200,7 +200,7 @@ jobs:
         github.event.sender.login == 'nonkun12' &&
         github.event.pull_request.user.login == 'nonkun12'
       ) &&
-      (github.event_name != 'workflow_dispatch' || github.event.inputs.diagnostic_only != 'true')
+      (github.event_name != 'workflow_dispatch' || github.event.inputs.diagnostic_only != 'true'))
     # Pin a known LTS image while diagnosing hosted-runner namespace behavior.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
