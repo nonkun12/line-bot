@@ -96,3 +96,7 @@ def test_persistence_boundary_revalidates_payload(monkeypatch, tmp_path) -> None
 def test_list_agent_events_rejects_invalid_task_id(task_id: str) -> None:
     with pytest.raises(ValueError, match="task_id is required"):
         list_agent_events(task_id)
+
+def test_agent_event_id_rejects_more_than_maximum_length() -> None:
+    with pytest.raises(ValueError, match='event_id must be a non-empty string <= 200 characters'):
+        _event(event_id='x' * 201)
