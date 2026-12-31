@@ -330,6 +330,7 @@ def test_write_summary_persists_only_machine_readable_runtime_failure_evidence(t
     monkeypatch.setenv("AUTONOMOUS_RUNTIME_ERROR_CODE", "guarded_runtime_system_exit")
     monkeypatch.setenv("AUTONOMOUS_RUNTIME_ERROR_CLASS", "SystemExit")
     monkeypatch.setenv("AUTONOMOUS_RUNTIME_ERROR_DETAIL", "secret token and traceback must not be persisted")
+    monkeypatch.delenv("AUTONOMOUS_RUNTIME_DIAGNOSTICS_JSON", raising=False)
 
     guarded_runtime._write_summary("FAIL", 1, "a" * 40, summary_path)
 

@@ -1898,6 +1898,36 @@ def test_write_summary_persists_only_bounded_runtime_error_code(monkeypatch, tmp
     assert payload["runtime_error_class"] == "WorkerSandboxError"
     assert "AUTONOMOUS_RUNTIME_ERROR" not in payload
 
+def test_write_summary_persists_only_allowlisted_worker_diagnostics(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        guarded_runtime,
+        "_git",
+        lambda *args: "a" * 40 if args and args[0] == "rev-parse" else "main",
+    )
+    monkeypatch.setenv("AUTONOMOUS_RUNTIME_ERROR_CODE", "worker_execution_not_patch_ready")
+    monkeypatch.setenv("AUTONOMOUS_RUNTIME_ERROR_CLASS", "WorkerSandboxError")
+    monkeypatch.setenv("AUTONOMOUS_RUNTIME_DIAGNOSTICS_JSON", json.dumps({
+        "worker_returncode": 1,
+        "patch_exists": False,
+        "patch_size": 0,
+        "expected_patch_ready_returncode": 84,
+        "metadata_schema_valid": True,
+        "base_sha_matches": True,
+        "worker_head_sha_matches": True,
+        "worker_returncode_matches": True,
+        "patch_size_matches": True,
+        "patch_digest_matches": True,
+        "secret": "must-not-persist",
+    }))
+    summary_path = tmp_path / "summary.json"
+
+    guarded_runtime._write_summary("FAIL", 1, "a" * 40, summary_path)
+
+    evidence = json.loads(summary_path.read_text(encoding="utf-8"))["failure_evidence"]
+    assert evidence["diagnostics"]["worker_returncode"] == 1
+    assert evidence["diagnostics"]["patch_exists"] is False
+    assert "secret" not in json.dumps(evidence)
+
 def _render_client_resume_policy_fixture(monkeypatch, tmp_path, comment_body, association="OWNER"):
     from scripts.autonomous_task_target_allowlist import TEST_ONLY_TASK_SOURCES, TEST_ONLY_TASK_TARGETS
 

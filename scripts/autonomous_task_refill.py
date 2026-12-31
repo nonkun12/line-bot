@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import traceback
 import re
 from collections import Counter
 from pathlib import Path
@@ -482,7 +483,20 @@ def main() -> int:
         print(f"REFILL_BLOCKED: code={exc.code} task_id={exc.task_id} reason={exc.reason}")
         return 2
     except (ValueError, OSError) as exc:
-        print(f"REFILL_BLOCKED: {type(exc).__name__}")
+        frames = [
+            {
+                "file": Path(frame.filename).name[:80],
+                "line": int(frame.lineno),
+                "function": str(frame.name)[:80],
+            }
+            for frame in traceback.extract_tb(exc.__traceback__)[-5:]
+        ]
+        print(json.dumps({
+            "status": "BLOCKED",
+            "exception_class": type(exc).__name__,
+            "exception_frames": frames,
+            "raw_error_included": False,
+        }, ensure_ascii=False, sort_keys=True))
         return 2
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     return 0

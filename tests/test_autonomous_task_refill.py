@@ -815,7 +815,13 @@ def test_main_reports_blocked_on_invalid_catalog_without_writing_output(tmp_path
     )
 
     assert main() == 2
-    assert capsys.readouterr().out.strip() == "REFILL_BLOCKED: ValueError"
+    report = json.loads(capsys.readouterr().out.strip())
+    assert report["status"] == "BLOCKED"
+    assert report["exception_class"] == "ValueError"
+    assert report["exception_frames"]
+    assert all(set(frame) == {"file", "line", "function"} for frame in report["exception_frames"])
+    assert report["raw_error_included"] is False
+    assert "invalid json" not in json.dumps(report)
     assert output.read_bytes() == output_before
 
 
