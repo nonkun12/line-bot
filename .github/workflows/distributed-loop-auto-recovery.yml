@@ -418,10 +418,10 @@ jobs:
                   "patch_authorized": False, "hold_clear_authorized": False,
                   "resume_authorized": False, "merge_deploy_authorized": False,
               }
-              output_path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+              output_path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-                  out.write("status=HOLD\\n")
-                  out.write("reason=" + reason + "\\n")
+                  out.write("status=HOLD\n")
+                  out.write("reason=" + reason + "\n")
               print("RECOVERY_DIAGNOSIS_HANDOFF=HOLD reason=" + reason)
           if not source_path.is_file():
               hold("multi_lease_evidence_missing")
@@ -479,10 +479,10 @@ jobs:
               "patch_authorized": False, "hold_clear_authorized": False,
               "resume_authorized": False, "merge_deploy_authorized": False,
           }
-          output_path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+          output_path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write("status=" + result["status"] + "\\n")
-              out.write("reason=" + result["reason_code"] + "\\n")
+              out.write("status=" + result["status"] + "\n")
+              out.write("reason=" + result["reason_code"] + "\n")
           print("RECOVERY_DIAGNOSIS_HANDOFF=" + result["status"])
           PY
           echo "Recovery AI diagnosis plans were validated against all three exact source receipts. This handoff is read-only; signed admission, repair, regression verification, rerun, and independent REA remain separate mandatory gates." >> "$GITHUB_STEP_SUMMARY"
