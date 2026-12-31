@@ -195,6 +195,29 @@ def test_receipt_evidence_rejects_invalid_provenance(override):
 
 
 
+@pytest.mark.parametrize("status", ["NOT_STARTED", "PATCH_PENDING_REA", "PROVISIONAL_PENDING_REA"])
+def test_receipt_evidence_preserves_nonterminal_worker_outcomes_without_fake_receipts(status):
+    from scripts.orca_multi_lease_goal_runtime_adapter import build_receipt_evidence
+
+    task_ids = ["task-a", "task-b", "task-c"]
+    outcomes = {
+        task_id: {"status": status, "lease_id": f"{index + 1:064x}"}
+        for index, task_id in enumerate(task_ids)
+    }
+    evidence = build_receipt_evidence(
+        repository="nonkun12/line-bot", run_id="700003", run_attempt=1,
+        base_sha="a" * 40, queue_branch="orca-state",
+        queue_path="state/multi-lease-queue.json", queue_ref_sha="c" * 40,
+        queue_revision=22, receipts=[], expected_task_ids=task_ids,
+        worker_outcomes=outcomes,
+    )
+    assert evidence["results"] == []
+    assert {row["status"] for row in evidence["worker_outcomes"].values()} == {status}
+    assert evidence["retry_authorized"] is False
+    assert evidence["hold_clear_authorized"] is False
+    assert evidence["execution_authorized"] is False
+
+
 def test_receipt_evidence_excludes_receipts_from_other_source_runs():
     from scripts.orca_multi_lease_goal_runtime_adapter import build_receipt_evidence
 
