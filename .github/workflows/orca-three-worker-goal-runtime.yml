@@ -651,7 +651,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Dispatch protected Recovery AI admission for each failed task
+      - name: Dispatch one atomic Recovery AI retry admission for exact three failures
         if: always() && steps.execute.outcome == 'failure'
         shell: bash
         env:
@@ -663,7 +663,7 @@ jobs:
           from pathlib import Path
           path = Path("/tmp/orca-signed-worker-receipts.json")
           if not path.is_file():
-              print("RECOVERY_AI_DISPATCH=SKIPPED reason=signed_receipt_artifact_missing")
+              print("RECOVERY_AI_BATCH_DISPATCH=HOLD reason=signed_receipt_artifact_missing")
               raise SystemExit(0)
           bundle = json.loads(path.read_text(encoding="utf-8"))
           expected = {
@@ -677,23 +677,22 @@ jobs:
               raise SystemExit("recovery_dispatch_source_bundle_mismatch")
           receipts = bundle["receipts"]
           task_ids = [row.get("task_id") for row in receipts if isinstance(row, dict)]
-          if len(task_ids) != len(set(task_ids)):
-              raise SystemExit("recovery_dispatch_task_ids_ambiguous")
-          for task_id in task_ids:
-              if not isinstance(task_id, str) or not task_id:
-                  raise SystemExit("recovery_dispatch_task_id_invalid")
-              subprocess.run([
-                  "gh", "workflow", "run",
-                  ".github/workflows/orca-recovery-signed-retry-admission.yml",
-                  "--ref", "main",
-                  "-f", "source_run_id=" + expected["source_run_id"],
-                  "-f", "source_run_attempt=" + str(expected["source_run_attempt"]),
-                  "-f", "source_sha=" + expected["source_sha"],
-                  "-f", "task_id=" + task_id,
-              ], check=True, capture_output=True, text=True, timeout=30)
-          print("RECOVERY_AI_DISPATCH=REQUESTED task_count=" + str(len(task_ids)))
+          if len(task_ids) != 3 or len(set(task_ids)) != 3:
+              print("RECOVERY_AI_BATCH_DISPATCH=HOLD reason=retry_requires_exact_three_failed_receipts")
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                  summary.write("\n- Recovery AI retry: **HOLD** (requires exactly three distinct failed receipts).\n")
+              raise SystemExit(0)
+          subprocess.run([
+              "gh", "workflow", "run",
+              ".github/workflows/orca-recovery-atomic-three-worker-retry.yml",
+              "--ref", "main",
+              "-f", "source_run_id=" + expected["source_run_id"],
+              "-f", "source_run_attempt=" + str(expected["source_run_attempt"]),
+              "-f", "source_sha=" + expected["source_sha"],
+          ], check=True, capture_output=True, text=True, timeout=30)
+          print("RECOVERY_AI_BATCH_DISPATCH=REQUESTED task_count=3")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-              summary.write("\n- Recovery AI protected admission workflows requested: **" + str(len(task_ids)) + "**\n")
-              summary.write("- Each requires approval in the protected `orca-admission` environment.\n")
-              summary.write("- No worker dispatch or repair authority is granted by this request.\n")
+              summary.write("\n- Recovery AI atomic three-worker retry admission requested: **one batch / three receipts**.\n")
+              summary.write("- Protected environment approval and exact-source verification remain required.\n")
+              summary.write("- This admission stage does not start workers or authorize repair, HOLD clear, patch, merge, or deploy.\n")
           PY
