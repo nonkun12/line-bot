@@ -168,7 +168,7 @@
   "recovery_ai": {
     "checkpoint": null,
     "schema_version": 1,
-    "state_updated_at": "2026-12-31T06:20:18.769506+00:00",
+    "state_updated_at": "2026-12-31T07:17:20.842273+00:00",
     "tasks": {
       "agent-event-id-length-boundary-20261231": {
         "consecutive_failures": 1,
@@ -239,6 +239,33 @@
         "review_state": "HUMAN_REVIEW_REQUIRED",
         "same_fingerprint_attempts": 1,
         "updated_at": "2026-12-31T06:20:16.184063+00:00"
+      },
+      "agent-role-length-boundary-20261231": {
+        "consecutive_failures": 1,
+        "fingerprints": [
+          "10d06f102d5b518d43ecc6a58bd81e2439c96a37f07dede8d6e48619357bede5"
+        ],
+        "held": true,
+        "hold_category": "invalid_evidence",
+        "hold_reason": "non_repairable_failure",
+        "independent_verification": {
+          "candidate_branch": "rea-candidate/52921696962",
+          "candidate_sha": "ec02f70da1c4cef8dd763ec7f6626e4212690bea",
+          "execution_authorized": false,
+          "hold_clear_authorized": false,
+          "merge_deploy_authorized": false,
+          "patch_authorized": false,
+          "recovery_ai_resume_authorized": false,
+          "status": "VERIFIED_PENDING_REVIEW",
+          "verification_run_id": 52921940089
+        },
+        "last_category": "invalid_evidence",
+        "last_decision_action": "HOLD",
+        "last_decision_reason": "non_repairable_failure",
+        "last_fingerprint": "10d06f102d5b518d43ecc6a58bd81e2439c96a37f07dede8d6e48619357bede5",
+        "review_state": "HUMAN_REVIEW_REQUIRED",
+        "same_fingerprint_attempts": 1,
+        "updated_at": "2026-12-31T07:17:20.041034+00:00"
       },
       "ai-speaker-empty-transcript-no-brain-call": {
         "consecutive_failures": 0,
@@ -2418,11 +2445,6 @@
   "self_improvement_history": [
     {
       "kind": "success",
-      "task_id": null,
-      "detail": "task passed or verified no-change"
-    },
-    {
-      "kind": "success",
       "task_id": "queue-progress-ignores-unrelated-pass-results-regression",
       "detail": "task passed or verified no-change"
     },
@@ -3914,6 +3936,18 @@
       "target_path": "",
       "recurring_patterns": [],
       "cycle_id": "52914440580"
+    },
+    {
+      "record_type": "cycle_memory",
+      "outcome": "BLOCKED",
+      "cause": "development cycle blocked",
+      "improvements": [
+        "resolve safety or evidence block before retry"
+      ],
+      "next_action": "require evidence and safety review before resume",
+      "target_path": "",
+      "recurring_patterns": [],
+      "cycle_id": "52921696962"
     }
   ],
   "version": 1
