@@ -157,7 +157,7 @@ jobs:
                       body_size = 0
                   hunk_header = line
                   continue
-              if body and body_size + len(line) > 2400:
+              if body and body_size + len(line) > 900:
                   chunks.append("".join(file_header + ([hunk_header] if hunk_header else []) + body))
                   body = []
                   body_size = 0
