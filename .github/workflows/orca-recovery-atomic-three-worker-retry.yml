@@ -88,11 +88,8 @@ jobs:
           if not isinstance(run, dict) or run.get("status") != "completed":
               raise SystemExit("source_run_completion_timeout")
           source_workflow = os.environ["SOURCE_WORKFLOW"]
-          allowed = {
-              ".github/workflows/distributed-autonomous-loop.yml",
-              ".github/workflows/orca-three-worker-goal-runtime.yml",
-          }
-          if source_workflow not in allowed: raise SystemExit("source_workflow_untrusted")
+          if source_workflow != ".github/workflows/distributed-autonomous-loop.yml":
+              raise SystemExit("source_workflow_requires_recovery_diagnosis_handoff")
           workflow_file = source_workflow.rsplit("/", 1)[-1]
           wf = api(f"repos/{repo}/actions/workflows/{workflow_file}")
           head_repo = run.get("head_repository")
@@ -174,14 +171,30 @@ jobs:
               raise SystemExit("diagnosis_handoff_not_ready")
           if handoff.get("source") != expected_source or handoff.get("required_worker_count") != 3:
               raise SystemExit("diagnosis_handoff_source_identity_mismatch")
+          source_path = Path(os.environ["RUNNER_TEMP"]) / "orca-retry-source" / "orca-multi-lease-queue.json"
+          if not source_path.is_file():
+              raise SystemExit("source_multi_lease_evidence_missing")
+          source_evidence = json.loads(source_path.read_text(encoding="utf-8"))
+          rows = source_evidence.get("results")
+          if (not isinstance(rows, list) or len(rows) != 3
+              or any(not isinstance(row, dict) or row.get("status") != "failed" for row in rows)):
+              raise SystemExit("source_exact_three_failed_receipts_missing")
+          receipt_ids = [row.get("task_id") for row in rows]
+          if (any(not isinstance(x, str) or not x for x in receipt_ids)
+              or len(set(receipt_ids)) != 3):
+              raise SystemExit("source_receipt_task_ids_invalid")
           plans = handoff.get("plans")
           if not isinstance(plans, list) or len(plans) != 3:
               raise SystemExit("diagnosis_handoff_requires_exact_three_plans")
           task_ids = [p.get("task_id") if isinstance(p, dict) else None for p in plans]
           if (any(not isinstance(x, str) or not x for x in task_ids)
-              or len(set(task_ids)) != 3):
-              raise SystemExit("diagnosis_handoff_task_ids_invalid")
+              or len(set(task_ids)) != 3 or set(task_ids) != set(receipt_ids)):
+              raise SystemExit("diagnosis_handoff_task_ids_do_not_match_source_receipts")
           required_roles = ["independent_diagnosis", "repair_candidate", "regression_verification"]
+          for key in ("execution_authorized", "repair_authorized", "patch_authorized",
+                      "hold_clear_authorized", "resume_authorized", "merge_deploy_authorized"):
+              if handoff.get(key) is not False:
+                  raise SystemExit("diagnosis_handoff_authority_flag_invalid")
           for plan in plans:
               if (plan.get("status") != "DIAGNOSIS_PLAN_READY"
                   or plan.get("schema_version") != 1
@@ -193,8 +206,6 @@ jobs:
                   raise SystemExit("diagnosis_plan_identity_or_role_mismatch")
               for key in ("execution_authorized", "repair_authorized", "patch_authorized",
                           "hold_clear_authorized", "resume_authorized", "merge_deploy_authorized"):
-                  if handoff.get(key) is not False and key in handoff:
-                      raise SystemExit("diagnosis_handoff_authority_flag_invalid")
                   if plan.get(key) is not False:
                       raise SystemExit("diagnosis_plan_authority_flag_invalid")
           print("RECOVERY_AI_DIAGNOSIS_HANDOFF=EXACT_THREE_PASS")
