@@ -124,7 +124,7 @@ jobs:
           from scripts.gemma_review_validation import GemmaReviewValidationError, normalize_gemma_review
 
           diff_path = Path(os.environ["RUNNER_TEMP"]) / "pr.diff"
-          raw_diff = diff_path.read_text(encoding="utf-8", errors="replace")
+          raw_diff = diff_path.read_text(encoding="utf-8", errors="strict")
           if len(raw_diff) > 60000:
               raise SystemExit("AI_REVIEW_HOLD: diff exceeds 60000 characters; refusing an unbounded review")
           diff_sha256 = hashlib.sha256(diff_path.read_bytes()).hexdigest()
@@ -157,7 +157,7 @@ jobs:
                       body_size = 0
                   hunk_header = line
                   continue
-              if body and body_size + len(line) > 900:
+              if body and body_size + len(line) > 2400:
                   chunks.append("".join(file_header + ([hunk_header] if hunk_header else []) + body))
                   body = []
                   body_size = 0
@@ -189,7 +189,7 @@ jobs:
               "findings (array), and blockers (array). Use at most one finding and one blocker per chunk; "
               "Each finding must be a string <=160 characters. Each blocker must be the required "
               "structured object. Use empty arrays when none. Do not add markdown or prose. "
-              "Set approved=true when blockers is empty, even if non-blocking findings remain; set approved=false only when at least one concrete blocker exists. Never authorize merge, deployment, secrets access, or execution."
+              "The approved field is a strict derived decision: it MUST be true when blockers is an empty array, including when findings contain only style, maintainability, uncertainty, or hypothetical concerns. It MUST be false only when blockers contains a concrete reproducible security or correctness failure tied to an exact verified added line. Never use approved=false as a confidence score or general quality rating. Never authorize merge, deployment, secrets access, or execution."
           )
 
           def verified_added_lines_for_chunk(chunk):
