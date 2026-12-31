@@ -764,6 +764,13 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: python scripts/orca_multi_lease_goal_runtime_adapter.py
 
+      - name: Publish isolated candidates and require independent three-worker REA
+        id: rea_finalization
+        if: steps.execute.outcome == 'success'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python -m scripts.orca_three_worker_trial
+
       - name: Build Recovery AI HOLD evidence from this workflow's queue receipts
         if: always() && steps.execute.outcome != 'skipped'
         env:
