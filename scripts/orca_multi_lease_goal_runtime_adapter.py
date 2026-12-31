@@ -14,7 +14,11 @@ from pathlib import Path
 
 
 class MultiLeaseAdapterError(RuntimeError):
-    """The three-worker runtime cannot safely start."""
+    """The three-worker runtime cannot safely start or attest its outcome."""
+
+    def __init__(self, message: str, *, workers_started: bool = False):
+        super().__init__(message)
+        self.workers_started = workers_started
 
 
 def build_receipt_evidence(
@@ -23,6 +27,7 @@ def build_receipt_evidence(
     queue_revision: int, receipts: list[dict],
     source_workflow: str = ".github/workflows/distributed-autonomous-loop.yml",
     expected_task_ids: list[str] | None = None,
+    worker_outcomes: dict[str, dict] | None = None,
 ) -> dict:
     """Build a minimal provenance envelope around immutable queue receipts.
 
@@ -56,14 +61,47 @@ def build_receipt_evidence(
                 or len(set(expected_task_ids)) != len(expected_task_ids)):
             raise MultiLeaseAdapterError("multi_lease_expected_task_ids_invalid")
         matched_ids = [row.get("task_id") for row in matching_receipts]
-        if len(matched_ids) != len(expected_task_ids) or set(matched_ids) != set(expected_task_ids):
-            raise MultiLeaseAdapterError("multi_lease_current_run_receipts_incomplete")
+        if len(matched_ids) != len(set(matched_ids)) or not set(matched_ids).issubset(set(expected_task_ids)):
+            raise MultiLeaseAdapterError("multi_lease_current_run_receipts_invalid")
+        if worker_outcomes is None:
+            if len(matched_ids) != len(expected_task_ids) or set(matched_ids) != set(expected_task_ids):
+                raise MultiLeaseAdapterError("multi_lease_current_run_receipts_incomplete")
+            safe_worker_outcomes = {}
+        else:
+            if (not isinstance(worker_outcomes, dict)
+                    or set(worker_outcomes) != set(expected_task_ids)
+                    or any(not isinstance(row, dict) for row in worker_outcomes.values())):
+                raise MultiLeaseAdapterError("multi_lease_worker_outcomes_incomplete")
+            safe_worker_outcomes = {}
+            receipt_ids = set(matched_ids)
+            pending_without_terminal_receipt = {"PATCH_PENDING_REA", "PROVISIONAL_PENDING_REA", "QUARANTINED"}
+            for task_id, outcome in worker_outcomes.items():
+                status = outcome.get("status")
+                lease_id = outcome.get("lease_id")
+                if status not in {"REVIEW_PENDING", "PATCH_PENDING_REA", "PROVISIONAL_PENDING_REA", "FAILED", "NOT_STARTED", "QUARANTINED"}:
+                    raise MultiLeaseAdapterError("multi_lease_worker_outcome_status_invalid")
+                if not isinstance(lease_id, str) or not lease_id:
+                    raise MultiLeaseAdapterError("multi_lease_worker_outcome_lease_invalid")
+                if task_id not in receipt_ids and status not in pending_without_terminal_receipt:
+                    raise MultiLeaseAdapterError("multi_lease_current_run_receipts_incomplete")
+                safe = {"status": status, "lease_id": lease_id}
+                for key in ("result_status", "produced_sha", "run_nonce", "patch_sha256", "changed_paths", "rea_verification_required"):
+                    value = outcome.get(key)
+                    if key == "changed_paths" and isinstance(value, list) and all(isinstance(item, str) for item in value):
+                        safe[key] = sorted(value)
+                    elif key == "rea_verification_required" and type(value) is bool:
+                        safe[key] = value
+                    elif key != "changed_paths" and isinstance(value, str) and len(value) <= 256:
+                        safe[key] = value
+                safe_worker_outcomes[task_id] = safe
+    else:
+        safe_worker_outcomes = {}
     for row in matching_receipts:
         if (
             row.get("base_sha") != base_sha
             or not isinstance(row.get("task_id"), str) or not row["task_id"]
             or not isinstance(row.get("lease_id"), str) or not row["lease_id"]
-            or row.get("status") not in {"completed", "failed", "expired"}
+            or row.get("status") not in {"completed", "failed", "expired", "not_started"}
         ):
             raise MultiLeaseAdapterError("multi_lease_receipt_provenance_mismatch")
     return {
@@ -82,6 +120,7 @@ def build_receipt_evidence(
             "revision": queue_revision,
         },
         "results": matching_receipts,
+        "worker_outcomes": safe_worker_outcomes,
         "execution_authorized": False,
         "retry_authorized": False,
         "hold_clear_authorized": False,
@@ -259,19 +298,23 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
         "ORCA_MULTI_LEASE_EVIDENCE_PATH", "/tmp/orca-multi-lease-queue.json"
     ))
     receipts = final_state.get("results", [])
-    evidence = build_receipt_evidence(
-        repository=repository,
-        run_id=run_id,
-        run_attempt=int(source_run_attempt),
-        base_sha=base_sha,
-        queue_branch=branch,
-        queue_path=values.get("ORCA_MULTI_LEASE_STATE_PATH", "state/multi-lease-queue.json"),
-        queue_ref_sha=final_ref_sha,
-        queue_revision=final_state.get("revision"),
-        receipts=receipts,
-        source_workflow=values.get("ORCA_SOURCE_WORKFLOW_PATH", ".github/workflows/distributed-autonomous-loop.yml"),
-        expected_task_ids=requested_task_ids,
-    )
+    try:
+        evidence = build_receipt_evidence(
+            repository=repository,
+            run_id=run_id,
+            run_attempt=int(source_run_attempt),
+            base_sha=base_sha,
+            queue_branch=branch,
+            queue_path=values.get("ORCA_MULTI_LEASE_STATE_PATH", "state/multi-lease-queue.json"),
+            queue_ref_sha=final_ref_sha,
+            queue_revision=final_state.get("revision"),
+            receipts=receipts,
+            source_workflow=values.get("ORCA_SOURCE_WORKFLOW_PATH", ".github/workflows/distributed-autonomous-loop.yml"),
+            expected_task_ids=requested_task_ids,
+            worker_outcomes=result.get("workers"),
+        )
+    except MultiLeaseAdapterError as exc:
+        raise MultiLeaseAdapterError(str(exc), workers_started=bool(result.get("claimed"))) from None
     evidence_path.parent.mkdir(parents=True, exist_ok=True)
     evidence_path.write_text(
         json.dumps(evidence, ensure_ascii=False, sort_keys=True) + "\n",
@@ -325,7 +368,7 @@ def main() -> int:
         print(json.dumps({
             "status": "BLOCKED",
             "reason_code": reason[:120],
-            "workers_started": False,
+            "workers_started": bool(getattr(exc, "workers_started", False)),
             "execution_authorized": False,
             "patch_authorized": False,
             "merge_deploy_authorized": False,
