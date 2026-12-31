@@ -18,9 +18,9 @@ BASE_BATCH = frozenset(PARENT_TASK_IDS)
 # Keep it selectable as a complete atomic batch; otherwise admission succeeds
 # but the 30-minute scheduler can never dispatch those approved tasks.
 SIGNED_TRIAL_BATCH = frozenset({
-    "task-refill-cli-test-20261225",
-    "catalog-exhaustion-analyzer-main-fail-closed-20261225",
-    "chain-job-ai-rejects-more-than-max-results-20261225",
+    "agent-event-id-length-boundary-20261231",
+    "agent-parent-task-id-length-boundary-20261231",
+    "agent-role-length-boundary-20261231",
 })
 _CHILD = re.compile(
     r"^(task-refill-read-json-test-20261102|"
