@@ -62,7 +62,12 @@ def build_root_cause_repair_plan(evidence: dict[str, Any]) -> dict[str, Any]:
         raise RecoveryDiagnosisError("failure_code_not_allowlisted")
     tests = evidence["failing_tests"]
     if not isinstance(tests, list) or len(tests) > 100 or any(
-        not isinstance(item, str) or not _TEST_ID.fullmatch(item) for item in tests
+        not isinstance(item, str)
+        or not _TEST_ID.fullmatch(item)
+        or item.startswith("/")
+        or "\\" in item
+        or any(part in {".", ".."} for part in item.split("/"))
+        for item in tests
     ):
         raise RecoveryDiagnosisError("failing_test_identifiers_invalid")
 
