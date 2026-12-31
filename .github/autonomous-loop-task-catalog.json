@@ -714,6 +714,14 @@
         "tests/test_render_client.py"
       ],
       "execution_approved": true
+    },
+    {
+      "id": "render-health-probe-no-redirect-regression-20261231",
+      "execution_approved": true,
+      "instruction": "対象: tests/test_render_client.py のみ。計画: _mcp_http_is_hibernate_rate_limited() が health endpoint に HTTP GET するとき、allow_redirects=False を必ず指定し、リダイレクト先への追従を防ぐことを検証する新しい固有名のpytestテストを1件追加してください。requests.get をモックし、呼び出し引数を記録して、Accept: application/json と allow_redirects is False を確認してください。実ネットワーク・Render API・外部通信を使わず、既存テストや本番コードを変更せず、指定ファイル以外を変更しないでください。秘密情報・OS操作・マージ・デプロイは禁止。",
+      "allowed_paths": [
+        "tests/test_render_client.py"
+      ]
     }
   ]
 }
