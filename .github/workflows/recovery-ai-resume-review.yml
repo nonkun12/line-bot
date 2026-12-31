@@ -280,7 +280,7 @@ jobs:
             --repair-sha "$REPAIR_SHA" \
             --failure-run-id "$FAILURE_RUN_ID" \
             --pytest-run-id "$PYTEST_RUN_ID" \
-            --rea-run-id "$REA_RUN_ID" \\
+            --rea-run-id "$REA_RUN_ID" \
             --catalog-file "$GITHUB_WORKSPACE/.github/autonomous-loop-task-catalog.json"
 
       - name: Commit verified state update
