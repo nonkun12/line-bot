@@ -4,10 +4,12 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
 
+from scripts.orca_approval_verifier import ApprovalVerificationError, verify_ed25519_approval
 from scripts.orca_multi_lease_recovery import PARENT_TASK_IDS
 
 BASE_BATCH = frozenset(PARENT_TASK_IDS)
