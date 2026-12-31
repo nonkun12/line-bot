@@ -120,6 +120,7 @@ TARGETS = (
 TEST_ONLY_TASK_TARGETS = {
     "agent-role-length-boundary-20261231": "tests/test_agent_events.py",
     "agent-parent-task-id-length-boundary-20261231": "tests/test_agent_events.py",
+    "agent-parent-task-id-max-boundary-accept-20261231": "tests/test_agent_events.py",
     "agent-event-id-length-boundary-20261231": "tests/test_agent_events.py",
     "render-health-probe-no-redirect-regression-20261231": "tests/test_render_client.py",
     "render-client-service-readiness-deadline-timeout-20261231": "tests/test_render_client.py",
@@ -128,6 +129,7 @@ TEST_ONLY_TASK_TARGETS = {
 TEST_ONLY_TASK_SOURCES = {
     "agent-role-length-boundary-20261231": ("core/agent_events.py", "AgentEvent.__post_init__"),
     "agent-parent-task-id-length-boundary-20261231": ("core/agent_events.py", "AgentEvent.__post_init__"),
+    "agent-parent-task-id-max-boundary-accept-20261231": ("core/agent_events.py", "AgentEvent.__post_init__"),
     "agent-event-id-length-boundary-20261231": ("core/agent_events.py", "AgentEvent.__post_init__"),
     "render-health-probe-no-redirect-regression-20261231": ("render_client.py", "_mcp_http_is_hibernate_rate_limited"),
     "render-client-service-readiness-deadline-timeout-20261231": ("render_client.py", "wait_for_service_running"),

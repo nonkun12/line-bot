@@ -804,6 +804,38 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
             "changes": [{"file": chosen, "old": anchor, "new": replacement}],
         }, None
 
+    if task_id == "agent-parent-task-id-max-boundary-accept-20261231" and chosen == "tests/test_agent_events.py":
+        target = worker.ROOT / chosen
+        source = target.read_text(encoding="utf-8")
+        name = "test_agent_event_parent_task_id_accepts_maximum_length"
+        if f"def {name}(" in source:
+            return {"no_change": True, "source": "deterministic_autonomous_task"}, None
+        lines = source.splitlines(keepends=True)
+        if not lines or not lines[-1].endswith("\n"):
+            return None, "deterministic_anchor_invalid:agent_parent_task_id_max"
+        anchor = lines[-1]
+        if source.count(anchor) != 1:
+            return None, "deterministic_anchor_not_unique:agent_parent_task_id_max"
+        addition = (
+            "\n"
+            f"def {name}() -> None:\n"
+            "    event = _event(parent_task_id='p' * 128)\n"
+            "    assert event.parent_task_id == 'p' * 128\n"
+        )
+        replacement = anchor + addition
+        if len(anchor) > 1200 or len(replacement) > 1800:
+            return None, "deterministic_plan_too_large:agent_parent_task_id_max"
+        candidate = source.replace(anchor, replacement, 1)
+        try:
+            compile(candidate, chosen, "exec")
+        except (SyntaxError, IndentationError) as exc:
+            return None, f"deterministic_plan_invalid:{type(exc).__name__}:{exc.msg}"
+        return {
+            "no_change": False,
+            "source": "deterministic_autonomous_task",
+            "changes": [{"file": chosen, "old": anchor, "new": replacement}],
+        }, None
+
     if task_id == "agent-event-id-length-boundary-20261231" and chosen == "tests/test_agent_events.py":
         target = worker.ROOT / chosen
         source = target.read_text(encoding="utf-8")

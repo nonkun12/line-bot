@@ -746,6 +746,14 @@
       "allowed_paths": [
         "tests/test_agent_events.py"
       ]
+    },
+    {
+      "id": "agent-parent-task-id-max-boundary-accept-20261231",
+      "execution_approved": true,
+      "instruction": "tests/test_agent_events.py のみに、新しい固有名の pytest 回帰テストを1件だけ末尾に追加してください。対象実装は core/agent_events.py の AgentEvent.__post_init__ です。parent_task_id が上限の128文字の場合は受理され、その値が保持されることを確認してください。_event(parent_task_id='p' * 128) を使い、event.parent_task_id == 'p' * 128 を assert してください。新しいテスト関数名 test_agent_event_parent_task_id_accepts_maximum_length を使い、既存テスト・fixture・assert は変更しないでください。変更可能なのは tests/test_agent_events.py のみ。実ネットワーク・DB・外部通信・シークレット・OS操作は禁止。実装・workflow・catalog・state・他のテスト変更、マージ・デプロイは禁止。",
+      "allowed_paths": [
+        "tests/test_agent_events.py"
+      ]
     }
   ]
 }
