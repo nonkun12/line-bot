@@ -597,6 +597,10 @@ jobs:
             "${refill_args[@]}" \
             | tee /tmp/autonomous-loop-refill-report.json
           echo "AUTONOMOUS_LOOP_TASK_QUEUE=/tmp/autonomous-loop-runtime-queue.json" >> "$GITHUB_ENV"
+          if [ -n "$RESUME_TASK_ID" ]; then
+            # Forward only the selector parsed from the owner-gated command, after durable refill validation.
+            echo "GOAL_RESUME_TASK_ID=$RESUME_TASK_ID" >> "$GITHUB_ENV"
+          fi
 
       - name: Verify optional signed iPhone advisory
         if: success() && env.TRIGGER_MODE == 'normal' && github.event_name == 'workflow_dispatch'
