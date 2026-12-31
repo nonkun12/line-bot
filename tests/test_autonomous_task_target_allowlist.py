@@ -53,3 +53,9 @@ def test_test_only_task_targets_are_exact_task_id_bound_existing_test_files():
     root = Path(__file__).resolve().parents[1]
     assert (root / TEST_ONLY_TASK_TARGETS["render-client-service-readiness-deadline-timeout-20261231"]).is_file()
     assert "tests/test_render_client.py" not in {test for _, test in TARGETS}
+
+    from scripts.autonomous_task_target_allowlist import TEST_ONLY_TASK_SOURCES
+
+    assert TEST_ONLY_TASK_SOURCES == {
+        "render-client-service-readiness-deadline-timeout-20261231": ("render_client.py", "wait_for_service_running"),
+    }
