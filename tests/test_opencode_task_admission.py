@@ -482,7 +482,8 @@ def test_workflow_passes_run_local_catalog_to_admission():
     runner = workflow.index("- name: Run one bounded autonomous task")
     segment = workflow[gate:runner]
     assert "APPROVAL_CATALOG_PATH" in segment
-    assert 'env.AUTONOMOUS_LOOP_TASK_CATALOG' in segment
+    assert "APPROVAL_CATALOG_PATH: /tmp/autonomous-loop-policy-runtime-catalog.json" in segment
+    assert "env.AUTONOMOUS_LOOP_TASK_CATALOG" not in segment
     assert '--catalog "$APPROVAL_CATALOG_PATH"' in segment
 
 
