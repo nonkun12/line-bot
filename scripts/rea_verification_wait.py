@@ -146,6 +146,21 @@ def wait_for_verifier(
                 "identity_outcome": receipt.get("identity_outcome"),
                 "risk": receipt.get("risk"),
                 "rea_diff_sha256": receipt.get("rea_diff_sha256"),
+                # Preserve the exact receipt and only the trusted metadata fields
+                # required by the downstream REA evaluator. This is emitted only
+                # after the verifier run is completed and independently validated.
+                "independent_receipt": receipt,
+                "independent_run_metadata": {
+                    "id": trusted_metadata.get("id"),
+                    "status": trusted_metadata.get("status"),
+                    "conclusion": trusted_metadata.get("conclusion"),
+                    "repository": trusted_metadata.get("repository"),
+                    "path": trusted_metadata.get("path"),
+                    "event": trusted_metadata.get("event"),
+                    "head_branch": trusted_metadata.get("head_branch"),
+                    "head_sha": trusted_metadata.get("head_sha"),
+                    "created_at": trusted_metadata.get("created_at"),
+                },
                 "execution_authorized": False,
                 "patch_authorized": False,
                 "hold_clear_authorized": False,
