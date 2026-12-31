@@ -50,7 +50,7 @@ on:
         default: ''
         type: string
       selected_task_id:
-        description: 'Optional exact catalog task ID selected by the trusted 10-minute scheduler'
+        description: 'Optional exact catalog task ID selected by the trusted 30-minute scheduler'
         required: false
         default: ''
         type: string
