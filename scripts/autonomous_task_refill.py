@@ -276,10 +276,14 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
                 or (not goal_matches and recovery_review_evidence_valid)
                 or (
                     len(goal_matches) == 1
-                    and goal_matches[0].get("status") == "HELD"
+                    and goal_matches[0].get("status") in {"HELD", "PENDING"}
                     and goal_matches[0].get("execution_authorized") is True
                     and goal_matches[0].get("instruction") == registered_item.get("instruction")
                     and goal_matches[0].get("allowed_paths") == registered_item.get("allowed_paths")
+                    and (
+                        goal_matches[0].get("status") == "HELD"
+                        or recovery_review_evidence_valid
+                    )
                 )
             )
         if (registered_item is None
