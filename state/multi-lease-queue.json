@@ -1,7 +1,47 @@
 {
   "emergency_stop": false,
   "global_hold": false,
-  "leases": {},
+  "leases": {
+    "6f199cd77eb4c21bb7c5dabc299226dbd6995c332226f944a36ffc4daca942b9": {
+      "attempt": 1,
+      "base_sha": "cdcc3fa9306451765b744256457748789053670c",
+      "expires_at": "2026-12-31T10:08:23.866653Z",
+      "lease_id": "6f199cd77eb4c21bb7c5dabc299226dbd6995c332226f944a36ffc4daca942b9",
+      "owner": "github-actions:github-actions[bot]:worker-3",
+      "run_id": "52942907921:3",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "52942907921",
+      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+      "task_id": "agent-role-length-boundary-20261231"
+    },
+    "76be609b4a38e8360c72d9ae841506d5b198539f82816745abea95ed887037d0": {
+      "attempt": 1,
+      "base_sha": "cdcc3fa9306451765b744256457748789053670c",
+      "expires_at": "2026-12-31T10:08:23.866653Z",
+      "lease_id": "76be609b4a38e8360c72d9ae841506d5b198539f82816745abea95ed887037d0",
+      "owner": "github-actions:github-actions[bot]:worker-2",
+      "run_id": "52942907921:2",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "52942907921",
+      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+      "task_id": "agent-parent-task-id-length-boundary-20261231"
+    },
+    "95c8470a1f5ce08968327bd107116ceda94723900c045639f21d78d6d3a29fee": {
+      "attempt": 1,
+      "base_sha": "cdcc3fa9306451765b744256457748789053670c",
+      "expires_at": "2026-12-31T10:08:23.866653Z",
+      "lease_id": "95c8470a1f5ce08968327bd107116ceda94723900c045639f21d78d6d3a29fee",
+      "owner": "github-actions:github-actions[bot]:worker-1",
+      "run_id": "52942907921:1",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "52942907921",
+      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+      "task_id": "agent-event-id-length-boundary-20261231"
+    }
+  },
   "results": [
     {
       "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
@@ -2186,7 +2226,7 @@
       "task_id": "task-refill-read-json-test-20261102-r52329767745a1"
     }
   ],
-  "revision": 145,
+  "revision": 146,
   "schema_version": 1,
   "tasks": [
     {
@@ -4882,7 +4922,7 @@
       "updated_at": "2026-12-28T15:50:48.218601Z"
     },
     {
-      "active_lease_id": null,
+      "active_lease_id": "95c8470a1f5ce08968327bd107116ceda94723900c045639f21d78d6d3a29fee",
       "allowed_paths": [
         "tests/test_agent_events.py"
       ],
@@ -4900,15 +4940,15 @@
         "signature": "xEF/9ZWsOxq6azM2AlgceanzELlmxNayCyRbxlFs3ZibsZcwUCV9H4Hg+vVVcowkXA4zAf0vY7nvaXoeBqStBQ==",
         "task_id": "agent-event-id-length-boundary-20261231"
       },
-      "attempts": 0,
+      "attempts": 1,
       "base_sha": "cdcc3fa9306451765b744256457748789053670c",
       "instruction_sha256": "39bc07a72c6af91bb0566811148b39a3f1914b03bb523ef6fd7f7aeb21e56b56",
       "max_attempts": 1,
-      "status": "queued",
+      "status": "leased",
       "task_id": "agent-event-id-length-boundary-20261231"
     },
     {
-      "active_lease_id": null,
+      "active_lease_id": "76be609b4a38e8360c72d9ae841506d5b198539f82816745abea95ed887037d0",
       "allowed_paths": [
         "tests/test_agent_events.py"
       ],
@@ -4926,15 +4966,15 @@
         "signature": "j4LMRr0dAm+Ncd6L42KT27njY5C2+9NQ8a/gIU3BCsDH++Q1r+vzk3LXZf09gKkWpB2X56EJqxcJdVJNh3LgBQ==",
         "task_id": "agent-parent-task-id-length-boundary-20261231"
       },
-      "attempts": 0,
+      "attempts": 1,
       "base_sha": "cdcc3fa9306451765b744256457748789053670c",
       "instruction_sha256": "6d4904721931b39c564857451fd395f4946d53fbe26acfd5ea9e8bb6f297c55a",
       "max_attempts": 1,
-      "status": "queued",
+      "status": "leased",
       "task_id": "agent-parent-task-id-length-boundary-20261231"
     },
     {
-      "active_lease_id": null,
+      "active_lease_id": "6f199cd77eb4c21bb7c5dabc299226dbd6995c332226f944a36ffc4daca942b9",
       "allowed_paths": [
         "tests/test_agent_events.py"
       ],
@@ -4952,11 +4992,11 @@
         "signature": "v5T+J43C+ySSVv1KZ07EjkUG6RZZlHqfjxfK7V/jRpkHCmjelFVvi3XjWdXDKsXW8I5TakSkE3+qGeEczz+YBA==",
         "task_id": "agent-role-length-boundary-20261231"
       },
-      "attempts": 0,
+      "attempts": 1,
       "base_sha": "cdcc3fa9306451765b744256457748789053670c",
       "instruction_sha256": "dff5b87c3aa91d8c95eeea45cfd22d06f1c6edfc5357496209960964841f852a",
       "max_attempts": 1,
-      "status": "queued",
+      "status": "leased",
       "task_id": "agent-role-length-boundary-20261231"
     }
   ]
