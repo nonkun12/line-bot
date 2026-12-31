@@ -335,6 +335,39 @@ def test_admission_appends_child_tasks_and_preserves_failed_parent_receipts(max_
     assert all(row["recovery_source_evidence_sha256"] for row in child_receipts)
 
 
+def test_loop_dispatches_recovery_only_for_exact_failed_three_worker_batch():
+    from pathlib import Path
+
+    workflow = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    marker = "Dispatch protected Recovery AI child-task workflow for exact failed batch"
+    assert marker in workflow
+    start = workflow.index(marker)
+    end = workflow.index("Dispatch bounded Recovery AI for failed Loop", start)
+    block = workflow[start:end]
+    assert "env.MAX_TASKS == '3'" in block
+    assert "env.ENABLE_THREE_WORKER_TRIAL == 'true'" in block
+    assert "RECOVERABLE_PARENT_BATCHES" in block
+    assert 'row.get("status") != "failed"' in block
+    assert "source_run_id" in block
+    assert "source_run_attempt" in block
+    assert "source_sha" in block
+    assert "Partial failures, NOT_STARTED, pending REA" in block
+
+
+def test_protected_recovery_workflow_binds_source_artifact_and_runs_independent_rea():
+    from pathlib import Path
+
+    workflow = Path(".github/workflows/orca-three-worker-goal-runtime.yml").read_text(encoding="utf-8")
+    assert "source_run_id:" in workflow
+    assert "source_run_attempt:" in workflow
+    assert "source_sha:" in workflow
+    assert "minimal-autonomous-loop-${{ inputs.source_run_id }}-${{ inputs.source_run_attempt }}" in workflow
+    assert "source_loop_evidence_durable_queue_mismatch" in workflow
+    assert "environment: orca-admission" in workflow
+    assert "python -m scripts.orca_three_worker_trial" in workflow
+    assert "timeout-minutes: 60" in workflow
+
+
 def test_repair_authorization_parent_revalidation_accepts_real_three_parent_hold():
     from scripts.orca_repair_child_authorization import _validate_parent_recovery_evidence
 
