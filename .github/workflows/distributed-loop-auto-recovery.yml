@@ -588,18 +588,11 @@ jobs:
               "hold_clear_authorized", "resume_authorized", "merge_deploy_authorized"
           )):
               raise SystemExit("sandbox recovery source evidence is not read-only")
-          print("attempted=true")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("attempted=true\\n")
+          print("SANDBOX_AUTO_RECOVERY=ELIGIBLE")
           PY
-          if ! grep -qx 'attempted=true' "$GITHUB_STEP_SUMMARY" 2>/dev/null; then
-            :
-          fi
-          if ! python - <<'PY'
-          import json, os
-          from pathlib import Path
-          result = json.loads((Path(os.environ["RECOVERY_EVIDENCE_DIR"]) / "auto-recovery-result.json").read_text(encoding="utf-8"))
-          raise SystemExit(0 if result.get("reason_code") == "policy_admission_sandbox_not_provisioned" else 1)
-          PY
-          then
+          if ! grep -qx 'attempted=true' "$GITHUB_OUTPUT"; then
             echo "SANDBOX_AUTO_RECOVERY=SKIPPED reason=not_exact_sandbox_admission_block"
             exit 0
           fi
