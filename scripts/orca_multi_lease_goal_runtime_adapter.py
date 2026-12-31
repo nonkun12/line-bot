@@ -7,6 +7,7 @@ LiteRT-LM/Gemma 4 E2B inference path. It never seeds approvals or applies/merges
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
