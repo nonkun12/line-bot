@@ -73,3 +73,46 @@ def test_only_approved_recovery_decisions_can_dispatch():
     assert 'gh workflow run distributed-loop-auto-recovery.yml' in step
     assert 'ELIGIBLE_PRE_TASK_DISCOVERY" ] &&' not in step
     assert 'ELIGIBLE_POLICY_DIAGNOSTIC" ]; then' in step
+
+
+def test_exact_pre_task_sandbox_block_dispatches_recovery_even_with_blocked_result_row():
+    workflow = LOOP.read_text(encoding="utf-8")
+    start = workflow.index("# A sandbox admission block is pre-task infrastructure evidence")
+    result_parse = workflow.index('lines = [line for line in Path("/tmp/minimal-autonomous-loop.jsonl")', start)
+    block = workflow[start:result_parse]
+    assert "sandbox_not_provisioned" in block
+    assert 'policy.get("status") != "POLICY_SKIPPED"' in block
+    assert 'policy.get("execution_queue_cleared") is not False' in block
+    assert 'policy.get("durable_state_modified") is not False' in block
+    assert 'policy.get("persistent_catalog_modified") is not False' in block
+    assert 'policy.get("held_tasks_resumed") is not False' in block
+    assert 'print("ELIGIBLE_POLICY_DIAGNOSTIC")' in block
+
+
+def test_sandbox_auto_recovery_reprovisions_only_and_never_resumes_task():
+    workflow = RECOVERY.read_text(encoding="utf-8")
+    start = workflow.index("- name: Re-provision and verify sandbox after exact pre-task block")
+    end = workflow.index("- name: Start and verify provider-free Gemma 4 E2B repair runtime", start)
+    block = workflow[start:end]
+    assert "steps.safety.outputs.proceed == 'true'" in block
+    assert "steps.retry_admission.outputs.authorized != 'true'" in block
+    assert "steps.policy_diagnosis.outcome == 'success'" in block
+    assert "policy_admission_sandbox_not_provisioned" in block
+    assert "apparmor-profiles apparmor-utils bubblewrap iproute2 util-linux" in block
+    assert "bwrap-userns-restrict" in block
+    assert "apparmor_parser -r" in block
+    assert "autonomous_worker_sandbox_probe.py" in block
+    assert "ENVIRONMENT_RECOVERED_REVIEW_REQUIRED" in block
+    assert '"execution_authorized": False' in block
+    assert '"hold_clear_authorized": False' in block
+    assert '"resume_authorized": False' in block
+    assert '"merge_deploy_authorized": False' in block
+    assert "gh workflow run" not in block
+    assert "resume_task_id" not in block
+
+
+def test_recovery_decision_accepts_environment_recovered_review_required():
+    workflow = RECOVERY.read_text(encoding="utf-8")
+    assert '"ENVIRONMENT_RECOVERED_REVIEW_REQUIRED"' in workflow
+    assert "steps.sandbox_recovery.outcome == 'success'" in workflow
+    assert 'summary.write("- Sandbox probe: "' in workflow

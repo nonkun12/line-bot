@@ -3373,6 +3373,33 @@ jobs:
                   skip("policy_admission_evidence_invalid")
               print("ELIGIBLE_POLICY_DIAGNOSTIC")
               raise SystemExit(0)
+          # A sandbox admission block is pre-task infrastructure evidence, not a task FAIL.
+          # Dispatch only the exact, read-only sandbox diagnosis; never reinterpret it as a task retry.
+          if policy_path.is_file():
+              try:
+                  policy = json.loads(policy_path.read_text(encoding="utf-8"))
+              except (OSError, UnicodeError, json.JSONDecodeError):
+                  skip("policy_admission_evidence_unreadable")
+              if policy.get("reason") == "sandbox_not_provisioned":
+                  candidate_id = policy.get("review_required_candidate_id")
+                  candidate_id_valid = (
+                      candidate_id is None
+                      or (
+                          isinstance(candidate_id, str)
+                          and re.fullmatch(r"[A-Za-z0-9._-]{1,120}", candidate_id)
+                      )
+                  )
+                  if (
+                      policy.get("status") != "POLICY_SKIPPED"
+                      or not candidate_id_valid
+                      or policy.get("execution_queue_cleared") is not False
+                      or policy.get("durable_state_modified") is not False
+                      or policy.get("persistent_catalog_modified") is not False
+                      or policy.get("held_tasks_resumed") is not False
+                  ):
+                      skip("sandbox_admission_evidence_invalid")
+                  print("ELIGIBLE_POLICY_DIAGNOSTIC")
+                  raise SystemExit(0)
           try:
               lines = [line for line in Path("/tmp/minimal-autonomous-loop.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
               rows = [json.loads(line) for line in lines]

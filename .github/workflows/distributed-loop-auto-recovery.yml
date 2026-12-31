@@ -567,6 +567,101 @@ jobs:
           print("POLICY_DIAGNOSIS=RECORDED reason=" + reason_code)
           PY
 
+      - name: Re-provision and verify sandbox after exact pre-task block
+        id: sandbox_recovery
+        if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.authorized != 'true' && steps.policy_diagnosis.outcome == 'success'
+        env:
+          RECOVERY_EVIDENCE_DIR: ${{ runner.temp }}/recovery-evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          path = Path(os.environ["RECOVERY_EVIDENCE_DIR"]) / "auto-recovery-result.json"
+          result = json.loads(path.read_text(encoding="utf-8"))
+          if result.get("reason_code") != "policy_admission_sandbox_not_provisioned":
+              print("attempted=false")
+              raise SystemExit(0)
+          if result.get("diagnosis_mode") != "READ_ONLY" or any(result.get(key) is not False for key in (
+              "repair_executed", "repair_authorized", "execution_authorized",
+              "hold_clear_authorized", "resume_authorized", "merge_deploy_authorized"
+          )):
+              raise SystemExit("sandbox recovery source evidence is not read-only")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("attempted=true\n")
+          print("SANDBOX_AUTO_RECOVERY=ELIGIBLE")
+          PY
+          if ! grep -qx 'attempted=true' "$GITHUB_OUTPUT"; then
+            echo "SANDBOX_AUTO_RECOVERY=SKIPPED reason=not_exact_sandbox_admission_block"
+            exit 0
+          fi
+          record_blocked() {
+            python - "$RECOVERY_EVIDENCE_DIR/auto-recovery-result.json" "$1" "$2" <<'PY'
+          import json, sys
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          result = json.loads(path.read_text(encoding="utf-8"))
+          result.update({
+              "status": "BLOCKED",
+              "reason_code": sys.argv[2],
+              "sandbox_reprovision_attempted": True,
+              "sandbox_probe_status": sys.argv[3],
+              "repair_executed": False, "repair_authorized": False,
+              "execution_authorized": False, "patch_authorized": False,
+              "hold_clear_authorized": False, "resume_authorized": False,
+              "merge_deploy_authorized": False,
+          })
+          path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          PY
+            echo "SANDBOX_AUTO_RECOVERY=BLOCKED reason=$1"
+          }
+          if ! command -v sudo >/dev/null 2>&1; then
+            record_blocked "sandbox_reprovision_sudo_unavailable" "NOT_RUN"
+            exit 0
+          fi
+          if ! sudo apt-get update -qq || ! sudo apt-get install -y apparmor-profiles apparmor-utils bubblewrap iproute2 util-linux; then
+            record_blocked "sandbox_reprovision_package_setup_failed" "NOT_RUN"
+            exit 0
+          fi
+          profile_source=/usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+          profile_target=/etc/apparmor.d/bwrap-userns-restrict
+          if [ ! -f "$profile_source" ] || ! sudo install -m 0644 "$profile_source" "$profile_target" || ! sudo apparmor_parser -r "$profile_target"; then
+            record_blocked "sandbox_reprovision_apparmor_profile_failed" "NOT_RUN"
+            exit 0
+          fi
+          profile_snapshot="$RUNNER_TEMP/recovery-apparmor-profiles"
+          if ! sudo cat /sys/kernel/security/apparmor/profiles > "$profile_snapshot" ||
+             ! awk '$1 == "bwrap" { found=1 } END { exit !found }' "$profile_snapshot" ||
+             ! awk '$1 == "unpriv_bwrap" { found=1 } END { exit !found }' "$profile_snapshot"; then
+            record_blocked "sandbox_reprovision_apparmor_verification_failed" "NOT_RUN"
+            exit 0
+          fi
+          probe_log="$RUNNER_TEMP/recovery-sandbox-probe.log"
+          if ! PYTHONPATH=. python scripts/autonomous_worker_sandbox_probe.py >"$probe_log" 2>&1; then
+            record_blocked "sandbox_reprovision_probe_failed" "FAIL"
+            exit 0
+          fi
+          python - "$RECOVERY_EVIDENCE_DIR/auto-recovery-result.json" "$probe_log" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+          path, log = Path(sys.argv[1]), Path(sys.argv[2])
+          result = json.loads(path.read_text(encoding="utf-8"))
+          result.update({
+              "status": "ENVIRONMENT_RECOVERED_REVIEW_REQUIRED",
+              "reason_code": "sandbox_reprovisioned_probe_passed_review_required",
+              "sandbox_reprovision_attempted": True,
+              "sandbox_probe_status": "PASS",
+              "sandbox_probe_sha256": hashlib.sha256(log.read_bytes()).hexdigest(),
+              "repair_executed": False, "repair_authorized": False,
+              "execution_authorized": False, "patch_authorized": False,
+              "hold_clear_authorized": False, "resume_authorized": False,
+              "merge_deploy_authorized": False,
+          })
+          path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          print("SANDBOX_AUTO_RECOVERY=ENVIRONMENT_RECOVERED_REVIEW_REQUIRED")
+          PY
+
       - name: Start and verify provider-free Gemma 4 E2B repair runtime
         if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success' && steps.retry_admission.outputs.authorized == 'true'
         shell: bash
@@ -785,7 +880,7 @@ jobs:
 
       - name: Publish recovery decision outputs
         id: decision
-        if: always() && (steps.recovery.outcome == 'success' || steps.policy_diagnosis.outcome == 'success')
+        if: always() && (steps.recovery.outcome == 'success' || steps.policy_diagnosis.outcome == 'success' || steps.sandbox_recovery.outcome == 'success')
         env:
           RECOVERY_EVIDENCE_DIR: ${{ runner.temp }}/recovery-evidence
         run: |
@@ -801,7 +896,7 @@ jobs:
           if not isinstance(changed, list) or not all(isinstance(p, str) for p in changed):
               raise SystemExit("recovery changed-path evidence invalid")
           status = result.get("status")
-          if status not in {"SKIPPED", "REPAIR_VERIFIED", "BLOCKED"}:
+          if status not in {"SKIPPED", "REPAIR_VERIFIED", "BLOCKED", "ENVIRONMENT_RECOVERED_REVIEW_REQUIRED"}:
               raise SystemExit("recovery status is missing or unknown")
           reason = result.get("reason_code", "unspecified")
           if not isinstance(reason, str) or not reason or "\n" in reason:
@@ -817,6 +912,7 @@ jobs:
               summary.write("- Status: **" + status + "**\n")
               summary.write("- Reason: `" + reason + "`\n")
               summary.write("- Repair executed: " + ("yes" if result.get("repair_executed") is True else "no") + "\n")
+              summary.write("- Sandbox probe: " + str(result.get("sandbox_probe_status", "NOT_RUN")) + "\n")
               summary.write("- HOLD cleared / task resumed / merge / deploy: **not authorized**\n")
           print("AUTO_RECOVERY_DECISION=" + status + " reason=" + reason)
           PY
