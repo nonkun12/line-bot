@@ -15,6 +15,12 @@ PARENT_TASK_IDS = (
     "proposal-generator-unknown-goal-status-exclusion-regression-20261125",
     "queue-progress-rejects-whitespace-only-task-id-20261204",
 )
+SIGNED_TRIAL_TASK_IDS = (
+    "agent-event-id-length-boundary-20261231",
+    "agent-parent-task-id-length-boundary-20261231",
+    "agent-role-length-boundary-20261231",
+)
+RECOVERABLE_PARENT_BATCHES = (PARENT_TASK_IDS, SIGNED_TRIAL_TASK_IDS)
 
 
 class RecoveryReadmissionError(ValueError):
@@ -59,7 +65,9 @@ def _failed_parent_evidence(state: dict[str, Any], parent_id: str) -> dict[str, 
 
 
 def build_recovery_readback(*, state: dict[str, Any], queue_ref_sha: str,
-                            repository: str) -> tuple[dict[str, Any], dict[str, Any]]:
+                            repository: str,
+                            parent_task_ids: tuple[str, ...] | list[str] | None = None
+                            ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Generate a Recovery AI artifact from durable receipts and validate readback."""
     from scripts.orca_multi_lease_goal_runtime_adapter import build_receipt_evidence
     from scripts.orca_recovery_evidence_bridge import build_recovery_hold
@@ -70,7 +78,33 @@ def build_recovery_readback(*, state: dict[str, Any], queue_ref_sha: str,
         raise RecoveryReadmissionError("recovery_queue_snapshot_invalid") from None
     if not isinstance(queue_ref_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", queue_ref_sha):
         raise RecoveryReadmissionError("recovery_queue_ref_sha_invalid")
-    receipts = [_failed_parent_evidence(state, parent_id) for parent_id in PARENT_TASK_IDS]
+    if parent_task_ids is None:
+        candidates = []
+        for batch in RECOVERABLE_PARENT_BATCHES:
+            try:
+                candidate = [_failed_parent_evidence(state, parent_id) for parent_id in batch]
+            except RecoveryReadmissionError:
+                continue
+            source_identity = {
+                (row.get("source_repository"), row.get("source_run_id"),
+                 row.get("source_run_attempt"), row.get("source_workflow"),
+                 row.get("base_sha"))
+                for row in candidate
+            }
+            if len(source_identity) == 1:
+                candidates.append((batch, candidate))
+        if len(candidates) != 1:
+            reason = "recovery_parent_batch_not_unique" if candidates else "recovery_parent_batch_not_complete"
+            raise RecoveryReadmissionError(reason)
+        parent_task_ids, receipts = candidates[0]
+    else:
+        if (not isinstance(parent_task_ids, (tuple, list))
+                or len(parent_task_ids) != 3
+                or any(not isinstance(item, str) or not item for item in parent_task_ids)
+                or len(set(parent_task_ids)) != 3
+                or tuple(parent_task_ids) not in RECOVERABLE_PARENT_BATCHES):
+            raise RecoveryReadmissionError("recovery_parent_batch_not_allowlisted")
+        receipts = [_failed_parent_evidence(state, parent_id) for parent_id in parent_task_ids]
     first = receipts[0]
     source_repository, source_run_id = first.get("source_repository"), first.get("source_run_id")
     source_run_attempt, source_workflow = first.get("source_run_attempt"), first.get("source_workflow")
@@ -99,7 +133,7 @@ def build_recovery_readback(*, state: dict[str, Any], queue_ref_sha: str,
             queue_branch="orca-state", queue_path="state/multi-lease-queue.json",
             queue_ref_sha=queue_ref_sha, queue_revision=state["revision"],
             receipts=receipts, source_workflow=source_workflow,
-            expected_task_ids=list(PARENT_TASK_IDS))
+            expected_task_ids=list(parent_task_ids))
         hold = build_recovery_hold(
             evidence, repository=source_repository, run_id=source_run_id,
             run_attempt=source_run_attempt, source_sha=source_sha, queue_state=state)
@@ -179,7 +213,12 @@ def build_recovery_child_catalog(
 
     updated = copy.deepcopy(catalog)
     children = []
-    for parent_id in PARENT_TASK_IDS[:max_children]:
+    parent_task_ids = [row.get("task_id") for row in hold_rows if isinstance(row, dict)]
+    if (len(hold_rows) != 3 or len(parent_task_ids) != 3
+            or len(set(parent_task_ids)) != 3
+            or tuple(parent_task_ids) not in RECOVERABLE_PARENT_BATCHES):
+        raise RecoveryReadmissionError("recovery_hold_requires_exact_allowlisted_three_parent_batch")
+    for parent_id in parent_task_ids[:max_children]:
         parent_entry = entries.get(parent_id)
         if not isinstance(parent_entry, dict) or parent_entry.get("execution_approved") is not True:
             raise RecoveryReadmissionError("recovery_parent_catalog_not_approved")
