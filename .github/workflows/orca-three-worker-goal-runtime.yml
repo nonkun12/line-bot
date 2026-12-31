@@ -169,10 +169,14 @@ jobs:
           }
           rows = evidence.get("results") if isinstance(evidence, dict) else None
           task_ids = [row.get("task_id") for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
-          if (evidence.get("source") != expected or len(rows or []) != 3
-              or len(task_ids) != 3 or len(set(task_ids)) != 3
+          outcomes = evidence.get("worker_outcomes") if isinstance(evidence, dict) else None
+          if (not isinstance(evidence, dict) or evidence.get("source") != expected
+              or len(rows or []) != 3 or len(task_ids) != 3 or len(set(task_ids)) != 3
               or frozenset(task_ids) not in allowed
-              or any(row.get("status") != "failed" for row in rows)):
+              or any(row.get("status") != "failed" for row in rows)
+              or not isinstance(outcomes, dict) or set(outcomes) != set(task_ids)
+              or any(not isinstance(outcomes.get(task_id), dict)
+                     or outcomes[task_id].get("status") != "FAILED" for task_id in task_ids)):
               raise SystemExit("source_loop_requires_exact_allowlisted_three_failed_receipts")
           print("SOURCE_LOOP_THREE_FAILED_RECEIPTS=PASS")
           PY
