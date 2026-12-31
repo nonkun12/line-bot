@@ -690,6 +690,7 @@ jobs:
               "-f", "source_run_id=" + expected["source_run_id"],
               "-f", "source_run_attempt=" + str(expected["source_run_attempt"]),
               "-f", "source_sha=" + expected["source_sha"],
+              "-f", "source_workflow=" + expected["workflow"],
           ], check=True, capture_output=True, text=True, timeout=30)
           print("RECOVERY_AI_BATCH_DISPATCH=REQUESTED task_count=3")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
