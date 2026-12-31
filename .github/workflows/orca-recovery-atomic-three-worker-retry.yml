@@ -61,7 +61,7 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
-          import json, os, re, subprocess
+          import json, os, re, subprocess, time
           repo = os.environ["GITHUB_REPOSITORY"]
           run_id, attempt, sha = os.environ["SOURCE_RUN_ID"], os.environ["SOURCE_RUN_ATTEMPT"], os.environ["SOURCE_SHA"]
           if not re.fullmatch(r"[1-9][0-9]{0,19}", run_id): raise SystemExit("source_run_id_invalid")
@@ -69,7 +69,14 @@ jobs:
           if not re.fullmatch(r"[0-9a-f]{40}", sha): raise SystemExit("source_sha_invalid")
           def api(path):
               return json.loads(subprocess.run(["gh","api",path],check=True,capture_output=True,text=True,timeout=20).stdout)
-          run = api(f"repos/{repo}/actions/runs/{run_id}")
+          run = None
+          for _ in range(60):
+              run = api(f"repos/{repo}/actions/runs/{run_id}")
+              if run.get("status") == "completed":
+                  break
+              time.sleep(10)
+          if not isinstance(run, dict) or run.get("status") != "completed":
+              raise SystemExit("source_run_completion_timeout")
           source_workflow = os.environ["SOURCE_WORKFLOW"]
           allowed = {
               ".github/workflows/distributed-autonomous-loop.yml",
