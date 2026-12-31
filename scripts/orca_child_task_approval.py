@@ -163,6 +163,8 @@ def make_child_task(
     key_id: str, now: datetime | None = None,
 ) -> dict[str, Any]:
     _validate_scope(parent)
+    if parent.get("status") != "failed" or parent.get("active_lease_id") is not None:
+        raise ChildTaskApprovalError("child_parent_not_failed_or_lease_active")
     child_id = "recovery-" + uuid.uuid4().hex
     child = {
         "task_id": child_id, "base_sha": parent["base_sha"],
