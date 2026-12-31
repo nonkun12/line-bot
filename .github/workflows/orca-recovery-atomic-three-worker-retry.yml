@@ -19,7 +19,7 @@ on:
       source_workflow:
         description: "Exact allowlisted source workflow path"
         required: false
-        default: ".github/workflows/orca-three-worker-goal-runtime.yml"
+        default: ".github/workflows/distributed-autonomous-loop.yml"
         type: string
       diagnosis_run_id:
         description: "Exact successful Recovery AI diagnosis workflow run ID"
