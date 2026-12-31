@@ -2388,7 +2388,6 @@ def test_agent_events_empty_payload_r2_has_exact_append_only_plan():
     expected_addition = (
         "\\n"
         f"def {name}() -> None:\\n"
-        "    from core.agent_events import AgentEvent\\n"
         "    event = AgentEvent(\\n"
         '        event_id="evt-empty-payload",\\n'
         '        task_id="task-empty-payload",\\n'
