@@ -226,9 +226,41 @@ jobs:
             echo "dispatch=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Dispatch one-task distributed development cycle
-        id: dispatch
+      - name: Require one exact current-SHA signed three-worker batch
+        id: worker_batch
         if: steps.kill.outputs.dispatch == 'true' && steps.global_hold.outputs.dispatch == 'true' && steps.budget.outputs.dispatch == 'true' && steps.cooldown.outputs.dispatch == 'true' && steps.active.outputs.dispatch == 'true'
+        run: |
+          set -euo pipefail
+          if ! gh api "repos/$REPOSITORY/contents/state/multi-lease-queue.json?ref=orca-state" > /tmp/orca-multi-lease-queue-content.json; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "reason=multi_lease_queue_unreadable" >> "$GITHUB_OUTPUT"
+            echo "::warning::Three-worker queue unavailable; no fallback worker mode is permitted."
+            exit 0
+          fi
+          python - <<'PY'
+          import base64, json
+          from pathlib import Path
+          payload = json.loads(Path("/tmp/orca-multi-lease-queue-content.json").read_text(encoding="utf-8"))
+          encoded = payload.get("content")
+          if payload.get("encoding") != "base64" or not isinstance(encoded, str):
+              raise SystemExit("multi_lease_queue_content_invalid")
+          raw = base64.b64decode("".join(encoded.split()), validate=True)
+          Path("/tmp/orca-multi-lease-queue.json").write_bytes(raw)
+          PY
+          PYTHONPATH=. python -m scripts.orca_multi_lease_scheduler_selection \
+            --state /tmp/orca-multi-lease-queue.json \
+            --base-sha "$GITHUB_SHA" \
+            --output "$GITHUB_OUTPUT"
+          if ! grep -qx 'ready=true' "$GITHUB_OUTPUT"; then
+            echo "Three-worker dispatch skipped: no unique, unexpired, current-SHA signed batch."
+            echo "No single-worker fallback is allowed." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Dispatch three-worker distributed development cycle
+        id: dispatch
+        if: steps.kill.outputs.dispatch == 'true' && steps.global_hold.outputs.dispatch == 'true' && steps.budget.outputs.dispatch == 'true' && steps.cooldown.outputs.dispatch == 'true' && steps.active.outputs.dispatch == 'true' && steps.worker_batch.outputs.ready == 'true'
+        env:
+          TASK_IDS_JSON: ${{ steps.worker_batch.outputs.task_ids_json }}
         run: |
           set -euo pipefail
           request_id="$GITHUB_RUN_ID"
@@ -236,7 +268,9 @@ jobs:
           dispatch_output=""
           if ! dispatch_output="$(gh workflow run distributed-autonomous-loop.yml \
             --repo "$REPOSITORY" --ref main \
-            -f max_tasks=1 \
+            -f max_tasks=3 \
+            -f enable_three_worker_trial=true \
+            -f orca_multi_lease_task_ids_json="$TASK_IDS_JSON" \
             -f enable_task_discovery=true \
             -f policy_dispatch=30m_scheduler \
             -f request_id="$request_id" 2>&1)"; then
@@ -379,7 +413,7 @@ jobs:
             echo "- Global HOLD: issue #${GLOBAL_HOLD_CONTROL_ISSUE}; decision=${GLOBAL_HOLD_STATE:-UNKNOWN_BLOCKED}"
             echo "- Billing gate: owner-confirmed account-level hard budget; standard ubuntu-latest runner"
             echo "- Scheduler triggers: every 30 minutes (UTC minutes 17 and 47), with a 25-minute dispatch cooldown"
-            echo "- Target task limit: 1"
+            echo "- Target task limit: 3 (signed Orca batch only; no single-worker fallback)"
             echo "- Execution approval: DENY"
             echo "- Merge/deploy: not performed by scheduler"
           } >> "$GITHUB_STEP_SUMMARY"
