@@ -56,11 +56,17 @@ def consume_exact_three_worker_retry(
     private_key: Ed25519PrivateKey, key_id: str, repository: str,
     source_run_id: str, source_run_attempt: int, source_sha: str,
     artifact_sha256: str, recovery_evidence_sha256: str,
+    source_workflow: str = ".github/workflows/orca-three-worker-goal-runtime.yml",
     now: datetime | None = None,
 ) -> dict[str, Any]:
+    if source_workflow not in {
+        ".github/workflows/distributed-autonomous-loop.yml",
+        ".github/workflows/orca-three-worker-goal-runtime.yml",
+    }:
+        raise RecoveryRetryBatchError("source_workflow_untrusted")
     expected_source = {
         "repository": repository,
-        "workflow": ".github/workflows/orca-three-worker-goal-runtime.yml",
+        "workflow": source_workflow,
         "run_id": source_run_id,
         "run_attempt": source_run_attempt,
         "base_sha": source_sha,
@@ -196,6 +202,7 @@ def main() -> int:
     parser.add_argument("--source-run-id", required=True)
     parser.add_argument("--source-run-attempt", type=int, required=True)
     parser.add_argument("--source-sha", required=True)
+    parser.add_argument("--source-workflow", default=".github/workflows/orca-three-worker-goal-runtime.yml")
     args = parser.parse_args()
     repository = os.environ["GITHUB_REPOSITORY"]
     branch = os.environ.get("ORCA_STATE_BRANCH", "orca-state")
@@ -219,6 +226,7 @@ def main() -> int:
         source_run_attempt=args.source_run_attempt, source_sha=args.source_sha,
         artifact_sha256=_file_sha256(args.receipts),
         recovery_evidence_sha256=_file_sha256(args.hold),
+        source_workflow=args.source_workflow,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, sort_keys=True, indent=2) + "\n", encoding="utf-8")
