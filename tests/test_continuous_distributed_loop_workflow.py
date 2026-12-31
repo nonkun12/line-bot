@@ -295,3 +295,26 @@ def test_agent_events_empty_payload_r2_is_catalog_and_workflow_allowlisted():
     assert "task_target" in admission
     assert "task_source" in admission
     assert task_id not in admission
+
+
+def test_runtime_rea_is_rechecked_with_exact_verifier_receipt_and_metadata_after_wait():
+    source = WORKFLOW.read_text(encoding="utf-8")
+    wait_step = source.split("      - name: Wait for exact independent verification and reconcile evidence", 1)[1].split("      - name:", 1)[0]
+    finalize_step = source.split("      - name: Re-evaluate runtime REA with exact independent receipt", 1)[1].split("      - name:", 1)[0]
+    assert "independent_receipt" in wait_step
+    assert "independent_run_metadata" in wait_step
+    assert "rea_artifact_runtime_finalize" in finalize_step
+    assert "steps.rea_finalization_guard.outcome == 'success'" in finalize_step
+    assert "execution_authorized" in finalize_step
+    assert "merge_deploy_authorized" in finalize_step
+
+
+def test_exact_owner_approved_task_does_not_depend_on_work_finder_report():
+    source = WORKFLOW.read_text(encoding="utf-8")
+    policy = source.split("      - name: Policy-admit one verified test-only task (run-local only)", 1)[1].split("      - name: Create bounded review-only task issues", 1)[0]
+    exact = policy.index('elif [ -n "$EXACT_TASK_ID" ]')
+    analyzer_required = policy.index('elif [ -s /tmp/catalog-exhaustion-report.json ]')
+    analyzer_missing = policy.index('reason=analyzer_report_missing')
+    assert exact < analyzer_required < analyzer_missing
+    assert 'reason=analyzer_report_missing' in policy
+    assert 'EXACT_TASK_ID' in policy[analyzer_missing - 1000:analyzer_missing + 1000]
