@@ -3100,7 +3100,9 @@ jobs:
 
       - name: Notify LINE of distributed loop final report
         # Test-only owner-approved runs must not contact the Render-hosted LINE bridge.
-        if: always() && env.AUTONOMOUS_TEST_ADMISSION_POLICY != 'true'
+        # Render/LINE notification requires an explicit workflow_dispatch opt-in.
+        # issue_comment, scheduled, and test-only runs are always network-silent.
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && github.event.inputs.enable_render_network == 'true' && env.AUTONOMOUS_TEST_ADMISSION_POLICY != 'true' }}
         continue-on-error: true
         env:
           LINE_INTERNAL_PUSH_KEY: ${{ secrets.INTERNAL_PUSH_KEY }}
