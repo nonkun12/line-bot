@@ -123,7 +123,7 @@ def test_bad_signature_or_mismatched_source_never_returns_partial_state():
 
 def test_replay_stale_queue_revision_and_hold_fail_closed():
     state, bindings, admissions, public, private = fixture()
-    updated = prepare(state, bindings, admissions, public)
+    updated = prepare(state, bindings, admissions, public, private)
     with pytest.raises(AtomicRetryBatchAdmissionError, match="queue_revision_mismatch"):
         prepare(updated, bindings, admissions, public, private)
     stale = [dict(row, queue_revision=row["queue_revision"] + 1) for row in bindings]
