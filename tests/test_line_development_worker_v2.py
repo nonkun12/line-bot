@@ -2397,7 +2397,6 @@ def test_agent_events_empty_payload_r2_has_exact_append_only_plan():
         '        status="COMPLETED",\\n'
         "        payload=None,\\n"
         "    )\\n"
-        "    AgentEvent.__post_init__(event)\\n"
         "    assert dict(event.payload) == {}\\n"
         "    with pytest.raises(TypeError):\\n"
         '        event.payload["count"] = 1\\n'
