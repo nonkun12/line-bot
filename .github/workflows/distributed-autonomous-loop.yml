@@ -2191,6 +2191,8 @@ jobs:
         if: success()
         env:
           GH_TOKEN: ${{ github.token }}
+          PUBLISH_OUTCOME: ${{ steps.publish.outcome || 'unknown' }}
+          REA_CANDIDATE_PUBLISHED: ${{ steps.publish_rea_candidate.outputs.published || 'false' }}
         run: |
           set -euo pipefail
           # A strictly verified pre-execution approval BLOCKED result is a safe
@@ -2205,6 +2207,26 @@ jobs:
               exit 1
             fi
             echo "Verified pre-execution BLOCKED result; completion state unchanged."
+            exit 0
+          fi
+          # A post-generation FINALIZED_BLOCKED result is a safe no-op only
+          # with exact reconciliation denial, preserved Recovery AI HOLD, no
+          # publication, unchanged HEAD, and a clean worktree. It is never completion.
+          if [ -s /tmp/minimal-autonomous-loop.jsonl ] && \
+            [ -s /tmp/rea-task-completion-reconciliation.json ] && \
+            PYTHONPATH=. python -m scripts.distributed_loop_blocked_evidence \
+              --allow-finalized-blocked-noop \
+              --results /tmp/minimal-autonomous-loop.jsonl \
+              --reconciliation /tmp/rea-task-completion-reconciliation.json \
+              --expected-sha "$GITHUB_SHA" \
+              --publish-outcome "${PUBLISH_OUTCOME:-unknown}" \
+              --candidate-published "${REA_CANDIDATE_PUBLISHED:-unknown}"; then
+            if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ] || \
+              [ -n "$(git status --porcelain --untracked-files=all)" ]; then
+              echo "::error::Finalized BLOCKED result changed repository state; refusing no-op classification."
+              exit 1
+            fi
+            echo "Verified post-generation FINALIZED_BLOCKED; completion state unchanged and Recovery AI HOLD preserved."
             exit 0
           fi
           # Independent REA verification advances evidence only. Keep the original
