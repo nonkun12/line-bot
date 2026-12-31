@@ -42,3 +42,14 @@ def test_example_import_rejects_oversized_or_malformed_records(tmp_path):
         "instruction": "x" * 4001, "patch_output": "pass"}]}), encoding="utf-8")
     with pytest.raises(ValueError):
         import_state(state, db, "distributed-loop")
+
+
+def test_distributed_loop_rea_export_uses_valid_shell_continuations_and_db():
+    workflow = (ROOT / ".github" / "workflows" / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    start = workflow.index("- name: Export worker examples after verified REA recording")
+    end = workflow.index("- name: Reconcile legacy finalized task after independent REA verification", start)
+    step = workflow[start:end]
+    assert "python -m scripts.rea_success_examples_state --mode export \\\n" in step
+    assert "--output /tmp/rea-success-examples-state.json \\\n" in step
+    assert '--db "$RECOVERY_RAG_DB_PATH" --namespace "$RECOVERY_RAG_NAMESPACE"' in step
+    assert " --mode export \\\\\n" not in step
