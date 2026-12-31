@@ -6,6 +6,7 @@ current diff chunk. This module never authorizes merge, deployment, or execution
 """
 from __future__ import annotations
 
+import json
 from typing import Any
 
 
@@ -57,7 +58,7 @@ def normalize_gemma_review(
         ):
             rejected_blocker = True
             continue
-        blockers.append(__import__("json").dumps(item, ensure_ascii=False, sort_keys=True))
+        blockers.append(json.dumps(item, ensure_ascii=False, sort_keys=True))
 
     approved = review[approval_key] and not blockers and not rejected_blocker
     if rejected_blocker:
