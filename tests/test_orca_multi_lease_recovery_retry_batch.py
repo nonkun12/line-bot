@@ -14,7 +14,6 @@ from scripts.orca_multi_lease_recovery_retry_batch import (
     RecoveryRetryBatchError, consume_exact_three_worker_retry,
 )
 from scripts.orca_recovery_attestations import _RECEIPT_FIELDS
-from scripts.orca_signed_retry_admission import _canonical if False else build_signed_retry_admission
 
 NOW = datetime(2026, 12, 31, 10, 0, tzinfo=timezone.utc)
 BASE = "a" * 40
