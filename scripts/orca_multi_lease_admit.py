@@ -18,6 +18,11 @@ _ALLOWED_TRIAL_TASK_IDS = frozenset({
     "proposal-generator-unknown-goal-status-exclusion-regression-20261125",
     "queue-progress-rejects-whitespace-only-task-id-20261204",
 })
+_SIGNED_TRIAL_TASK_IDS = frozenset({
+    "agent-event-id-length-boundary-20261231",
+    "agent-parent-task-id-length-boundary-20261231",
+    "agent-role-length-boundary-20261231",
+})
 
 def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
                       catalog: dict[str, Any], expected_base_sha: str,
@@ -35,7 +40,7 @@ def build_queued_task(*, task: dict[str, Any], approval: dict[str, Any],
         r"(task-refill-read-json-test-20261102|proposal-generator-unknown-goal-status-exclusion-regression-20261125|queue-progress-rejects-whitespace-only-task-id-20261204)-r[1-9][0-9]{0,19}a[1-9][0-9]{0,3}",
         task_id,
     ) is not None
-    if task_id not in _ALLOWED_TRIAL_TASK_IDS and not is_recovery_child:
+    if task_id not in (_ALLOWED_TRIAL_TASK_IDS | _SIGNED_TRIAL_TASK_IDS) and not is_recovery_child:
         raise AdmissionError("admission_task_not_in_three_worker_trial")
     matches = [item for item in catalog["tasks"]
                if isinstance(item, dict) and item.get("id") == task.get("task_id")]
@@ -121,7 +126,8 @@ def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, st
         raise AdmissionError("admission_batch_task_set_mismatch")
     if not isinstance(catalog, dict) or not isinstance(catalog.get("tasks"), list):
         raise AdmissionError("admission_catalog_invalid")
-    is_recovery_batch = set(task_ids) != _ALLOWED_TRIAL_TASK_IDS
+    task_id_set = set(task_ids)
+    is_recovery_batch = task_id_set not in (_ALLOWED_TRIAL_TASK_IDS, _SIGNED_TRIAL_TASK_IDS)
     if is_recovery_batch:
         child_pattern = (
             r"(?:task-refill-read-json-test-20261102|"
@@ -145,7 +151,7 @@ def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, st
                 or any(task_id != parent_by_child[task_id] + "-r" + task_id.rsplit("-r", 1)[-1]
                        for task_id in task_ids)):
             raise AdmissionError("admission_recovery_batch_lineage_mismatch")
-    elif set(task_ids) != _ALLOWED_TRIAL_TASK_IDS:
+    elif task_id_set not in (_ALLOWED_TRIAL_TASK_IDS, _SIGNED_TRIAL_TASK_IDS):
         raise AdmissionError("admission_batch_task_set_mismatch")
     approval_ids = [item.get("approval_id") if isinstance(item, dict) else None
                     for item in approvals]
@@ -170,7 +176,11 @@ def admit_batch(*, tasks, approvals, catalog, expected_base_sha, public_keys, st
                        for row in child_rows)):
             raise AdmissionError("recovery_child_queue_snapshot_binding_mismatch")
     replace_ids = set()
-    if not is_recovery_batch:
+    if task_id_set == _SIGNED_TRIAL_TASK_IDS:
+        existing_ids = {row.get("task_id") for row in state["tasks"] if isinstance(row, dict)}
+        if existing_ids.intersection(_SIGNED_TRIAL_TASK_IDS):
+            raise AdmissionError("multi_lease_existing_signed_trial_task_not_replaceable")
+    elif task_id_set == _ALLOWED_TRIAL_TASK_IDS:
         # Legacy admission may replace only exact stale, never-attempted queued rows.
         # Failed/attempted rows are immutable and must use a Recovery AI child ID.
         existing_by_id = {}

@@ -17,10 +17,16 @@ TASK_IDS = [
 ]
 INSTRUCTION = "Add one scoped regression test"
 
-def make_batch():
+SIGNED_TRIAL_IDS = [
+    "agent-event-id-length-boundary-20261231",
+    "agent-parent-task-id-length-boundary-20261231",
+    "agent-role-length-boundary-20261231",
+]
+
+def make_batch(task_ids=TASK_IDS):
     tasks, approvals, keys, catalog_tasks = [], [], {}, []
     now = datetime.now(timezone.utc)
-    for index, task_id in enumerate(TASK_IDS):
+    for index, task_id in enumerate(task_ids):
         paths = [f"tests/test_trial_{index}.py"]
         task = {"task_id": task_id, "base_sha": BASE, "allowed_paths": paths,
                 "instruction_sha256": hashlib.sha256(INSTRUCTION.encode()).hexdigest()}
@@ -187,8 +193,8 @@ def test_does_not_replace_active_attempted_or_current_base_trial_task(changes):
     assert store.state["tasks"] == [row]
 
 
-def test_new_trial_batch_admits_without_reusing_legacy_failed_task_ids():
-    tasks, approvals, keys, catalog = make_batch()
+def test_signed_trial_batch_admits_fresh_catalog_tasks_without_reusing_failed_ids():
+    tasks, approvals, keys, catalog = make_batch(SIGNED_TRIAL_IDS)
     store = MemoryStore()
     legacy_ids = [
         "task-refill-cli-test-20261225",
@@ -210,5 +216,5 @@ def test_new_trial_batch_admits_without_reusing_legacy_failed_task_ids():
     admit(store, tasks, approvals, keys, catalog)
 
     assert store.commits == 1
-    assert {row["task_id"] for row in store.state["tasks"] if row["status"] == "queued"} == set(TASK_IDS)
+    assert {row["task_id"] for row in store.state["tasks"] if row["status"] == "queued"} == set(SIGNED_TRIAL_IDS)
     assert {row["task_id"] for row in store.state["tasks"] if row["status"] == "failed"} == set(legacy_ids)
