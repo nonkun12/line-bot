@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.orca_approval_verifier import canonical_payload
 from scripts.orca_multi_lease_scheduler_selection import select_three_task_ids
 from scripts.orca_multi_lease_recovery import PARENT_TASK_IDS
+from scripts.orca_multi_lease_scheduler_selection import SIGNED_TRIAL_BATCH
 
 
 def _state(base_sha="a" * 40, *, task_ids=None, global_hold=False, emergency_stop=False, private=None, expired=False):
@@ -74,6 +75,16 @@ def test_selects_exact_three_current_sha_ed25519_verified_tasks_read_only():
     assert set(selected) == set(PARENT_TASK_IDS)
     assert len(selected) == 3
     assert all(row["status"] == "queued" for row in state["tasks"])
+
+
+def test_selects_exact_signed_admission_workflow_trial_batch():
+    fixture = _state(task_ids=sorted(SIGNED_TRIAL_BATCH))
+    selected = select_three_task_ids(
+        fixture["state"], base_sha="a" * 40, public_keys=fixture["public_keys"]
+    )
+    assert selected is not None
+    assert set(selected) == set(SIGNED_TRIAL_BATCH)
+    assert len(selected) == 3
 
 
 def test_rejects_stale_sha_partial_batch_and_active_hold():
