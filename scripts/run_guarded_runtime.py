@@ -719,17 +719,22 @@ def _write_summary(
                 "worker_returncode_matches", "patch_size_matches",
                 "patch_digest_matches",
             }
-            if isinstance(candidate, dict) and set(candidate).issubset(allowed):
+            if isinstance(candidate, dict):
+                # Keep only explicitly approved scalar fields; unknown keys (which
+                # may contain secrets) are dropped rather than discarding all
+                # useful diagnostics.
+                sanitized = {key: value for key, value in candidate.items() if key in allowed}
                 if (
-                    type(candidate.get("worker_returncode")) is int
-                    and type(candidate.get("patch_exists")) is bool
-                    and type(candidate.get("patch_size")) is int
-                    and all(type(candidate.get(key)) is bool for key in allowed - {
+                    type(sanitized.get("worker_returncode")) is int
+                    and type(sanitized.get("patch_exists")) is bool
+                    and type(sanitized.get("patch_size")) is int
+                    and type(sanitized.get("expected_patch_ready_returncode")) is int
+                    and all(type(sanitized.get(key)) is bool for key in allowed - {
                         "worker_returncode", "patch_exists", "patch_size",
                         "expected_patch_ready_returncode",
                     })
                 ):
-                    failure_evidence["diagnostics"] = candidate
+                    failure_evidence["diagnostics"] = sanitized
         payload["failure_evidence"] = failure_evidence
     if status == "BLOCKED" and exit_code in {81, 82}:
         reason_code = approval_evidence.get("reason_code") if isinstance(approval_evidence, dict) else None
