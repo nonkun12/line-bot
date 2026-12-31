@@ -35,7 +35,7 @@ def test_approval_with_verified_blocker_is_normalized_to_hold():
     assert any("conflicted with verified blockers" in item for item in result["findings"])
 
 
-def test_blocker_from_another_chunk_is_rejected_and_holds():
+def test_blocker_from_another_chunk_is_retained_as_nonblocking_finding():
     blocker = {
         "path": "scripts/example.py",
         "line_number": 99,
@@ -45,9 +45,9 @@ def test_blocker_from_another_chunk_is_rejected_and_holds():
     result = normalize_gemma_review(
         {"approved": True, "findings": [], "blockers": [blocker]}, LINES
     )
-    assert result["approved"] is False
+    assert result["approved"] is True
     assert result["blockers"] == []
-    assert any("did not match an exact added line" in item for item in result["findings"])
+    assert any("unverified blocker" in item for item in result["findings"])
 
 
 @pytest.mark.parametrize(
