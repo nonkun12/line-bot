@@ -1953,7 +1953,6 @@ def test_registered_catalog_accepts_exact_owner_approved_obsidian_task_id(tmp_pa
     assert registered[-1]["repair_approved"] is False
 
 
-@pytest.mark.parametrize("task_id", ["", "../escape", "contains space", "x" * 101])
 def test_registered_catalog_accepts_exact_render_client_test_only_task(tmp_path, monkeypatch):
     task_id = "render-client-service-readiness-deadline-timeout-20261231"
     test_path = "tests/test_render_client.py"
@@ -1982,6 +1981,7 @@ def test_registered_catalog_rejects_render_client_test_path_for_other_task(tmp_p
         loop._load_registered_catalog(sha)
 
 
+@pytest.mark.parametrize("task_id", ["", "../escape", "contains space", "x" * 101])
 def test_registered_catalog_rejects_malformed_policy_task_ids(tmp_path, monkeypatch, task_id):
     sha = "f" * 40
     _run_local_policy_catalog_fixture(tmp_path, monkeypatch, sha, task_id=task_id)
