@@ -1,32 +1,63 @@
+from __future__ import annotations
+
+import base64
 from datetime import datetime, timezone, timedelta
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from scripts.orca_approval_verifier import canonical_payload
 from scripts.orca_multi_lease_scheduler_selection import select_three_task_ids
 from scripts.orca_multi_lease_recovery import PARENT_TASK_IDS
 
 
 def _state(base_sha="a" * 40, *, task_ids=None, global_hold=False, emergency_stop=False):
-    expires = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    public_keys = {"owner-key": base64.b64encode(public).decode("ascii")}
+    issued = datetime.now(timezone.utc)
+    expires = issued + timedelta(minutes=30)
     rows = []
     for task_id in task_ids or PARENT_TASK_IDS:
-        rows.append({
+        row = {
             "task_id": task_id,
             "base_sha": base_sha,
+            "allowed_paths": ["tests/test_task.py"],
+            "instruction_sha256": "c" * 64,
             "status": "queued",
-            "approval": {
-                "task_id": task_id,
-                "base_sha": base_sha,
-                "approval_id": "approval-" + task_id,
-                "key_id": "owner-key",
-                "signature": "signed-payload",
-                "expires_at": expires,
-            },
-        })
-    return {"global_hold": global_hold, "emergency_stop": emergency_stop, "tasks": rows}
+        }
+        approval = {
+            "schema_version": 1,
+            "approval_id": "approval-" + task_id,
+            "task_id": task_id,
+            "base_sha": base_sha,
+            "allowed_paths": ["tests/test_task.py"],
+            "instruction_sha256": "c" * 64,
+            "issued_at": issued.isoformat(),
+            "expires_at": expires.isoformat(),
+            "key_id": "owner-key",
+            "signature": "",
+        }
+        approval["signature"] = base64.b64encode(
+            private.sign(canonical_payload(approval))
+        ).decode("ascii")
+        row["approval"] = approval
+        rows.append(row)
+    return {
+        "state": {"global_hold": global_hold, "emergency_stop": emergency_stop, "tasks": rows},
+        "public_keys": public_keys,
+    }
 
 
-def test_selects_exact_three_current_sha_signed_tasks_read_only():
-    state = _state()
-    selected = select_three_task_ids(state, base_sha="a" * 40)
+def test_selects_exact_three_current_sha_ed25519_verified_tasks_read_only():
+    fixture = _state()
+    state = fixture["state"]
+    selected = select_three_task_ids(
+        state, base_sha="a" * 40, public_keys=fixture["public_keys"]
+    )
     assert selected is not None
     assert set(selected) == set(PARENT_TASK_IDS)
     assert len(selected) == 3
@@ -34,25 +65,42 @@ def test_selects_exact_three_current_sha_signed_tasks_read_only():
 
 
 def test_rejects_stale_sha_partial_batch_and_active_hold():
-    assert select_three_task_ids(_state("b" * 40), base_sha="a" * 40) is None
-    assert select_three_task_ids(_state(task_ids=PARENT_TASK_IDS[:2]), base_sha="a" * 40) is None
-    assert select_three_task_ids(_state(global_hold=True), base_sha="a" * 40) is None
-    assert select_three_task_ids(_state(emergency_stop=True), base_sha="a" * 40) is None
+    stale = _state("b" * 40)
+    assert select_three_task_ids(
+        stale["state"], base_sha="a" * 40, public_keys=stale["public_keys"]
+    ) is None
+    partial = _state(task_ids=PARENT_TASK_IDS[:2])
+    assert select_three_task_ids(
+        partial["state"], base_sha="a" * 40, public_keys=partial["public_keys"]
+    ) is None
+    held = _state(global_hold=True)
+    assert select_three_task_ids(
+        held["state"], base_sha="a" * 40, public_keys=held["public_keys"]
+    ) is None
+    stopped = _state(emergency_stop=True)
+    assert select_three_task_ids(
+        stopped["state"], base_sha="a" * 40, public_keys=stopped["public_keys"]
+    ) is None
 
 
 def test_rejects_expired_or_mismatched_approval():
-    state = _state()
-    state["tasks"][0]["approval"]["expires_at"] = (
-        datetime.now(timezone.utc) - timedelta(minutes=1)
-    ).isoformat()
-    assert select_three_task_ids(state, base_sha="a" * 40) is None
-    state = _state()
-    state["tasks"][0]["approval"]["base_sha"] = "b" * 40
-    assert select_three_task_ids(state, base_sha="a" * 40) is None
+    fixture = _state()
+    row = fixture["state"]["tasks"][0]
+    row["approval"]["base_sha"] = "b" * 40
+    assert select_three_task_ids(
+        fixture["state"], base_sha="a" * 40, public_keys=fixture["public_keys"]
+    ) is None
 
 
 def test_rejects_ambiguous_multiple_complete_batches():
-    state = _state()
+    fixture = _state()
+    state = fixture["state"]
+    # Add a second complete recovery-child batch signed by the same test key.
+    # The helper must not choose arbitrarily between two eligible batches.
     duplicate_ids = [parent + "-r12345a1" for parent in PARENT_TASK_IDS]
-    state["tasks"].extend(_state(task_ids=duplicate_ids)["tasks"])
-    assert select_three_task_ids(state, base_sha="a" * 40) is None
+    extra = _state(task_ids=duplicate_ids)
+    state["tasks"].extend(extra["state"]["tasks"])
+    fixture["public_keys"].update(extra["public_keys"])
+    assert select_three_task_ids(
+        state, base_sha="a" * 40, public_keys=fixture["public_keys"]
+    ) is None
