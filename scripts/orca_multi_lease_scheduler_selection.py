@@ -18,10 +18,9 @@ BASE_BATCH = frozenset(PARENT_TASK_IDS)
 # Keep it selectable as a complete atomic batch; otherwise admission succeeds
 # but the 30-minute scheduler can never dispatch those approved tasks.
 SIGNED_TRIAL_BATCH = frozenset(SIGNED_TRIAL_TASK_IDS)
+_RECOVERY_PARENT_IDS = tuple(PARENT_TASK_IDS) + tuple(SIGNED_TRIAL_TASK_IDS)
 _CHILD = re.compile(
-    r"^(task-refill-read-json-test-20261102|"
-    r"proposal-generator-unknown-goal-status-exclusion-regression-20261125|"
-    r"queue-progress-rejects-whitespace-only-task-id-20261204)"
+    r"^(" + "|".join(re.escape(task_id) for task_id in _RECOVERY_PARENT_IDS) + r")"
     r"-r([1-9][0-9]{0,19}a[1-9][0-9]{0,3})$"
 )
 
