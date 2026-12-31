@@ -154,7 +154,7 @@ def consume_exact_three_worker_retry(
     updated = prepare_retry_batch_consumption(
         state, admissions, bindings, public_keys,
         expected_task_ids=sorted(task_ids), now=current,
-        create_child_tasks=True, private_key=private_key, key_id=key_id,
+        private_key=private_key, key_id=key_id,
         recovery_evidence_sha256=recovery_evidence_sha256,
     )
     commit_sha = store.commit(expected_ref_sha=ref_sha, new_state=updated)
