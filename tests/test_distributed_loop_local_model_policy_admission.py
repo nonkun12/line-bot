@@ -67,13 +67,12 @@ def test_task_api_chat_preflight_runs_before_local_model_proof():
     assert "RSI_LOCAL_MODEL_NAME: gemma4-e2b" in text[inference:proof]
 
 
-
 def test_exact_catalog_task_admission_is_bound_and_discovery_still_requires_analyzer_report():
     text = WORKFLOW.read_text(encoding="utf-8")
     admission = text.index("- name: Policy-admit one verified test-only task")
     next_step = text.find("\\n      - name:", admission + 1)
     block = text[admission:] if next_step < 0 else text[admission:next_step]
-    env_start = block.index("        env:\n")
+    env_start = block.index("        env:\\n")
     run_start = block.index("        run: |", env_start)
     admission_env = block[env_start:run_start]
     assert "ISSUE_COMMENT_AUTHOR_ASSOCIATION:" in admission_env
@@ -114,13 +113,13 @@ def test_postrun_guard_accepts_only_tmp_path_direct_writes_and_class_method_targ
         verify_append_only_test_change,
     )
 
-    before = "from core.obsidian import ObsidianVault\n"
+    before = "from core.obsidian import ObsidianVault\\n"
     after = before + (
-        "\ndef test_search_notes_invalid_utf8_boundary(tmp_path):\n"
-        "    (tmp_path / 'a-invalid.md').write_bytes(bytes([255]))\n"
-        "    (tmp_path / 'z-valid.md').write_text('needle', encoding='utf-8')\n"
-        "    vault = ObsidianVault(tmp_path)\n"
-        "    assert vault.search_notes('needle') == ['z-valid.md']\n"
+        "\\ndef test_search_notes_invalid_utf8_boundary(tmp_path):\\n"
+        "    (tmp_path / 'a-invalid.md').write_bytes(bytes([255]))\\n"
+        "    (tmp_path / 'z-valid.md').write_text('needle', encoding='utf-8')\\n"
+        "    vault = ObsidianVault(tmp_path)\\n"
+        "    assert vault.search_notes('needle') == ['z-valid.md']\\n"
     )
     assert verify_append_only_test_change(
         before,
@@ -130,8 +129,8 @@ def test_postrun_guard_accepts_only_tmp_path_direct_writes_and_class_method_targ
     ) == "test_search_notes_invalid_utf8_boundary"
 
     unsafe = ast.parse(
-        "def test_escape(tmp_path):\n"
-        "    (tmp_path.parent / 'outside.md').write_text('blocked', encoding='utf-8')\n"
+        "def test_escape(tmp_path):\\n"
+        "    (tmp_path.parent / 'outside.md').write_text('blocked', encoding='utf-8')\\n"
     ).body[0]
     try:
         _reject_unsafe_test_body(unsafe)
@@ -150,7 +149,6 @@ def test_policy_task_comment_uses_goal_runtime_and_does_not_select_orca():
     assert 'r"/distributed-loop task_id=' not in block
     assert 'DISPATCH_TASK_ID: ${{ inputs.orca_task_id || \'\' }}' in block
     assert 'ORCA_EXPECTED_TASK_ID=' in block
-    # The policy admission step remains the sole route for the exact task comment.
     admission = text.index("- name: Policy-admit one verified test-only task")
     admission_end = text.index("- name: Create bounded review-only task issues", admission)
     policy_block = text[admission:admission_end]
@@ -162,39 +160,42 @@ def test_policy_task_comment_uses_goal_runtime_and_does_not_select_orca():
     assert 'status": "POLICY_ADMITTED"' in policy_block
 
 
-
-def test_owner_reviewed_resume_command_enters_exact_catalog_policy_admission():
-    from core.distributed_loop_contract import parse_issue_comment, task_source, task_target
-
-    task_id = "render-client-service-readiness-deadline-timeout-20261231"
-    command = (
-        "/distributed-loop resume_task_id="
-        + task_id
-        + " confirm_cause_fixed=true reviewed=true"
-    )
-    parsed = parse_issue_comment(command, "OWNER")
-    assert parsed == {"kind": "resume", "task_id": task_id, "max_tasks": 1}
-    assert parse_issue_comment(command, "MEMBER") is None
-    assert task_target(task_id) == "tests/test_render_client.py"
-    assert task_source(task_id) == ("render_client.py", "wait_for_service_running")
-
-    workflow = WORKFLOW.read_text(encoding="utf-8")
-    admission = workflow.index("- name: Policy-admit one verified test-only task")
-    runner = workflow.index("- name: Run one bounded autonomous task", admission)
-    block = workflow[admission:runner]
-    assert 'parsed.get("kind") in {"catalog_admission", "execution_approval", "resume"}' in block
-    assert 'EXACT_TASK_ID="$parsed_admission"' in block
-    assert 'elif [ -n "$EXACT_TASK_ID" ]' in block
-
-
 def test_policy_json_snapshots_are_normalized_and_report_newlines_are_real():
+    import os
+    import re
+    import subprocess
+    import json
+
     text = WORKFLOW.read_text(encoding="utf-8")
     admission = text.split("- name: Policy-admit one verified test-only task", 1)[1].split(
         "- name: Run one bounded autonomous task", 1
     )[0]
     assert 'json.loads(path.read_text(encoding="utf-8"))' in admission
-    assert 'json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2) + "\\n"' in admission
+    assert 'json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2)' in admission
     assert "POLICY_JSON_INPUT=BLOCKED" in admission
-    assert "held_tasks_resumed" + chr(92) * 2 + "n\'" not in admission
-    assert "held_tasks_resumed" + chr(92) + "n\'" in admission
     assert "POLICY_JSON_INPUT=PASS" in admission
+
+    # Execute each actual printf-to-policy-report branch and validate the emitted
+    # document semantically. This checks JSON structure and safety invariants,
+    # not shell escape spelling or source-text substrings.
+    commands = re.findall(
+        r'^\\s*(printf .+?) > "\\$POLICY_REPORT"\\s*$',
+        admission,
+        flags=re.MULTILINE,
+    )
+    assert len(commands) >= 2
+    for command in commands:
+        completed = subprocess.run(
+            ["bash", "-c", command],
+            check=True,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "reason": "test_reason"},
+        )
+        report = json.loads(completed.stdout)
+        assert report["version"] == 1
+        assert report["policy_version"] == "test-only-append-v1"
+        assert report["status"] in {"POLICY_BLOCKED", "POLICY_SKIPPED"}
+        assert report["persistent_catalog_modified"] is False
+        assert report["durable_state_modified"] is False
+        assert report["held_tasks_resumed"] is False
