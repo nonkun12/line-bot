@@ -53,10 +53,6 @@ def test_rejects_expired_or_mismatched_approval():
 
 def test_rejects_ambiguous_multiple_complete_batches():
     state = _state()
-    duplicate = _state()
-    for row in duplicate["tasks"]:
-        row["task_id"] += "-duplicate"
-        row["approval"]["task_id"] = row["task_id"]
-        row["approval"]["approval_id"] += "-duplicate"
-    state["tasks"].extend(duplicate["tasks"])
+    duplicate_ids = [parent + "-r12345a1" for parent in PARENT_TASK_IDS]
+    state["tasks"].extend(_state(task_ids=duplicate_ids)["tasks"])
     assert select_three_task_ids(state, base_sha="a" * 40) is None
