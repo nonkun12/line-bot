@@ -179,11 +179,22 @@ def _safe_runtime_failure_evidence(payload: dict[str, object]) -> dict[str, obje
             and re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,79}", exception_class)
             and evidence.get("raw_output_included") is False
         ):
-            return {
+            sanitized = {
                 "reason_code": code,
                 "exception_class": exception_class,
                 "raw_output_included": False,
             }
+            diagnostics = evidence.get("diagnostics")
+            allowed = {
+                "worker_returncode", "patch_exists", "patch_size",
+                "expected_patch_ready_returncode", "metadata_schema_valid",
+                "base_sha_matches", "worker_head_sha_matches",
+                "worker_returncode_matches", "patch_size_matches",
+                "patch_digest_matches",
+            }
+            if isinstance(diagnostics, dict) and set(diagnostics).issubset(allowed):
+                sanitized["diagnostics"] = diagnostics
+            return sanitized
     code = payload.get("runtime_error_code")
     exception_class = payload.get("runtime_error_class")
     if (
