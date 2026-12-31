@@ -42,7 +42,7 @@ def fixture():
     tasks = [{
         "task_id": task_id, "base_sha": BASE, "status": "queued",
         "attempts": 0, "max_attempts": 3, "active_lease_id": None,
-        "instruction_sha256": "a" * 64, "allowed_paths": ["src/example.py"],
+        "instruction_sha256": "a" * 64, "allowed_paths": ["tests/test_example.py"],
         "approval": {"task_id": task_id, "base_sha": BASE, "approval_id": "approval-" + task_id},
     } for task_id in TASK_IDS]
     workers = [{
@@ -78,7 +78,7 @@ def fixture():
             "workflow": ".github/workflows/orca-three-worker-goal-runtime.yml",
             "source_run_id": "700001", "source_run_attempt": 2,
             "task_id": task_id, "lease_id": lease["lease_id"], "base_sha": BASE,
-            "instruction_sha256": "a" * 64, "allowed_paths": ["src/example.py"],
+            "instruction_sha256": "a" * 64, "allowed_paths": ["tests/test_example.py"],
             "result_status": "failed", "evidence_sha256": result["evidence_sha256"],
             "issued_at": "2026-12-31T09:59:00Z", "expires_at": "2026-12-31T10:49:00Z",
             "key_id": "test-key", "nonce": secrets.token_hex(16),
