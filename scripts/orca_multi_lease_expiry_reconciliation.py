@@ -97,6 +97,7 @@ def main() -> int:
     parser.add_argument("--source-sha", required=True)
     parser.add_argument("--source-workflow", default=".github/workflows/distributed-autonomous-loop.yml")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--evidence-output", type=Path, required=True)
     args = parser.parse_args()
     repository = os.environ["GITHUB_REPOSITORY"]
     token = os.environ["GITHUB_TOKEN"]
