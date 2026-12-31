@@ -1506,6 +1506,41 @@ jobs:
           fi
           exit "$loop_rc"
 
+      - name: Publish sanitized Goal Runtime diagnostic
+        if: ${{ always() && env.TRIGGER_MODE == 'normal' }}
+        run: |
+          set -euo pipefail
+          diagnostic="${ORCA_GOAL_RUNTIME_DIAGNOSTIC_PATH:-/tmp/orca-goal-runtime-diagnostic.json}"
+          if [ ! -s "$diagnostic" ]; then
+            echo "GOAL_RUNTIME_DIAGNOSTIC=missing" >> "$GITHUB_STEP_SUMMARY"
+            echo "GOAL_RUNTIME_DIAGNOSTIC=missing"
+            exit 0
+          fi
+          python - "$diagnostic" <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if not isinstance(payload, dict) or payload.get("schema_version") != 1 or payload.get("raw_output_included") is not False:
+              raise SystemExit("goal_runtime_diagnostic_invalid")
+          allowed = {
+              "schema_version", "exit_code", "stdout_markers",
+              "guarded_runtime_exit_codes", "worker_exit_codes",
+              "worker_failure_codes", "stderr_traceback_frames",
+              "stderr_exception_type", "raw_output_included",
+          }
+          safe = {key: payload[key] for key in allowed if key in payload}
+          encoded = json.dumps(safe, ensure_ascii=False, sort_keys=True)
+          if len(encoded) > 12000:
+              raise SystemExit("goal_runtime_diagnostic_oversize")
+          print("GOAL_RUNTIME_DIAGNOSTIC=" + encoded)
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as stream:
+              stream.write("### Sanitized Goal Runtime diagnostic\n\n")
+              stream.write("`json\n" + encoded + "\n`\n")
+          PY
+
       - name: Record pre-execution OpenCode admission block
         if: ${{ always() && steps.execution_approval.outcome == 'failure' && steps.run_task.conclusion == 'skipped' }}
         run: |
