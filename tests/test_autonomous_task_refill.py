@@ -1622,3 +1622,10 @@ def test_refill_rejects_goal_pending_resume_without_verified_evidence(tmp_path: 
 
     with pytest.raises(ValueError, match="resume task lacks exact catalog approval and completed Recovery AI review"):
         build_queue(queue, catalog, state, output, resume_task_id=task["id"])
+
+
+
+def test_refill_deterministic_targets_include_exact_test_only_task():
+    targets = refill._deterministic_targets()
+    assert targets is not None
+    assert targets["render-client-service-readiness-deadline-timeout-20261231"] == "tests/test_render_client.py"
