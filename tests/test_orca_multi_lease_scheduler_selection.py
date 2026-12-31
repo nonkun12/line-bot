@@ -28,6 +28,9 @@ def _state(base_sha="a" * 40, *, task_ids=None, global_hold=False, emergency_sto
             "allowed_paths": ["tests/test_task.py"],
             "instruction_sha256": "c" * 64,
             "status": "queued",
+            "attempts": 0,
+            "max_attempts": 1,
+            "active_lease_id": None,
         }
         approval = {
             "schema_version": 1,
@@ -47,7 +50,15 @@ def _state(base_sha="a" * 40, *, task_ids=None, global_hold=False, emergency_sto
         row["approval"] = approval
         rows.append(row)
     return {
-        "state": {"global_hold": global_hold, "emergency_stop": emergency_stop, "tasks": rows},
+        "state": {
+            "schema_version": 1,
+            "revision": 1,
+            "global_hold": global_hold,
+            "emergency_stop": emergency_stop,
+            "tasks": rows,
+            "leases": {},
+            "results": [],
+        },
         "public_keys": public_keys,
         "private": private,
     }
