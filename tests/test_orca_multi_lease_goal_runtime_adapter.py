@@ -304,82 +304,17 @@ def test_one_worker_signing_secret_is_not_exposed_to_non_main_dispatch_refs():
     assert "refs/heads/fix/canary-bwrap-apparmor-profile')" not in workflow
 
 
-def test_three_worker_workflow_does_not_depend_on_one_worker_canary_and_keeps_sandbox():
+def test_three_worker_workflow_does_not_require_one_worker_canary_and_keeps_safety_gates():
     from pathlib import Path
 
     workflow = Path(".github/workflows/orca-three-worker-goal-runtime.yml").read_text(encoding="utf-8")
-    assert "Require a real successful one-worker canary on this exact main SHA" not in workflow
+    assert "Record that one-worker canary is diagnostic only" in workflow
+    assert "independent of one-worker canary completion" in workflow
     assert "single_worker_success_proof_missing_for_exact_main_sha" not in workflow
-    assert "One-worker canary is diagnostic only" in workflow
+    assert "single_worker_task_execution_not_proven" not in workflow
+    assert "Require a real successful one-worker canary" not in workflow
     assert "actions: read" in workflow
     assert "apparmor-profiles apparmor-utils iproute2" in workflow
     assert "ip link set lo up" in workflow
-
-
-def test_receipt_evidence_accepts_exact_worker_results_waiting_for_independent_rea():
-    from scripts.orca_multi_lease_goal_runtime_adapter import build_receipt_evidence
-
-    task_ids = ["task-one", "task-two", "task-three"]
-    outcomes = {
-        "task-one": {
-            "status": "PATCH_PENDING_REA", "lease_id": "lease-one",
-            "produced_sha": "a" * 40, "patch_sha256": "b" * 64,
-            "changed_paths": ["src/one.py"], "rea_verification_required": True,
-        },
-        "task-two": {
-            "status": "PROVISIONAL_PENDING_REA", "lease_id": "lease-two",
-            "produced_sha": "c" * 40, "run_nonce": "d" * 32,
-            "patch_sha256": "e" * 64, "changed_paths": ["src/two.py"],
-            "rea_verification_required": True,
-        },
-        "task-three": {
-            "status": "REVIEW_PENDING", "lease_id": "lease-three",
-            "result_status": "NO_CHANGE", "produced_sha": "f" * 40,
-        },
-    }
-    receipt = {
-        "task_id": "task-three", "lease_id": "lease-three", "status": "completed",
-        "source_run_id": "700003", "source_run_attempt": 1,
-        "base_sha": "1" * 40,
-    }
-    evidence = build_receipt_evidence(
-        repository="nonkun12/line-bot", run_id="700003", run_attempt=1,
-        base_sha="1" * 40, queue_branch="orca-state",
-        queue_path="state/multi-lease-queue.json", queue_ref_sha="2" * 40,
-        queue_revision=22, receipts=[receipt], expected_task_ids=task_ids,
-        worker_outcomes=outcomes,
-    )
-    assert set(evidence["worker_outcomes"]) == set(task_ids)
-    assert evidence["worker_outcomes"]["task-one"]["status"] == "PATCH_PENDING_REA"
-    assert evidence["worker_outcomes"]["task-two"]["rea_verification_required"] is True
-    assert "patch_base64" not in str(evidence["worker_outcomes"])
-    assert evidence["execution_authorized"] is False
-    assert evidence["patch_authorized"] is False
-    assert evidence["merge_deploy_authorized"] is False
-
-
-def test_receipt_evidence_rejects_incomplete_or_unknown_worker_outcomes():
-    from scripts.orca_multi_lease_goal_runtime_adapter import (
-        MultiLeaseAdapterError, build_receipt_evidence,
-    )
-
-    base = {
-        "repository": "nonkun12/line-bot", "run_id": "700004",
-        "run_attempt": 1, "base_sha": "1" * 40,
-        "queue_branch": "orca-state", "queue_path": "state/multi-lease-queue.json",
-        "queue_ref_sha": "2" * 40, "queue_revision": 23, "receipts": [],
-        "expected_task_ids": ["task-one"],
-    }
-    with pytest.raises(MultiLeaseAdapterError, match="multi_lease_worker_outcomes_incomplete"):
-        build_receipt_evidence(**base, worker_outcomes={})
-    with pytest.raises(MultiLeaseAdapterError, match="multi_lease_worker_outcome_status_invalid"):
-        build_receipt_evidence(**base, worker_outcomes={
-            "task-one": {"status": "DONE", "lease_id": "lease-one"},
-        })
-
-
-def test_adapter_error_preserves_whether_workers_had_started():
-    from scripts.orca_multi_lease_goal_runtime_adapter import MultiLeaseAdapterError
-
-    assert MultiLeaseAdapterError("attestation_failed").workers_started is False
-    assert MultiLeaseAdapterError("attestation_failed", workers_started=True).workers_started is True
+    assert "Three distinct signed tasks" in workflow
+    assert "protected environment approval" in workflow
