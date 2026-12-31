@@ -11,17 +11,13 @@ from typing import Any
 
 from scripts.orca_approval_verifier import ApprovalVerificationError, verify_ed25519_approval
 from scripts.orca_multi_lease_queue import MultiLeaseError, validate_state
-from scripts.orca_multi_lease_recovery import PARENT_TASK_IDS
+from scripts.orca_multi_lease_recovery import PARENT_TASK_IDS, SIGNED_TRIAL_TASK_IDS
 
 BASE_BATCH = frozenset(PARENT_TASK_IDS)
 # The protected admission workflow signs this exact legacy trial batch.
 # Keep it selectable as a complete atomic batch; otherwise admission succeeds
 # but the 30-minute scheduler can never dispatch those approved tasks.
-SIGNED_TRIAL_BATCH = frozenset({
-    "agent-event-id-length-boundary-20261231",
-    "agent-parent-task-id-length-boundary-20261231",
-    "agent-role-length-boundary-20261231",
-})
+SIGNED_TRIAL_BATCH = frozenset(SIGNED_TRIAL_TASK_IDS)
 _CHILD = re.compile(
     r"^(task-refill-read-json-test-20261102|"
     r"proposal-generator-unknown-goal-status-exclusion-regression-20261125|"
