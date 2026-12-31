@@ -431,6 +431,42 @@ def test_deterministic_manager_uses_declared_target_without_llm(monkeypatch):
     assert state.chosen == chosen
 
 
+def test_test_only_task_uses_exact_allowlisted_target_without_llm(monkeypatch):
+    task_id = "render-client-service-readiness-deadline-timeout-20261231"
+    chosen = "tests/test_render_client.py"
+    allowed = json.dumps([chosen])
+    monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
+    monkeypatch.setenv("AUTONOMOUS_RUN_SOURCE", "distributed-loop")
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", allowed)
+    monkeypatch.setattr(runtime.worker, "repo_files", lambda: [chosen])
+
+    def forbidden_model_selection(*args, **kwargs):
+        raise AssertionError("exact test-only task must not call model-backed target selection")
+
+    monkeypatch.setattr(runtime.worker, "choose_file", forbidden_model_selection)
+    state = runtime.DevelopmentState(
+        client=None,
+        instruction="Add the exact approved Render readiness timeout regression test.",
+        autonomous_task_id=task_id,
+    )
+    result = runtime.DevelopmentExecutor(state).execute(
+        AgentTask(
+            "manager",
+            AgentRole.MANAGER,
+            "Select one safe implementation target.",
+            resources=frozenset({"target-selection"}),
+        )
+    )
+
+    assert result.success is True
+    assert result.summary == f"selected {chosen}"
+    assert state.chosen == chosen
+    assert runtime._is_provider_free_autonomous_task(task_id) is True
+    assert runtime._uses_isolated_test_admission(task_id, chosen, allowed) is True
+    assert runtime._uses_isolated_test_admission(task_id, "tests/test_stocks.py", allowed) is False
+    assert runtime._is_provider_free_autonomous_task("unlisted-test-only-task") is False
+
+
 def test_self_improvement_observation_records_locally_without_external_ai(monkeypatch, tmp_path):
     monkeypatch.setenv("SELF_IMPROVEMENT_HISTORY_PATH", str(tmp_path / "history.jsonl"))
     monkeypatch.setenv("SELF_IMPROVEMENT_CREATOR_CRITIC", "true")
