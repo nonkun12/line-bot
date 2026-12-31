@@ -14,6 +14,14 @@ from scripts.orca_multi_lease_queue import MultiLeaseError, validate_state
 from scripts.orca_multi_lease_recovery import PARENT_TASK_IDS
 
 BASE_BATCH = frozenset(PARENT_TASK_IDS)
+# The protected admission workflow signs this exact legacy trial batch.
+# Keep it selectable as a complete atomic batch; otherwise admission succeeds
+# but the 30-minute scheduler can never dispatch those approved tasks.
+SIGNED_TRIAL_BATCH = frozenset({
+    "task-refill-cli-test-20261225",
+    "catalog-exhaustion-analyzer-main-fail-closed-20261225",
+    "chain-job-ai-rejects-more-than-max-results-20261225",
+})
 _CHILD = re.compile(
     r"^(task-refill-read-json-test-20261102|"
     r"proposal-generator-unknown-goal-status-exclusion-regression-20261125|"
@@ -67,6 +75,9 @@ def select_three_task_ids(
     base_batch = tuple(sorted(BASE_BATCH))
     if all(task_id in eligible for task_id in base_batch):
         batches.append(base_batch)
+    signed_trial_batch = tuple(sorted(SIGNED_TRIAL_BATCH))
+    if all(task_id in eligible for task_id in signed_trial_batch):
+        batches.append(signed_trial_batch)
 
     recovery_groups: dict[str, dict[str, str]] = {}
     for task_id in eligible:
