@@ -1,0 +1,137 @@
+name: Operational E2E Contract CI
+
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "app.py"
+      - "core/**"
+      - "scripts/**"
+      - "tests/**"
+      - "requirements.txt"
+      - "pytest.ini"
+      - ".github/workflows/distributed-autonomous-loop.yml"
+      - ".github/workflows/rea-independent-verification.yml"
+      - ".github/workflows/operational-e2e-ci.yml"
+  pull_request:
+    paths:
+      - "app.py"
+      - "core/**"
+      - "scripts/**"
+      - "tests/**"
+      - "requirements.txt"
+      - "pytest.ini"
+      - ".github/workflows/distributed-autonomous-loop.yml"
+      - ".github/workflows/rea-independent-verification.yml"
+      - ".github/workflows/operational-e2e-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: operational-e2e-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  operational-e2e:
+    name: LINE-Control Tower-Three Worker-REA contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact tested commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install project and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install 'fastapi<0.116'
+
+      - name: Run offline operational E2E contract suite
+        id: e2e
+        env:
+          CI_OPERATIONAL_E2E: "1"
+        run: |
+          set -euo pipefail
+          python -m pytest -q \
+            tests/test_e2e_main_path.py \
+            tests/test_line_e2e_output.py \
+            tests/test_control_tower_loop_adapter.py \
+            tests/test_control_tower_evidence.py \
+            tests/test_loop_execution_comment_workflow_contract.py \
+            tests/test_three_goal_runtime_workers_e2e.py \
+            tests/test_three_worker_sqlite_lease_e2e.py \
+            tests/test_recovery_ai_loop_adapter.py \
+            tests/test_asdi_operational_task_validator.py \
+            tests/test_distributed_loop_workflow_resilience.py
+
+      # This receipt proves only the offline regression suite. It grants no
+      # authority to call LINE, dispatch workers, create PRs, clear HOLD, patch,
+      # merge, or deploy. Live-provider E2E remains a separate gated capability.
+      - name: Create E2E verification receipt
+        if: always()
+        env:
+          RECEIPT_RUN_ID: ${{ github.run_id }}
+          RECEIPT_RUN_ATTEMPT: ${{ github.run_attempt }}
+          RECEIPT_REPOSITORY: ${{ github.repository }}
+          RECEIPT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RECEIPT_OUTCOME: ${{ steps.e2e.outcome }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          receipt = {
+              "schema_version": 1,
+              "receipt_type": "operational_e2e_contract_verification",
+              "run_id": int(os.environ["RECEIPT_RUN_ID"]),
+              "run_attempt": int(os.environ["RECEIPT_RUN_ATTEMPT"]),
+              "repository": os.environ["RECEIPT_REPOSITORY"],
+              "verified_sha": os.environ["RECEIPT_SHA"],
+              "test_outcome": (os.environ.get("RECEIPT_OUTCOME") or "unknown").upper(),
+              "test_scope": [
+                  "LINE request/response contract",
+                  "Control Tower registered-task and evidence contracts",
+                  "three-worker isolated Goal Runtime",
+                  "three-worker SQLite lease lifecycle",
+                  "Recovery AI adapter contract",
+                  "operational task evidence validation",
+                  "Distributed Loop workflow resilience",
+              ],
+              "external_services_used": False,
+              "live_line_delivery_verified": False,
+              "github_pr_creation_verified": False,
+              "execution_authorized": False,
+              "worker_dispatch_authorized": False,
+              "patch_authorized": False,
+              "hold_clear_authorized": False,
+              "merge_deploy_authorized": False,
+          }
+          Path("operational-e2e-verification.json").write_text(
+              json.dumps(receipt, sort_keys=True, indent=2) + "\\n",
+              encoding="utf-8",
+          )
+          PY
+          python -m json.tool operational-e2e-verification.json >/dev/null
+
+      - name: Upload E2E verification receipt
+        if: always() && hashFiles('operational-e2e-verification.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: operational-e2e-verification-${{ github.run_id }}-${{ github.run_attempt }}
+          path: operational-e2e-verification.json
+          if-no-files-found: error
+          retention-days: 30
