@@ -301,8 +301,9 @@ def test_runtime_rea_is_rechecked_with_exact_verifier_receipt_and_metadata_after
     source = WORKFLOW.read_text(encoding="utf-8")
     wait_step = source.split("      - name: Wait for exact independent verification and reconcile evidence", 1)[1].split("      - name:", 1)[0]
     finalize_step = source.split("      - name: Re-evaluate runtime REA with exact independent receipt", 1)[1].split("      - name:", 1)[0]
-    assert "independent_receipt" in wait_step
-    assert "independent_run_metadata" in wait_step
+    wait_helper = (Path(__file__).resolve().parents[1] / "scripts" / "rea_verification_wait.py").read_text(encoding="utf-8")
+    assert '"independent_receipt": receipt' in wait_helper
+    assert '"independent_run_metadata": {' in wait_helper
     assert "rea_artifact_runtime_finalize" in finalize_step
     assert "steps.rea_finalization_guard.outcome == 'success'" in finalize_step
     assert "execution_authorized" in finalize_step
