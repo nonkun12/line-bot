@@ -117,7 +117,7 @@ def main() -> int:
         now=datetime.now(timezone.utc),
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, sort_keys=True, indent=2) + "\\n", encoding="utf-8")
+    args.output.write_text(json.dumps(result, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     _, durable_state = store.load()
     matching_receipts = [
         row for row in durable_state["results"]
@@ -153,7 +153,7 @@ def main() -> int:
     }
     args.evidence_output.parent.mkdir(parents=True, exist_ok=True)
     args.evidence_output.write_text(
-        json.dumps(evidence, sort_keys=True, indent=2) + "\\n", encoding="utf-8"
+        json.dumps(evidence, sort_keys=True, indent=2) + "\n", encoding="utf-8"
     )
     print(json.dumps(result, sort_keys=True))
     return 0
