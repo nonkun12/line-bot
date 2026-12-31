@@ -133,8 +133,9 @@ jobs:
           print(hashlib.sha256(value.encode()).hexdigest()[:32])
           PY
           )"
-          gh workflow run distributed-autonomous-loop.yml --repo "${REPOSITORY}" --ref main \
-            -f max_tasks=1 \
-            -f request_id="${REQUEST_ID}"
-          echo "Dispatched one fresh Loop with max_tasks=1; workflow defaults and task-level authorization remain in force."
-          echo "The Loop's own task-level authorization and HOLD gates remain authoritative."
+          # Recovery must re-enter through the sole 30-minute root scheduler.
+          # It selects only an exact, current-SHA signed three-worker batch and
+          # preserves the global HOLD, kill-switch, billing, and cooldown gates.
+          gh workflow run distributed-loop-v3-30m-scheduler.yml --repo "${REPOSITORY}" --ref main
+          echo "Requested one scheduler evaluation; dispatch occurs only if all three-worker and safety gates pass."
+          echo "No one-worker fallback, direct Loop dispatch, HOLD clear, patch, or merge is authorized here."
