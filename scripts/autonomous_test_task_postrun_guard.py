@@ -9,9 +9,9 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from scripts.autonomous_task_target_allowlist import TARGETS
+from scripts.autonomous_task_target_allowlist import TARGETS, TEST_ONLY_TASK_SOURCES, TEST_ONLY_TASK_TARGETS
 
-ALLOWED_TEST_PATHS = {test_path for _, test_path in TARGETS}
+ALLOWED_TEST_PATHS = {test_path for _, test_path in TARGETS} | set(TEST_ONLY_TASK_TARGETS.values())
 
 FORBIDDEN_CALLS = {
     "eval", "exec", "compile", "__import__", "open",
@@ -277,9 +277,20 @@ def verify_policy_run(
         raise ValueError("admitted_test_path_not_allowlisted")
     source_path = policy.get("admitted_source_path")
     source_function = policy.get("admitted_source_function")
-    paired_sources = [source for source, test in TARGETS if test == target]
-    if len(paired_sources) != 1 or source_path != paired_sources[0]:
-        raise ValueError("admitted_source_path_does_not_match_allowlisted_test")
+    if task_id in TEST_ONLY_TASK_TARGETS:
+        expected_source = TEST_ONLY_TASK_SOURCES.get(task_id)
+        if (
+            TEST_ONLY_TASK_TARGETS.get(task_id) != target
+            or not isinstance(expected_source, tuple)
+            or len(expected_source) != 2
+            or source_path != expected_source[0]
+            or source_function != expected_source[1]
+        ):
+            raise ValueError("admitted_source_path_does_not_match_allowlisted_test")
+    else:
+        paired_sources = [source for source, test in TARGETS if test == target]
+        if len(paired_sources) != 1 or source_path != paired_sources[0]:
+            raise ValueError("admitted_source_path_does_not_match_allowlisted_test")
     if not isinstance(source_function, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?", source_function):
         raise ValueError("admitted_source_function_invalid")
     if not rows:
