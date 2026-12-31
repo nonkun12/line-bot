@@ -10,6 +10,7 @@ from scripts.autonomous_task_refill import build_queue, main
 
 
 _TEST_DETERMINISTIC_TARGETS: dict[str, str] = {}
+_ORIGINAL_DETERMINISTIC_TARGETS = refill._deterministic_targets
 
 
 @pytest.fixture(autouse=True)
@@ -1626,6 +1627,6 @@ def test_refill_rejects_goal_pending_resume_without_verified_evidence(tmp_path: 
 
 
 def test_refill_deterministic_targets_include_exact_test_only_task():
-    targets = refill._deterministic_targets()
+    targets = _ORIGINAL_DETERMINISTIC_TARGETS()
     assert targets is not None
     assert targets["render-client-service-readiness-deadline-timeout-20261231"] == "tests/test_render_client.py"
