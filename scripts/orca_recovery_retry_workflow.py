@@ -52,7 +52,7 @@ def sign_failed_worker_receipts(
     state: dict[str, Any], *, repository: str, workflow: str,
     source_run_id: str, source_run_attempt: int, source_sha: str,
     private: Ed25519PrivateKey, key_id: str,
-    now: datetime | None = None,
+    now: datetime | None = None, allow_exhausted_parent_for_child: bool = False,
 ) -> dict[str, Any]:
     """Create short-lived signatures only for exact failed tasks in this run."""
     current = now or datetime.now(timezone.utc)
@@ -74,7 +74,8 @@ def sign_failed_worker_receipts(
                 or task.get("active_lease_id") is not None
                 or type(task.get("attempts")) is not int
                 or type(task.get("max_attempts")) is not int
-                or task["attempts"] >= task["max_attempts"]
+                or (not allow_exhausted_parent_for_child
+                    and task["attempts"] >= task["max_attempts"])
                 or task.get("attempts") != receipt.get("attempt")
                 or task.get("base_sha") != source_sha
                 or not isinstance(task.get("instruction_sha256"), str)
@@ -203,6 +204,7 @@ def main() -> int:
     parser.add_argument("--source-run-attempt", type=int)
     parser.add_argument("--source-sha")
     parser.add_argument("--workflow")
+    parser.add_argument("--allow-exhausted-parent-for-child", action="store_true")
     args = parser.parse_args()
     repository = os.environ["GITHUB_REPOSITORY"]
     key_id = os.environ["ORCA_APPROVAL_KEY_ID"]
@@ -217,6 +219,7 @@ def main() -> int:
             state, repository=repository, workflow=args.workflow,
             source_run_id=args.source_run_id, source_run_attempt=args.source_run_attempt,
             source_sha=args.source_sha, private=private, key_id=key_id,
+            allow_exhausted_parent_for_child=args.allow_exhausted_parent_for_child,
         )
     else:
         from scripts.orca_github_multi_lease_store import GitHubMultiLeaseStateStore
