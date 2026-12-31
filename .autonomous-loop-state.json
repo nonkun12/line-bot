@@ -168,7 +168,7 @@
   "recovery_ai": {
     "checkpoint": null,
     "schema_version": 1,
-    "state_updated_at": "2026-12-31T01:13:47.269910+00:00",
+    "state_updated_at": "2026-12-31T01:23:10.326929+00:00",
     "tasks": {
       "agent-events-empty-payload-immutable-20261230-r1": {
         "consecutive_failures": 2,
@@ -1038,22 +1038,23 @@
         "updated_at": "2026-10-27T23:02:45.953162+00:00"
       },
       "render-client-service-readiness-deadline-timeout-20261231": {
-        "consecutive_failures": 0,
+        "consecutive_failures": 1,
         "failure_provenance": {
-          "base_sha": "4ada489d4587584632228eda11c4459a9600f59e",
+          "base_sha": "a085b2b0bcde79367e520ada3c1be516cf640070",
           "exit_code": 1,
           "failure_reason_sha256": "c076e6ae88eedabed68d9227894a4d2d31f981c1bba6902453a836d29006d420",
-          "produced_sha": "4ada489d4587584632228eda11c4459a9600f59e",
+          "produced_sha": "a085b2b0bcde79367e520ada3c1be516cf640070",
           "result_status": "FAIL",
           "source_run_attempt": 1,
-          "source_run_id": 52871747677,
+          "source_run_id": 52877864877,
           "source_workflow_ref": "nonkun12/line-bot/.github/workflows/distributed-autonomous-loop.yml@refs/heads/main"
         },
         "fingerprints": [
           "4c4bd036838226eb17a6a6a1a2417a56f60a1fa1589e5f2238b360218c66fda5",
+          "4c4bd036838226eb17a6a6a1a2417a56f60a1fa1589e5f2238b360218c66fda5",
           "4c4bd036838226eb17a6a6a1a2417a56f60a1fa1589e5f2238b360218c66fda5"
         ],
-        "held": false,
+        "held": true,
         "hold_category": "unknown",
         "hold_reason": "repair_budget_exhausted",
         "last_category": "unknown",
@@ -1061,15 +1062,9 @@
         "last_decision_reason": "repair_budget_exhausted",
         "last_fingerprint": "4c4bd036838226eb17a6a6a1a2417a56f60a1fa1589e5f2238b360218c66fda5",
         "resume_requires_review": false,
-        "resume_reviewed_at": "2026-12-31T01:13:47.269897+00:00",
-        "resume_reviewed_evidence_status": "VERIFIED",
-        "resume_reviewed_failure_run_id": 52871747677,
-        "resume_reviewed_pytest_run_id": 52874724580,
-        "resume_reviewed_rea_run_id": 52875183982,
-        "resume_reviewed_repair_sha": "d5bfdc62b5183a23cf0212702c16c1668f5e38b5",
         "resumed_at": "2026-12-31T00:58:57.604924+00:00",
-        "same_fingerprint_attempts": 2,
-        "updated_at": "2026-12-31T00:38:02.186110+00:00"
+        "same_fingerprint_attempts": 3,
+        "updated_at": "2026-12-31T01:23:05.863893+00:00"
       },
       "review-agent-events-task-id-validation-20261229": {
         "consecutive_failures": 1,
