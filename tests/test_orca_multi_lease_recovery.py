@@ -118,6 +118,8 @@ def test_recovery_readback_rejects_two_complete_parent_batches_as_ambiguous():
     state = _state_for_batch(PARENT_TASK_IDS)
     trial = _state_for_batch(SIGNED_TRIAL_TASK_IDS)
     state["tasks"].extend(trial["tasks"])
+    for index, receipt in enumerate(trial["results"], start=201):
+        receipt["lease_id"] = f"{index:064x}"
     state["results"].extend(trial["results"])
     with pytest.raises(RecoveryReadmissionError, match="recovery_parent_batch_not_unique"):
         build_recovery_readback(
