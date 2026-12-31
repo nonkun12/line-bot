@@ -162,7 +162,6 @@ def test_policy_task_comment_uses_goal_runtime_and_does_not_select_orca():
 
 def test_policy_json_snapshots_are_normalized_and_report_newlines_are_real():
     import os
-    import re
     import subprocess
     import json
 
@@ -176,13 +175,13 @@ def test_policy_json_snapshots_are_normalized_and_report_newlines_are_real():
     assert "POLICY_JSON_INPUT=PASS" in admission
 
     # Execute each actual printf-to-policy-report branch and validate the emitted
-    # document semantically. This checks JSON structure and safety invariants,
-    # not shell escape spelling or source-text substrings.
-    commands = re.findall(
-        r'^\\s*(printf .+?) > "\\$POLICY_REPORT"\\s*$',
-        admission,
-        flags=re.MULTILINE,
-    )
+    # document semantically, not by matching shell escape spellings.
+    commands = [
+        line.strip().rsplit(" > ", 1)[0]
+        for line in admission.splitlines()
+        if line.strip().startswith("printf ")
+        and ' > "$POLICY_REPORT"' in line
+    ]
     assert len(commands) >= 2
     for command in commands:
         completed = subprocess.run(
