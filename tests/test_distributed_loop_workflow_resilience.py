@@ -335,7 +335,7 @@ def test_diagnostic_only_mode_isolated_from_task_and_render_execution():
     minimal = text.split("  minimal-loop:", 1)[1].split("    # Pin a known LTS image", 1)[0]
     assert "github.event.inputs.diagnostic_only != 'true'" in minimal
     diagnostic = text.split("  diagnostic-only:", 1)[1]
-    assert "if: github.event_name == 'workflow_dispatch' && inputs.diagnostic_only == true" in diagnostic
+    assert "if: github.event_name == 'issue_comment' && github.event.comment.author_association == 'OWNER'" in diagnostic
     assert "permissions:\n      contents: read" in diagnostic
     assert "scripts.autonomous_task_refill" in diagnostic
     assert "render-client-service-readiness-deadline-timeout-20261231" in diagnostic
@@ -352,7 +352,7 @@ def test_diagnostic_only_mode_isolated_from_task_and_render_execution():
     ):
         assert forbidden not in diagnostic
     assert "diagnostic-only" in diagnostic
-    assert "workflow_dispatch" in diagnostic
+    assert "github.event.comment.body ==" in diagnostic
 
 
 def test_owner_issue_comment_routes_only_to_diagnostic_job():
@@ -363,7 +363,7 @@ def test_owner_issue_comment_routes_only_to_diagnostic_job():
     assert "github.event_name == 'issue_comment'" in diagnostic
     assert "github.event.comment.author_association == 'OWNER'" in diagnostic
     assert "github.event.comment.body == '" + command + "'" in diagnostic
-    assert "&& !(" in minimal
+    assert ") &&\n      !(" in minimal
     assert command in minimal
     assert "github.event.comment.author_association == 'OWNER'" in minimal
     assert "Run one bounded autonomous task" not in diagnostic
