@@ -5,12 +5,12 @@ import re
 def test_v3_scheduler_summary_matches_actual_cron_minutes():
     workflow = Path(".github/workflows/distributed-loop-v3-30m-scheduler.yml").read_text(encoding="utf-8")
     cron = re.search(r'^\s*- cron:\s*["\']([^"\']+)["\']', workflow, re.MULTILINE)
-    summary = re.search(r"Scheduler triggers: every 10 minutes \(UTC minutes 0, 10, 20, 30, 40, 50\)", workflow)
+    summary = re.search(r"Scheduler triggers: every 30 minutes \(UTC minutes 17 and 47\)", workflow)
     assert cron is not None
     assert summary is not None
-    assert "Enforce 9-minute scheduler dispatch cooldown" in workflow
-    assert "9 minutes ago" in workflow
-    assert cron.group(1) == "*/10 * * * *"
+    assert "Enforce 25-minute scheduler dispatch cooldown" in workflow
+    assert "25 minutes ago" in workflow
+    assert cron.group(1) == "17,47 * * * *"
 
 
 
