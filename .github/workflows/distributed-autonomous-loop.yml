@@ -59,6 +59,11 @@ on:
         required: false
         default: ''
         type: string
+      orca_multi_lease_task_ids_json:
+        description: 'Exact current-SHA three-task batch selected read-only by the trusted scheduler; signatures are still verified by Orca'
+        required: false
+        default: ''
+        type: string
       iphone_advisory_payload_b64:
         description: 'Optional base64 Ed25519-signed iPhone advisory payload (short-lived, task-bound)'
         required: false
@@ -1266,8 +1271,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           AUTONOMOUS_TEST_ADMISSION_SANDBOX_READY: ${{ steps.sandbox.outputs.ready || 'false' }}
-          ORCA_WORKER_ENABLED: ${{ vars.ORCA_WORKER_ENABLED || 'false' }}
-          ORCA_MULTI_LEASE_ENABLED: ${{ vars.ORCA_MULTI_LEASE_ENABLED || 'false' }}
+          ORCA_WORKER_ENABLED: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.enable_three_worker_trial == 'true') && 'true' || vars.ORCA_WORKER_ENABLED || 'false' }}
+          ORCA_MULTI_LEASE_ENABLED: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.enable_three_worker_trial == 'true') && 'true' || vars.ORCA_MULTI_LEASE_ENABLED || 'false' }}
+          ORCA_MULTI_LEASE_TASK_IDS_JSON: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.orca_multi_lease_task_ids_json || '' }}
           LOCAL_MODEL_PROVIDER: litert-lm
           ORCA_MULTI_LEASE_STATE_PATH: state/multi-lease-queue.json
           ORCA_MULTI_LEASE_RESULTS_PATH: /tmp/orca-multi-lease-results.json
