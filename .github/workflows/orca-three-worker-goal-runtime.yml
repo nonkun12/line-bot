@@ -222,8 +222,6 @@ jobs:
               token=token, repository=repository, branch=branch,
               path=os.environ["ORCA_MULTI_LEASE_STATE_PATH"])
           queue_ref_sha, queue_state = store.load()
-          evidence, hold = build_recovery_readback(
-              state=queue_state, queue_ref_sha=queue_ref_sha, repository=repository)
           source_values = [
               os.environ.get("SOURCE_RUN_ID", "").strip(),
               os.environ.get("SOURCE_RUN_ATTEMPT", "").strip(),
@@ -260,6 +258,9 @@ jobs:
                   or len(by_task(source_rows)) != 3
                   or by_task(source_rows) != by_task(evidence.get("results", []))):
                   raise SystemExit("source_loop_evidence_durable_queue_mismatch")
+          else:
+              evidence, hold = build_recovery_readback(
+                  state=queue_state, queue_ref_sha=queue_ref_sha, repository=repository)
           if not verify_recovery_hold_readback(
               evidence=evidence, hold=hold, state=queue_state):
               raise SystemExit("recovery_evidence_readback_failed")
