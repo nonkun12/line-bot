@@ -321,6 +321,8 @@ jobs:
           REPOSITORY_VISIBILITY: ${{ steps.budget.outputs.repository_visibility }}
           COOLDOWN_DECISION: ${{ steps.cooldown.outputs.decision }}
           ACTIVE_DECISION: ${{ steps.active.outputs.decision }}
+          WORKER_BATCH_READY: ${{ steps.worker_batch.outputs.ready || 'false' }}
+          WORKER_BATCH_REASON: ${{ steps.worker_batch.outputs.reason || 'worker_batch_not_verified' }}
           ACTIVE_LOOP_RUN_ID: ${{ steps.active.outputs.active_loop_run_id }}
           ACTIVE_LOOP_STATUS: ${{ steps.active.outputs.active_loop_status_at_decision }}
           ACTIVE_LOOP_WORKFLOW_ID: ${{ steps.active.outputs.active_loop_workflow_id }}
@@ -355,10 +357,13 @@ jobs:
               "",
           )
           if not decision:
-              decision = "DISPATCHED" if (
-                  os.environ.get("DISPATCH_OUTCOME") == "success"
-                  and os.environ.get("CHILD_LOOP_RUN_ID")
-              ) else "DISPATCH_UNCONFIRMED"
+              if os.environ.get("WORKER_BATCH_READY") != "true":
+                  decision = "SKIPPED_NO_CURRENT_SHA_SIGNED_THREE_WORKER_BATCH"
+              else:
+                  decision = "DISPATCHED" if (
+                      os.environ.get("DISPATCH_OUTCOME") == "success"
+                      and os.environ.get("CHILD_LOOP_RUN_ID")
+                  ) else "DISPATCH_UNCONFIRMED"
           record = {
               "schema_version": 1,
               "scheduler_run_id": os.environ["GITHUB_RUN_ID"],
