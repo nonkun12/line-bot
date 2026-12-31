@@ -1071,6 +1071,11 @@ jobs:
               cp /tmp/catalog-exhaustion-report.json "$REVIEW_REPORT"
               printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_BLOCKED","reason":"admission_validation_failed","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' > "$POLICY_REPORT"
             fi
+          elif [ -n "$EXACT_TASK_ID" ]; then
+            # An exact owner-approved task with no analyzer report is not an
+            # analyzer skip. If the earlier STOP gate did not admit it, preserve
+            # the queue and report a hard safety block instead of POLICY_SKIPPED.
+            printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_BLOCKED","reason":"exact_task_stop_gate_active_or_unverifiable","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\\n' > "$POLICY_REPORT"
           else
             if [ -s /tmp/catalog-exhaustion-report.json ]; then
               cp /tmp/catalog-exhaustion-report.json "$REVIEW_REPORT"
@@ -1078,7 +1083,7 @@ jobs:
             else
               reason=analyzer_report_missing
             fi
-            printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_SKIPPED","reason":"%s","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' "$reason" > "$POLICY_REPORT"
+            printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_SKIPPED","reason":"%s","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\\n' "$reason" > "$POLICY_REPORT"
           fi
           if python - <<'PY'
           import hashlib
@@ -2060,6 +2065,20 @@ jobs:
             --issue-file "$issue_file" \
             --repo "$REPOSITORY" \
             --issue-number "$GLOBAL_HOLD_CONTROL_ISSUE"
+
+      - name: Re-evaluate runtime REA with exact independent receipt
+        id: post_verifier_rea
+        if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success'
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}" python -m scripts.rea_artifact_runtime_finalize \
+            --summary /tmp/minimal-autonomous-loop.jsonl \
+            --verification /tmp/rea-verification-reconciliation.json \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --output /tmp/rea-post-verifier-artifact.jsonl \
+            --stop-state INACTIVE \
+            --hold-state CLEAR
+          cat /tmp/rea-post-verifier-artifact.jsonl >> "$GITHUB_STEP_SUMMARY"
 
       - name: Persist bounded worker example after exact independent REA PASS
         if: always() && steps.publish_rea_candidate.outputs.published == 'true' && steps.wait_rea_verification.outcome == 'success' && steps.rea_finalization_guard.outcome == 'success'
