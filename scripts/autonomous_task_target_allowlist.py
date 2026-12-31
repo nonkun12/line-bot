@@ -118,9 +118,11 @@ TARGETS = (
 # Exact run-local test-only targets are keyed by task ID and are deliberately
 # excluded from the generic paired-source discovery allowlist.
 TEST_ONLY_TASK_TARGETS = {
+    "render-health-probe-no-redirect-regression-20261231": "tests/test_render_client.py",
     "render-client-service-readiness-deadline-timeout-20261231": "tests/test_render_client.py",
 }
 
 TEST_ONLY_TASK_SOURCES = {
+    "render-health-probe-no-redirect-regression-20261231": ("render_client.py", "_mcp_http_is_hibernate_rate_limited"),
     "render-client-service-readiness-deadline-timeout-20261231": ("render_client.py", "wait_for_service_running"),
 }
