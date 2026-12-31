@@ -48,6 +48,7 @@ def test_test_only_task_targets_are_exact_task_id_bound_existing_test_files():
     from scripts.autonomous_task_target_allowlist import TEST_ONLY_TASK_TARGETS
 
     assert TEST_ONLY_TASK_TARGETS == {
+        "render-health-probe-no-redirect-regression-20261231": "tests/test_render_client.py",
         "render-client-service-readiness-deadline-timeout-20261231": "tests/test_render_client.py",
     }
     root = Path(__file__).resolve().parents[1]
@@ -57,5 +58,6 @@ def test_test_only_task_targets_are_exact_task_id_bound_existing_test_files():
     from scripts.autonomous_task_target_allowlist import TEST_ONLY_TASK_SOURCES
 
     assert TEST_ONLY_TASK_SOURCES == {
+        "render-health-probe-no-redirect-regression-20261231": ("render_client.py", "_mcp_http_is_hibernate_rate_limited"),
         "render-client-service-readiness-deadline-timeout-20261231": ("render_client.py", "wait_for_service_running"),
     }
