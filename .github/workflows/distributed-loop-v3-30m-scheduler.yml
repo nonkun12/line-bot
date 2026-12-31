@@ -273,7 +273,7 @@ jobs:
             -f max_tasks=3 \
             -f enable_three_worker_trial=true \
             -f orca_multi_lease_task_ids_json="$TASK_IDS_JSON" \
-            -f enable_task_discovery=true \
+            -f enable_task_discovery=false \
             -f policy_dispatch=30m_scheduler \
             -f request_id="$request_id" 2>&1)"; then
             printf '%s\\n' "$dispatch_output"
