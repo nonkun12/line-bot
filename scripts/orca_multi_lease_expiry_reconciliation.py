@@ -117,7 +117,44 @@ def main() -> int:
         now=datetime.now(timezone.utc),
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    args.output.write_text(json.dumps(result, sort_keys=True, indent=2) + "\\n", encoding="utf-8")
+    _, durable_state = store.load()
+    matching_receipts = [
+        row for row in durable_state["results"]
+        if row.get("source_run_id") == args.source_run_id
+        and row.get("source_run_attempt") == args.source_run_attempt
+        and row.get("base_sha") == args.source_sha
+        and row.get("status") == "expired"
+    ]
+    if len(matching_receipts) != 3 or {row.get("task_id") for row in matching_receipts} != set(result["task_ids"]):
+        raise MultiLeaseError("source_run_expiry_evidence_readback_incomplete")
+    evidence = {
+        "schema_version": 1,
+        "source": {
+            "repository": repository,
+            "run_id": args.source_run_id,
+            "run_attempt": args.source_run_attempt,
+            "workflow": args.source_workflow,
+            "base_sha": args.source_sha,
+        },
+        "queue": {
+            "branch": branch,
+            "path": os.environ.get("ORCA_MULTI_LEASE_STATE_PATH", "state/multi-lease-queue.json"),
+            "ref_sha": result["queue_commit_sha"],
+            "revision": durable_state["revision"],
+        },
+        "results": matching_receipts,
+        "worker_outcomes": {},
+        "execution_authorized": False,
+        "retry_authorized": False,
+        "hold_clear_authorized": False,
+        "patch_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+    args.evidence_output.parent.mkdir(parents=True, exist_ok=True)
+    args.evidence_output.write_text(
+        json.dumps(evidence, sort_keys=True, indent=2) + "\\n", encoding="utf-8"
+    )
     print(json.dumps(result, sort_keys=True))
     return 0
 
