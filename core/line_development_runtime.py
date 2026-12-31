@@ -721,7 +721,17 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
         addition = (
             "\n"
             f"def {name}() -> None:\n"
-            "    event = _event(payload=None)\n"
+            "    from core.agent_events import AgentEvent\n"
+            "    event = AgentEvent(\n"
+            '        event_id="evt-empty-payload",\n'
+            '        task_id="task-empty-payload",\n'
+            '        agent_id="creator",\n'
+            '        role="idea",\n'
+            '        event_type="proposal_created",\n'
+            '        status="COMPLETED",\n'
+            "        payload=None,\n"
+            "    )\n"
+            "    AgentEvent.__post_init__(event)\n"
             "    assert dict(event.payload) == {}\n"
             "    with pytest.raises(TypeError):\n"
             '        event.payload["count"] = 1\n'
