@@ -168,7 +168,7 @@
   "recovery_ai": {
     "checkpoint": null,
     "schema_version": 1,
-    "state_updated_at": "2026-12-31T00:38:07.662010+00:00",
+    "state_updated_at": "2026-12-31T00:58:57.604936+00:00",
     "tasks": {
       "agent-events-empty-payload-immutable-20261230-r1": {
         "consecutive_failures": 2,
@@ -1038,7 +1038,7 @@
         "updated_at": "2026-10-27T23:02:45.953162+00:00"
       },
       "render-client-service-readiness-deadline-timeout-20261231": {
-        "consecutive_failures": 1,
+        "consecutive_failures": 0,
         "failure_provenance": {
           "base_sha": "4ada489d4587584632228eda11c4459a9600f59e",
           "exit_code": 1,
@@ -1053,15 +1053,15 @@
           "4c4bd036838226eb17a6a6a1a2417a56f60a1fa1589e5f2238b360218c66fda5",
           "4c4bd036838226eb17a6a6a1a2417a56f60a1fa1589e5f2238b360218c66fda5"
         ],
-        "held": true,
+        "held": false,
         "hold_category": "unknown",
         "hold_reason": "repair_budget_exhausted",
         "last_category": "unknown",
         "last_decision_action": "HOLD",
         "last_decision_reason": "repair_budget_exhausted",
         "last_fingerprint": "4c4bd036838226eb17a6a6a1a2417a56f60a1fa1589e5f2238b360218c66fda5",
-        "resume_requires_review": false,
-        "resumed_at": "2026-12-30T23:30:55.990527+00:00",
+        "resume_requires_review": true,
+        "resumed_at": "2026-12-31T00:58:57.604924+00:00",
         "same_fingerprint_attempts": 2,
         "updated_at": "2026-12-31T00:38:02.186110+00:00"
       },
