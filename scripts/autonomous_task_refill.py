@@ -385,6 +385,18 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
         eligible_existing = [task for task in eligible_existing if task["id"] == selected_task_id]
         eligible_additions = [task for task in eligible_additions if task["id"] == selected_task_id]
         if len(eligible_existing) + len(eligible_additions) != 1:
+            if selected_task_id in held_ids:
+                recovery_item = recovery_tasks.get(selected_task_id, {})
+                hold_reason = recovery_item.get("hold_reason")
+                if not isinstance(hold_reason, str) or not re.fullmatch(r"[a-z0-9_]{1,80}", hold_reason):
+                    hold_reason = "recovery_ai_hold"
+                raise RefillBlocked("RECOVERY_AI_HOLD", selected_task_id, hold_reason)
+            if selected_task_id in review_required_ids:
+                raise RefillBlocked("RECOVERY_AI_REVIEW_REQUIRED", selected_task_id, "review_required")
+            if selected_task_id in completed_ids:
+                raise RefillBlocked("TASK_ALREADY_COMPLETED", selected_task_id, "completed")
+            if selected_task_id in goal_blocked_ids:
+                raise RefillBlocked("GOAL_AUTOPILOT_BLOCKED", selected_task_id, "goal_autopilot_block")
             raise ValueError("selected task is blocked, completed, ineligible, or unavailable")
     # Enforce the run-level limit before adding new work. Existing approved
     # tasks retain priority; catalog additions may only consume remaining slots.

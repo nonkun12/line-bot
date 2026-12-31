@@ -978,14 +978,14 @@ def test_refill_selected_task_id_fails_closed_when_not_eligible(tmp_path: Path):
             "completed": [],
             "recovery_ai": {
                 "schema_version": 1,
-                "tasks": {"task-selected-held": {"held": True}},
+                "tasks": {"task-selected-held": {"held": True, "hold_reason": "repair_budget_exhausted"}},
                 "checkpoint": None,
             },
         },
     )
     output = tmp_path / "runtime.json"
 
-    with pytest.raises(ValueError, match="selected task is blocked"):
+    with pytest.raises(ValueError, match="RECOVERY_AI_HOLD.*repair_budget_exhausted"):
         build_queue(
             queue, catalog, state, output,
             selected_task_id="task-selected-held",
