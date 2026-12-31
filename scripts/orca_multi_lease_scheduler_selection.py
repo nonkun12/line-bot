@@ -11,7 +11,9 @@ from typing import Any
 
 from scripts.orca_approval_verifier import ApprovalVerificationError, verify_ed25519_approval
 from scripts.orca_multi_lease_queue import MultiLeaseError, validate_state
-from scripts.orca_multi_lease_recovery import PARENT_TASK_IDS, SIGNED_TRIAL_TASK_IDS
+from scripts.orca_multi_lease_recovery import (
+    PARENT_TASK_IDS, SIGNED_TRIAL_TASK_IDS, RECOVERABLE_PARENT_BATCHES,
+)
 
 BASE_BATCH = frozenset(PARENT_TASK_IDS)
 # The protected admission workflow signs this exact legacy trial batch.
@@ -81,7 +83,7 @@ def select_three_task_ids(
             parent, suffix = match.groups()
             recovery_groups.setdefault(suffix, {})[parent] = task_id
     for by_parent in recovery_groups.values():
-        if set(by_parent) == BASE_BATCH:
+        if any(set(by_parent) == set(batch) for batch in RECOVERABLE_PARENT_BATCHES):
             batches.append(tuple(sorted(by_parent.values())))
 
     if len(batches) != 1:
