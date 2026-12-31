@@ -1,4 +1,4 @@
- # Distributed LOOP 30-minute scheduler
+# Distributed LOOP 30-minute scheduler
 
 This scheduler checks every 30 minutes and dispatches at most one bounded run of
 `distributed-autonomous-loop.yml`.
