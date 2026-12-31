@@ -145,3 +145,91 @@ def test_approval_block_rejects_unrecognized_reason_code() -> None:
         },
     }
     assert not is_verified_preexecution_approval_block([row], expected_sha=SHA)
+
+
+
+def _finalized_blocked_fixture() -> tuple[list[dict], dict]:
+    row = {
+        "status": "BLOCKED",
+        "task_id": "safe-task-001",
+        "task_completed": False,
+        "finalization_state": "FINALIZED_BLOCKED",
+        "base_sha": SHA,
+        "produced_sha": "b" * 40,
+        "failure_reason": "rea_artifact_hold",
+    }
+    reconciliation = {
+        "status": "BLOCKED",
+        "task_completed": False,
+        "completion_authorized": False,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "merge_deploy_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "recovery_ai_hold_preserved": True,
+        "human_review_required": True,
+        "reason": "independent_verification_or_finalization_guard_blocked",
+    }
+    return [row], reconciliation
+
+
+def test_finalized_blocked_unpublished_candidate_is_safe_noop() -> None:
+    rows, reconciliation = _finalized_blocked_fixture()
+    from scripts.distributed_loop_blocked_evidence import (
+        is_verified_postgeneration_finalized_block,
+    )
+    assert is_verified_postgeneration_finalized_block(
+        rows, reconciliation=reconciliation, expected_sha=SHA,
+        publish_outcome="skipped", candidate_published="false",
+    )
+
+
+def test_finalized_blocked_rejects_authority_publish_or_hold_mismatch() -> None:
+    from scripts.distributed_loop_blocked_evidence import (
+        is_verified_postgeneration_finalized_block,
+    )
+    rows, reconciliation = _finalized_blocked_fixture()
+    for key, value in (
+        ("execution_authorized", True),
+        ("patch_authorized", True),
+        ("hold_clear_authorized", True),
+        ("merge_deploy_authorized", True),
+        ("recovery_ai_resume_authorized", True),
+        ("recovery_ai_hold_preserved", False),
+        ("human_review_required", False),
+    ):
+        changed = {**reconciliation, key: value}
+        assert not is_verified_postgeneration_finalized_block(
+            rows, reconciliation=changed, expected_sha=SHA,
+            publish_outcome="skipped", candidate_published="false",
+        )
+    assert not is_verified_postgeneration_finalized_block(
+        rows, reconciliation=reconciliation, expected_sha=SHA,
+        publish_outcome="success", candidate_published="false",
+    )
+    assert not is_verified_postgeneration_finalized_block(
+        rows, reconciliation=reconciliation, expected_sha=SHA,
+        publish_outcome="skipped", candidate_published="true",
+    )
+
+
+def test_finalized_blocked_rejects_dirty_identity_and_nonblocked_rows() -> None:
+    from scripts.distributed_loop_blocked_evidence import (
+        is_verified_postgeneration_finalized_block,
+    )
+    rows, reconciliation = _finalized_blocked_fixture()
+    bad_rows = [
+        [{**rows[0], "base_sha": "c" * 40}],
+        [{**rows[0], "task_completed": True}],
+        [{**rows[0], "status": "PASS"}],
+        [{**rows[0], "finalization_state": "FINALIZED"}],
+        [{**rows[0], "produced_sha": "not-a-sha"}],
+        [{**rows[0], "failure_reason": "other"}],
+        rows + rows,
+    ]
+    for bad in bad_rows:
+        assert not is_verified_postgeneration_finalized_block(
+            bad, reconciliation=reconciliation, expected_sha=SHA,
+            publish_outcome="skipped", candidate_published="false",
+        )
