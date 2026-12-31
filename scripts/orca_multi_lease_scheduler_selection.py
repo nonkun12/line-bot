@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts.orca_approval_verifier import ApprovalVerificationError, verify_ed25519_approval
+from scripts.orca_multi_lease_queue import MultiLeaseError, validate_state
 from scripts.orca_multi_lease_recovery import PARENT_TASK_IDS
 
 BASE_BATCH = frozenset(PARENT_TASK_IDS)
@@ -21,18 +22,6 @@ _CHILD = re.compile(
 )
 
 
-def _valid_expiry(value: object, *, now: datetime) -> bool:
-    if not isinstance(value, str):
-        return False
-    try:
-        expires = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return False
-    if expires.tzinfo is None:
-        return False
-    return expires > now
-
-
 def select_three_task_ids(
     state: object, *, base_sha: str, public_keys: dict[str, str],
     now: datetime | None = None
@@ -42,7 +31,13 @@ def select_three_task_ids(
         raise ValueError("base_sha_invalid")
     if not isinstance(public_keys, dict) or not public_keys:
         raise ValueError("approval_public_keys_missing")
-    if not isinstance(state, dict) or state.get("global_hold") is not False or state.get("emergency_stop") is not False:
+    if not isinstance(state, dict):
+        return None
+    try:
+        validate_state(state)
+    except MultiLeaseError:
+        return None
+    if state.get("global_hold") is not False or state.get("emergency_stop") is not False:
         return None
     tasks = state.get("tasks")
     if not isinstance(tasks, list):
