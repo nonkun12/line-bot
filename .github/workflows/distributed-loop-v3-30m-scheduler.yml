@@ -226,9 +226,11 @@ jobs:
             echo "dispatch=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Require one exact current-SHA signed three-worker batch
+      - name: Require one exact current-SHA Ed25519-verified three-worker batch
         id: worker_batch
         if: steps.kill.outputs.dispatch == 'true' && steps.global_hold.outputs.dispatch == 'true' && steps.budget.outputs.dispatch == 'true' && steps.cooldown.outputs.dispatch == 'true' && steps.active.outputs.dispatch == 'true'
+        env:
+          ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
         run: |
           set -euo pipefail
           if ! gh api "repos/$REPOSITORY/contents/state/multi-lease-queue.json?ref=orca-state" > /tmp/orca-multi-lease-queue-content.json; then
@@ -252,7 +254,7 @@ jobs:
             --base-sha "$GITHUB_SHA" \
             --output "$GITHUB_OUTPUT"
           if ! grep -qx 'ready=true' "$GITHUB_OUTPUT"; then
-            echo "Three-worker dispatch skipped: no unique, unexpired, current-SHA signed batch."
+            echo "Three-worker dispatch skipped: no unique, unexpired, current-SHA Ed25519-verified batch."
             echo "No single-worker fallback is allowed." >> "$GITHUB_STEP_SUMMARY"
           fi
 
