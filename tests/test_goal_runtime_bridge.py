@@ -854,3 +854,35 @@ def test_safe_runtime_diagnostic_extracts_child_stderr_traceback_without_raw_out
     assert "ghp_secret" not in rendered
     assert "hidden" not in rendered
     assert "/runner/work" not in rendered
+
+
+def test_safe_runtime_diagnostic_falls_back_to_merged_stdout_traceback(tmp_path):
+    from scripts.goal_runtime_bridge import _safe_runtime_diagnostic
+
+    stdout = tmp_path / "child.stdout"
+    stderr = tmp_path / "child.stderr"
+    stdout.write_text(
+        "ordinary output with token=ghp_stdout_secret\n"
+        "Traceback (most recent call last):\n"
+        '  File "/runner/work/repo/scripts/autonomous_worker_sandbox.py", line 611, in run\n'
+        "WorkerSandboxError: password=stdout-secret api_key=stdout-key\n",
+        encoding="utf-8",
+    )
+    stderr.write_text(
+        "ordinary stderr with password=stderr-secret\n",
+        encoding="utf-8",
+    )
+
+    diagnostic = _safe_runtime_diagnostic(stdout, stderr, 1)
+    rendered = json.dumps(diagnostic, sort_keys=True)
+
+    assert diagnostic["stderr_exception_type"] == "WorkerSandboxError"
+    assert diagnostic["stderr_traceback_frames"] == [
+        {"file": "autonomous_worker_sandbox.py", "line": 611, "function": "run"}
+    ]
+    assert diagnostic["raw_output_included"] is False
+    for secret in (
+        "ghp_stdout_secret", "stdout-secret", "stdout-key", "stderr-secret",
+        "/runner/work/repo",
+    ):
+        assert secret not in rendered

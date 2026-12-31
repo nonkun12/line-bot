@@ -449,25 +449,43 @@ def _safe_runtime_diagnostic(stdout_path: Path, stderr_path: Path, exit_code: in
     exception_type = None
     frame_pattern = re.compile(r"^\s*File \"([^\"]+)\", line ([0-9]{1,7}), in ([A-Za-z0-9_< >.-]{1,100})$")
     exception_pattern = re.compile(r"^([A-Za-z_][A-Za-z0-9_.]{0,119})(?::.*)?$")
-    traceback_active = False
-    stderr_lines = _read_tail(stderr_path).splitlines()[-200:] + child_stderr_lines[-200:]
-    for line in stderr_lines[-400:]:
-        stripped = line.strip()
-        if stripped.startswith("Traceback (most recent call last):"):
-            traceback_active = True
-            continue
-        if stripped.startswith(("During handling ", "The above exception ")):
-            traceback_active = False
-            continue
-        match = frame_pattern.fullmatch(line.rstrip())
-        if match:
-            frames.append({"file": Path(match.group(1)).name[:120], "line": int(match.group(2)), "function": match.group(3)[:100]})
-            continue
-        if traceback_active and stripped:
-            candidate = exception_pattern.fullmatch(stripped)
-            if candidate:
-                exception_type = candidate.group(1)
+    # Preserve decoded child stderr from #2671 and fall back to merged stdout.
+    diagnostic_sources = (
+        _read_tail(stderr_path).splitlines()[-200:],
+        child_stderr_lines[-200:],
+        _read_tail(stdout_path).splitlines()[-200:],
+    )
+    for source_lines in diagnostic_sources:
+        source_frames: list[dict[str, Any]] = []
+        source_exception_type = None
+        traceback_active = False
+        for line in source_lines:
+            stripped = line.strip()
+            if stripped.startswith("Traceback (most recent call last):"):
+                traceback_active = True
+                continue
+            if stripped.startswith(("During handling ", "The above exception ")):
                 traceback_active = False
+                continue
+            if not traceback_active:
+                continue
+            match = frame_pattern.fullmatch(line.rstrip())
+            if match:
+                source_frames.append({
+                    "file": Path(match.group(1)).name[:120],
+                    "line": int(match.group(2)),
+                    "function": match.group(3)[:100],
+                })
+                continue
+            if stripped:
+                candidate = exception_pattern.fullmatch(stripped)
+                if candidate:
+                    source_exception_type = candidate.group(1)
+                    traceback_active = False
+        if source_frames or source_exception_type:
+            frames = source_frames
+            exception_type = source_exception_type
+            break
     return {
         "schema_version": 1,
         "exit_code": exit_code,
