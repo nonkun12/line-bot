@@ -263,6 +263,33 @@ def run_three_workers(*, env: dict[str, str] | None = None) -> dict:
     if not isinstance(catalog, dict) or not isinstance(catalog.get("tasks"), list):
         raise MultiLeaseAdapterError("runtime_catalog_invalid")
 
+    # Recovery children inherit instruction text only from their exact trusted
+    # parent catalog entry. Their independent v2 Ed25519 approval is verified
+    # by claim_batch before any lease is created.
+    catalog_by_id = {}
+    for entry in catalog["tasks"]:
+        if isinstance(entry, dict) and isinstance(entry.get("id"), str):
+            if entry["id"] in catalog_by_id:
+                raise MultiLeaseAdapterError("runtime_catalog_duplicate_task_id")
+            catalog_by_id[entry["id"]] = entry
+    for child_id in requested_task_ids:
+        child = next((row for row in state["tasks"] if row.get("task_id") == child_id), None)
+        if not isinstance(child, dict) or not child.get("recovery_parent_task_id"):
+            continue
+        parent_entry = catalog_by_id.get(child["recovery_parent_task_id"])
+        if not isinstance(parent_entry, dict):
+            raise MultiLeaseAdapterError("recovery_child_parent_catalog_missing")
+        instruction = parent_entry.get("instruction")
+        paths = parent_entry.get("allowed_paths")
+        digest = hashlib.sha256(instruction.encode("utf-8")).hexdigest() if isinstance(instruction, str) else ""
+        if (not instruction or paths != child.get("allowed_paths")
+                or digest != child.get("instruction_sha256")):
+            raise MultiLeaseAdapterError("recovery_child_parent_scope_mismatch")
+        catalog["tasks"].append({
+            "id": child_id, "instruction": instruction,
+            "allowed_paths": list(paths),
+        })
+
     workers = [
         {
             "owner": f"github-actions:{actor}:worker-{index}",
