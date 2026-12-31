@@ -369,6 +369,9 @@ jobs:
       RSI_LOCAL_MODEL_PROTOCOL: openai-compatible
       RSI_LOCAL_MODEL_TIMEOUT: '240'
       MAX_TASKS: '3'
+      SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+      SOURCE_RUN_ATTEMPT: ${{ inputs.source_run_attempt }}
+      SOURCE_SHA: ${{ inputs.source_sha }}
     steps:
       - name: Checkout trusted main
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -376,6 +379,48 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 1
+
+      - name: Re-verify exact source Loop run after protected approval
+        if: github.event_name == 'workflow_dispatch' && inputs.source_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, subprocess
+          repository = os.environ["REPOSITORY"]
+          run_id = os.environ["SOURCE_RUN_ID"]
+          attempt = os.environ["SOURCE_RUN_ATTEMPT"]
+          source_sha = os.environ["SOURCE_SHA"]
+          workflow = json.loads(subprocess.run(
+              ["gh", "api", f"repos/{repository}/actions/workflows/distributed-autonomous-loop.yml"],
+              check=True, capture_output=True, text=True, timeout=20).stdout)
+          run = json.loads(subprocess.run(
+              ["gh", "api", f"repos/{repository}/actions/runs/{run_id}"],
+              check=True, capture_output=True, text=True, timeout=20).stdout)
+          head_repository = run.get("head_repository")
+          if (run.get("workflow_id") != workflow.get("id")
+              or run.get("head_branch") != "main"
+              or not isinstance(head_repository, dict)
+              or head_repository.get("full_name") != repository
+              or run.get("head_sha") != source_sha
+              or str(run.get("run_attempt")) != attempt
+              or run.get("status") != "completed"
+              or run.get("conclusion") != "failure"):
+              raise SystemExit("source_loop_identity_changed_after_approval")
+          print("SOURCE_LOOP_IDENTITY_RECHECK=PASS")
+          PY
+
+      - name: Download exact source Loop evidence after protected approval
+        if: github.event_name == 'workflow_dispatch' && inputs.source_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: minimal-autonomous-loop-${{ inputs.source_run_id }}-${{ inputs.source_run_attempt }}
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: ${{ runner.temp }}/source-loop-evidence
 
       - name: Install and verify isolated worker sandbox runtime
         shell: bash
@@ -514,12 +559,16 @@ jobs:
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          SOURCE_LOOP_EVIDENCE_PATH: ${{ runner.temp }}/source-loop-evidence/orca-multi-lease-queue.json
         run: |
           python - <<'PY'
           import json, os
           from pathlib import Path
           from scripts.orca_github_multi_lease_store import GitHubMultiLeaseStateStore
-          from scripts.orca_multi_lease_recovery import build_recovery_readback, verify_recovery_hold_readback
+          from scripts.orca_multi_lease_recovery import (
+              build_recovery_readback, verify_recovery_hold_readback,
+              RECOVERABLE_PARENT_BATCHES,
+          )
           from scripts.orca_state_branch_guard import require_protected_branch
           repository = os.environ["GITHUB_REPOSITORY"]
           token = os.environ["GITHUB_TOKEN"]
@@ -528,8 +577,42 @@ jobs:
           store = GitHubMultiLeaseStateStore(token=token, repository=repository, branch=branch,
               path=os.environ.get("ORCA_MULTI_LEASE_STATE_PATH", "state/multi-lease-queue.json"))
           queue_ref_sha, queue_state = store.load()
-          evidence, hold = build_recovery_readback(
-              state=queue_state, queue_ref_sha=queue_ref_sha, repository=repository)
+          source_values = [
+              os.environ.get("SOURCE_RUN_ID", "").strip(),
+              os.environ.get("SOURCE_RUN_ATTEMPT", "").strip(),
+              os.environ.get("SOURCE_SHA", "").strip(),
+          ]
+          if any(source_values) and not all(source_values):
+              raise SystemExit("source_loop_inputs_must_be_all_or_none")
+          if source_values[0]:
+              source_evidence = json.loads(
+                  Path(os.environ["SOURCE_LOOP_EVIDENCE_PATH"]).read_text(encoding="utf-8"))
+              source_rows = source_evidence.get("results") if isinstance(source_evidence, dict) else None
+              source_ids = [row.get("task_id") for row in source_rows if isinstance(row, dict)] if isinstance(source_rows, list) else []
+              matching_batches = [batch for batch in RECOVERABLE_PARENT_BATCHES
+                                  if len(source_ids) == 3 and set(source_ids) == set(batch)]
+              if len(matching_batches) != 1:
+                  raise SystemExit("source_loop_task_batch_not_allowlisted")
+              evidence, hold = build_recovery_readback(
+                  state=queue_state, queue_ref_sha=queue_ref_sha, repository=repository,
+                  parent_task_ids=matching_batches[0])
+              expected_source = {
+                  "repository": repository, "run_id": source_values[0],
+                  "run_attempt": int(source_values[1]),
+                  "workflow": ".github/workflows/distributed-autonomous-loop.yml",
+                  "base_sha": source_values[2],
+              }
+              def by_task(rows):
+                  return {row["task_id"]: row for row in rows
+                          if isinstance(row, dict) and isinstance(row.get("task_id"), str)}
+              if (evidence.get("source") != expected_source
+                  or source_evidence.get("source") != expected_source
+                  or len(by_task(source_rows)) != 3
+                  or by_task(source_rows) != by_task(evidence.get("results", []))):
+                  raise SystemExit("source_loop_evidence_durable_queue_mismatch")
+          else:
+              evidence, hold = build_recovery_readback(
+                  state=queue_state, queue_ref_sha=queue_ref_sha, repository=repository)
           root = Path(os.environ["RUNNER_TEMP"])
           (root / "orca-recovery-source-evidence.json").write_text(
               json.dumps(evidence, sort_keys=True, indent=2) + "\n", encoding="utf-8")
