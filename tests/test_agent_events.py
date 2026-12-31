@@ -96,3 +96,9 @@ def test_persistence_boundary_revalidates_payload(monkeypatch, tmp_path) -> None
 def test_list_agent_events_rejects_invalid_task_id(task_id: str) -> None:
     with pytest.raises(ValueError, match="task_id is required"):
         list_agent_events(task_id)
+
+def test_event_none_payload_is_normalized_to_immutable_empty_mapping() -> None:
+    event = _event(payload=None)
+    assert dict(event.payload) == {}
+    with pytest.raises(TypeError):
+        event.payload["count"] = 1
