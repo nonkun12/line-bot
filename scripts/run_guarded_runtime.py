@@ -223,7 +223,7 @@ def _verify_catalog_execution_approval(start_sha: str, instruction: str) -> dict
                 and comment_user.get("login") == actor
                 and comment.get("author_association") == "OWNER"
                 and approval_command is not None
-                and approval_command.get("kind") == "execution_approval"
+                and approval_command.get("kind") in {"execution_approval", "resume"}
                 and approval_command.get("task_id") == task_id
             )
         except (OSError, UnicodeError, TypeError, ValueError):
