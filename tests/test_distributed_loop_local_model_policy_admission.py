@@ -195,6 +195,6 @@ def test_policy_json_snapshots_are_normalized_and_report_newlines_are_real():
     assert 'json.loads(path.read_text(encoding="utf-8"))' in admission
     assert 'json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2) + "\\n"' in admission
     assert "POLICY_JSON_INPUT=BLOCKED" in admission
-    assert r'held_tasks_resumed":false}\\n\'' not in admission
-    assert r'held_tasks_resumed":false}\n\'' in admission
+    assert "held_tasks_resumed" + chr(92) * 2 + "n\'" not in admission
+    assert "held_tasks_resumed" + chr(92) + "n\'" in admission
     assert "POLICY_JSON_INPUT=PASS" in admission
