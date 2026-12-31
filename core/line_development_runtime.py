@@ -237,8 +237,8 @@ def _autonomous_execution_task_id(task_id: str) -> str:
 
 def _is_provider_free_autonomous_task(task_id: str) -> bool:
     """Only tasks with fully deterministic plans may run without a model client."""
-    # Review-gap tasks are model-free only when their exact ID has a deterministic plan.
-    return task_id in _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS
+    # Exact test-only targets also have a task-ID-bound deterministic plan below.
+    return _autonomous_task_target(task_id) is not None
 
 
 def _provider_block_reason(task_id: str) -> str | None:
@@ -485,13 +485,18 @@ def observe_self_improvement(
 
 
 from .distributed_loop_contract import load_contract
+from scripts.autonomous_task_target_allowlist import TEST_ONLY_TASK_TARGETS
 
 _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS = load_contract()["task_targets"]
+
+def _autonomous_task_target(task_id: str) -> str | None:
+    """Resolve only a contract task or an exact task-scoped test-only target."""
+    return _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS.get(task_id) or TEST_ONLY_TASK_TARGETS.get(task_id)
 
 def _is_deterministic_autonomous_task(task_id: str, chosen: str | None) -> bool:
     if not task_id or not chosen:
         return False
-    return _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS.get(task_id) == chosen
+    return _autonomous_task_target(task_id) == chosen
 
 
 def _uses_isolated_test_admission(
@@ -500,7 +505,7 @@ def _uses_isolated_test_admission(
     """Use the isolated single-file pytest boundary only for exact catalog test tasks."""
     if (
         not task_id or not chosen
-        or _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS.get(task_id) != chosen
+        or _autonomous_task_target(task_id) != chosen
         or not worker.is_test_path(chosen)
     ):
         return False
@@ -2970,7 +2975,7 @@ class DevelopmentExecutor:
         try:
             if task.role is AgentRole.MANAGER:
                 autonomous_task_id = _autonomous_task_id_for_state(self.state)
-                expected_target = _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS.get(autonomous_task_id)
+                expected_target = _autonomous_task_target(autonomous_task_id)
                 files = worker.repo_files()
                 if expected_target is not None:
                     # Deterministic queue tasks use their declared target directly;
@@ -3439,7 +3444,7 @@ def execute(instruction: str, *, shared_stop_checker=None) -> int:
             exit_detail=provider_block_reason, base_sha=None, produced_sha=None,
         )
         return 83
-    deterministic_task = execution_task_id in _DETERMINISTIC_AUTONOMOUS_TASK_TARGETS
+    deterministic_task = _is_provider_free_autonomous_task(execution_task_id)
     review_coverage_gap_task = _is_review_coverage_gap_task_id(execution_task_id)
     if deterministic_task or review_coverage_gap_task:
         # Queued test tasks must preserve their task identity and exact instruction.
