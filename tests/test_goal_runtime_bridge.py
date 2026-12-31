@@ -831,13 +831,13 @@ def test_safe_runtime_diagnostic_extracts_child_stderr_traceback_without_raw_out
     stdout = tmp_path / "child.stdout"
     stderr = tmp_path / "child.stderr"
     child_stderr = (
-        "Traceback (most recent call last):\\n"
-        '  File "/runner/work/repo/scripts/worker.py", line 42, in execute\\n'
-        "WorkerSandboxError: token=ghp_secret password=hidden\\n"
+        "Traceback (most recent call last):\n"
+        '  File "/runner/work/repo/scripts/worker.py", line 42, in execute\n'
+        "WorkerSandboxError: token=ghp_secret password=hidden\n"
     )
     stdout.write_text(
-        "GOAL_WORKER_SANDBOX=CHILD_STDERR " + json.dumps(child_stderr) + "\\n"
-        "GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=1\\n",
+        "GOAL_WORKER_SANDBOX=CHILD_STDERR " + json.dumps(child_stderr) + "\n"
+        "GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=1\n",
         encoding="utf-8",
     )
     stderr.write_text("", encoding="utf-8")
