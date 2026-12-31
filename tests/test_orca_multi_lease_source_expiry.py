@@ -2,7 +2,7 @@ import copy
 import unittest
 from datetime import datetime, timezone
 
-from scripts.orca_multi_lease_queue import (
+from scripts.orca_multi_lease_expiry_reconciliation import reconcile_expired_source_run\nfrom scripts.orca_multi_lease_queue import (
     MultiLeaseError,
     expire_source_run_leases,
     new_state,
@@ -72,7 +72,43 @@ def expire(state, **overrides):
     return expire_source_run_leases(state, **args)
 
 
+class FakeStore:
+    def __init__(self, state):
+        self.ref_sha = "a" * 40
+        self.state = copy.deepcopy(state)
+
+    def load(self):
+        return self.ref_sha, copy.deepcopy(self.state)
+
+    def commit(self, *, expected_ref_sha, new_state):
+        if expected_ref_sha != self.ref_sha:
+            raise AssertionError("unexpected CAS ref")
+        self.state = copy.deepcopy(new_state)
+        self.ref_sha = "b" * 40
+        return self.ref_sha
+
+
 class ExpireSourceRunLeasesTests(unittest.TestCase):
+    def test_reconciliation_persists_and_reads_back_exact_three_holds(self):
+        store = FakeStore(source_state())
+        result = reconcile_expired_source_run(
+            store=store,
+            source_run_id=SOURCE_RUN_ID,
+            source_run_attempt=SOURCE_ATTEMPT,
+            source_workflow=SOURCE_WORKFLOW,
+            source_repository=SOURCE_REPOSITORY,
+            source_sha=SOURCE_SHA,
+            now=NOW,
+        )
+        self.assertEqual(result["status"], "THREE_EXPIRED_LEASES_RECONCILED_HOLD")
+        self.assertEqual(result["receipt_count"], 3)
+        self.assertEqual(result["queue_revision"], 1)
+        self.assertEqual(result["queue_ref_sha"], "b" * 40)
+        self.assertFalse(result["workers_started"])
+        self.assertFalse(result["retry_authorized"])
+        self.assertFalse(result["execution_authorized"])
+        self.assertEqual(len(store.state["results"]), 3)
+
     def test_expires_exact_three_provenance_matched_leases_as_human_hold(self):
         initial = source_state()
         result = expire(initial)
