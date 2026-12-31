@@ -280,7 +280,7 @@ def test_workflow_is_main_only_and_keeps_all_control_gates():
     assert "Open a PR for the independently verified repair" in workflow
     assert "auto-merge/deploy: not performed" in workflow
     assert "Recovery AI outcome" in workflow
-    assert 'status not in {"SKIPPED", "REPAIR_VERIFIED", "BLOCKED"}' in workflow
+    assert 'status not in {"SKIPPED", "REPAIR_VERIFIED", "BLOCKED", "ENVIRONMENT_RECOVERED_REVIEW_REQUIRED"}' in workflow
     assert "Report final Recovery AI outcome" in workflow
     assert "FINAL_RECOVERY_STATUS=" in workflow
     # Downloaded artifacts must live outside the checkout so the strict clean-worktree guard
