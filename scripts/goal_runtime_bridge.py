@@ -381,6 +381,9 @@ def _safe_runtime_diagnostic(stdout_path: Path, stderr_path: Path, exit_code: in
     worker_failure_codes: list[str] = []
     guarded_runtime_exit_codes: list[int] = []
     worker_exit_codes: list[int] = []
+    # Child stderr is transported as JSON strings inside outer stdout markers.
+    # Keep only parsed traceback metadata; never persist decoded child output.
+    child_stderr_lines: list[str] = []
     worker_exit_pattern = re.compile(r"^GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=(-?[0-9]{1,3})$")
     marker_patterns = (
         re.compile(r"^GOAL_AUTOPILOT=(PASS|BLOCKED) reason=([a-z0-9_]{1,80})$"),
@@ -405,6 +408,8 @@ def _safe_runtime_diagnostic(stdout_path: Path, stderr_path: Path, exit_code: in
             except (TypeError, ValueError):
                 decoded = None
             if isinstance(decoded, str):
+                if child_prefix == "GOAL_WORKER_SANDBOX=CHILD_STDERR ":
+                    child_stderr_lines.extend(decoded.splitlines()[-200:])
                 code = extract_safe_failure_code(decoded)
                 if (
                     code is not None
@@ -445,7 +450,8 @@ def _safe_runtime_diagnostic(stdout_path: Path, stderr_path: Path, exit_code: in
     frame_pattern = re.compile(r"^\s*File \"([^\"]+)\", line ([0-9]{1,7}), in ([A-Za-z0-9_< >.-]{1,100})$")
     exception_pattern = re.compile(r"^([A-Za-z_][A-Za-z0-9_.]{0,119})(?::.*)?$")
     traceback_active = False
-    for line in _read_tail(stderr_path).splitlines()[-200:]:
+    stderr_lines = _read_tail(stderr_path).splitlines()[-200:] + child_stderr_lines[-200:]
+    for line in stderr_lines[-400:]:
         stripped = line.strip()
         if stripped.startswith("Traceback (most recent call last):"):
             traceback_active = True
