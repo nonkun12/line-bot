@@ -11,14 +11,14 @@ from scripts.orca_multi_lease_scheduler_selection import select_three_task_ids
 from scripts.orca_multi_lease_recovery import PARENT_TASK_IDS
 
 
-def _state(base_sha="a" * 40, *, task_ids=None, global_hold=False, emergency_stop=False):
-    private = Ed25519PrivateKey.generate()
+def _state(base_sha="a" * 40, *, task_ids=None, global_hold=False, emergency_stop=False, private=None, expired=False):
+    private = private or Ed25519PrivateKey.generate()
     public = private.public_key().public_bytes(
         encoding=serialization.Encoding.Raw,
         format=serialization.PublicFormat.Raw,
     )
     public_keys = {"owner-key": base64.b64encode(public).decode("ascii")}
-    issued = datetime.now(timezone.utc)
+    issued = datetime.now(timezone.utc) - (timedelta(hours=2) if expired else timedelta())
     expires = issued + timedelta(minutes=30)
     rows = []
     for task_id in task_ids or PARENT_TASK_IDS:
@@ -49,6 +49,7 @@ def _state(base_sha="a" * 40, *, task_ids=None, global_hold=False, emergency_sto
     return {
         "state": {"global_hold": global_hold, "emergency_stop": emergency_stop, "tasks": rows},
         "public_keys": public_keys,
+        "private": private,
     }
 
 
@@ -84,11 +85,14 @@ def test_rejects_stale_sha_partial_batch_and_active_hold():
 
 
 def test_rejects_expired_or_mismatched_approval():
-    fixture = _state()
-    row = fixture["state"]["tasks"][0]
-    row["approval"]["base_sha"] = "b" * 40
+    expired = _state(expired=True)
     assert select_three_task_ids(
-        fixture["state"], base_sha="a" * 40, public_keys=fixture["public_keys"]
+        expired["state"], base_sha="a" * 40, public_keys=expired["public_keys"]
+    ) is None
+    mismatched = _state()
+    mismatched["state"]["tasks"][0]["approval"]["base_sha"] = "b" * 40
+    assert select_three_task_ids(
+        mismatched["state"], base_sha="a" * 40, public_keys=mismatched["public_keys"]
     ) is None
 
 
@@ -98,9 +102,8 @@ def test_rejects_ambiguous_multiple_complete_batches():
     # Add a second complete recovery-child batch signed by the same test key.
     # The helper must not choose arbitrarily between two eligible batches.
     duplicate_ids = [parent + "-r12345a1" for parent in PARENT_TASK_IDS]
-    extra = _state(task_ids=duplicate_ids)
+    extra = _state(task_ids=duplicate_ids, private=fixture["private"])
     state["tasks"].extend(extra["state"]["tasks"])
-    fixture["public_keys"].update(extra["public_keys"])
     assert select_three_task_ids(
         state, base_sha="a" * 40, public_keys=fixture["public_keys"]
     ) is None
