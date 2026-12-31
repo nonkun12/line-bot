@@ -364,6 +364,8 @@ def test_protected_recovery_workflow_binds_source_artifact_and_runs_independent_
     assert "minimal-autonomous-loop-${{ inputs.source_run_id }}-${{ inputs.source_run_attempt }}" in workflow
     assert "source_loop_evidence_durable_queue_mismatch" in workflow
     assert "environment: orca-admission" in workflow
+    assert "ORCA_RECOVERY_ENVIRONMENT_REVIEWERS_VERIFIED" in workflow
+    assert "orca_admission_reviewers_not_verified" in workflow
     assert "python -m scripts.orca_three_worker_trial" in workflow
     assert "timeout-minutes: 60" in workflow
 
