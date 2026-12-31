@@ -730,7 +730,6 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
             '        status="COMPLETED",\n'
             "        payload=None,\n"
             "    )\n"
-            "    AgentEvent.__post_init__(event)\n"
             "    assert dict(event.payload) == {}\n"
             "    with pytest.raises(TypeError):\n"
             '        event.payload["count"] = 1\n'
