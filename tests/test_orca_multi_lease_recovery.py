@@ -109,7 +109,7 @@ def test_recovery_readback_and_child_catalog_accept_exact_signed_trial_batch():
         run_attempt=1, recovery_hold=hold)
     assert len(children) == 3
     assert {row["parent_task_id"] for row in children} == set(SIGNED_TRIAL_TASK_IDS)
-    assert all(row["max_attempts"] == 1 for row in updated["tasks"][:3])
+    assert all(row["max_attempts"] == 1 for row in state["tasks"])
     assert all(row["recovery_requires_human_approval"] is True for row in updated["tasks"][3:])
     assert verify_recovery_hold_readback(evidence=evidence, hold=hold, state=state)
 
