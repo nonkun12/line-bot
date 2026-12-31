@@ -339,6 +339,33 @@ jobs:
           print("AUTO_RECOVERY_SAFETY=PASS")
           PY
 
+      - name: Reconcile exact expired source-run leases into Recovery AI evidence
+        id: expired_lease_reconciliation
+        if: steps.safety.outputs.proceed == 'true' && steps.evidence.outcome == 'success'
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ env.SOURCE_RUN_ID }}
+          SOURCE_RUN_ATTEMPT: ${{ env.SOURCE_RUN_ATTEMPT }}
+          SOURCE_SHA: ${{ env.SOURCE_SHA }}
+          RECOVERY_EVIDENCE_DIR: ${{ runner.temp }}/recovery-evidence
+        run: |
+          set -euo pipefail
+          evidence_path="$RECOVERY_EVIDENCE_DIR/orca-multi-lease-queue.json"
+          if [ -s "$evidence_path" ]; then
+            echo "status=EXISTING_SOURCE_EVIDENCE" >> "$GITHUB_OUTPUT"
+            echo "Expiry reconciliation skipped: source run already supplied multi-lease evidence." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python -m scripts.orca_multi_lease_expiry_reconciliation \
+            --source-run-id "$SOURCE_RUN_ID" \
+            --source-run-attempt "$SOURCE_RUN_ATTEMPT" \
+            --source-sha "$SOURCE_SHA" \
+            --output "$RECOVERY_EVIDENCE_DIR/expired-lease-reconciliation.json" \
+            --evidence-output "$evidence_path"
+          echo "status=THREE_EXPIRED_LEASES_RECONCILED_HOLD" >> "$GITHUB_OUTPUT"
+          echo "Exactly three expired leases were CAS-reconciled and read back. Recovery AI receives pre-execution HOLD evidence; no worker failure is inferred and no retry is authorized." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Bridge multi-lease receipts into Recovery AI HOLD (read-only)
         id: multi_lease_recovery_bridge
         if: steps.evidence.outcome == 'success'
@@ -441,6 +468,52 @@ jobs:
               hold("source_run_identity_mismatch")
               raise SystemExit(0)
           rows = evidence.get("results")
+          if isinstance(rows, list) and len(rows) == 3 and all(
+              isinstance(row, dict) and row.get("status") == "expired" for row in rows
+          ):
+              ids = [row.get("task_id") for row in rows]
+              valid_ids = all(isinstance(item, str) and item for item in ids) and len(set(ids)) == 3
+              valid_holds = all(
+                  isinstance(row.get("recovery_ai_hold"), dict)
+                  and row["recovery_ai_hold"].get("decision") == "HOLD"
+                  and row["recovery_ai_hold"].get("reason_code") == "worker_lease_expired"
+                  and row["recovery_ai_hold"].get("requires_human") is True
+                  and all(row["recovery_ai_hold"].get(key) is False for key in (
+                      "retry_authorized", "resume_authorized", "hold_clear_authorized",
+                      "execution_authorized", "patch_authorized", "merge_deploy_authorized",
+                  ))
+                  for row in rows
+              )
+              if not valid_ids or not valid_holds or evidence.get("worker_outcomes") != {}:
+                  hold("expired_lease_pre_execution_hold_invalid")
+                  raise SystemExit(0)
+              result = {
+                  "schema_version": 1,
+                  "status": "PRE_EXECUTION_BLOCKED_HOLD",
+                  "reason_code": "three_source_run_leases_expired_before_terminal_worker_receipts",
+                  "source": source,
+                  "expired_leases": [{
+                      "task_id": row["task_id"],
+                      "lease_id": row.get("lease_id"),
+                      "evidence_sha256": row.get("evidence_sha256"),
+                      "worker_execution_proven": False,
+                  } for row in rows],
+                  "required_worker_count": 0,
+                  "worker_execution_proven": False,
+                  "execution_authorized": False,
+                  "repair_authorized": False,
+                  "patch_authorized": False,
+                  "hold_clear_authorized": False,
+                  "resume_authorized": False,
+                  "retry_authorized": False,
+                  "merge_deploy_authorized": False,
+              }
+              output_path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                  out.write("status=PRE_EXECUTION_BLOCKED_HOLD\n")
+                  out.write("reason=" + result["reason_code"] + "\n")
+              print("RECOVERY_DIAGNOSIS_HANDOFF=PRE_EXECUTION_BLOCKED_HOLD")
+              raise SystemExit(0)
           outcomes = evidence.get("worker_outcomes")
           if not isinstance(rows, list) or len(rows) != 3 or not all(isinstance(row, dict) for row in rows):
               hold("exact_three_worker_receipts_required")
