@@ -422,7 +422,6 @@ jobs:
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$SOURCE_RUN_ATTEMPT" =~ ^[1-9][0-9]{0,5}$ ]]
 
-          source_run="$(gh api "repos/$REPOSITORY/actions/runs/$SOURCE_RUN_ID")"
           workflow_id="$(gh api "repos/$REPOSITORY/actions/workflows/distributed-autonomous-loop.yml" --jq '.id')"
           python - "$SOURCE_RUN_ID" "$SOURCE_SHA" "$SOURCE_RUN_ATTEMPT" "$REPOSITORY" "$workflow_id" <<'PY'
           import json, subprocess, sys
@@ -450,8 +449,8 @@ jobs:
           recovery_runs="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-loop-auto-recovery.yml/runs?event=workflow_dispatch&per_page=100")"
           existing="$(jq -sr --arg source "$SOURCE_RUN_ID" --arg attempt "$SOURCE_RUN_ATTEMPT" '
             [.[] | .workflow_runs[]?
-             | select((.display_title // .name // "") | contains("source_run_id=" + $source))
-             | select((.display_title // .name // "") | contains("attempt=" + $attempt))]
+             | select((.display_title // .name // "") | test("source_run_id=" + $source + "(,|\\))"))
+             | select((.display_title // .name // "") | test("attempt=" + $attempt + "(,|\\))"))]
             | length' <<< "$recovery_runs")"
           if [ "$existing" -gt 0 ]; then
             echo "RECOVERY_AI_FALLBACK=SKIPPED_ALREADY_DISPATCHED source_run_id=$SOURCE_RUN_ID attempt=$SOURCE_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
@@ -471,7 +470,7 @@ jobs:
                 [.[] | .workflow_runs[]?
                  | select((.created_at | fromdateiso8601) >= $started)
                  | select((.display_title // .name // "") | contains("source_run_id=" + $source))
-                 | select((.display_title // .name // "") | contains("attempt=" + $source_attempt))]
+                 | select((.display_title // .name // "") | test("attempt=" + $source_attempt + "(,|\\))"))]
                 | sort_by(.created_at) | last | .id // empty')"
             if [[ "$recovery_run_id" =~ ^[0-9]+$ ]]; then break; fi
             sleep 2
