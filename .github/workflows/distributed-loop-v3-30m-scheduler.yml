@@ -250,11 +250,11 @@ jobs:
             -f enable_task_discovery=true \
             -f policy_dispatch=30m_scheduler \
             -f request_id="$request_id" 2>&1)"; then
-            printf '%s\\n' "$dispatch_output"
+            printf '%s\n' "$dispatch_output"
             echo "::error::GitHub rejected the child Loop dispatch."
             exit 1
           fi
-          printf '%s\\n' "$dispatch_output"
+          printf '%s\n' "$dispatch_output"
           child_run_id=""
           for attempt in $(seq 1 15); do
             child_record="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-autonomous-loop.yml/runs?per_page=100" | jq -sr --arg request_id "$request_id" --argjson started "$dispatch_started_epoch" '
