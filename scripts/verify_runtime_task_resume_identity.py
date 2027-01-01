@@ -426,7 +426,13 @@ def verify_runtime_task_identity(
                     or "REA_INDEPENDENT_VERIFICATION=DISPATCHED" not in failure_log
                     or "REA_VERIFICATION_RECONCILIATION=VERIFIED_PENDING_REVIEW" not in failure_log
                     or "REA_VERIFICATION_REASON=exact_sha_verification_passed_review_required" not in failure_log
-                    or "AUTONOMOUS_TEST_POSTRUN_BLOCKED: new_test_must_not_add_imports" not in failure_log):
+                    or not (
+                        "AUTONOMOUS_TEST_POSTRUN_BLOCKED: new_test_must_not_add_imports" in failure_log
+                        or (
+                            "REA_TASK_FINALIZATION=VERIFIED_PENDING_REVIEW" in failure_log
+                            and "REA_TASK_FINALIZATION_REASON=independent_verification_passed_human_review_required" in failure_log
+                        )
+                    )):
                 raise ValueError("HTTPError failed task evidence does not bind the exact held task")
             if (not isinstance(approval, dict)
                     or approval.get("gate") != "PASS"
