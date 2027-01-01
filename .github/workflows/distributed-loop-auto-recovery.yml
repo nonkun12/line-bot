@@ -261,13 +261,13 @@ jobs:
           echo "::error::Timed out waiting for exact source Loop run to complete."
           exit 1
 
-      - name: Checkout the exact trusted source revision
+      - name: Checkout the trusted Recovery AI control-plane revision
         uses: actions/checkout@v4
         with:
-          ref: ${{ steps.source_identity.outputs.source_sha }}
+          # Execute recovery logic from the immutable revision that contains this
+          # workflow, never from the historical source Loop SHA being diagnosed.
+          ref: ${{ github.workflow_sha }}
           fetch-depth: 0
-          # Recovery is currently diagnosis-only; never persist a write-capable
-          # checkout credential while signed Retry Admission is fail-closed.
           persist-credentials: false
 
       - name: Download source Loop evidence
@@ -577,6 +577,14 @@ jobs:
           # REPAIR_ONCE path; the downstream repair executor consumes its own
           # one-shot authorization and still requires independent REA.
           bridge_status="${{ steps.multi_lease_recovery_bridge.outputs.status }}"
+          # Expired multi-worker leases are terminal pre-execution evidence, not
+          # permission to enter the single-task repair path.
+          if [ "$bridge_status" = "PRE_EXECUTION_BLOCKED" ]; then
+            echo "reason=multi_lease_pre_execution_hold_requires_signed_admission" >> "$GITHUB_OUTPUT"
+            echo "authorized=false" >> "$GITHUB_OUTPUT"
+            echo "RETRY_ADMISSION=HOLD reason=multi_lease_pre_execution_hold_requires_signed_admission"
+            exit 0
+          fi
           if [ "$bridge_status" = "REVIEW_REQUIRED" ]; then
             echo "reason=multi_lease_failure_receipt_requires_signed_retry_admission" >> "$GITHUB_OUTPUT"
             echo "authorized=false" >> "$GITHUB_OUTPUT"

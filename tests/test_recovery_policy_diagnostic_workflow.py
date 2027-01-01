@@ -116,3 +116,26 @@ def test_recovery_decision_accepts_environment_recovered_review_required():
     assert '"ENVIRONMENT_RECOVERED_REVIEW_REQUIRED"' in workflow
     assert "steps.sandbox_recovery.outcome == 'success'" in workflow
     assert 'summary.write("- Sandbox probe: "' in workflow
+
+
+def test_recovery_executes_trusted_workflow_revision_not_historical_source_sha():
+    workflow = RECOVERY.read_text(encoding="utf-8")
+    start = workflow.index("- name: Checkout the trusted Recovery AI control-plane revision")
+    end = workflow.index("- name: Download source Loop evidence", start)
+    checkout = workflow[start:end]
+    assert "ref: ${{ github.workflow_sha }}" in checkout
+    assert "steps.source_identity.outputs.source_sha" not in checkout
+    assert "persist-credentials: false" in checkout
+    # Historical source identity remains available for provenance validation.
+    assert "SOURCE_SHA: ${{ steps.source_identity.outputs.source_sha }}" in workflow
+
+
+def test_expired_multi_lease_pre_execution_hold_cannot_enter_single_task_repair():
+    workflow = RECOVERY.read_text(encoding="utf-8")
+    start = workflow.index("- name: Admit exact single-task REPAIR_ONCE or hold multi-lease retry")
+    end = workflow.index("- name:", start + 10)
+    admission = workflow[start:end]
+    assert 'bridge_status" = "PRE_EXECUTION_BLOCKED' in admission
+    assert "multi_lease_pre_execution_hold_requires_signed_admission" in admission
+    assert 'authorized=false' in admission
+    assert 'bridge_status" != "NOT_PRESENT"' in admission
