@@ -681,3 +681,71 @@ def test_exact_verified_candidate_pending_review_after_global_hold_read_failure_
     assert result["task_id"] == task_id
     assert result["execution_authorized"] is False
     assert result["hold_clear_authorized"] is False
+
+
+
+def _http_error_pending_review_inputs_without_global_hold_error():
+    data = _valid_inputs()
+    task_id = "review-coverage-gap-f421571328"
+    data["task_id"] = task_id
+    data["durable_state"]["recovery_ai"]["tasks"] = {
+        task_id: {"held": False, "resume_requires_review": True, "last_fingerprint": FINGERPRINT}
+    }
+    data["failure_run"]["id"] = 101
+    data["failure_run"]["head_sha"] = "c" * 40
+    row = _provisional_obsidian_failure_record()
+    row.update({
+        "task_id": task_id,
+        "finalization_state": "FINALIZED_PENDING_REVIEW",
+        "finalization_failure_reason": None,
+    })
+    row["execution_approval"].update({
+        "actor": "policy-admission-run-101",
+        "task_id": task_id,
+    })
+    row["goal_worker"].update(changed_paths=["tests/test_universal_app_builder.py"])
+    row["recovery_ai"]["decision"].update(task_id=task_id)
+    row["recovery_ai"]["independent_verification"] = {
+        "status": "VERIFIED_PENDING_REVIEW",
+        "candidate_branch": "rea-candidate/101",
+        "candidate_sha": row["produced_sha"],
+        "verification_run_id": 88,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "merge_deploy_authorized": False,
+        "recovery_ai_resume_authorized": False,
+    }
+    row["control_tower"]["orchestration"].update(task_id=task_id)
+    data["failure_log"] = (
+        f"REA_CANDIDATE=PUBLISHED branch=rea-candidate/101 sha={row['produced_sha']}\\n"
+        "REA_INDEPENDENT_VERIFICATION=DISPATCHED\\n"
+        "REA_VERIFICATION_RECONCILIATION=VERIFIED_PENDING_REVIEW\\n"
+        "REA_VERIFICATION_REASON=exact_sha_verification_passed_review_required\\n"
+        "REA_TASK_FINALIZATION=VERIFIED_PENDING_REVIEW\\n"
+        "REA_TASK_FINALIZATION_REASON=independent_verification_passed_human_review_required"
+    )
+    data["failure_results"] = [row]
+    return data
+
+
+def test_exact_http_error_pending_review_without_global_hold_read_error_is_reviewable():
+    data = _http_error_pending_review_inputs_without_global_hold_error()
+
+    result = validate_resume_evidence(**data)
+
+    assert result["status"] == "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW"
+    assert result["task_id"] == "review-coverage-gap-f421571328"
+    assert result["execution_authorized"] is False
+    assert result["hold_clear_authorized"] is False
+
+
+def test_http_error_pending_review_without_human_review_finalization_marker_is_rejected():
+    data = _http_error_pending_review_inputs_without_global_hold_error()
+    data["failure_log"] = data["failure_log"].replace(
+        "REA_TASK_FINALIZATION_REASON=independent_verification_passed_human_review_required",
+        "REA_TASK_FINALIZATION_REASON=unexpected",
+    )
+
+    with pytest.raises(ValueError, match="failure artifact does not bind task"):
+        validate_resume_evidence(**data)
