@@ -124,6 +124,7 @@ TEST_ONLY_TASK_TARGETS = {
     "agent-event-id-length-boundary-20261231": "tests/test_agent_events.py",
     "render-health-probe-no-redirect-regression-20261231": "tests/test_render_client.py",
     "render-client-service-readiness-deadline-timeout-20261231": "tests/test_render_client.py",
+    "review-coverage-gap-f421571328": "tests/test_universal_app_builder.py",
 }
 
 TEST_ONLY_TASK_SOURCES = {
@@ -133,4 +134,5 @@ TEST_ONLY_TASK_SOURCES = {
     "agent-event-id-length-boundary-20261231": ("core/agent_events.py", "AgentEvent.__post_init__"),
     "render-health-probe-no-redirect-regression-20261231": ("render_client.py", "_mcp_http_is_hibernate_rate_limited"),
     "render-client-service-readiness-deadline-timeout-20261231": ("render_client.py", "wait_for_service_running"),
+    "review-coverage-gap-f421571328": ("scripts/universal_app_builder.py", "github_api"),
 }
