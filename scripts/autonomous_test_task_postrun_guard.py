@@ -76,11 +76,17 @@ def _is_safe_tmp_path_write(call: ast.Call, function: ast.FunctionDef | ast.Asyn
     )
 
 
-def _reject_unsafe_test_body(function: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+def _reject_unsafe_test_body(
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    *,
+    allowed_imports: tuple[str, ...] = (),
+    allow_exception_cause: bool = False,
+) -> None:
     parents = {child: node for node in ast.walk(function) for child in ast.iter_child_nodes(node)}
     for node in ast.walk(function):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
-            raise ValueError("new_test_must_not_add_imports")
+            if ast.dump(node, include_attributes=False) not in allowed_imports:
+                raise ValueError("new_test_must_not_add_imports")
         if isinstance(node, ast.Name) and node.id in FORBIDDEN_NAMES:
             raise ValueError("new_test_uses_forbidden_escape_hatch")
         if isinstance(node, ast.Attribute):
@@ -88,6 +94,13 @@ def _reject_unsafe_test_body(function: ast.FunctionDef | ast.AsyncFunctionDef) -
                 parent = parents.get(node)
                 if not isinstance(parent, ast.Call) or parent.func is not node or not _is_safe_tmp_path_write(parent, function):
                     raise ValueError("new_test_uses_forbidden_attribute")
+            elif (
+                node.attr == "__cause__"
+                and allow_exception_cause
+                and isinstance(node.value, ast.Name)
+                and node.value.id == "exc"
+            ):
+                pass
             elif node.attr in FORBIDDEN_ATTRIBUTES or (
                 node.attr.startswith("__") and node.attr.endswith("__")
             ):
@@ -162,7 +175,31 @@ def verify_append_only_test_change(
     name = _function_name(added)
     if not name or not name.startswith("test_"):
         raise ValueError("appended_node_is_not_a_pytest_test_function")
-    _reject_unsafe_test_body(added)
+    # The github_api HTTPError regression needs three exact local imports and
+    # BaseException.__cause__ inspection. Keep this exception bound to one
+    # admitted source symbol and one generated test name; all other imports,
+    # dunder access, network/process APIs, and filesystem operations stay denied.
+    allowed_imports: tuple[str, ...] = ()
+    allow_exception_cause = False
+    if (
+        expected_module == "scripts.universal_app_builder"
+        and expected_function == "github_api"
+        and name == "test_github_api_http_error_preserves_status_body_and_cause"
+    ):
+        allowed_imports = tuple(
+            ast.dump(ast.parse(source).body[0], include_attributes=False)
+            for source in (
+                "import io",
+                "from urllib.error import HTTPError",
+                "from scripts import universal_app_builder",
+            )
+        )
+        allow_exception_cause = True
+    _reject_unsafe_test_body(
+        added,
+        allowed_imports=allowed_imports,
+        allow_exception_cause=allow_exception_cause,
+    )
     if expected_function is not None:
         target_imports = [
             node for node in new_nodes

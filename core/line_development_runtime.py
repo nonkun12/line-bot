@@ -614,6 +614,7 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
             return None, "deterministic_anchor_not_unique:universal_app_builder_github_api"
         addition = (
             "\n"
+            "from scripts.universal_app_builder import github_api\n"
             f"def {name}(monkeypatch):\n"
             "    import io\n"
             "    from urllib.error import HTTPError\n"
@@ -634,7 +635,7 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
             '    monkeypatch.setattr(universal_app_builder.urlrequest, "urlopen", raise_http_error)\n'
             "\n"
             "    try:\n"
-            '        universal_app_builder.github_api("/repos/example/project", "test-token")\n'
+            '        github_api("/repos/example/project", "test-token")\n'
             "    except RuntimeError as exc:\n"
             "        assert str(exc) == 'GitHub API HTTP 403: {\"message\":\"denied\"}'\n"
             "        assert exc.__cause__ is error\n"
