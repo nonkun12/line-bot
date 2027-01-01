@@ -172,3 +172,25 @@ def test_terminal_loop_failures_all_dispatch_bounded_recovery_without_expanding_
     assert '"repair_authorized": False' in recovery
     assert '"hold_clear_authorized": False' in recovery
     assert '"merge_deploy_authorized": False' in recovery
+
+
+def test_policy_skipped_parent_handoff_is_not_misreported_as_missing_task_failure():
+    workflow = RECOVERY.read_text(encoding="utf-8")
+    start = workflow.index("- name: Validate single-worker or multi-lease Recovery AI diagnosis handoff (read-only)")
+    end = workflow.index("- name: Admit exact single-task REPAIR_ONCE", start)
+    handoff = workflow[start:end]
+    assert 'policy_path = root / "autonomous-loop-policy-admission.json"' in handoff
+    assert '"POLICY_DIAGNOSTIC_READY"' in handoff
+    assert '"task_execution_proven": False' in handoff
+    assert '"no_task_executed": True' in handoff
+    assert '"source_evidence_sha256"' in handoff
+    assert 'policy.get("held_tasks_resumed") is not False' in handoff
+    assert 'policy.get("execution_queue_cleared") is not False' in handoff
+    assert 'policy.get("durable_state_modified") is not False' in handoff
+    assert 'policy.get("persistent_catalog_modified") is not False' in handoff
+    assert '"repair_authorized": False' in handoff
+    assert '"patch_authorized": False' in handoff
+    assert '"hold_clear_authorized": False' in handoff
+    assert '"resume_authorized": False' in handoff
+    assert '"merge_deploy_authorized": False' in handoff
+    assert handoff.index("POLICY_DIAGNOSTIC_READY") < handoff.index('single_path = root / "minimal-autonomous-loop.jsonl"')

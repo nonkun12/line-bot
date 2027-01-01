@@ -439,6 +439,7 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
+          import hashlib
           import json, os, re
           from pathlib import Path
 
@@ -467,8 +468,61 @@ jobs:
                   out.write("reason=" + reason + "\n")
               print("RECOVERY_DIAGNOSIS_HANDOFF=HOLD reason=" + reason)
           if not source_path.is_file():
-              # Single-worker runs normally have no multi-lease artifact.
-              # Validate their exact task receipt instead of misclassifying it.
+              # A policy-skipped parent Loop executed no task. Route its exact
+              # admission evidence as a read-only policy diagnosis, not as a
+              # missing task-failure receipt and never as a task repair.
+              policy_path = root / "autonomous-loop-policy-admission.json"
+              if policy_path.is_file():
+                  try:
+                      policy_raw = policy_path.read_bytes()
+                      policy = json.loads(policy_raw.decode("utf-8"))
+                  except (OSError, UnicodeError, json.JSONDecodeError):
+                      hold("policy_admission_evidence_unreadable")
+                      raise SystemExit(0)
+                  reason = policy.get("reason")
+                  if (
+                      policy.get("status") not in {"POLICY_SKIPPED", "POLICY_BLOCKED"}
+                      or not isinstance(reason, str)
+                      or not re.fullmatch(r"[a-z0-9_]{1,100}", reason)
+                      or policy.get("held_tasks_resumed") is not False
+                      or policy.get("execution_queue_cleared") is not False
+                      or policy.get("durable_state_modified") is not False
+                      or policy.get("persistent_catalog_modified") is not False
+                  ):
+                      hold("policy_admission_evidence_invalid")
+                      raise SystemExit(0)
+                  policy_digest = hashlib.sha256(policy_raw).hexdigest()
+                  result = {
+                      "schema_version": 1,
+                      "status": "POLICY_DIAGNOSTIC_READY",
+                      "reason_code": "task_admission_" + reason,
+                      "source": source,
+                      "plans": [],
+                      "task_execution_proven": False,
+                      "no_task_executed": True,
+                      "source_policy_sha256": policy_digest,
+                      "source_evidence_sha256": {
+                          "autonomous-loop-policy-admission.json": policy_digest
+                      },
+                      "diagnosis_mode": "READ_ONLY",
+                      "execution_authorized": False,
+                      "repair_authorized": False,
+                      "patch_authorized": False,
+                      "hold_clear_authorized": False,
+                      "resume_authorized": False,
+                      "merge_deploy_authorized": False,
+                  }
+                  output_path.write_text(
+                      json.dumps(result, indent=2, sort_keys=True) + "\\n",
+                      encoding="utf-8",
+                  )
+                  with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                      out.write("status=POLICY_DIAGNOSTIC_READY\\n")
+                      out.write("reason=task_admission_" + reason + "\\n")
+                  print("RECOVERY_DIAGNOSIS_HANDOFF=POLICY_DIAGNOSTIC_READY reason=task_admission_" + reason)
+                  raise SystemExit(0)
+              # Single-worker runs with an admitted task must still supply one
+              # exact FAIL/TIMEOUT receipt before a repair plan can be formed.
               single_path = root / "minimal-autonomous-loop.jsonl"
               if not single_path.is_file():
                   hold("single_task_failure_evidence_missing")
