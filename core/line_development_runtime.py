@@ -600,6 +600,61 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
     if expected_target is not None and chosen != expected_target:
         return None, "deterministic_target_mismatch"
 
+    if task_id == "review-coverage-gap-f421571328" and chosen == "tests/test_universal_app_builder.py":
+        target = worker.ROOT / chosen
+        source = target.read_text(encoding="utf-8")
+        name = "test_github_api_http_error_preserves_status_body_and_cause"
+        if f"def {name}(" in source:
+            return {"no_change": True, "source": "deterministic_autonomous_task"}, None
+        lines = source.splitlines(keepends=True)
+        if not lines or not lines[-1].endswith("\n"):
+            return None, "deterministic_anchor_invalid:universal_app_builder_github_api"
+        anchor = lines[-1]
+        if source.count(anchor) != 1:
+            return None, "deterministic_anchor_not_unique:universal_app_builder_github_api"
+        addition = (
+            "\n"
+            f"def {name}(monkeypatch):\n"
+            "    import io\n"
+            "    from urllib.error import HTTPError\n"
+            "\n"
+            "    from scripts import universal_app_builder\n"
+            "\n"
+            "    error = HTTPError(\n"
+            '        "https://api.github.com/repos/example/project",\n'
+            "        403,\n"
+            '        "Forbidden",\n'
+            "        hdrs=None,\n"
+            "        fp=io.BytesIO(b'{\"message\":\"denied\"}'),\n"
+            "    )\n"
+            "\n"
+            "    def raise_http_error(*args, **kwargs):\n"
+            "        raise error\n"
+            "\n"
+            '    monkeypatch.setattr(universal_app_builder.urlrequest, "urlopen", raise_http_error)\n'
+            "\n"
+            "    try:\n"
+            '        universal_app_builder.github_api("/repos/example/project", "test-token")\n'
+            "    except RuntimeError as exc:\n"
+            "        assert str(exc) == 'GitHub API HTTP 403: {\"message\":\"denied\"}'\n"
+            "        assert exc.__cause__ is error\n"
+            "    else:\n"
+            '        raise AssertionError("github_api must translate HTTPError to RuntimeError")\n'
+        )
+        replacement = anchor + addition
+        if len(anchor) > 1200 or len(replacement) > 1800:
+            return None, "deterministic_plan_too_large:universal_app_builder_github_api"
+        candidate = source.replace(anchor, replacement, 1)
+        try:
+            compile(candidate, chosen, "exec")
+        except (SyntaxError, IndentationError) as exc:
+            return None, f"deterministic_plan_invalid:{type(exc).__name__}:{exc.msg}"
+        return {
+            "no_change": False,
+            "source": "deterministic_autonomous_task",
+            "changes": [{"file": chosen, "old": anchor, "new": replacement}],
+        }, None
+
     if task_id == "review-coverage-gap-bfb5b88037" and chosen == "tests/test_openclaw_mac_bridge.py":
         target = worker.ROOT / chosen
         source = target.read_text(encoding="utf-8")
