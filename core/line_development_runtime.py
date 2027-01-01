@@ -625,7 +625,7 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
             "        403,\n"
             '        "Forbidden",\n'
             "        hdrs=None,\n"
-            '        fp=io.BytesIO(b\\\'{"message":"denied"}\\\'),\n'
+            "        fp=io.BytesIO(b'{\"message\":\"denied\"}'),\n"
             "    )\n"
             "\n"
             "    def raise_http_error(*args, **kwargs):\n"
@@ -636,7 +636,7 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
             "    try:\n"
             '        universal_app_builder.github_api("/repos/example/project", "test-token")\n'
             "    except RuntimeError as exc:\n"
-            '        assert str(exc) == \\\'GitHub API HTTP 403: {"message":"denied"}\\\'\n'
+            "        assert str(exc) == 'GitHub API HTTP 403: {\"message\":\"denied\"}'\n"
             "        assert exc.__cause__ is error\n"
             "    else:\n"
             '        raise AssertionError("github_api must translate HTTPError to RuntimeError")\n'
