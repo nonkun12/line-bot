@@ -2,8 +2,8 @@
 
 This module diagnoses only canonical, allowlisted failure evidence. It does not
 invoke a model, execute commands, create patches, clear HOLD, or grant authority.
-The returned plan is an input contract for a separately protected three-worker
-repair workflow; it is not evidence that a repair has run.
+The returned plan is a bounded single-worker repair-review input; it is not
+evidence that a repair has run.
 """
 from __future__ import annotations
 
