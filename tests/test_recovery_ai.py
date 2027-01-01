@@ -1,7 +1,10 @@
 """Safety and recovery regression tests for scripts.recovery_ai."""
 import json
+from datetime import datetime, timezone
 
 import pytest
+
+import scripts.recovery_ai as recovery_ai
 
 from scripts.recovery_ai import (
     RecoveryStateError,
@@ -9,6 +12,18 @@ from scripts.recovery_ai import (
     elapsed_seconds,
     failure_fingerprint,
 )
+
+
+def test_utc_now_uses_aware_utc_clock_and_stable_iso_format(monkeypatch):
+    class FixedDateTime:
+        @staticmethod
+        def now(tz=None):
+            assert tz is timezone.utc
+            return datetime(2026, 12, 11, 4, 34, 56, 789000, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(recovery_ai, "datetime", FixedDateTime)
+
+    assert recovery_ai.utc_now() == "2026-12-11T04:34:56.789000+00:00"
 
 
 def test_transient_failure_uses_bounded_retry_and_backoff(tmp_path):
