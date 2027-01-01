@@ -1001,3 +1001,40 @@ def test_http_error_resume_identity_rejects_unbound_or_unsafe_evidence(mutate, m
     mutate(data)
     with pytest.raises(ValueError, match=message):
         verify_runtime_task_identity(**data)
+
+
+def test_http_error_verified_candidate_pending_human_review_identity_is_verified_without_authority():
+    data = _valid_http_error_provisional_rea_hold()
+    row = data["result_rows"][0]
+    data["failure_log"] = (
+        f"REA_CANDIDATE=PUBLISHED branch=rea-candidate/{data['failure_run_id']} sha={row['produced_sha']}\\n"
+        "REA_INDEPENDENT_VERIFICATION=DISPATCHED\\n"
+        "REA_VERIFICATION_RECONCILIATION=VERIFIED_PENDING_REVIEW\\n"
+        "REA_VERIFICATION_REASON=exact_sha_verification_passed_review_required\\n"
+        "REA_TASK_FINALIZATION=VERIFIED_PENDING_REVIEW\\n"
+        "REA_TASK_FINALIZATION_REASON=independent_verification_passed_human_review_required"
+    )
+
+    verified = verify_runtime_task_identity(**data)
+
+    assert verified["task_id"] == data["task_id"]
+    assert verified["failure_run_id"] == data["failure_run_id"]
+    assert verified["hold_preserved"] is True
+    assert verified["execution_authorized"] is False
+    assert verified["hold_clear_authorized"] is False
+
+
+def test_http_error_pending_review_identity_rejects_missing_finalization_reason():
+    data = _valid_http_error_provisional_rea_hold()
+    row = data["result_rows"][0]
+    data["failure_log"] = (
+        f"REA_CANDIDATE=PUBLISHED branch=rea-candidate/{data['failure_run_id']} sha={row['produced_sha']}\\n"
+        "REA_INDEPENDENT_VERIFICATION=DISPATCHED\\n"
+        "REA_VERIFICATION_RECONCILIATION=VERIFIED_PENDING_REVIEW\\n"
+        "REA_VERIFICATION_REASON=exact_sha_verification_passed_review_required\\n"
+        "REA_TASK_FINALIZATION=VERIFIED_PENDING_REVIEW\\n"
+        "REA_TASK_FINALIZATION_REASON=unexpected"
+    )
+
+    with pytest.raises(ValueError, match="HTTPError failed task evidence"):
+        verify_runtime_task_identity(**data)
