@@ -31,7 +31,9 @@ jobs:
           RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          request_id="post-repair-pr-${PR_NUMBER}-${MERGE_SHA:0:12}-${RUN_ID}"
+          # The Loop accepts only a 32-hex or numeric correlation ID.
+          # Keep the human-readable source identity in the summary, not the input.
+          request_id="$(printf 'post-repair-pr-%s-%s-%s' "$PR_NUMBER" "$MERGE_SHA" "$RUN_ID" | sha256sum | cut -c1-32)"
           started_epoch="$(date -u +%s)"
           gh workflow run distributed-autonomous-loop.yml \
             --repo "$REPOSITORY" --ref main \
@@ -58,10 +60,66 @@ jobs:
             echo "::error::Post-repair LOOP dispatch was not correlated to a child run."
             exit 1
           fi
+          # Wait for this exact child run. If it fails, start a read-only
+          # Recovery AI diagnosis bound to its run ID, SHA and attempt.
+          child_conclusion=""
+          for attempt in $(seq 1 24); do
+            child_json="$(gh api "repos/$REPOSITORY/actions/runs/$child_run_id")"
+            child_status="$(jq -r '.status' <<< "$child_json")"
+            if [ "$child_status" = "completed" ]; then
+              child_conclusion="$(jq -r '.conclusion // "unknown"' <<< "$child_json")"
+              break
+            fi
+            sleep 10
+          done
+          if [ -z "$child_conclusion" ]; then
+            echo "::error::Timed out waiting for exact post-repair LOOP run $child_run_id."
+            exit 1
+          fi
+          recovery_run_id=""
+          if [ "$child_conclusion" = "failure" ]; then
+            child_sha="$(jq -r '.head_sha' <<< "$child_json")"
+            child_attempt="$(jq -r '.run_attempt' <<< "$child_json")"
+            existing="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-loop-auto-recovery.yml/runs?event=workflow_dispatch&per_page=100" |
+              jq -sr --arg source "$child_run_id" --arg attempt "$child_attempt" '
+                [.[] | .workflow_runs[]?
+                 | select((.display_title // .name // "") | contains("source_run_id=" + $source))
+                 | select((.display_title // .name // "") | test("attempt=" + $attempt + "(,|\\))"))]
+                | sort_by(.created_at) | last | .id // empty')"
+            if [ -n "$existing" ]; then
+              recovery_run_id="$existing"
+            else
+              recovery_started="$(date -u +%s)"
+              gh workflow run distributed-loop-auto-recovery.yml --repo "$REPOSITORY" --ref main \
+                -f source_run_id="$child_run_id" \
+                -f source_sha="$child_sha" \
+                -f source_run_attempt="$child_attempt"
+              for attempt in $(seq 1 20); do
+                recovery_run_id="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-loop-auto-recovery.yml/runs?event=workflow_dispatch&per_page=100" |
+                  jq -sr --arg source "$child_run_id" --arg source_attempt "$child_attempt" --argjson started "$recovery_started" '
+                    [.[] | .workflow_runs[]?
+                     | select((.created_at | fromdateiso8601) >= $started)
+                     | select((.display_title // .name // "") | contains("source_run_id=" + $source))
+                     | select((.display_title // .name // "") | test("attempt=" + $source_attempt + "(,|\\))"))]
+                    | sort_by(.created_at) | last | .id // empty')"
+                if [[ "$recovery_run_id" =~ ^[0-9]+$ ]]; then break; fi
+                sleep 2
+              done
+            fi
+            if ! [[ "$recovery_run_id" =~ ^[0-9]+$ ]]; then
+              echo "::error::Recovery AI dispatch was not correlated to the failed child LOOP."
+              exit 1
+            fi
+          fi
           {
-            echo "Post-repair single-worker LOOP dispatched."
+            echo "Post-repair single-worker LOOP dispatched and completed."
             echo "Repair PR: #$PR_NUMBER"
             echo "Merge SHA: $MERGE_SHA"
             echo "Child LOOP: https://github.com/$REPOSITORY/actions/runs/$child_run_id"
+            echo "Child conclusion: $child_conclusion"
+            if [ -n "$recovery_run_id" ]; then
+              echo "RECOVERY_AI_FALLBACK=DISPATCHED"
+              echo "Recovery AI: https://github.com/$REPOSITORY/actions/runs/$recovery_run_id"
+            fi
             echo "This dispatch does not grant execution, patch, HOLD-clear, merge, or deploy authority."
           } >> "$GITHUB_STEP_SUMMARY"
