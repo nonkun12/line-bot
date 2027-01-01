@@ -22,11 +22,10 @@ def build_redacted_loop_output(index: int) -> str:
     """Build deterministic pytest/worker/git-style output with no real secrets."""
     lines = [
         f"LOOP_BENCHMARK fixture={index} source=synthetic-redacted",
-        "AUTONOMOUS_SAFETY_GATE_RESULT: BLOCKED (benchmark fixture only)",
-        "MODEL_PROVIDER=ollama MODEL=lfm3:1.7b-qad-q4_0",
-        "TASK_STATUS=REVIEW_REQUIRED",
-        "GIT_DIFF=tests/test_example.py | 12 ++++++++++++",
-        "PYTEST=tests/test_example.py::test_example PASSED",
+        "COMPONENT=worker",
+        "PHASE=validation",
+        "DIAGNOSTIC_CLASS=boundary-test",
+        "TARGET_AREA=tests",
     ]
     for line_no in range(LINES_PER_OBSERVATION):
         lines.append(
@@ -36,9 +35,7 @@ def build_redacted_loop_output(index: int) -> str:
     lines.extend(
         [
             "SUMMARY: fixture completed; no repository state was changed",
-            "CREDENTIALS=OMITTED",
-            "TOKENS=OMITTED",
-            "SECRETS=OMITTED",
+            "DETAIL=deterministic synthetic diagnostic fixture",
         ]
     )
     return "\n".join(lines) + "\n"
@@ -59,8 +56,11 @@ def main() -> int:
         raise SystemExit("quantization_stack_imported_during_arc_benchmark")
 
     payloads = [build_redacted_loop_output(i) for i in range(OBSERVATION_COUNT)]
-    if any(marker in "\n".join(payloads).lower() for marker in ("ghp_", "sk-", "bearer ")):
-        raise SystemExit("benchmark_fixture_contains_credential_marker")
+    forbidden = ("EXECUTION_APPROVAL", "REA_", "RECOVERY_AI", "CONTROL_TOWER",
+                  "TASK_STATUS", "CANDIDATE_ELIGIBLE", "HOLD", "BLOCKED",
+                  "NO_CHANGE", "credential", "secret", "token", "ghp_", "sk-", "bearer ")
+    if any(marker.lower() in "\n".join(payloads).lower() for marker in forbidden):
+        raise SystemExit("benchmark_fixture_contains_forbidden_operational_marker")
 
     with tempfile.TemporaryDirectory(prefix="onecomp-loop-benchmark-") as tmp:
         config = CompactionConfig.persistent(
