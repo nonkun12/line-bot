@@ -116,6 +116,26 @@ def test_exact_catalog_preapproved_execution_can_publish_candidate_only():
     assert validate(rows=rows, queue=queue, catalog=catalog)["reason_code"] == "candidate_execution_approval_invalid"
 
 
+def test_reviewed_catalog_preapproval_can_publish_candidate_only():
+    rows, queue, catalog = valid_inputs()
+    approval = rows[0]["execution_approval"]
+    approval["scope"] = "catalog_preapproved_execution"
+    approval["reason_code"] = "reviewed_catalog_preapproval"
+    approval["actor"] = "catalog-preapproved"
+
+    result = validate(rows=rows, queue=queue, catalog=catalog)
+
+    assert result["allowed"] is True
+    assert result["status"] == "PASS"
+    assert result["execution_authorized"] is False
+    assert result["patch_authorized"] is False
+    assert result["hold_clear_authorized"] is False
+    assert result["merge_deploy_authorized"] is False
+
+    approval["actor"] = "untrusted-actor"
+    assert validate(rows=rows, queue=queue, catalog=catalog)["reason_code"] == "candidate_execution_approval_invalid"
+
+
 def test_missing_or_replayed_approval_blocks_candidate():
     rows, _, _ = valid_inputs()
     rows[0]["execution_approval"]["consumption"]["gate"] = "BLOCKED"
