@@ -18,12 +18,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write
-    # Reuse the dedicated environment that stores the signing key.
-    # Any configured required reviewers remain in force.
+      contents: read
+    # Reuse the dedicated environment that stores the signing key and the
+    # narrowly scoped state-branch write token. Required reviewers remain.
     environment: orca-admission
     env:
-      GITHUB_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ secrets.ORCA_STATE_WRITE_TOKEN }}
       GITHUB_REPOSITORY: ${{ github.repository }}
       GITHUB_SHA: ${{ github.sha }}
       ORCA_STATE_BRANCH: orca-state
@@ -45,6 +45,14 @@ jobs:
           python-version: '3.13'
       - name: Install verifier dependencies
         run: python -m pip install -r requirements.txt
+      - name: Require dedicated state-write credential
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${GITHUB_TOKEN:-}" ]; then
+            echo "::error::Missing orca-admission environment secret ORCA_STATE_WRITE_TOKEN"
+            exit 1
+          fi
       - name: Build three task-bound signatures inside the protected runner
         shell: bash
         run: |
@@ -52,7 +60,7 @@ jobs:
           test -n "$ORCA_APPROVAL_PRIVATE_KEY_PEM"
           test -n "$ORCA_APPROVAL_PUBLIC_KEYS_JSON"
           python - <<'PY'
-          import base64, hashlib, json, os
+          import hashlib, json, os
           from cryptography.hazmat.primitives import serialization
           from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
           from scripts.orca_task_approval_signer import build_signed_task_approval
