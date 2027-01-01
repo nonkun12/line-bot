@@ -293,11 +293,50 @@ def build_queue(queue_path: Path, catalog_path: Path, completed_path: Path, outp
                     )
                 )
             )
-        if (registered_item is None
-                or registered_item.get("execution_approved") is not True
-                or not recovery_resume_valid
-                or not goal_resume_valid):
-            raise ValueError("resume task lacks exact catalog approval and completed Recovery AI review")
+        resume_blockers = []
+        if registered_item is None:
+            resume_blockers.append("catalog_task_missing")
+        elif registered_item.get("execution_approved") is not True:
+            resume_blockers.append("catalog_execution_not_approved")
+        if not isinstance(recovery_item, dict):
+            resume_blockers.append("recovery_task_missing")
+        else:
+            if recovery_item.get("held") is not False:
+                resume_blockers.append("recovery_task_still_held")
+            if recovery_item.get("resume_requires_review") is not False:
+                resume_blockers.append("resume_review_pending")
+            if not isinstance(recovery_item.get("resumed_at"), str) or not recovery_item.get("resumed_at"):
+                resume_blockers.append("resume_timestamp_missing")
+            if not isinstance(recovery_item.get("resume_reviewed_at"), str) or not recovery_item.get("resume_reviewed_at"):
+                resume_blockers.append("review_timestamp_missing")
+        if registered_item is not None and not goal_resume_valid:
+            if goal is None:
+                resume_blockers.append("goal_ledger_missing")
+            elif len(goal_matches) > 1:
+                resume_blockers.append("goal_task_duplicate")
+            elif not goal_matches:
+                resume_blockers.append(
+                    "goal_pending_requires_verified_recovery_evidence"
+                    if recovery_review_evidence_valid is False
+                    else "goal_task_record_missing"
+                )
+            else:
+                goal_item = goal_matches[0]
+                if goal_item.get("status") not in {"HELD", "PENDING"}:
+                    resume_blockers.append("goal_task_status_not_resumable")
+                if goal_item.get("execution_authorized") is not True:
+                    resume_blockers.append("goal_execution_not_authorized")
+                if goal_item.get("instruction") != registered_item.get("instruction"):
+                    resume_blockers.append("goal_instruction_mismatch")
+                if goal_item.get("allowed_paths") != registered_item.get("allowed_paths"):
+                    resume_blockers.append("goal_allowed_paths_mismatch")
+                if goal_item.get("status") == "PENDING" and not recovery_review_evidence_valid:
+                    resume_blockers.append("goal_pending_requires_verified_recovery_evidence")
+        if resume_blockers:
+            # Diagnostics identify failed predicates only; they never relax any gate.
+            raise ValueError(
+                f"resume task blocked: task_id={resume_task_id} missing={','.join(sorted(set(resume_blockers)))}"
+            )
         # A completed human review is not a substitute for a deterministic
         # execution plan. Report this separately so REA can classify it without
         # weakening the allowlist or repeatedly treating it as an opaque error.
