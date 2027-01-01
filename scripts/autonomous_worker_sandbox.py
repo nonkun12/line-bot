@@ -474,7 +474,7 @@ def run_sandboxed_worker(
     try:
         with tempfile.TemporaryDirectory(prefix="goal-worker-sandbox-", dir="/tmp") as temporary:
             staging = Path(temporary)
-            staging.chmod(0o755)
+            staging.chmod(0o700)
             checkout = staging / "repo"
             operation = "source_head_git"
             source_head = subprocess.run(
