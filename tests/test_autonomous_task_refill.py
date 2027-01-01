@@ -1347,7 +1347,7 @@ def test_refill_blocks_recovery_ai_resume_without_resume_timestamp(tmp_path: Pat
     )
     output = tmp_path / "runtime.json"
 
-    with pytest.raises(ValueError, match="completed Recovery AI review"):
+    with pytest.raises(ValueError, match="resume_review_pending|resume_timestamp_missing|review_timestamp_missing"):
         build_queue(queue, catalog, state, output, resume_task_id=task["id"])
     assert not output.exists()
 
