@@ -506,3 +506,50 @@ def test_policy_run_rejects_render_client_target_with_mismatched_source_function
 
     with pytest.raises(ValueError, match="admitted_source_path_does_not_match_allowlisted_test"):
         verify_policy_run(policy, rows, repo, base)
+
+
+def test_append_only_guard_allows_only_exact_http_error_regression_imports():
+    before = "def test_existing():\\n    assert True\\n"
+    after = (
+        "from scripts.universal_app_builder import github_api\\n"
+        + before
+        + "\\ndef test_github_api_http_error_preserves_status_body_and_cause(monkeypatch):\\n"
+        + "    import io\\n"
+        + "    from urllib.error import HTTPError\\n"
+        + "    from scripts import universal_app_builder\\n"
+        + "    error = HTTPError('https://example.invalid', 403, 'Forbidden', hdrs=None, fp=io.BytesIO(b'body'))\\n"
+        + "    monkeypatch.setattr(universal_app_builder.urlrequest, 'urlopen', lambda *args, **kwargs: (_ for _ in ()).throw(error))\\n"
+        + "    try:\\n"
+        + "        github_api('/repos/example/project', 'test-token')\\n"
+        + "    except RuntimeError as exc:\\n"
+        + "        assert exc.__cause__ is error\\n"
+        + "    else:\\n"
+        + "        raise AssertionError('expected RuntimeError')\\n"
+    )
+    assert verify_append_only_test_change(
+        before,
+        after,
+        expected_module="scripts.universal_app_builder",
+        expected_function="github_api",
+    ) == "test_github_api_http_error_preserves_status_body_and_cause"
+
+
+def test_http_error_regression_allowlist_does_not_allow_extra_imports():
+    before = "def test_existing():\\n    assert True\\n"
+    after = (
+        "from scripts.universal_app_builder import github_api\\n"
+        + before
+        + "\\ndef test_github_api_http_error_preserves_status_body_and_cause(monkeypatch):\\n"
+        + "    import io\\n"
+        + "    from urllib.error import HTTPError\\n"
+        + "    from scripts import universal_app_builder\\n"
+        + "    import socket\\n"
+        + "    github_api('/repos/example/project', 'test-token')\\n"
+    )
+    with pytest.raises(ValueError, match="new_test_must_not_add_imports"):
+        verify_append_only_test_change(
+            before,
+            after,
+            expected_module="scripts.universal_app_builder",
+            expected_function="github_api",
+        )
