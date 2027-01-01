@@ -17,7 +17,7 @@ def test_v3_scheduler_dispatch_uses_only_declared_loop_inputs():
     scheduler = Path(".github/workflows/distributed-loop-v3-30m-scheduler.yml").read_text(encoding="utf-8")
     loop = Path(".github/workflows/distributed-autonomous-loop.yml").read_text(encoding="utf-8")
     dispatch = scheduler.split("name: Dispatch single-worker distributed development cycle", 1)[1].split("name: Write machine-readable scheduler decision", 1)[0]
-    declared = loop.split("  workflow_dispatch:", 1)[1].split("\\npermissions:", 1)[0]
+    declared = loop.split("  workflow_dispatch:", 1)[1].split("\npermissions:", 1)[0]
     passed = re.findall(r"-f ([a-zA-Z0-9_]+)=", dispatch)
     assert passed
     assert "execution_approval" not in passed
