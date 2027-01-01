@@ -1,9 +1,15 @@
 # Distributed LOOP 30-minute scheduler
 
 The root scheduler checks twice per hour at UTC minutes 17 and 47. Each
-successful admission dispatches one bounded run of
-`distributed-autonomous-loop.yml` with exactly three task IDs
-(`max_tasks=3`); it never falls back to one worker.
+successful admission dispatches one bounded **single-worker bootstrap** run of
+`distributed-autonomous-loop.yml` with `max_tasks=1` and
+`enable_three_worker_trial=false`.
+
+This is deliberate: the repository has not yet demonstrated the required
+single-worker LOOP success. Three-worker automation must remain disabled until
+one exact LOOP proves, in the same run, an approved task completed, a patch was
+generated, and independent REA returned PASS. A scheduler dispatch or a
+successful Actions job alone is not that proof.
 
 ## Safety behavior
 
@@ -13,15 +19,8 @@ successful admission dispatches one bounded run of
 - Stops when another distributed loop is queued or running, when the circuit
   breaker is open, when Global HOLD cannot be verified, or when the free-only
   billing guard cannot be satisfied.
-- Requires exactly one unique, unexpired, Ed25519-verified three-task batch
-  whose task approvals are bound to the exact current `main` SHA.
-- Dispatches with `max_tasks=3` and the selected task IDs only after that
-  signature and current-SHA gate passes. Missing, stale, invalid, or ambiguous
-  approvals block the cycle; there is no single-worker fallback.
-- The protected `orca-admission` environment workflow can sign and atomically
-  admit the three allowlisted trial tasks for its exact triggering `main` SHA.
-  Its configured environment reviewers and signing-key controls remain in
-  force. The scheduler does not mint or rewrite approvals.
+- Dispatches exactly one worker task per cycle. It does not inspect, claim,
+  replace, expire, or rewrite the three-worker signed queue.
 - Does not clear HOLD, create unsigned approval, apply patches, merge, or
   deploy. Patch/deploy controls remain disabled by default.
 - The scheduler concurrency group and 25-minute child-dispatch cooldown prevent
@@ -46,7 +45,8 @@ balance.
 
 The configured GitHub UTC cron is `17,47 * * * *`. GitHub may delay scheduled
 events under load. A cron declaration proves configuration, not that a
-scheduled cycle actually ran. Verify a `schedule`-event Actions run and its
-three-worker evidence before claiming runtime execution. A workflow file on a
-pull-request branch is not active until merged to the default branch. The
-scheduler itself never merges or deploys.
+scheduled cycle actually ran. Verify the child run's exact task receipt,
+patch artifact, and independent REA PASS before claiming single-worker LOOP
+success. Only after that evidence is reviewed should a separate change enable
+the signed three-worker batch path. The scheduler itself never merges or
+deploys.
