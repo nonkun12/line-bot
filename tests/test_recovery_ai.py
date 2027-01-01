@@ -889,3 +889,34 @@ def test_unapproved_security_violation_remains_a_global_hold(tmp_path):
     status = store.aggregate_hold_status()
     assert status["state"] == "ACTIVE"
     assert status["blocked_task_ids"] == ["unrelated-security-task"]
+
+
+def test_record_success_rejects_corrupt_persisted_counters_without_mutation(tmp_path):
+    evidence = {
+        "task_id": "task-success-counter",
+        "base_sha": "a" * 40,
+        "produced_sha": "b" * 40,
+        "run_nonce": "c" * 32,
+    }
+
+    for counter in ("consecutive_failures", "same_fingerprint_attempts"):
+        for invalid_value in ("0", True, -1):
+            path = tmp_path / f"{counter}-{str(invalid_value).lower()}.json"
+            store = RecoveryStore(path)
+            record = {
+                "held": False,
+                "consecutive_failures": 1,
+                "same_fingerprint_attempts": 1,
+            }
+            record[counter] = invalid_value
+            store._write({
+                "schema_version": 1,
+                "tasks": {"task-success-counter": record},
+                "checkpoint": None,
+            })
+            before = path.read_text(encoding="utf-8")
+
+            with pytest.raises(RecoveryStateError, match=f"{counter.replace('_', ' ')} invalid"):
+                store.record_success("task-success-counter", verified=True, evidence=evidence)
+
+            assert path.read_text(encoding="utf-8") == before
