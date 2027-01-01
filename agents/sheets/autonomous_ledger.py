@@ -275,9 +275,18 @@ def build_record_from_env() -> AutonomousRunRecord:
     if hermes_invoked:
         agent = f"{agent}+HermesAdvisor"
 
+    # GitHub re-runs keep GITHUB_RUN_ID stable while GITHUB_RUN_ATTEMPT
+    # increments. Treat each attempt as an immutable ledger event so a retry
+    # cannot collide with (or overwrite) the earlier attempt's evidence.
+    run_id = os.environ["GITHUB_RUN_ID"]
+    run_attempt = os.getenv("GITHUB_RUN_ATTEMPT", "1").strip()
+    if not run_attempt.isdigit() or int(run_attempt) < 1:
+        raise ValueError("GITHUB_RUN_ATTEMPT must be a positive integer")
+    attempt_key = f"{run_id}#attempt-{int(run_attempt)}"
+
     return AutonomousRunRecord(
         timestamp=os.getenv("AUTONOMOUS_TIMESTAMP", ""),
-        run_id=os.environ["GITHUB_RUN_ID"],
+        run_id=attempt_key,
         task_id=os.getenv("AUTONOMOUS_TASK_ID", "autonomous-development"),
         source=os.getenv("AUTONOMOUS_SOURCE", "scheduler"),
         agent=agent,
