@@ -1621,7 +1621,7 @@ def test_refill_rejects_goal_pending_resume_without_verified_evidence(tmp_path: 
     )
     output = tmp_path / "runtime.json"
 
-    with pytest.raises(ValueError, match="resume task lacks exact catalog approval and completed Recovery AI review"):
+    with pytest.raises(ValueError, match="goal_pending_requires_verified_recovery_evidence"):
         build_queue(queue, catalog, state, output, resume_task_id=task["id"])
 
 
