@@ -54,6 +54,7 @@ def test_test_only_task_targets_are_exact_task_id_bound_existing_test_files():
         "render-health-probe-no-redirect-regression-20261231": "tests/test_render_client.py",
         "agent-event-id-length-boundary-20261231": "tests/test_agent_events.py",
         "render-client-service-readiness-deadline-timeout-20261231": "tests/test_render_client.py",
+        "review-coverage-gap-f421571328": "tests/test_universal_app_builder.py",
     }
     root = Path(__file__).resolve().parents[1]
     assert (root / TEST_ONLY_TASK_TARGETS["render-client-service-readiness-deadline-timeout-20261231"]).is_file()
@@ -68,4 +69,5 @@ def test_test_only_task_targets_are_exact_task_id_bound_existing_test_files():
         "render-health-probe-no-redirect-regression-20261231": ("render_client.py", "_mcp_http_is_hibernate_rate_limited"),
         "agent-event-id-length-boundary-20261231": ("core/agent_events.py", "AgentEvent.__post_init__"),
         "render-client-service-readiness-deadline-timeout-20261231": ("render_client.py", "wait_for_service_running"),
+        "review-coverage-gap-f421571328": ("scripts/universal_app_builder.py", "github_api"),
     }
