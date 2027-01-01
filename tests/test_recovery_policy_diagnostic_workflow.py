@@ -146,7 +146,7 @@ def test_recovery_handoff_has_single_worker_fallback_when_multi_lease_evidence_i
 
     root = Path(__file__).resolve().parents[1]
     workflow = (root / ".github" / "workflows" / "distributed-loop-auto-recovery.yml").read_text(encoding="utf-8")
-    start = workflow.index("- name: Validate exact three-worker Recovery AI diagnosis handoff (read-only)")
+    start = workflow.index("- name: Validate single-worker or multi-lease Recovery AI diagnosis handoff (read-only)")
     end = workflow.index("- name: Admit exact single-task REPAIR_ONCE", start)
     handoff = workflow[start:end]
     assert 'single_path = root / "minimal-autonomous-loop.jsonl"' in handoff
