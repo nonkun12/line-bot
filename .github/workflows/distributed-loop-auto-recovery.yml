@@ -467,7 +467,77 @@ jobs:
                   out.write("reason=" + reason + "\n")
               print("RECOVERY_DIAGNOSIS_HANDOFF=HOLD reason=" + reason)
           if not source_path.is_file():
-              hold("multi_lease_evidence_missing")
+              # Single-worker runs normally have no multi-lease artifact.
+              # Validate their exact task receipt instead of misclassifying it.
+              single_path = root / "minimal-autonomous-loop.jsonl"
+              if not single_path.is_file():
+                  hold("single_task_failure_evidence_missing")
+                  raise SystemExit(0)
+              try:
+                  single_rows = [
+                      json.loads(line)
+                      for line in single_path.read_text(encoding="utf-8").splitlines()
+                      if line.strip()
+                  ]
+              except (OSError, UnicodeError, json.JSONDecodeError):
+                  hold("single_task_failure_evidence_unreadable")
+                  raise SystemExit(0)
+              if len(single_rows) != 1 or not isinstance(single_rows[0], dict):
+                  hold("single_task_failure_receipt_required")
+                  raise SystemExit(0)
+              row = single_rows[0]
+              task_id = row.get("task_id")
+              if (
+                  row.get("status") not in {"FAIL", "TIMEOUT"}
+                  or row.get("base_sha") != source["base_sha"]
+                  or not isinstance(task_id, str)
+                  or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", task_id)
+                  or not isinstance(row.get("failure_code"), str)
+              ):
+                  hold("single_task_failure_identity_or_status_invalid")
+                  raise SystemExit(0)
+              failing_tests = row.get("failing_tests", [])
+              if not isinstance(failing_tests, list):
+                  hold("single_task_failing_tests_invalid")
+                  raise SystemExit(0)
+              from scripts.orca_recovery_diagnosis import (
+                  RecoveryDiagnosisError, build_root_cause_repair_plan,
+              )
+              try:
+                  plan = build_root_cause_repair_plan({
+                      "task_id": task_id,
+                      "source_run_id": int(source["run_id"]),
+                      "source_run_attempt": source["run_attempt"],
+                      "source_sha": source["base_sha"],
+                      "failure_code": row["failure_code"],
+                      "failing_tests": failing_tests,
+                  })
+              except RecoveryDiagnosisError:
+                  hold("single_task_root_cause_evidence_invalid")
+                  raise SystemExit(0)
+              if plan.get("status") != "DIAGNOSIS_PLAN_READY" or plan.get("required_worker_count") != 1:
+                  hold("single_task_root_cause_requires_gate", [plan])
+                  raise SystemExit(0)
+              result = {
+                  "schema_version": 1,
+                  "status": "SINGLE_WORKER_DIAGNOSIS_READY",
+                  "reason_code": "exact_single_task_root_cause_validated",
+                  "source": source,
+                  "plans": [plan],
+                  "required_worker_count": 1,
+                  "worker_execution_proven": True,
+                  "execution_authorized": False,
+                  "repair_authorized": False,
+                  "patch_authorized": False,
+                  "hold_clear_authorized": False,
+                  "resume_authorized": False,
+                  "merge_deploy_authorized": False,
+              }
+              output_path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                  out.write("status=SINGLE_WORKER_DIAGNOSIS_READY\n")
+                  out.write("reason=exact_single_task_root_cause_validated\n")
+              print("RECOVERY_DIAGNOSIS_HANDOFF=SINGLE_WORKER_DIAGNOSIS_READY")
               raise SystemExit(0)
           try:
               evidence = json.loads(source_path.read_text(encoding="utf-8"))
