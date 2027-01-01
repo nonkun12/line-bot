@@ -501,10 +501,10 @@ jobs:
                   hold("single_task_failing_tests_invalid")
                   raise SystemExit(0)
               from scripts.orca_recovery_diagnosis import (
-                  RecoveryDiagnosisError, build_root_cause_repair_plan,
+                  RecoveryDiagnosisError, build_single_worker_root_cause_repair_plan,
               )
               try:
-                  plan = build_root_cause_repair_plan({
+                  plan = build_single_worker_root_cause_repair_plan({
                       "task_id": task_id,
                       "source_run_id": int(source["run_id"]),
                       "source_run_attempt": source["run_attempt"],
