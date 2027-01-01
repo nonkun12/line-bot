@@ -427,7 +427,7 @@ jobs:
           echo "Multi-lease failure receipts were matched against the immutable queue commit snapshot and exposed to Recovery AI as read-only HOLD evidence." >> "$GITHUB_STEP_SUMMARY"
           echo "Retry / resume / HOLD clear / execution / patch / merge / deploy remain unauthorized." >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Validate exact three-worker Recovery AI diagnosis handoff (read-only)
+      - name: Validate single-worker or multi-lease Recovery AI diagnosis handoff (read-only)
         id: diagnosis_handoff
         if: steps.evidence.outcome == 'success'
         env:
