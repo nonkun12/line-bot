@@ -920,3 +920,37 @@ def test_record_success_rejects_corrupt_persisted_counters_without_mutation(tmp_
                 store.record_success("task-success-counter", verified=True, evidence=evidence)
 
             assert path.read_text(encoding="utf-8") == before
+
+
+def test_independent_verification_preserves_existing_recovery_hold(tmp_path):
+    store = RecoveryStore(tmp_path / "state.json")
+    task_id = "task-rea-existing-hold"
+    decision = store.record_failure(task_id, "security_violation")
+    assert decision.action == "HOLD"
+    before = dict(store._read()["tasks"][task_id])
+
+    evidence = {
+        "status": "VERIFIED_PENDING_REVIEW",
+        "candidate_sha": "a" * 40,
+        "candidate_branch": "rea-candidate/789",
+        "verification_run_id": 789,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+
+    result = store.record_independent_verification_pending_review(task_id, evidence=evidence)
+    after = store._read()["tasks"][task_id]
+
+    assert result["status"] == "VERIFIED_PENDING_REVIEW"
+    assert after["independent_verification"] == result
+    assert after["review_state"] == "HUMAN_REVIEW_REQUIRED"
+    assert after["held"] is True
+    assert after["hold_reason"] == before["hold_reason"]
+    assert after["hold_category"] == before["hold_category"]
+    assert after["last_decision_action"] == before["last_decision_action"] == "HOLD"
+    assert after["last_decision_reason"] == before["last_decision_reason"]
+    assert after["consecutive_failures"] == before["consecutive_failures"]
+    assert after["same_fingerprint_attempts"] == before["same_fingerprint_attempts"]
