@@ -20,6 +20,7 @@ ALLOWED_ROOTS = (".github/workflows/", "core/", "scripts/", "tests/", "docs/rea/
 ALLOWED_ROOT_FILES = frozenset({
     "line_development.py",
     "routes/video_api.py",
+    "agents/sheets/autonomous_ledger.py",
     "dev_notes/schema.py",
     "routes/video_api.py",
     ".github/autonomous-loop-task-catalog.json",
