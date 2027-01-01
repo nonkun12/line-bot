@@ -1,47 +1,7 @@
 {
   "emergency_stop": false,
   "global_hold": false,
-  "leases": {
-    "6f199cd77eb4c21bb7c5dabc299226dbd6995c332226f944a36ffc4daca942b9": {
-      "attempt": 1,
-      "base_sha": "cdcc3fa9306451765b744256457748789053670c",
-      "expires_at": "2026-12-31T10:08:23.866653Z",
-      "lease_id": "6f199cd77eb4c21bb7c5dabc299226dbd6995c332226f944a36ffc4daca942b9",
-      "owner": "github-actions:github-actions[bot]:worker-3",
-      "run_id": "52942907921:3",
-      "source_repository": "nonkun12/line-bot",
-      "source_run_attempt": 1,
-      "source_run_id": "52942907921",
-      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
-      "task_id": "agent-role-length-boundary-20261231"
-    },
-    "76be609b4a38e8360c72d9ae841506d5b198539f82816745abea95ed887037d0": {
-      "attempt": 1,
-      "base_sha": "cdcc3fa9306451765b744256457748789053670c",
-      "expires_at": "2026-12-31T10:08:23.866653Z",
-      "lease_id": "76be609b4a38e8360c72d9ae841506d5b198539f82816745abea95ed887037d0",
-      "owner": "github-actions:github-actions[bot]:worker-2",
-      "run_id": "52942907921:2",
-      "source_repository": "nonkun12/line-bot",
-      "source_run_attempt": 1,
-      "source_run_id": "52942907921",
-      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
-      "task_id": "agent-parent-task-id-length-boundary-20261231"
-    },
-    "95c8470a1f5ce08968327bd107116ceda94723900c045639f21d78d6d3a29fee": {
-      "attempt": 1,
-      "base_sha": "cdcc3fa9306451765b744256457748789053670c",
-      "expires_at": "2026-12-31T10:08:23.866653Z",
-      "lease_id": "95c8470a1f5ce08968327bd107116ceda94723900c045639f21d78d6d3a29fee",
-      "owner": "github-actions:github-actions[bot]:worker-1",
-      "run_id": "52942907921:1",
-      "source_repository": "nonkun12/line-bot",
-      "source_run_attempt": 1,
-      "source_run_id": "52942907921",
-      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
-      "task_id": "agent-event-id-length-boundary-20261231"
-    }
-  },
+  "leases": {},
   "results": [
     {
       "base_sha": "86bb2c0a0358cd6db5c84422c9522461f88dcd79",
@@ -2224,9 +2184,90 @@
       "source_workflow": ".github/workflows/orca-one-worker-canary.yml",
       "status": "failed",
       "task_id": "task-refill-read-json-test-20261102-r52329767745a1"
+    },
+    {
+      "attempt": 1,
+      "base_sha": "cdcc3fa9306451765b744256457748789053670c",
+      "evidence_sha256": "f6fc3db13c0e9c1cfec06051b5d1025bc23772a51e2cb300d3e98514630db8c5",
+      "lease_id": "6f199cd77eb4c21bb7c5dabc299226dbd6995c332226f944a36ffc4daca942b9",
+      "owner": "github-actions:github-actions[bot]:worker-3",
+      "recorded_at": "2027-01-01T02:57:28.844591Z",
+      "recovery_ai_hold": {
+        "decision": "HOLD",
+        "execution_authorized": false,
+        "fingerprint": "f6fc3db13c0e9c1cfec06051b5d1025bc23772a51e2cb300d3e98514630db8c5",
+        "hold_clear_authorized": false,
+        "merge_deploy_authorized": false,
+        "patch_authorized": false,
+        "reason_code": "worker_lease_expired",
+        "requires_human": true,
+        "resume_authorized": false,
+        "retry_authorized": false
+      },
+      "run_id": "52942907921:3",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "52942907921",
+      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+      "status": "expired",
+      "task_id": "agent-role-length-boundary-20261231"
+    },
+    {
+      "attempt": 1,
+      "base_sha": "cdcc3fa9306451765b744256457748789053670c",
+      "evidence_sha256": "b256ae3ab924b3f07410e4b89499638dd7d207d52a7caed411da1e898379d58f",
+      "lease_id": "76be609b4a38e8360c72d9ae841506d5b198539f82816745abea95ed887037d0",
+      "owner": "github-actions:github-actions[bot]:worker-2",
+      "recorded_at": "2027-01-01T02:57:28.844591Z",
+      "recovery_ai_hold": {
+        "decision": "HOLD",
+        "execution_authorized": false,
+        "fingerprint": "b256ae3ab924b3f07410e4b89499638dd7d207d52a7caed411da1e898379d58f",
+        "hold_clear_authorized": false,
+        "merge_deploy_authorized": false,
+        "patch_authorized": false,
+        "reason_code": "worker_lease_expired",
+        "requires_human": true,
+        "resume_authorized": false,
+        "retry_authorized": false
+      },
+      "run_id": "52942907921:2",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "52942907921",
+      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+      "status": "expired",
+      "task_id": "agent-parent-task-id-length-boundary-20261231"
+    },
+    {
+      "attempt": 1,
+      "base_sha": "cdcc3fa9306451765b744256457748789053670c",
+      "evidence_sha256": "3e613a85a2d78c105e8acf8d83366f9881f06057689e288b851faf717541062f",
+      "lease_id": "95c8470a1f5ce08968327bd107116ceda94723900c045639f21d78d6d3a29fee",
+      "owner": "github-actions:github-actions[bot]:worker-1",
+      "recorded_at": "2027-01-01T02:57:28.844591Z",
+      "recovery_ai_hold": {
+        "decision": "HOLD",
+        "execution_authorized": false,
+        "fingerprint": "3e613a85a2d78c105e8acf8d83366f9881f06057689e288b851faf717541062f",
+        "hold_clear_authorized": false,
+        "merge_deploy_authorized": false,
+        "patch_authorized": false,
+        "reason_code": "worker_lease_expired",
+        "requires_human": true,
+        "resume_authorized": false,
+        "retry_authorized": false
+      },
+      "run_id": "52942907921:1",
+      "source_repository": "nonkun12/line-bot",
+      "source_run_attempt": 1,
+      "source_run_id": "52942907921",
+      "source_workflow": ".github/workflows/distributed-autonomous-loop.yml",
+      "status": "expired",
+      "task_id": "agent-event-id-length-boundary-20261231"
     }
   ],
-  "revision": 146,
+  "revision": 147,
   "schema_version": 1,
   "tasks": [
     {
@@ -4922,7 +4963,7 @@
       "updated_at": "2026-12-28T15:50:48.218601Z"
     },
     {
-      "active_lease_id": "95c8470a1f5ce08968327bd107116ceda94723900c045639f21d78d6d3a29fee",
+      "active_lease_id": null,
       "allowed_paths": [
         "tests/test_agent_events.py"
       ],
@@ -4944,11 +4985,12 @@
       "base_sha": "cdcc3fa9306451765b744256457748789053670c",
       "instruction_sha256": "39bc07a72c6af91bb0566811148b39a3f1914b03bb523ef6fd7f7aeb21e56b56",
       "max_attempts": 1,
-      "status": "leased",
-      "task_id": "agent-event-id-length-boundary-20261231"
+      "status": "failed",
+      "task_id": "agent-event-id-length-boundary-20261231",
+      "updated_at": "2027-01-01T02:57:28.844591Z"
     },
     {
-      "active_lease_id": "76be609b4a38e8360c72d9ae841506d5b198539f82816745abea95ed887037d0",
+      "active_lease_id": null,
       "allowed_paths": [
         "tests/test_agent_events.py"
       ],
@@ -4970,11 +5012,12 @@
       "base_sha": "cdcc3fa9306451765b744256457748789053670c",
       "instruction_sha256": "6d4904721931b39c564857451fd395f4946d53fbe26acfd5ea9e8bb6f297c55a",
       "max_attempts": 1,
-      "status": "leased",
-      "task_id": "agent-parent-task-id-length-boundary-20261231"
+      "status": "failed",
+      "task_id": "agent-parent-task-id-length-boundary-20261231",
+      "updated_at": "2027-01-01T02:57:28.844591Z"
     },
     {
-      "active_lease_id": "6f199cd77eb4c21bb7c5dabc299226dbd6995c332226f944a36ffc4daca942b9",
+      "active_lease_id": null,
       "allowed_paths": [
         "tests/test_agent_events.py"
       ],
@@ -4996,8 +5039,9 @@
       "base_sha": "cdcc3fa9306451765b744256457748789053670c",
       "instruction_sha256": "dff5b87c3aa91d8c95eeea45cfd22d06f1c6edfc5357496209960964841f852a",
       "max_attempts": 1,
-      "status": "leased",
-      "task_id": "agent-role-length-boundary-20261231"
+      "status": "failed",
+      "task_id": "agent-role-length-boundary-20261231",
+      "updated_at": "2027-01-01T02:57:28.844591Z"
     }
   ]
 }
