@@ -862,3 +862,142 @@ def test_render_client_worker_failure_identity_rejects_mismatched_evidence(mutat
     mutate(data)
     with pytest.raises(ValueError, match=message):
         verify_runtime_task_identity(**data)
+
+
+def _valid_http_error_provisional_rea_hold():
+    data = _valid_obsidian_provisional_rea_hold()
+    task_id = "review-coverage-gap-f421571328"
+    instruction = (
+        "tests/test_universal_app_builder.py のみに新しい固有名の回帰テストを1件追加してください。"
+        "scripts/universal_app_builder.py の github_api が urllib.error.HTTPError を受けたとき、"
+        "HTTP status code と応答本文（最大1000文字）を含む RuntimeError に変換し、"
+        "元のHTTPErrorを __cause__ として保持することをモックで検証してください。"
+        "ネットワーク通信、シークレット参照、OS操作は禁止。実装ファイルや既存テストを変更せず、"
+        "指定テストファイルへの追記1件だけにしてください。マージ・デプロイは禁止。"
+    )
+    paths = ["tests/test_universal_app_builder.py"]
+    task = {"id": task_id, "instruction": instruction, "allowed_paths": paths}
+    data["task_id"] = task_id
+    data["failure_run_id"] = 53204257816
+    data["runtime_queue"]["tasks"] = [task]
+    data["runtime_catalog"]["tasks"] = [{**task, "execution_approved": True}]
+    data["runtime_catalog_bytes"] = json.dumps(
+        data["runtime_catalog"], ensure_ascii=False, separators=(",", ":")
+    ).encode()
+    instruction_digest = hashlib.sha256(instruction.encode()).hexdigest()
+    paths_digest = hashlib.sha256(
+        json.dumps(paths, ensure_ascii=False, separators=(",", ":")).encode()
+    ).hexdigest()
+    data["admission"] = {
+        "version": 1,
+        "policy_version": "test-only-append-v1",
+        "status": "POLICY_ADMITTED",
+        "admitted_task_id": task_id,
+        "base_sha": BASE_SHA,
+        "admitted_catalog_sha256": hashlib.sha256(data["runtime_catalog_bytes"]).hexdigest(),
+        "admitted_allowed_path": paths[0],
+        "persistent_catalog_modified": False,
+        "durable_state_modified": False,
+        "held_tasks_resumed": False,
+        "admitted_source_path": "scripts/universal_app_builder.py",
+        "admitted_source_function": "github_api",
+        "exact_task_dispatch": True,
+        "execution_approved": True,
+        "max_tasks": 1,
+        "local_model_provider": "litert-lm",
+        "local_model_name": "gemma4-e2b",
+        "local_model_inference_verified": True,
+        # The historical exact-owner receipt omitted execution_scope. This
+        # fixture intentionally preserves that schema for bounded backfill.
+    }
+    row = data["result_rows"][0]
+    row.update({
+        "task_id": task_id,
+        "status": "BLOCKED",
+        "exit_code": 1,
+        "child_exit_code": 84,
+        "failure_reason": "rea_artifact_hold",
+        "base_sha": BASE_SHA,
+        "instruction_sha256": instruction_digest,
+        "allowed_paths_sha256": paths_digest,
+        "provisional": True,
+        "finalization_state": "FINALIZED_PENDING_REVIEW",
+        "finalization_failure_reason": None,
+        "task_completed": False,
+        "review_state": "HUMAN_REVIEW_REQUIRED",
+    })
+    row["goal_worker"]["changed_paths"] = paths
+    row["execution_approval"].update({
+        "actor": f"policy-admission-run-{data['failure_run_id']}",
+        "task_id": task_id,
+        "instruction_sha256": instruction_digest,
+        "allowed_paths_sha256": paths_digest,
+    })
+    row["recovery_ai"]["decision"].update({
+        "task_id": task_id,
+        "requires_human": True,
+    })
+    row["recovery_ai"]["independent_verification"] = {
+        "status": "VERIFIED_PENDING_REVIEW",
+        "candidate_branch": f"rea-candidate/{data['failure_run_id']}",
+        "candidate_sha": row["produced_sha"],
+        "verification_run_id": 53204501111,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "merge_deploy_authorized": False,
+        "recovery_ai_resume_authorized": False,
+    }
+    row["control_tower"]["orchestration"]["task_id"] = task_id
+    data["failure_run"]["id"] = data["failure_run_id"]
+    data["failure_log"] = (
+        f"REA_CANDIDATE=PUBLISHED branch=rea-candidate/{data['failure_run_id']} sha={row['produced_sha']}\\n"
+        "REA_INDEPENDENT_VERIFICATION=DISPATCHED\\n"
+        "REA_VERIFICATION_RECONCILIATION=VERIFIED_PENDING_REVIEW\\n"
+        "REA_VERIFICATION_REASON=exact_sha_verification_passed_review_required\\n"
+        "AUTONOMOUS_TEST_POSTRUN_BLOCKED: new_test_must_not_add_imports"
+    )
+    record = data["durable_state"]["recovery_ai"]["tasks"].pop(OBSIDIAN_TASK_ID)
+    record.update({
+        "last_category": "invalid_evidence",
+        "last_decision_action": "HOLD",
+        "last_decision_reason": "non_repairable_failure",
+    })
+    data["durable_state"]["recovery_ai"]["tasks"][task_id] = record
+    return data
+
+
+def test_http_error_policy_admission_with_legacy_scope_receipt_is_reviewable_without_authority():
+    data = _valid_http_error_provisional_rea_hold()
+    verified = verify_runtime_task_identity(**data)
+    assert verified["task_id"] == data["task_id"]
+    assert verified["failure_run_id"] == data["failure_run_id"]
+    assert verified["policy_version"] == "test-only-append-v1"
+    assert verified["hold_preserved"] is True
+    assert verified["execution_authorized"] is False
+    assert verified["hold_clear_authorized"] is False
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda d: d["admission"].update(execution_scope="unbounded"),
+         "policy admission receipt"),
+        (lambda d: d["admission"].update(admitted_source_function="other"),
+         "HTTPError runtime task scope"),
+        (lambda d: d["result_rows"][0]["goal_worker"].update(changed_paths=["core/unrelated.py"]),
+         "HTTPError failed task evidence"),
+        (lambda d: d["result_rows"][0]["rea_artifact"].update(hold_clear_authorized=True),
+         "HTTPError failed task evidence"),
+        (lambda d: d["result_rows"][0]["recovery_ai"]["independent_verification"].update(
+            recovery_ai_resume_authorized=True
+        ), "HTTPError failed task evidence"),
+        (lambda d: d.update(failure_log="MINIMAL_LOOP:HALT task=other"),
+         "HTTPError failed task evidence"),
+    ],
+)
+def test_http_error_resume_identity_rejects_unbound_or_unsafe_evidence(mutate, message):
+    data = _valid_http_error_provisional_rea_hold()
+    mutate(data)
+    with pytest.raises(ValueError, match=message):
+        verify_runtime_task_identity(**data)

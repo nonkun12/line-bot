@@ -116,9 +116,11 @@ def verify_runtime_task_identity(
         catalog_digest = hashlib.sha256(runtime_catalog_bytes).hexdigest()
         obsidian_task = task_id == OBSIDIAN_TASK_ID
         render_client_task = task_id == "render-client-service-readiness-deadline-timeout-20261231"
+        http_error_task = task_id == "review-coverage-gap-f421571328"
         if (admission.get("version") != 1
                 or admission.get("policy_version") != "test-only-append-v1"
-                or (not (obsidian_task or render_client_task) and admission.get("execution_scope") != "one_test_file_append_only")
+                or (not (obsidian_task or render_client_task or http_error_task) and admission.get("execution_scope") != "one_test_file_append_only")
+                or (http_error_task and admission.get("execution_scope") not in {None, "one_test_file_append_only"})
                 or admission.get("admitted_task_id") != task_id
                 or admission.get("base_sha") != base_sha
                 or admission.get("admitted_catalog_sha256") != catalog_digest
@@ -312,6 +314,148 @@ def verify_runtime_task_identity(
                 expected_category = "invalid_task"
             else:
                 expected_category = "invalid_evidence"
+            expected_reason = "non_repairable_failure"
+            policy_version = "test-only-append-v1"
+        elif http_error_task:
+            expected_instruction_prefix = (
+                "tests/test_universal_app_builder.py のみに新しい固有名の回帰テストを1件追加してください。"
+                "scripts/universal_app_builder.py の github_api が urllib.error.HTTPError を受けたとき、"
+            )
+            if (paths != ["tests/test_universal_app_builder.py"]
+                    or not instruction.startswith(expected_instruction_prefix)
+                    or admission.get("admitted_source_path") != "scripts/universal_app_builder.py"
+                    or admission.get("admitted_source_function") != "github_api"
+                    or admission.get("exact_task_dispatch") is not True
+                    or admission.get("execution_approved") is not True
+                    or type(admission.get("max_tasks")) is not int
+                    or admission.get("max_tasks") != 1
+                    or admission.get("local_model_provider") != "litert-lm"
+                    or admission.get("local_model_name") != "gemma4-e2b"
+                    or admission.get("local_model_inference_verified") is not True):
+                raise ValueError("HTTPError runtime task scope or admission receipt is invalid")
+            consumption = approval.get("consumption") if isinstance(approval, dict) else None
+            goal_worker = result.get("goal_worker")
+            postgen = result.get("post_generation_rea")
+            rea_artifact = result.get("rea_artifact")
+            artifact_independent = (
+                rea_artifact.get("independent_verification")
+                if isinstance(rea_artifact, dict) else None
+            )
+            recovery_independent = (
+                recovery.get("independent_verification")
+                if isinstance(recovery, dict) else None
+            )
+            tower = result.get("control_tower")
+            orchestration = tower.get("orchestration") if isinstance(tower, dict) else None
+            produced_sha = result.get("produced_sha")
+            if (result.get("task_id") != task_id
+                    or result.get("status") != "BLOCKED"
+                    or result.get("exit_code") != 1
+                    or result.get("child_exit_code") != 84
+                    or result.get("failure_reason") != "rea_artifact_hold"
+                    or result.get("base_sha") != base_sha
+                    or not isinstance(produced_sha, str)
+                    or not SHA_RE.fullmatch(produced_sha)
+                    or result.get("provisional") is not True
+                    or result.get("finalization_state") != "FINALIZED_PENDING_REVIEW"
+                    or result.get("finalization_failure_reason") is not None
+                    or result.get("task_completed") is not False
+                    or result.get("review_state") != "HUMAN_REVIEW_REQUIRED"
+                    or not isinstance(goal_worker, dict)
+                    or goal_worker.get("base_sha") != base_sha
+                    or goal_worker.get("target_sha") != produced_sha
+                    or goal_worker.get("changed_paths") != ["tests/test_universal_app_builder.py"]
+                    or DIGEST_RE.fullmatch(str(goal_worker.get("patch_sha256", ""))) is None
+                    or goal_worker.get("isolation") != "PASS"
+                    or goal_worker.get("stop_supervisor") != "PASS"
+                    or goal_worker.get("rea_gate") != "PASS"
+                    or goal_worker.get("execution_authorized") is not False
+                    or goal_worker.get("patch_authorized") is not False
+                    or goal_worker.get("merge_deploy_authorized") is not False
+                    or not isinstance(postgen, dict)
+                    or postgen.get("status") != "PASS"
+                    or postgen.get("base_sha") != base_sha
+                    or postgen.get("target_sha") != produced_sha
+                    or postgen.get("diagnostic_only") is not False
+                    or postgen.get("publish_gate_passed") is not False
+                    or DIGEST_RE.fullmatch(str(postgen.get("diff_sha256", ""))) is None
+                    or not isinstance(rea_artifact, dict)
+                    or rea_artifact.get("status") != "HOLD"
+                    or rea_artifact.get("reason_code") != "verification_incomplete"
+                    or rea_artifact.get("tests") != "UNKNOWN"
+                    or rea_artifact.get("risk") != "MEDIUM"
+                    or rea_artifact.get("diff_scan") != "PASS"
+                    or rea_artifact.get("stop_state") != "INACTIVE"
+                    or rea_artifact.get("hold_state") != "CLEAR"
+                    or rea_artifact.get("changed_file_count") != 1
+                    or any(rea_artifact.get(key) is not False for key in (
+                        "execution_authorized", "patch_authorized",
+                        "hold_clear_authorized", "merge_deploy_authorized"
+                    ))
+                    or not isinstance(artifact_independent, dict)
+                    or artifact_independent.get("reason_code") != "trusted_run_metadata_missing"
+                    or artifact_independent.get("verification_run_id") is not None
+                    or artifact_independent.get("verified_sha") is not None
+                    or not isinstance(recovery_independent, dict)
+                    or recovery_independent.get("status") != "VERIFIED_PENDING_REVIEW"
+                    or recovery_independent.get("candidate_branch") != f"rea-candidate/{failure_run_id}"
+                    or recovery_independent.get("candidate_sha") != produced_sha
+                    or type(recovery_independent.get("verification_run_id")) is not int
+                    or recovery_independent.get("verification_run_id") < 1
+                    or any(recovery_independent.get(key) is not False for key in (
+                        "execution_authorized", "patch_authorized", "hold_clear_authorized",
+                        "merge_deploy_authorized", "recovery_ai_resume_authorized"
+                    ))
+                    or not isinstance(recovery, dict)
+                    or recovery.get("recorded") is not True
+                    or recovery.get("status") != "BLOCKED"
+                    or not isinstance(decision, dict)
+                    or decision.get("action") != "HOLD"
+                    or decision.get("reason") != "non_repairable_failure"
+                    or decision.get("task_id") != task_id
+                    or decision.get("requires_human") is not True
+                    or not isinstance(tower, dict)
+                    or tower.get("recorded") is not True
+                    or not isinstance(orchestration, dict)
+                    or orchestration.get("phase") != "BLOCKED"
+                    or orchestration.get("next_action") != "REPORT_BLOCKED"
+                    or orchestration.get("reason_code") != "external_prerequisite_missing"
+                    or orchestration.get("allow_continue") is not False
+                    or orchestration.get("repair_executed") is not False
+                    or f"REA_CANDIDATE=PUBLISHED branch=rea-candidate/{failure_run_id} sha={produced_sha}" not in failure_log
+                    or "REA_INDEPENDENT_VERIFICATION=DISPATCHED" not in failure_log
+                    or "REA_VERIFICATION_RECONCILIATION=VERIFIED_PENDING_REVIEW" not in failure_log
+                    or "REA_VERIFICATION_REASON=exact_sha_verification_passed_review_required" not in failure_log
+                    or "AUTONOMOUS_TEST_POSTRUN_BLOCKED: new_test_must_not_add_imports" not in failure_log):
+                raise ValueError("HTTPError failed task evidence does not bind the exact held task")
+            if (not isinstance(approval, dict)
+                    or approval.get("gate") != "PASS"
+                    or approval.get("scope") != "run_local_test_policy"
+                    or approval.get("actor") != f"policy-admission-run-{failure_run_id}"
+                    or approval.get("reason_code") != "run_local_test_policy_admission"
+                    or approval.get("task_id") != task_id
+                    or approval.get("instruction_sha256") != instruction_digest
+                    or approval.get("allowed_paths_sha256") != paths_digest
+                    or approval.get("base_sha") != base_sha
+                    or approval.get("execution_authorized") is not True
+                    or not isinstance(consumption, dict)
+                    or consumption.get("gate") != "PASS"
+                    or consumption.get("reason_code") != "approval_consumed_once"
+                    or not isinstance(consumption.get("marker_ref"), str)
+                    or not consumption["marker_ref"].startswith("refs/heads/rsi-approval-consumed/")
+                    or consumption.get("marker_sha") != base_sha
+                    or not isinstance(rea := result.get("rea"), dict)
+                    or rea.get("gate") != "PASS"
+                    or rea.get("mode") != "OBSERVE_ONLY"
+                    or rea.get("target_sha") != base_sha
+                    or rea.get("scanner_status") != "PASS"
+                    or rea.get("finding_count") != 0
+                    or rea.get("execution_authorized") is not False
+                    or rea.get("patch_authorized") is not False
+                    or rea.get("hold_clear_authorized") is not False
+                    or rea.get("merge_deploy_authorized") is not False):
+                raise ValueError("HTTPError failed task evidence does not bind the exact held task")
+            expected_category = "invalid_evidence"
             expected_reason = "non_repairable_failure"
             policy_version = "test-only-append-v1"
         elif render_client_task:
