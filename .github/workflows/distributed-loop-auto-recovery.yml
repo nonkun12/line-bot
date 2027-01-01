@@ -363,8 +363,17 @@ jobs:
             --source-sha "$SOURCE_SHA" \
             --output "$RECOVERY_EVIDENCE_DIR/expired-lease-reconciliation.json" \
             --evidence-output "$evidence_path"
-          echo "status=THREE_EXPIRED_LEASES_RECONCILED_HOLD" >> "$GITHUB_OUTPUT"
-          echo "Exactly three expired leases were CAS-reconciled and read back. Recovery AI receives pre-execution HOLD evidence; no worker failure is inferred and no retry is authorized." >> "$GITHUB_STEP_SUMMARY"
+          status="$(python -c 'import json, pathlib; print(json.loads(pathlib.Path("'"$RECOVERY_EVIDENCE_DIR/expired-lease-reconciliation.json"'").read_text())["status"])')"
+          if [ "$status" = "NOT_MULTI_LEASE_SOURCE" ]; then
+            echo "status=NOT_PRESENT" >> "$GITHUB_OUTPUT"
+            echo "Single-worker source run confirmed: no multi-lease rows matched. Continue through the bounded single-task/read-only diagnosis path; no queue mutation occurred." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$status" = "THREE_EXPIRED_LEASES_RECONCILED_HOLD" ]; then
+            echo "status=THREE_EXPIRED_LEASES_RECONCILED_HOLD" >> "$GITHUB_OUTPUT"
+            echo "Exactly three expired leases were CAS-reconciled and read back. Recovery AI receives pre-execution HOLD evidence; no worker failure is inferred and no retry is authorized." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::Unexpected multi-lease reconciliation status: $status"
+            exit 1
+          fi
 
       - name: Bridge multi-lease receipts into Recovery AI HOLD (read-only)
         id: multi_lease_recovery_bridge
