@@ -2,7 +2,7 @@
 
 This module diagnoses only canonical, allowlisted failure evidence. It does not
 invoke a model, execute commands, create patches, clear HOLD, or grant authority.
-The returned plan is an input contract for a separately protected three-worker
+The returned plan is an input contract for the separately protected multi-lease
 repair workflow; it is not evidence that a repair has run.
 """
 from __future__ import annotations
@@ -124,4 +124,21 @@ def build_root_cause_repair_plan(evidence: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-__all__ = ["RecoveryDiagnosisError", "build_root_cause_repair_plan"]
+def build_single_worker_root_cause_repair_plan(evidence: dict[str, Any]) -> dict[str, Any]:
+    """Return the same bounded diagnosis for the single-worker repair lane."""
+    plan = build_root_cause_repair_plan(evidence)
+    if plan.get("status") == "DIAGNOSIS_PLAN_READY":
+        plan = {
+            **plan,
+            "disposition": "SINGLE_WORKER_REPAIR_REVIEW",
+            "required_worker_count": 1,
+            "worker_roles": ["single_worker_repair"],
+        }
+    return plan
+
+
+__all__ = [
+    "RecoveryDiagnosisError",
+    "build_root_cause_repair_plan",
+    "build_single_worker_root_cause_repair_plan",
+]

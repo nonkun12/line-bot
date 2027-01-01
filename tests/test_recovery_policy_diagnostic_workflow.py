@@ -139,3 +139,22 @@ def test_expired_multi_lease_pre_execution_hold_cannot_enter_single_task_repair(
     assert "multi_lease_pre_execution_hold_requires_signed_admission" in admission
     assert 'authorized=false' in admission
     assert 'bridge_status" != "NOT_PRESENT"' in admission
+
+
+def test_recovery_handoff_has_single_worker_fallback_when_multi_lease_evidence_is_absent():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    workflow = (root / ".github" / "workflows" / "distributed-loop-auto-recovery.yml").read_text(encoding="utf-8")
+    start = workflow.index("- name: Validate single-worker or multi-lease Recovery AI diagnosis handoff (read-only)")
+    end = workflow.index("- name: Admit exact single-task REPAIR_ONCE", start)
+    handoff = workflow[start:end]
+    assert 'single_path = root / "minimal-autonomous-loop.jsonl"' in handoff
+    assert 'row.get("status") not in {"FAIL", "TIMEOUT"}' in handoff
+    assert "build_single_worker_root_cause_repair_plan" in handoff
+    assert '"SINGLE_WORKER_DIAGNOSIS_READY"' in handoff
+    assert 'hold("multi_lease_evidence_missing")' not in handoff
+    assert '"repair_authorized": False' in handoff
+    assert '"patch_authorized": False' in handoff
+    assert '"hold_clear_authorized": False' in handoff
+    assert '"merge_deploy_authorized": False' in handoff

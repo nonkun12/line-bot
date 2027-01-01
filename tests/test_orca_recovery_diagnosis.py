@@ -5,6 +5,7 @@ import pytest
 from scripts.orca_recovery_diagnosis import (
     RecoveryDiagnosisError,
     build_root_cause_repair_plan,
+    build_single_worker_root_cause_repair_plan,
 )
 
 
@@ -85,3 +86,19 @@ def test_fingerprint_is_stable_and_binds_source_identity():
     c = build_root_cause_repair_plan(_evidence(source_run_id=124))
     assert a["failure_fingerprint"] == b["failure_fingerprint"]
     assert a["failure_fingerprint"] != c["failure_fingerprint"]
+
+
+
+def test_single_worker_plan_is_explicit_and_does_not_change_multi_lease_plan():
+    single = build_single_worker_root_cause_repair_plan(_evidence())
+    multi = build_root_cause_repair_plan(_evidence())
+    assert single["status"] == "DIAGNOSIS_PLAN_READY"
+    assert single["disposition"] == "SINGLE_WORKER_REPAIR_REVIEW"
+    assert single["required_worker_count"] == 1
+    assert single["worker_roles"] == ["single_worker_repair"]
+    assert multi["required_worker_count"] == 3
+    assert multi["worker_roles"] == [
+        "independent_diagnosis", "repair_candidate", "regression_verification"
+    ]
+    for key in ("execution_authorized", "patch_authorized", "hold_clear_authorized", "merge_deploy_authorized"):
+        assert single[key] is False
