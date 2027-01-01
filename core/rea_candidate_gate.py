@@ -137,7 +137,7 @@ def validate_candidate_publication(
         and approval.get("actor") == f"policy-admission-run-{expected_run_id}"
     ) or (
         approval.get("scope") == "catalog_preapproved_execution"
-        and approval.get("reason_code") == "exact_catalog_execution_approval"
+        and approval.get("reason_code") == "reviewed_catalog_preapproval"
         and approval.get("actor") == "catalog-preapproved"
     )
     if (
