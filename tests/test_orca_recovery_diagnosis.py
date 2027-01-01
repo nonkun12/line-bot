@@ -21,14 +21,14 @@ def _evidence(**overrides):
     return value
 
 
-def test_allowlisted_test_regression_creates_three_worker_repair_plan():
+def test_allowlisted_test_regression_creates_single_worker_repair_plan():
     plan = build_root_cause_repair_plan(_evidence())
     assert plan["status"] == "DIAGNOSIS_PLAN_READY"
     assert plan["root_cause"] == "regression_test_removed"
     assert plan["allowed_repair_scope"] == "tests/"
-    assert plan["required_worker_count"] == 3
+    assert plan["required_worker_count"] == 1
     assert plan["worker_roles"] == [
-        "independent_diagnosis", "repair_candidate", "regression_verification"
+        "single_worker_repair"
     ]
     assert plan["execution_authorized"] is False
     assert plan["patch_authorized"] is False
