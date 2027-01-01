@@ -6,7 +6,7 @@ on:
     types: [completed]
 
 permissions:
-  actions: read
+  actions: write
   contents: read
   issues: write
 
@@ -393,3 +393,96 @@ jobs:
             -H "Content-Type: application/json" \
             -H "x-internal-key: ${LINE_INTERNAL_PUSH_KEY}" \
             --data "$payload"
+
+
+  dispatch-recovery-ai-fallback:
+    # The Loop's in-workflow dispatcher is primary. This trusted post-run
+    # fallback starts Recovery AI only when the exact Loop failed and no
+    # Recovery AI run for the same source run/attempt already exists.
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    concurrency:
+      group: postrun-recovery-fallback-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+      cancel-in-progress: false
+    steps:
+      - name: Validate exact failed Distributed Loop and dispatch Recovery AI once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+          SOURCE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$SOURCE_RUN_ATTEMPT" =~ ^[1-9][0-9]{0,5}$ ]]
+
+          source_run="$(gh api "repos/$REPOSITORY/actions/runs/$SOURCE_RUN_ID")"
+          workflow_id="$(gh api "repos/$REPOSITORY/actions/workflows/distributed-autonomous-loop.yml" --jq '.id')"
+          python - "$SOURCE_RUN_ID" "$SOURCE_SHA" "$SOURCE_RUN_ATTEMPT" "$REPOSITORY" "$workflow_id" <<'PY'
+          import json, subprocess, sys
+          run_id, sha, attempt, repository, workflow_id = sys.argv[1:]
+          run = json.loads(subprocess.run(
+              ["gh", "api", f"repos/{repository}/actions/runs/{run_id}"],
+              check=True, capture_output=True, text=True, timeout=20,
+          ).stdout)
+          head_repository = run.get("head_repository")
+          if (
+              str(run.get("workflow_id")) != workflow_id
+              or run.get("path") != ".github/workflows/distributed-autonomous-loop.yml"
+              or run.get("status") != "completed"
+              or run.get("conclusion") != "failure"
+              or run.get("head_branch") != "main"
+              or not isinstance(head_repository, dict)
+              or head_repository.get("full_name") != repository
+              or run.get("head_sha") != sha
+              or str(run.get("run_attempt")) != attempt
+          ):
+              raise SystemExit("source Loop identity/failure validation failed; no recovery dispatch")
+          print("SOURCE_LOOP_FAILURE_IDENTITY=PASS")
+          PY
+
+          recovery_runs="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-loop-auto-recovery.yml/runs?event=workflow_dispatch&per_page=100")"
+          existing="$(jq -sr --arg source "$SOURCE_RUN_ID" --arg attempt "$SOURCE_RUN_ATTEMPT" '
+            [.[] | .workflow_runs[]?
+             | select((.display_title // .name // "") | contains("source_run_id=" + $source))
+             | select((.display_title // .name // "") | contains("attempt=" + $attempt))]
+            | length' <<< "$recovery_runs")"
+          if [ "$existing" -gt 0 ]; then
+            echo "RECOVERY_AI_FALLBACK=SKIPPED_ALREADY_DISPATCHED source_run_id=$SOURCE_RUN_ID attempt=$SOURCE_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          started_epoch="$(date -u +%s)"
+          gh workflow run distributed-loop-auto-recovery.yml --repo "$REPOSITORY" --ref main \
+            -f source_run_id="$SOURCE_RUN_ID" \
+            -f source_sha="$SOURCE_SHA" \
+            -f source_run_attempt="$SOURCE_RUN_ATTEMPT"
+
+          recovery_run_id=""
+          for attempt in $(seq 1 20); do
+            recovery_run_id="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-loop-auto-recovery.yml/runs?event=workflow_dispatch&per_page=100" |
+              jq -sr --arg source "$SOURCE_RUN_ID" --arg source_attempt "$SOURCE_RUN_ATTEMPT" --argjson started "$started_epoch" '
+                [.[] | .workflow_runs[]?
+                 | select((.created_at | fromdateiso8601) >= $started)
+                 | select((.display_title // .name // "") | contains("source_run_id=" + $source))
+                 | select((.display_title // .name // "") | contains("attempt=" + $source_attempt))]
+                | sort_by(.created_at) | last | .id // empty')"
+            if [[ "$recovery_run_id" =~ ^[0-9]+$ ]]; then break; fi
+            sleep 2
+          done
+          if ! [[ "$recovery_run_id" =~ ^[0-9]+$ ]]; then
+            echo "::error::Recovery AI dispatch was not correlated to a run."
+            exit 1
+          fi
+          {
+            echo "RECOVERY_AI_FALLBACK=DISPATCHED"
+            echo "Source Loop: https://github.com/$REPOSITORY/actions/runs/$SOURCE_RUN_ID"
+            echo "Recovery AI: https://github.com/$REPOSITORY/actions/runs/$recovery_run_id"
+            echo "Recovery AI must independently validate source evidence, STOP, Global HOLD, billing, and approval gates."
+          } >> "$GITHUB_STEP_SUMMARY"
