@@ -139,6 +139,10 @@
     "agent-parent-task-id-max-boundary-accept-20261231": [
       "core/agent_events.py",
       "AgentEvent.__post_init__"
+    ],
+    "distributed-loop-queue-progress-empty-queue-regression": [
+      "scripts/distributed_loop_queue_progress.py",
+      "calculate_progress"
     ]
   },
   "gate_statuses": [
