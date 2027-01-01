@@ -480,9 +480,6 @@ process.stdin.on("end", () => {
             outside.unlink(missing_ok=True)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
     def test_commit_diff_allows_only_exact_autonomous_sheets_ledger_module(self) -> None:
         base = subprocess.check_output(
@@ -517,3 +514,8 @@ if __name__ == "__main__":
             finding["evidence"]["path"], "agents/sheets/unreviewed_module.py"
         )
         self.assertEqual(finding["severity"], "CRITICAL")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
