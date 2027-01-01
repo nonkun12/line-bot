@@ -615,26 +615,24 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
         addition = (
             "\n"
             f"def {name}(monkeypatch):\n"
-            "    import io\n"
-            "    from urllib.error import HTTPError\n"
-            "\n"
-            "    from scripts import universal_app_builder\n"
-            "\n"
-            "    error = HTTPError(\n"
+            "    module_globals = parse_json.__globals__\n"
+            '    error_type = module_globals["HTTPError"]\n'
+            "    body_type = type(\"ResponseBody\", (), {\"read\": lambda self: b'{\"message\":\"denied\"}'})\n"
+            "    error = error_type(\n"
             '        "https://api.github.com/repos/example/project",\n'
             "        403,\n"
             '        "Forbidden",\n'
             "        hdrs=None,\n"
-            "        fp=io.BytesIO(b'{\"message\":\"denied\"}'),\n"
+            '        fp=body_type(),\n'
             "    )\n"
             "\n"
             "    def raise_http_error(*args, **kwargs):\n"
             "        raise error\n"
             "\n"
-            '    monkeypatch.setattr(universal_app_builder.urlrequest, "urlopen", raise_http_error)\n'
+            '    monkeypatch.setattr(module_globals["urlrequest"], "urlopen", raise_http_error)\n'
             "\n"
             "    try:\n"
-            '        universal_app_builder.github_api("/repos/example/project", "test-token")\n'
+            '        module_globals["github_api"]("/repos/example/project", "test-token")\n'
             "    except RuntimeError as exc:\n"
             "        assert str(exc) == 'GitHub API HTTP 403: {\"message\":\"denied\"}'\n"
             "        assert exc.__cause__ is error\n"
