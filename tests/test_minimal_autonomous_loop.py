@@ -2367,6 +2367,42 @@ def test_run_task_persists_explicit_invalid_change_count_worker_failure_code(mon
     assert result["child_failure_code"] == "invalid_change_count_repair_failed"
 
 
+def test_run_task_records_unknown_child_exit_as_bounded_failure_evidence(monkeypatch, tmp_path):
+    task = {
+        "id": "child-exit-without-marker-test",
+        "instruction": "run one bounded test",
+        "allowed_paths": ["tests/test_one.py"],
+    }
+    sha = "d" * 40
+    monkeypatch.setattr(loop, "_git_head", lambda: sha)
+    monkeypatch.setattr(loop, "run_lfm3_shadow_advisory", lambda *args, **kwargs: None)
+
+    def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
+        kwargs["stdout"].write("untrusted child output must not be copied\\n")
+        Path(env["AUTONOMOUS_SUMMARY_PATH"]).write_text(json.dumps({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "status": "FAIL",
+            "exit_code": 1,
+            "base_sha": sha,
+            "produced_sha": sha,
+            "task_id": task["id"],
+            "run_nonce": env["AUTONOMOUS_RUN_NONCE"],
+        }), encoding="utf-8")
+        return _FakeProcess(env, lambda _: None, returncode=1)
+
+    monkeypatch.setattr(loop.subprocess, "Popen", fake_popen)
+    result = loop.run_task(task, 1, tmp_path / "stop", summary_dir=tmp_path)
+
+    assert result["status"] == "FAIL"
+    assert result["failure_evidence"] == {
+        "reason_code": "child_worker_exit_without_safe_failure_marker",
+        "exception_class": "Unknown",
+        "raw_output_included": False,
+        "diagnostics": {"worker_returncode": 1},
+    }
+    assert "untrusted child output" not in json.dumps(result)
+
+
 def test_run_task_preserves_safe_child_failure_code_without_raw_output(monkeypatch, tmp_path):
     task = {
         "id": "child-failure-evidence-test",
