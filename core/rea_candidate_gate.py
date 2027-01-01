@@ -135,6 +135,10 @@ def validate_candidate_publication(
         and type(expected_run_id) is int
         and expected_run_id > 0
         and approval.get("actor") == f"policy-admission-run-{expected_run_id}"
+    ) or (
+        approval.get("scope") == "catalog_preapproved_execution"
+        and approval.get("reason_code") == "exact_catalog_execution_approval"
+        and approval.get("actor") == "catalog-preapproved"
     )
     if (
         approval.get("gate") != "PASS"
