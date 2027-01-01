@@ -4,7 +4,9 @@ name: Post-Repair LOOP Rerun
 # The repair PR must carry the explicit automation label before merge.
 on:
   pull_request:
-    types: [closed]
+    # Closed merged PRs start the next bounded LOOP automatically.
+    # Labeled is retained only to recover an already-merged PR once.
+    types: [closed, labeled]
 
 permissions:
   actions: write
@@ -18,7 +20,13 @@ jobs:
   dispatch-single-worker-loop:
     if: >-
       github.event.pull_request.merged == true &&
-      contains(github.event.pull_request.labels.*.name, 'automation')
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.user.login == 'nonkun12' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (
+        github.event.action == 'closed' ||
+        contains(github.event.pull_request.labels.*.name, 'automation')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
