@@ -1,0 +1,181 @@
+name: OpenCode Qwen 3.5 9B Hosted Runner Benchmark
+run-name: Qwen 3.5 9B and LFM3 same-runner comparison (manual, local Ollama only)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/opencode-qwen35-benchmark.yml'
+      - 'core/opencode.json'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opencode-qwen35-benchmark
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      OLLAMA_HOST: 127.0.0.1:11434
+      OLLAMA_HOST_URL: http://127.0.0.1:11434
+      OLLAMA_MODELS: ${{ github.workspace }}/.ollama-models
+      QWEN_MODEL: qwen3.5:9b
+      LFM_MODEL: lfm3:1.7b-qad-q4_0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Record runner capacity
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo '## Hosted runner capacity' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          uname -a | tee -a "$GITHUB_STEP_SUMMARY"
+          nproc | tee -a "$GITHUB_STEP_SUMMARY"
+          free -h | tee -a "$GITHUB_STEP_SUMMARY"
+          df -h "$GITHUB_WORKSPACE" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Cache Qwen and LFM3 weights
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.OLLAMA_MODELS }}
+          key: ollama-qwen35-9b-lfm3-17b-${{ runner.os }}-v1
+      - name: Install and start runner-local Ollama
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180 bash -o pipefail -c 'curl -fsSL --max-time 90 https://ollama.com/install.sh | sh'
+          echo "OLLAMA_INSTALLER=completed"
+          if command -v systemctl >/dev/null 2>&1; then timeout 15 sudo systemctl stop ollama 2>/dev/null || true; timeout 15 sudo systemctl disable ollama 2>/dev/null || true; fi
+          echo "OLLAMA_SYSTEM_SERVICE=stopped_or_absent"
+          mkdir -p "$OLLAMA_MODELS"
+          nohup ollama serve >/tmp/ollama-qwen35.log 2>&1 &
+          echo "OLLAMA_DAEMON=started"
+          ready=false
+          for attempt in $(seq 1 45); do if curl -fsS "http://$OLLAMA_HOST/api/tags" >/dev/null; then ready=true; break; fi; sleep 2; done
+          if [ "$ready" != true ]; then cat /tmp/ollama-qwen35.log; exit 1; fi
+      - name: Pull both models and run identical CLI and API probes
+        shell: bash
+        run: |
+          set -euo pipefail
+          for model in "$QWEN_MODEL" "$LFM_MODEL"; do
+            safe_name=$(printf '%s' "$model" | tr ':/' '--')
+            started=$(date +%s)
+            timeout 900 ollama pull "$model"
+            pull_seconds=$(( $(date +%s) - started ))
+            ollama show "$model" > "/tmp/$safe_name-model-info.txt"
+            started=$(date +%s)
+            response=$(timeout 600 ollama run "$model" 'Reply with exactly BENCHMARK_OK and no other text.')
+            cli_seconds=$(( $(date +%s) - started ))
+            printf '%s CLI response: %s\n' "$model" "$response"
+            grep -q BENCHMARK_OK <<< "$response"
+            started=$(date +%s)
+            MODEL_UNDER_TEST="$model" python - <<'PY'
+          import json, os, time, urllib.request
+          model = os.environ['MODEL_UNDER_TEST']
+          body = json.dumps({
+              'model': model, 'stream': False, 'think': False,
+              'messages': [{'role': 'user', 'content': 'Reply with exactly BENCHMARK_OK and no other text.'}],
+              'options': {'temperature': 0, 'num_predict': 48},
+          }).encode()
+          request = urllib.request.Request(
+              os.environ['OLLAMA_HOST_URL'] + '/api/chat',
+              data=body, headers={'Content-Type': 'application/json'},
+          )
+          with urllib.request.urlopen(request, timeout=600) as response:
+              payload = json.load(response)
+          message = payload.get('message')
+          assert isinstance(message, dict), f'{model}: missing message'
+          content = message.get('content')
+          assert isinstance(content, str) and content.strip(), f'{model}: empty content'
+          assert payload.get('done') is True, f'{model}: incomplete response'
+          assert not payload.get('error'), f'{model}: {payload.get("error")}'
+          print(json.dumps({
+              'model': model, 'content': content[:160],
+              'total_duration_ns': payload.get('total_duration'),
+              'load_duration_ns': payload.get('load_duration'),
+              'prompt_eval_count': payload.get('prompt_eval_count'),
+              'prompt_eval_duration_ns': payload.get('prompt_eval_duration'),
+              'eval_count': payload.get('eval_count'),
+              'eval_duration_ns': payload.get('eval_duration'),
+          }, sort_keys=True))
+          with open('/tmp/model-api-metrics.jsonl', 'a', encoding='utf-8') as handle:
+              handle.write(json.dumps({
+                  'model': model, 'content': content,
+                  'total_duration_ns': payload.get('total_duration'),
+                  'load_duration_ns': payload.get('load_duration'),
+                  'prompt_eval_count': payload.get('prompt_eval_count'),
+                  'prompt_eval_duration_ns': payload.get('prompt_eval_duration'),
+                  'eval_count': payload.get('eval_count'),
+                  'eval_duration_ns': payload.get('eval_duration'),
+              }) + chr(10))
+          PY
+            api_seconds=$(( $(date +%s) - started ))
+            echo "- $model: pull=${pull_seconds}s, CLI=${cli_seconds}s, API wall=${api_seconds}s" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          {
+            echo '## Same-runner model comparison'
+            echo '| Model | Pull (s) | CLI wall (s) | API wall (s) |'
+            echo '|---|---:|---:|---:|'
+            grep -E '^- (qwen3.5:9b|lfm3:1.7b-qad-q4_0):' "$GITHUB_STEP_SUMMARY" | sed -E 's/^- ([^:]+:[^,]+): pull=([0-9]+)s, CLI=([0-9]+)s, API wall=([0-9]+)s$/| \1 | \2 | \3 | \4 |/'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo '### Ollama API token and duration metrics' >> "$GITHUB_STEP_SUMMARY"
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          for line in Path('/tmp/model-api-metrics.jsonl').read_text().splitlines():
+              item = json.loads(line)
+              eval_count = item.get('eval_count') or 0
+              eval_ns = item.get('eval_duration_ns') or 0
+              tok_s = eval_count / (eval_ns / 1e9) if eval_ns else 0
+              print(f"- {item['model']}: eval_count={eval_count}, eval_tokens_per_second={tok_s:.2f}, total_duration_ns={item.get('total_duration_ns')}, load_duration_ns={item.get('load_duration_ns')}")
+          PY
+      - name: Install OpenCode CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          prefix="$RUNNER_TEMP/opencode-qwen"
+          mkdir -p "$prefix"
+          npm install --global --prefix "$prefix" @opencode/cli@latest
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+          "$prefix/bin/opencode" --version
+      - name: Run read-only OpenCode Qwen integration smoke test
+        shell: bash
+        env:
+          OPENCODE_DISABLE_FREE_MODELS: '1'
+          NO_COLOR: '1'
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          config = json.loads(Path('core/opencode.json').read_text(encoding='utf-8'))
+          config['model'] = 'ollama/qwen3.5:9b'
+          config['providers']['ollama']['models']['qwen3.5:9b'] = {'name': 'Qwen 3.5 9B benchmark', 'limit': {'context': 32768, 'output': 1024}}
+          config['agents']['loop-developer']['model'] = 'ollama/qwen3.5:9b'
+          Path('/tmp/opencode-qwen-config.json').write_text(json.dumps(config), encoding='utf-8')
+          PY
+          export OPENCODE_CONFIG_CONTENT="$(cat /tmp/opencode-qwen-config.json)"
+          started=$(date +%s)
+          timeout 600 opencode run --standalone --agent loop-developer --model ollama/qwen3.5:9b 'Reply with exactly OPENCODE_QWEN35_OK and no other text.' | tee /tmp/opencode-qwen-output.txt
+          opencode_seconds=$(( $(date +%s) - started ))
+          grep -q OPENCODE_QWEN35_OK /tmp/opencode-qwen-output.txt
+          echo '## OpenCode integration' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Read-only OpenCode smoke: PASS' >> "$GITHUB_STEP_SUMMARY"
+          echo "- OpenCode inference seconds: $opencode_seconds" >> "$GITHUB_STEP_SUMMARY"
+      - name: Final resource snapshot
+        if: always()
+        shell: bash
+        run: |
+          echo '## Final runner resources' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          free -h | tee -a "$GITHUB_STEP_SUMMARY"
+          df -h "$GITHUB_WORKSPACE" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Production model unchanged: isolated benchmark only; no production model switch.' >> "$GITHUB_STEP_SUMMARY"
