@@ -236,10 +236,11 @@ def test_scheduled_loop_keeps_task_discovery_out_of_the_execution_lane():
     assert "      - name: Run one bounded autonomous task" in source
     scheduler = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "distributed-loop-v3-30m-scheduler.yml").read_text(encoding="utf-8")
     assert "-f execution_approval=DENY" not in scheduler
-    assert "-f max_tasks=3" in scheduler
-    assert "-f enable_three_worker_trial=true" in scheduler
-    assert '-f orca_multi_lease_task_ids_json="$TASK_IDS_JSON"' in scheduler
-    assert "steps.worker_batch.outputs.ready == 'true'" in scheduler
+    assert "-f max_tasks=1" in scheduler
+    assert "-f enable_three_worker_trial=false" in scheduler
+    assert "orca_multi_lease_task_ids_json" not in scheduler
+    assert "steps.worker_mode.outputs.ready == 'true'" in scheduler
+    assert "enable_three_worker_trial=true" not in scheduler
 
 
 def test_continuation_download_is_bound_to_exact_source_run_attempt():

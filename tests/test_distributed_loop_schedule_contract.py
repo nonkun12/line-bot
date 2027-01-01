@@ -80,10 +80,11 @@ def test_loop_v3_scheduler_is_the_only_active_30_minute_dispatcher():
     assert "workflow_dispatch:" in event_block
     assert "if: github.run_id == '0'" not in text
     assert "gh workflow run distributed-autonomous-loop.yml" in text
-    assert "-f max_tasks=3" in text
-    assert "-f enable_three_worker_trial=true" in text
-    assert '-f orca_multi_lease_task_ids_json="$TASK_IDS_JSON"' in text
-    assert "steps.worker_batch.outputs.ready == 'true'" in text
+    assert "-f max_tasks=1" in text
+    assert "-f enable_three_worker_trial=false" in text
+    assert "orca_multi_lease_task_ids_json" not in text
+    assert "steps.worker_mode.outputs.ready == 'true'" in text
+    assert "enable_three_worker_trial=true" not in text
     assert "-f policy_dispatch=30m_scheduler" in text
     assert "-f execution_approval=DENY" not in text
     assert "Execution approval: DENY" in text
