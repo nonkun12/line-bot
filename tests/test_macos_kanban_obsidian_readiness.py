@@ -140,3 +140,11 @@ def test_main_returns_one_when_readiness_report_is_fail(monkeypatch):
     monkeypatch.setattr(readiness, "write_report", lambda _report: None)
 
     assert readiness.main() == 1
+
+
+def test_main_returns_zero_when_readiness_report_is_not_fail(monkeypatch):
+    report = {"overall": "WARN", "checks": []}
+    monkeypatch.setattr(readiness, "collect_checks", lambda: report)
+    monkeypatch.setattr(readiness, "write_report", lambda _report: None)
+
+    assert readiness.main() == 0
