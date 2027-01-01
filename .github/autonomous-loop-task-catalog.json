@@ -754,6 +754,14 @@
       "allowed_paths": [
         "tests/test_agent_events.py"
       ]
+    },
+    {
+      "id": "review-coverage-gap-f421571328",
+      "instruction": "tests/test_universal_app_builder.py のみに新しい固有名の回帰テストを1件追加してください。scripts/universal_app_builder.py の github_api が urllib.error.HTTPError を受けたとき、HTTP status code と応答本文（最大1000文字）を含む RuntimeError に変換し、元のHTTPErrorを __cause__ として保持することをモックで検証してください。ネットワーク通信、シークレット参照、OS操作は禁止。実装ファイルや既存テストを変更せず、指定テストファイルへの追記1件だけにしてください。マージ・デプロイは禁止。",
+      "allowed_paths": [
+        "tests/test_universal_app_builder.py"
+      ],
+      "execution_approved": true
     }
   ]
 }
