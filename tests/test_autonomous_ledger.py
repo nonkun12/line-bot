@@ -259,3 +259,22 @@ def test_record_autonomous_run_deduplicates_after_append_then_client_error(monke
     assert ledger.record_autonomous_run() is False
     assert len(calls) == 2
     assert shared_rows == [ledger_row(expected.values())]
+
+
+def test_build_record_keys_same_workflow_run_by_attempt(monkeypatch):
+    record = make_record("53132739643")
+    configure_record_env(monkeypatch, record)
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+    assert ledger.build_record_from_env().run_id == "53132739643#attempt-2"
+
+
+def test_build_record_rejects_invalid_workflow_run_attempt(monkeypatch):
+    record = make_record("53132739643")
+    configure_record_env(monkeypatch, record)
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "0")
+    try:
+        ledger.build_record_from_env()
+    except ValueError as exc:
+        assert "positive integer" in str(exc)
+    else:
+        raise AssertionError("expected ValueError")
