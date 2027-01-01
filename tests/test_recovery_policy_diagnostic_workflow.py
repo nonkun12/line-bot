@@ -194,3 +194,11 @@ def test_policy_skipped_parent_handoff_is_not_misreported_as_missing_task_failur
     assert '"resume_authorized": False' in handoff
     assert '"merge_deploy_authorized": False' in handoff
     assert handoff.index("POLICY_DIAGNOSTIC_READY") < handoff.index('single_path = root / "minimal-autonomous-loop.jsonl"')
+def test_policy_diagnostic_handoff_writes_real_newlines():
+    workflow = RECOVERY.read_text(encoding="utf-8")
+    start = workflow.index("- name: Validate single-worker or multi-lease Recovery AI diagnosis handoff (read-only)")
+    end = workflow.index("- name: Admit exact single-task REPAIR_ONCE", start)
+    handoff = workflow[start:end]
+    assert 'json.dumps(result, indent=2, sort_keys=True) + "\\\\n"' not in handoff
+    assert 'out.write("status=POLICY_DIAGNOSTIC_READY\\\\n")' not in handoff
+    assert 'out.write("reason=task_admission_" + reason + "\\\\n")' not in handoff
