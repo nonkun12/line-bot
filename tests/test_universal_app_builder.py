@@ -135,3 +135,10 @@ def test_flask3_compatibility_check_allows_current_initialization(tmp_path):
         encoding="utf-8",
     )
     assert find_flask3_incompatibilities(tmp_path) == []
+
+
+def test_parse_json_rejects_input_without_json_object():
+    import pytest
+
+    with pytest.raises(ValueError, match="does not contain a JSON object"):
+        parse_json("not a json object")
