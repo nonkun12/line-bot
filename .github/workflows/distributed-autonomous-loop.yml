@@ -1283,7 +1283,8 @@ jobs:
           FREE_ONLY_BILLING_GUARD_CONFIRMED: ${{ vars.FREE_ONLY_BILLING_GUARD_CONFIRMED || 'false' }}
           RUNNER_LABEL: ubuntu-24.04
           RSI_MODEL_PROVIDER: litert-lm
-          OPENCODE_LOCAL_INFERENCE_VERIFIED: 'false'
+          # The worker consumes the same run-local Gemma lane verified above; do not hard-code this false.
+          OPENCODE_LOCAL_INFERENCE_VERIFIED: ${{ env.LOCAL_MODEL_INFERENCE_VERIFIED == 'true' && 'true' || 'false' }}
           RSI_LOCAL_MODEL_BASE_URL: http://127.0.0.1:9379/v1
           RSI_LOCAL_TASK_MODEL_NAME: gemma4-e2b
           # The local model client reads RSI_LOCAL_MODEL_NAME; keep it aligned with the task model.
