@@ -38,6 +38,26 @@ def reconcile_expired_source_run(
         row for row in state["leases"].values()
         if isinstance(row, dict) and row.get("source_run_id") == source_run_id
     ]
+    if not matching:
+        # A single-worker source run has no multi-lease batch to reconcile.
+        # This is a read-only non-applicability result, not a failed recovery.
+        return {
+            "schema_version": 1,
+            "status": "NOT_MULTI_LEASE_SOURCE",
+            "source_run_id": source_run_id,
+            "source_run_attempt": source_run_attempt,
+            "source_workflow": source_workflow,
+            "source_repository": source_repository,
+            "source_sha": source_sha,
+            "lease_count": 0,
+            "workers_started": False,
+            "retry_authorized": False,
+            "resume_authorized": False,
+            "hold_clear_authorized": False,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "merge_deploy_authorized": False,
+        }
     if len(matching) != 3:
         raise MultiLeaseError("source_run_expiry_requires_exact_three_leases")
     task_ids = [row.get("task_id") for row in matching]
@@ -118,6 +138,9 @@ def main() -> int:
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    if result.get("status") == "NOT_MULTI_LEASE_SOURCE":
+        print(json.dumps(result, sort_keys=True))
+        return 0
     _, durable_state = store.load()
     matching_receipts = [
         row for row in durable_state["results"]

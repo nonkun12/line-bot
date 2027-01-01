@@ -110,6 +110,28 @@ class ExpireSourceRunLeasesTests(unittest.TestCase):
         self.assertFalse(result["execution_authorized"])
         self.assertEqual(len(store.state["results"]), 3)
 
+    def test_single_worker_source_run_is_not_a_multi_lease_batch_and_does_not_mutate(self):
+        initial = new_state()
+        store = FakeStore(initial)
+        before = copy.deepcopy(store.state)
+        ref_before = store.ref_sha
+        result = reconcile_expired_source_run(
+            store=store,
+            source_run_id=SOURCE_RUN_ID,
+            source_run_attempt=SOURCE_ATTEMPT,
+            source_workflow=SOURCE_WORKFLOW,
+            source_repository=SOURCE_REPOSITORY,
+            source_sha=SOURCE_SHA,
+            now=NOW,
+        )
+        self.assertEqual(result["status"], "NOT_MULTI_LEASE_SOURCE")
+        self.assertEqual(result["lease_count"], 0)
+        self.assertFalse(result["workers_started"])
+        self.assertFalse(result["retry_authorized"])
+        self.assertFalse(result["execution_authorized"])
+        self.assertEqual(store.state, before)
+        self.assertEqual(store.ref_sha, ref_before)
+
     def test_expires_exact_three_provenance_matched_leases_as_human_hold(self):
         initial = source_state()
         result = expire(initial)
