@@ -2378,8 +2378,8 @@ def test_run_task_records_unknown_child_exit_as_bounded_failure_evidence(monkeyp
     monkeypatch.setattr(loop, "run_lfm3_shadow_advisory", lambda *args, **kwargs: None)
 
     def fake_popen(cmd, cwd, env, text, start_new_session, **kwargs):
-        kwargs["stdout"].write("GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=1\\n")
-        kwargs["stdout"].write("untrusted child output must not be copied\\n")
+        kwargs["stdout"].write("GOAL_WORKER_SANDBOX=CHILD_EXIT returncode=1\n")
+        kwargs["stdout"].write("untrusted child output must not be copied\n")
         Path(env["AUTONOMOUS_SUMMARY_PATH"]).write_text(json.dumps({
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "status": "FAIL",
