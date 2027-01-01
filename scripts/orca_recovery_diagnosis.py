@@ -95,7 +95,7 @@ def build_root_cause_repair_plan(evidence: dict[str, Any]) -> dict[str, Any]:
         disposition = "BOUNDED_RETRY_ONLY"
         reason = "transient_provider_failure_is_not_a_code_repair"
     elif repairable:
-        disposition = "THREE_WORKER_REPAIR_REVIEW"
+        disposition = "SINGLE_WORKER_REPAIR_REVIEW"
         reason = "allowlisted_root_cause_candidate"
     else:
         disposition = "HOLD"
@@ -115,8 +115,8 @@ def build_root_cause_repair_plan(evidence: dict[str, Any]) -> dict[str, Any]:
         "allowed_repair_scope": scope,
         "disposition": disposition,
         "reason": reason,
-        "required_worker_count": 3 if repairable else 0,
-        "worker_roles": ["independent_diagnosis", "repair_candidate", "regression_verification"] if repairable else [],
+        "required_worker_count": 1 if repairable else 0,
+        "worker_roles": ["single_worker_repair"] if repairable else [],
         "execution_authorized": False,
         "patch_authorized": False,
         "hold_clear_authorized": False,
