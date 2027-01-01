@@ -439,6 +439,7 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
+          import hashlib
           import json, os, re
           from pathlib import Path
 
