@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import http.client
+import ipaddress
 import json
 import os
 import ssl
@@ -17,9 +18,9 @@ from types import SimpleNamespace
 from urllib import error, request
 from urllib.parse import urlsplit
 
-IPHONE_ONDEVICE_URL = "https://169.254.62.41:11434"
+IPHONE_ONDEVICE_URL = "https://169.254.42.215:11434"
 IPHONE_ONDEVICE_MODEL = "qwen3-4b"
-# SHA-256 of the OnDevice certificate observed on the USB connection.
+# SHA-256 of the OnDevice certificate observed on the iPhone connection.
 IPHONE_ONDEVICE_CERT_SHA256 = (
     "e7500ac4b7503bd64023dd7bb92b27cbcaf825a58fc338f50d7353135a9a9656"
 )
@@ -70,14 +71,16 @@ def _redirect_blocker():
 
 
 def _validate_endpoint(base_url: str) -> str:
-    parsed = urlsplit(base_url)
     try:
+        parsed = urlsplit(base_url)
         port = parsed.port
-    except ValueError:
+        address = ipaddress.ip_address(parsed.hostname or "")
+    except (TypeError, ValueError):
         raise IPhoneModelError("iphone_model_endpoint_invalid") from None
     if (
         parsed.scheme != "https"
-        or parsed.hostname != "169.254.62.41"
+        or address.version != 4
+        or not address.is_link_local
         or port != 11434
         or parsed.username is not None
         or parsed.password is not None
@@ -86,7 +89,7 @@ def _validate_endpoint(base_url: str) -> str:
         or parsed.fragment
     ):
         raise IPhoneModelError("iphone_model_endpoint_not_allowed")
-    return IPHONE_ONDEVICE_URL
+    return f"https://{address.compressed}:11434"
 
 
 class _Completions:
@@ -210,6 +213,7 @@ class IPhoneOnDeviceClient:
 
 def create_iphone_model_client_from_env():
     api_key = os.environ.get("RSI_IPHONE_API_KEY", "")
+    base_url = os.environ.get("RSI_IPHONE_BASE_URL", IPHONE_ONDEVICE_URL)
     ca_bundle = os.environ.get("RSI_IPHONE_CA_BUNDLE") or None
     model = os.environ.get("RSI_IPHONE_MODEL", IPHONE_ONDEVICE_MODEL)
     try:
@@ -218,6 +222,7 @@ def create_iphone_model_client_from_env():
         raise IPhoneModelError("iphone_model_timeout_invalid") from None
     return IPhoneOnDeviceClient(
         api_key,
+        base_url=base_url,
         model=model,
         timeout=timeout,
         ca_bundle=ca_bundle,
