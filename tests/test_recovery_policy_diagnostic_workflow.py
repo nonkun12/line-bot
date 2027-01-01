@@ -151,7 +151,7 @@ def test_recovery_handoff_has_single_worker_fallback_when_multi_lease_evidence_i
     handoff = workflow[start:end]
     assert 'single_path = root / "minimal-autonomous-loop.jsonl"' in handoff
     assert 'row.get("status") not in {"FAIL", "TIMEOUT"}' in handoff
-    assert "build_root_cause_repair_plan" in handoff
+    assert "build_single_worker_root_cause_repair_plan" in handoff
     assert '"SINGLE_WORKER_DIAGNOSIS_READY"' in handoff
     assert 'hold("multi_lease_evidence_missing")' not in handoff
     assert '"repair_authorized": False' in handoff
