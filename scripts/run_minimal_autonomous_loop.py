@@ -1543,6 +1543,23 @@ def run_task(
         safe_failure_code = raw_failure_code if is_safe_failure_code(raw_failure_code) else None
     if safe_failure_code is None and status == "FAIL":
         safe_failure_code = extract_safe_failure_code(failure_reason)
+    failure_evidence = _safe_runtime_failure_evidence(payload)
+    # A child can exit nonzero without emitting a recognized, redacted failure
+    # marker. Preserve that fact as structured evidence instead of leaving the
+    # outer Recovery AI with only the generic task_runtime_failed label.
+    # "Unknown" is intentional: never infer an exception class from an exit code.
+    if (
+        failure_evidence is None
+        and status == "FAIL"
+        and child_exit_code is not None
+        and child_failure_code is None
+    ):
+        failure_evidence = {
+            "reason_code": "child_worker_exit_without_safe_failure_marker",
+            "exception_class": "Unknown",
+            "raw_output_included": False,
+            "diagnostics": {"worker_returncode": child_exit_code},
+        }
     return {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "run_index": run_index,
@@ -1559,7 +1576,7 @@ def run_task(
         ).hexdigest(),
         "failure_reason": (str(payload.get("failure_reason", "")) if status == "BLOCKED" else failure_reason),
         **({"failure_code": safe_failure_code} if safe_failure_code is not None else ({"failure_code": child_failure_code} if child_failure_code is not None else {})),
-        **({"failure_evidence": _safe_runtime_failure_evidence(payload)} if _safe_runtime_failure_evidence(payload) is not None else {}),
+        **({"failure_evidence": failure_evidence} if failure_evidence is not None else {}),
         **({"child_failure_code": child_failure_code} if child_failure_code is not None else {}),
         **({"execution_approval": _sanitized_execution_approval(payload.get("execution_approval"))} if _sanitized_execution_approval(payload.get("execution_approval")) is not None else {}),
         **({"rea": payload["rea"]} if status == "BLOCKED" and isinstance(payload.get("rea"), dict) else {}),
