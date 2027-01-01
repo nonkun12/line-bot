@@ -482,3 +482,38 @@ process.stdin.on("end", () => {
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_commit_diff_allows_only_exact_autonomous_sheets_ledger_module(self) -> None:
+        base = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
+        ).strip()
+        self._write("agents/sheets/autonomous_ledger.py", "VALUE = 2\\n")
+        self._commit()
+        target = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
+        ).strip()
+
+        allowed = scan_commit_diff(self.root, base_sha=base, target_sha=target)
+        self.assertEqual(allowed["status"], "PASS")
+        self.assertEqual(allowed["findings_count"], 0)
+        self.assertEqual(
+            allowed["changed_paths"], ["agents/sheets/autonomous_ledger.py"]
+        )
+
+        base = target
+        self._write("agents/sheets/unreviewed_module.py", "VALUE = 3\\n")
+        self._commit()
+        target = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
+        ).strip()
+        blocked = scan_commit_diff(self.root, base_sha=base, target_sha=target)
+        self.assertEqual(blocked["status"], "FINDINGS")
+        finding = next(
+            item for item in blocked["findings"]
+            if item["category"] == "path_policy"
+        )
+        self.assertEqual(
+            finding["evidence"]["path"], "agents/sheets/unreviewed_module.py"
+        )
+        self.assertEqual(finding["severity"], "CRITICAL")
