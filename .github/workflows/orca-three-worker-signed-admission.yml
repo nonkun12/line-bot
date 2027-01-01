@@ -1,0 +1,54 @@
+name: Orca Three-Worker Signed Admission
+
+on:
+  workflow_dispatch:
+    inputs:
+      tasks_json:
+        description: 'JSON array of exactly three task descriptors (task_id, base_sha, allowed_paths, instruction_sha256)'
+        required: true
+        type: string
+      approvals_json:
+        description: 'JSON array of three matching Ed25519 approvals; no private keys'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: orca-three-worker-signed-admission
+  cancel-in-progress: false
+
+jobs:
+  admit:
+    if: github.repository == 'nonkun12/line-bot' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONPATH: .
+      GITHUB_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      GITHUB_SHA: ${{ github.sha }}
+      ORCA_STATE_BRANCH: orca-state
+      ORCA_MULTI_LEASE_TASKS_JSON: ${{ inputs.tasks_json }}
+      ORCA_MULTI_LEASE_APPROVALS_JSON: ${{ inputs.approvals_json }}
+      ORCA_APPROVAL_PUBLIC_KEYS_JSON: ${{ secrets.ORCA_APPROVAL_PUBLIC_KEYS_JSON }}
+    steps:
+      - name: Checkout trusted main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Load trusted catalog
+        run: |
+          echo "AUTONOMOUS_LOOP_TASK_CATALOG<<EOF" >> "$GITHUB_ENV"
+          cat .github/autonomous-loop-task-catalog.json >> "$GITHUB_ENV"
+          echo "EOF" >> "$GITHUB_ENV"
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install verifier dependency
+        run: python -m pip install cryptography
+      - name: Verify signatures and atomically admit three tasks
+        run: python scripts/orca_multi_lease_signed_admit.py
