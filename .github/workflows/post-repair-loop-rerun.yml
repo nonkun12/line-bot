@@ -1,0 +1,67 @@
+name: Post-Repair LOOP Rerun
+
+# A merged repair PR only queues a bounded single-worker verification run.
+# The repair PR must carry the explicit loop-repair label before merge.
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: post-repair-loop-rerun
+  cancel-in-progress: false
+
+jobs:
+  dispatch-single-worker-loop:
+    if: >-
+      github.event.pull_request.merged == true &&
+      contains(github.event.pull_request.labels.*.name, 'loop-repair')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch one bounded post-merge LOOP
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          request_id="post-repair-pr-${PR_NUMBER}-${MERGE_SHA:0:12}-${RUN_ID}"
+          started_epoch="$(date -u +%s)"
+          gh workflow run distributed-autonomous-loop.yml \
+            --repo "$REPOSITORY" --ref main \
+            -f max_tasks=1 \
+            -f enable_three_worker_trial=false \
+            -f enable_task_discovery=true \
+            -f policy_dispatch=30m_scheduler \
+            -f request_id="$request_id"
+          child_run_id=""
+          for attempt in $(seq 1 20); do
+            child_run_id="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-autonomous-loop.yml/runs?per_page=100" |
+              jq -sr --arg request_id "$request_id" --argjson started "$started_epoch" '
+                [.[] | .workflow_runs[]?
+                 | select(.event == "workflow_dispatch")
+                 | select((.created_at | fromdateiso8601) >= $started)
+                 | select((.display_title // .name // "") | contains("request_id=" + $request_id))]
+                | sort_by(.created_at) | last | .id // empty')"
+            if [[ "$child_run_id" =~ ^[0-9]+$ ]]; then
+              break
+            fi
+            sleep 2
+          done
+          if ! [[ "$child_run_id" =~ ^[0-9]+$ ]]; then
+            echo "::error::Post-repair LOOP dispatch was not correlated to a child run."
+            exit 1
+          fi
+          {
+            echo "Post-repair single-worker LOOP dispatched."
+            echo "Repair PR: #$PR_NUMBER"
+            echo "Merge SHA: $MERGE_SHA"
+            echo "Child LOOP: https://github.com/$REPOSITORY/actions/runs/$child_run_id"
+            echo "This dispatch does not grant execution, patch, HOLD-clear, merge, or deploy authority."
+          } >> "$GITHUB_STEP_SUMMARY"
