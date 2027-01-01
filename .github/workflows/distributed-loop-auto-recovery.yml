@@ -513,12 +513,12 @@ jobs:
                       "merge_deploy_authorized": False,
                   }
                   output_path.write_text(
-                      json.dumps(result, indent=2, sort_keys=True) + "\\n",
+                      json.dumps(result, indent=2, sort_keys=True) + "\n",
                       encoding="utf-8",
                   )
                   with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-                      out.write("status=POLICY_DIAGNOSTIC_READY\\n")
-                      out.write("reason=task_admission_" + reason + "\\n")
+                      out.write("status=POLICY_DIAGNOSTIC_READY\n")
+                      out.write("reason=task_admission_" + reason + "\n")
                   print("RECOVERY_DIAGNOSIS_HANDOFF=POLICY_DIAGNOSTIC_READY reason=task_admission_" + reason)
                   raise SystemExit(0)
               # Single-worker runs with an admitted task must still supply one
