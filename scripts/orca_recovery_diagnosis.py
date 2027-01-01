@@ -2,8 +2,8 @@
 
 This module diagnoses only canonical, allowlisted failure evidence. It does not
 invoke a model, execute commands, create patches, clear HOLD, or grant authority.
-The returned plan is a bounded single-worker repair-review input; it is not
-evidence that a repair has run.
+The returned plan is an input contract for the separately protected multi-lease
+repair workflow; it is not evidence that a repair has run.
 """
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ def build_root_cause_repair_plan(evidence: dict[str, Any]) -> dict[str, Any]:
         disposition = "BOUNDED_RETRY_ONLY"
         reason = "transient_provider_failure_is_not_a_code_repair"
     elif repairable:
-        disposition = "SINGLE_WORKER_REPAIR_REVIEW"
+        disposition = "THREE_WORKER_REPAIR_REVIEW"
         reason = "allowlisted_root_cause_candidate"
     else:
         disposition = "HOLD"
@@ -115,8 +115,8 @@ def build_root_cause_repair_plan(evidence: dict[str, Any]) -> dict[str, Any]:
         "allowed_repair_scope": scope,
         "disposition": disposition,
         "reason": reason,
-        "required_worker_count": 1 if repairable else 0,
-        "worker_roles": ["single_worker_repair"] if repairable else [],
+        "required_worker_count": 3 if repairable else 0,
+        "worker_roles": ["independent_diagnosis", "repair_candidate", "regression_verification"] if repairable else [],
         "execution_authorized": False,
         "patch_authorized": False,
         "hold_clear_authorized": False,
@@ -124,4 +124,21 @@ def build_root_cause_repair_plan(evidence: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-__all__ = ["RecoveryDiagnosisError", "build_root_cause_repair_plan"]
+def build_single_worker_root_cause_repair_plan(evidence: dict[str, Any]) -> dict[str, Any]:
+    """Return the same bounded diagnosis for the single-worker repair lane."""
+    plan = build_root_cause_repair_plan(evidence)
+    if plan.get("status") == "DIAGNOSIS_PLAN_READY":
+        plan = {
+            **plan,
+            "disposition": "SINGLE_WORKER_REPAIR_REVIEW",
+            "required_worker_count": 1,
+            "worker_roles": ["single_worker_repair"],
+        }
+    return plan
+
+
+__all__ = [
+    "RecoveryDiagnosisError",
+    "build_root_cause_repair_plan",
+    "build_single_worker_root_cause_repair_plan",
+]
