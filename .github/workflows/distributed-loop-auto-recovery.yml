@@ -843,10 +843,34 @@ jobs:
               "work-finder-discovery-failed.json",
               "orca-multi-lease-queue.json",
               "catalog-exhaustion-report.json",
+              "autonomous-loop-refill-report.json",
           ):
               path = evidence_dir / name
               if path.is_file():
                   evidence_digests[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+          refill_path = evidence_dir / "autonomous-loop-refill-report.json"
+          refill_diagnostic = None
+          if refill_path.is_file():
+              refill_raw = refill_path.read_bytes()
+              try:
+                  candidate = json.loads(refill_raw.decode("utf-8"))
+              except (UnicodeError, json.JSONDecodeError) as exc:
+                  raise SystemExit("task refill diagnostic is unreadable") from exc
+              frames = candidate.get("exception_frames") if isinstance(candidate, dict) else None
+              expected_functions = ["main", "build_queue"]
+              if (
+                  candidate.get("status") != "BLOCKED"
+                  or candidate.get("exception_class") not in {"ValueError", "TypeError", "OSError", "KeyError", "RuntimeError"}
+                  or candidate.get("raw_error_included") is not False
+                  or not isinstance(frames, list)
+                  or len(frames) != 2
+                  or [frame.get("file") for frame in frames if isinstance(frame, dict)] != ["autonomous_task_refill.py", "autonomous_task_refill.py"]
+                  or [frame.get("function") for frame in frames if isinstance(frame, dict)] != expected_functions
+                  or any(type(frame.get("line")) is not int or frame["line"] < 1 for frame in frames if isinstance(frame, dict))
+              ):
+                  raise SystemExit("task refill diagnostic failed strict read-only validation")
+              refill_diagnostic = candidate
+              evidence_digests["autonomous-loop-refill-report.json"] = hashlib.sha256(refill_raw).hexdigest()
           if policy_path.is_file():
               raw = policy_path.read_bytes()
               policy = json.loads(raw.decode("utf-8"))
@@ -864,6 +888,9 @@ jobs:
               policy_digest = hashlib.sha256(raw).hexdigest()
               reason_code = "policy_admission_" + reason
               source_stage = "task_admission"
+          elif refill_diagnostic is not None:
+              reason_code = "pre_task_refill_failure_requires_catalog_or_input_repair"
+              source_stage = "task_refill"
           else:
               if not evidence_digests:
                   raise SystemExit("no validated source evidence available for read-only Recovery AI diagnosis")
