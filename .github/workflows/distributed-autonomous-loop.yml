@@ -803,9 +803,9 @@ jobs:
           PY
             printf '{"status":"WORK_FINDER_BLOCKED","reason":"discovery_failed","exit_code":%s}\\n' "$rc" >> "$GITHUB_STEP_SUMMARY"
             echo "::error::Work Finder AI discovery failed (exit=$rc); classified for diagnosis only, no blind retry or repair authorized."
-  if [ -s /tmp/work-finder-discovery-failed.json ]; then
-    cat /tmp/work-finder-discovery-failed.json >> "$GITHUB_STEP_SUMMARY"
-  fi
+            if [ -s /tmp/work-finder-discovery-failed.json ]; then
+              cat /tmp/work-finder-discovery-failed.json >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
 
       - name: Provision and verify network-isolated test sandbox
