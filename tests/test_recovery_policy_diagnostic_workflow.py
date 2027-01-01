@@ -158,3 +158,17 @@ def test_recovery_handoff_has_single_worker_fallback_when_multi_lease_evidence_i
     assert '"patch_authorized": False' in handoff
     assert '"hold_clear_authorized": False' in handoff
     assert '"merge_deploy_authorized": False' in handoff
+
+def test_terminal_loop_failures_all_dispatch_bounded_recovery_without_expanding_authority():
+    recovery = RECOVERY.read_text(encoding="utf-8")
+    post = (ROOT / ".github" / "workflows" / "post-repair-loop-rerun.yml").read_text(encoding="utf-8")
+    assert 'run.get("conclusion") not in {"failure", "timed_out", "cancelled"}' in recovery
+    assert 'conclusion" != "timed_out"' in recovery
+    assert 'conclusion" != "cancelled"' in recovery
+    assert 'SOURCE_LOOP_COMPLETED=$conclusion' in recovery
+    assert 'child_conclusion" == "timed_out"' in post
+    assert 'child_conclusion" == "cancelled"' in post
+    assert "This dispatch does not grant execution, patch, HOLD-clear, merge, or deploy authority." in post
+    assert '"repair_authorized": False' in recovery
+    assert '"hold_clear_authorized": False' in recovery
+    assert '"merge_deploy_authorized": False' in recovery
