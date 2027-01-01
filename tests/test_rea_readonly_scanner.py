@@ -485,7 +485,7 @@ process.stdin.on("end", () => {
         base = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
         ).strip()
-        self._write("agents/sheets/autonomous_ledger.py", "VALUE = 2\\n")
+        self._write("agents/sheets/autonomous_ledger.py", "VALUE = 2\n")
         self._commit()
         target = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
@@ -499,7 +499,7 @@ process.stdin.on("end", () => {
         )
 
         base = target
-        self._write("agents/sheets/unreviewed_module.py", "VALUE = 3\\n")
+        self._write("agents/sheets/unreviewed_module.py", "VALUE = 3\n")
         self._commit()
         target = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
