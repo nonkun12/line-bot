@@ -1,7 +1,7 @@
 name: Post-Repair LOOP Rerun
 
 # A merged repair PR only queues a bounded single-worker verification run.
-# The repair PR must carry the explicit loop-repair label before merge.
+# The repair PR must carry the explicit automation label before merge.
 on:
   pull_request:
     types: [closed]
@@ -18,7 +18,7 @@ jobs:
   dispatch-single-worker-loop:
     if: >-
       github.event.pull_request.merged == true &&
-      contains(github.event.pull_request.labels.*.name, 'loop-repair')
+      contains(github.event.pull_request.labels.*.name, 'automation')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
