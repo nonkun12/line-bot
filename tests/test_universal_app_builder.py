@@ -142,3 +142,31 @@ def test_parse_json_rejects_input_without_json_object():
 
     with pytest.raises(ValueError, match="does not contain a JSON object"):
         parse_json("not a json object")
+
+from scripts.universal_app_builder import github_api
+def test_github_api_http_error_preserves_status_body_and_cause(monkeypatch):
+    import io
+    from urllib.error import HTTPError
+
+    from scripts import universal_app_builder
+
+    error = HTTPError(
+        "https://api.github.com/repos/example/project",
+        403,
+        "Forbidden",
+        hdrs=None,
+        fp=io.BytesIO(b'{"message":"denied"}'),
+    )
+
+    def raise_http_error(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(universal_app_builder.urlrequest, "urlopen", raise_http_error)
+
+    try:
+        github_api("/repos/example/project", "test-token")
+    except RuntimeError as exc:
+        assert str(exc) == 'GitHub API HTTP 403: {"message":"denied"}'
+        assert exc.__cause__ is error
+    else:
+        raise AssertionError("github_api must translate HTTPError to RuntimeError")
