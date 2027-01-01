@@ -349,6 +349,7 @@ jobs:
           SOURCE_RUN_ATTEMPT: ${{ env.SOURCE_RUN_ATTEMPT }}
           SOURCE_SHA: ${{ env.SOURCE_SHA }}
           RECOVERY_EVIDENCE_DIR: ${{ runner.temp }}/recovery-evidence
+          RECONCILIATION_OUTPUT: ${{ runner.temp }}/recovery-evidence/expired-lease-reconciliation.json
         run: |
           set -euo pipefail
           evidence_path="$RECOVERY_EVIDENCE_DIR/orca-multi-lease-queue.json"
@@ -363,7 +364,7 @@ jobs:
             --source-sha "$SOURCE_SHA" \
             --output "$RECOVERY_EVIDENCE_DIR/expired-lease-reconciliation.json" \
             --evidence-output "$evidence_path"
-          status="$(python -c 'import json, pathlib; print(json.loads(pathlib.Path("'"$RECOVERY_EVIDENCE_DIR/expired-lease-reconciliation.json"'").read_text())["status"])')"
+          status="$(python -c 'import json, os; from pathlib import Path; print(json.loads(Path(os.environ["RECONCILIATION_OUTPUT"]).read_text())["status"])')"
           if [ "$status" = "NOT_MULTI_LEASE_SOURCE" ]; then
             echo "status=NOT_PRESENT" >> "$GITHUB_OUTPUT"
             echo "Single-worker source run confirmed: no multi-lease rows matched. Continue through the bounded single-task/read-only diagnosis path; no queue mutation occurred." >> "$GITHUB_STEP_SUMMARY"
