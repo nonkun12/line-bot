@@ -229,7 +229,7 @@ jobs:
               or head_repository.get("full_name") != repository
               or run.get("head_sha") != source_sha
               or run.get("status") not in {"in_progress", "completed"}
-              or (run.get("status") == "completed" and run.get("conclusion") != "failure")
+              or (run.get("status") == "completed" and run.get("conclusion") not in {"failure", "timed_out", "cancelled"})
           ):
               raise SystemExit("source run identity or failure state is not eligible")
           print("SOURCE_LOOP_IDENTITY=PASS")
@@ -243,8 +243,8 @@ jobs:
             status="$(jq -r '.status // empty' <<< "$run_json")"
             if [ "$status" = "completed" ]; then
               conclusion="$(jq -r '.conclusion // empty' <<< "$run_json")"
-              if [ "$conclusion" != "failure" ]; then
-                echo "Source Loop did not finish with a task failure; recovery is not applicable."
+              if [[ "$conclusion" != "failure" && "$conclusion" != "timed_out" && "$conclusion" != "cancelled" ]]; then
+                echo "Source Loop conclusion is not an eligible failure outcome; recovery is not applicable."
                 exit 1
               fi
               observed_sha="$(jq -r '.head_sha // empty' <<< "$run_json")"
@@ -253,7 +253,7 @@ jobs:
                 echo "::error::Source Loop SHA or attempt changed while waiting."
                 exit 1
               fi
-              echo "SOURCE_LOOP_COMPLETED=FAILURE"
+              echo "SOURCE_LOOP_COMPLETED=$conclusion"
               exit 0
             fi
             sleep 5

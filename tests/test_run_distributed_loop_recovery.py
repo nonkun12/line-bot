@@ -382,9 +382,9 @@ def test_end_to_end_recovery_dispatch_binds_upstream_identity_and_terminal_failu
     assert 'head_repository.get("full_name") != repository' in recovery
     assert 'run.get("head_sha") != source_sha' in recovery
     assert 'run.get("status") not in {"in_progress", "completed"}' in recovery
-    assert '(run.get("status") == "completed" and run.get("conclusion") != "failure")' in recovery
+    assert '(run.get("status") == "completed" and run.get("conclusion") not in {"failure", "timed_out", "cancelled"})' in recovery
     assert "Wait for exact source Loop run to finish" in recovery
-    assert 'if [ "$conclusion" != "failure" ]; then' in recovery
+    assert 'if [[ "$conclusion" != "failure" && "$conclusion" != "timed_out" && "$conclusion" != "cancelled" ]]; then' in recovery
     assert 'if [ "$observed_sha" != "$SOURCE_SHA" ] || [ "$observed_attempt" != "$SOURCE_RUN_ATTEMPT" ]; then' in recovery
     assert 'run-id: ${{ steps.source_identity.outputs.source_run_id }}' in recovery
     assert 'name: minimal-autonomous-loop-${{ steps.source_identity.outputs.source_run_id }}-${{ steps.source_identity.outputs.source_run_attempt }}' in recovery
