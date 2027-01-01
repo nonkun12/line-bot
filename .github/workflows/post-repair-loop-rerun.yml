@@ -63,7 +63,7 @@ jobs:
           # Wait for this exact child run. If it fails, start a read-only
           # Recovery AI diagnosis bound to its run ID, SHA and attempt.
           child_conclusion=""
-          for attempt in $(seq 1 150); do
+          for attempt in $(seq 1 24); do
             child_json="$(gh api "repos/$REPOSITORY/actions/runs/$child_run_id")"
             child_status="$(jq -r '.status' <<< "$child_json")"
             if [ "$child_status" = "completed" ]; then
