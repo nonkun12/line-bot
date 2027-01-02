@@ -183,7 +183,10 @@ def review_held_catalog_task(
         state["recovery_ai"]["state_updated_at"] = utc_now()
 
         goal = state.get("goal_autopilot")
-        if goal is not None:
+        # Recording an owner review is not execution approval.  An unapproved
+        # catalog task may have its Recovery AI review recorded, but it must
+        # not be inserted into GoalAutopilot's runnable queue.
+        if goal is not None and task.get("execution_approved") is True:
             goal_tasks = goal.get("tasks") if isinstance(goal, dict) else None
             if (
                 not isinstance(goal, dict)

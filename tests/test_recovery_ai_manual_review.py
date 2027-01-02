@@ -138,7 +138,6 @@ def test_manual_review_rejects_any_other_task_id(tmp_path):
 @pytest.mark.parametrize(
     "mutation",
     [
-        lambda task: task.update(execution_approved=False),
         lambda task: task.update(allowed_paths=["tests/test_other.py"]),
     ],
 )
@@ -519,3 +518,46 @@ def test_owner_review_rejects_anchor_task_failure_identity_mismatch(tmp_path, ca
             actor="nonkun12", cause_fixed=True, reviewed=True,
             repair_sha="839bfe77b81772887b1db9bcbf7f26277312ab69",
         )
+
+
+
+def test_owner_review_records_unapproved_task_without_queuing_execution(tmp_path):
+    task_id = "review-coverage-gap-d899162953"
+    state_path, catalog_path = _inputs(
+        tmp_path, task_id=task_id,
+        allowed_paths=["tests/test_self_improvement_state.py"],
+    )
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    record = state["recovery_ai"]["tasks"][task_id]
+    record.update(
+        last_category="invalid_task",
+        last_failure_code="deterministic_anchor_not_unique",
+    )
+    state["goal_autopilot"] = {
+        "safety_gate": True,
+        "kill_switch": False,
+        "tasks": [],
+    }
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    catalog["tasks"][0]["execution_approved"] = False
+    catalog["tasks"][0]["allowed_paths"] = [
+        "tests/test_self_improvement_state.py"
+    ]
+    catalog["tasks"][0]["instruction"] = (
+        "Owner review only; execution requires separate approval."
+    )
+    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+
+    reviewed = review_held_catalog_task(
+        state_path, catalog_path, task_id,
+        actor="nonkun12", cause_fixed=True, reviewed=True,
+    )
+
+    durable = json.loads(state_path.read_text(encoding="utf-8"))
+    assert reviewed["held"] is False
+    assert reviewed["resume_requires_review"] is False
+    assert durable["goal_autopilot"]["tasks"] == []
+    assert durable["recovery_ai"]["tasks"][task_id]["held"] is False
+    assert catalog["tasks"][0]["execution_approved"] is False
