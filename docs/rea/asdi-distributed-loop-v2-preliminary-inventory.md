@@ -74,7 +74,7 @@ The path scan identified 136 matching Python modules. Important families include
 
 - Protocol/state: core/distributed_loop_contract.py, core/distributed_loop_state_machine.py, core/loop_failure_codes.py.
 - Main execution/continuation: scripts/run_minimal_autonomous_loop.py, scripts/run_local_autonomous_loop.py, scripts/distributed_loop_chain.py, scripts/should_continue_distributed_loop.py.
-- Queue/admission: scripts/pending_queue.py (if present, confirm exact path), scripts/orca_queue_engine.py, scripts/orca_queue_runtime.py, scripts/orca_queue_admit.py, scripts/distributed_loop_execution_approval.py.
+- Queue/admission: core/pending_queue.py, scripts/orca_queue_engine.py, scripts/orca_queue_runtime.py, scripts/orca_queue_admit.py, scripts/distributed_loop_execution_approval.py.
 - Recovery: scripts/recovery_ai.py, scripts/recovery_ai_loop_adapter.py, scripts/run_distributed_loop_recovery.py, scripts/loop_repair_authorization.py, scripts/loop_repair_executor.py, scripts/orca_multi_lease_recovery.py.
 - REA: core/rea_independent_verification.py, scripts/rea_artifact_runtime.py, scripts/rea_artifact_runtime_finalize.py, scripts/rea_handoff_evidence.py, scripts/rea_completion_reconciliation.py.
 - Goal and Control Tower: scripts/goal_autopilot.py, scripts/goal_state_store.py, scripts/control_tower_loop_adapter.py.
