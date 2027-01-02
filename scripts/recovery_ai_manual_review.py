@@ -14,6 +14,20 @@ TASK_ID = "loop-refill-empty-catalog-next-safe-test-20261023"
 REVIEW_TARGETS = {
     TASK_ID: ["tests/test_autonomous_task_refill.py"],
     "render-client-service-readiness-deadline-timeout-20261231": ["tests/test_render_client.py"],
+    "review-coverage-gap-f421571328": ["tests/test_universal_app_builder.py"],
+}
+REVIEW_EVIDENCE = {
+    "review-coverage-gap-f421571328": {
+        "status": "VERIFIED_PENDING_REVIEW",
+        "candidate_branch": "rea-candidate/53218147290",
+        "candidate_sha": "a0636a6c205e751f3e64ffd9788469f83bdc0538",
+        "verification_run_id": 53218384116,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    },
 }
 OWNER = "nonkun12"
 
@@ -57,17 +71,35 @@ def review_held_catalog_task(
     recovery = state.get("recovery_ai")
     records = recovery.get("tasks") if isinstance(recovery, dict) else None
     record = records.get(task_id) if isinstance(records, dict) else None
+    expected_review_evidence = REVIEW_EVIDENCE.get(task_id)
+    independent = record.get("independent_verification") if isinstance(record, dict) else None
+    if expected_review_evidence is None:
+        failure_history_matches = (
+            record.get("last_category") == "unknown"
+            and record.get("same_fingerprint_attempts") == 1
+        ) if isinstance(record, dict) else False
+        independent_evidence_matches = True
+    else:
+        failure_history_matches = (
+            record.get("last_category") == "invalid_evidence"
+            and record.get("same_fingerprint_attempts") == 3
+            and record.get("review_state") == "HUMAN_REVIEW_REQUIRED"
+        ) if isinstance(record, dict) else False
+        independent_evidence_matches = (
+            isinstance(independent, dict)
+            and all(independent.get(key) == value for key, value in expected_review_evidence.items())
+        )
     if (
         not isinstance(recovery, dict)
         or type(recovery.get("schema_version")) is not int
         or recovery.get("schema_version") != 1
         or not isinstance(records, dict)
         or not isinstance(record, dict)
-        or record.get("last_category") != "unknown"
+        or not failure_history_matches
         or record.get("last_decision_action", "HOLD") != "HOLD"
         or record.get("resume_requires_review", False) is not False
+        or not independent_evidence_matches
         or type(record.get("same_fingerprint_attempts")) is not int
-        or record.get("same_fingerprint_attempts") != 1
         or not isinstance(record.get("last_fingerprint"), str)
         or not re.fullmatch(r"[0-9a-f]{64}", record["last_fingerprint"])
         or not isinstance(record.get("fingerprints"), list)
@@ -109,6 +141,8 @@ def review_held_catalog_task(
             or not isinstance(reviewed_record.get("resume_reviewed_at"), str)
         ):
             raise ValueError("Recovery AI post-resume review did not persist")
+        if expected_review_evidence is not None:
+            reviewed_recovery["tasks"][task_id]["review_state"] = "OWNER_REVIEWED"
         state["recovery_ai"] = reviewed_recovery
         state["recovery_ai"]["state_updated_at"] = utc_now()
 
