@@ -624,6 +624,36 @@ class FrozenV2SchedulerTests(unittest.TestCase):
         self.assertTrue(any(item["status"] == "SCHEDULER_MISSING" for item in report["missing_slots"]))
 
 
+class PausedSchedulerMonitorTests(unittest.TestCase):
+    def test_intentionally_paused_schedule_is_not_reported_as_missed_slots(self):
+        report = evaluate_schedule_slots(
+            [], "2026-11-26T10:55:00Z", schedule_enabled=False,
+        )
+        self.assertEqual(report["status"], "PAUSED")
+        self.assertEqual(report["missing_slots"], [])
+        self.assertEqual(report["pending_slots"], [])
+
+    def test_full_monitor_reports_pause_without_failing_scheduler_health(self):
+        state = valid_state()
+        response = contents_response(state)
+        report = evaluate(
+            valid_runs(), state,
+            run_id="123",
+            head_sha="a" * 40,
+            started_at="2026-11-14T00:00:00Z",
+            state_meta=valid_meta(response),
+            state_response=response,
+            schedule_evidence=True,
+            schedule_enabled=False,
+        )
+        self.assertEqual(report["checks"]["schedule_slot_coverage"]["status"], "PAUSED")
+        self.assertEqual(report["status"], "PASS")
+        self.assertEqual(
+            report["schedule_expression"],
+            "PAUSED_PENDING_STRICT_SINGLE_WORKER_PROOF",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
 
