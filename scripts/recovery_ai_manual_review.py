@@ -19,9 +19,9 @@ REVIEW_TARGETS = {
 REVIEW_EVIDENCE = {
     "review-coverage-gap-f421571328": {
         "status": "VERIFIED_PENDING_REVIEW",
-        "candidate_branch": "rea-candidate/53218147290",
-        "candidate_sha": "a0636a6c205e751f3e64ffd9788469f83bdc0538",
-        "verification_run_id": 53218384116,
+        "candidate_branch": "rea-candidate/53245246443",
+        "candidate_sha": "6c5a10360875391cd7f51e1d34ebe18337ba72dd",
+        "verification_run_id": 53245754808,
         "execution_authorized": False,
         "patch_authorized": False,
         "hold_clear_authorized": False,
@@ -82,7 +82,7 @@ def review_held_catalog_task(
     else:
         failure_history_matches = (
             record.get("last_category") == "invalid_evidence"
-            and record.get("same_fingerprint_attempts") == 3
+            and record.get("same_fingerprint_attempts") == 4
             and record.get("review_state") in {"HUMAN_REVIEW_REQUIRED", "OWNER_REVIEWED"}
         ) if isinstance(record, dict) else False
         independent_evidence_matches = (

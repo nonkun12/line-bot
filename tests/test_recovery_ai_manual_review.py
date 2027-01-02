@@ -286,15 +286,15 @@ def test_owner_review_accepts_exact_rea_verified_coverage_task_only(tmp_path):
     record.update(
         last_category="invalid_evidence",
         last_decision_action="HOLD",
-        same_fingerprint_attempts=3,
-        fingerprints=[fingerprint, fingerprint, fingerprint],
-        resumed_at="2027-01-01T23:31:44.178896+00:00",
+        same_fingerprint_attempts=4,
+        fingerprints=[fingerprint, fingerprint, fingerprint, fingerprint],
+        resumed_at="2027-01-02T01:35:33.431183+00:00",
         review_state="HUMAN_REVIEW_REQUIRED",
         independent_verification={
             "status": "VERIFIED_PENDING_REVIEW",
-            "candidate_branch": "rea-candidate/53218147290",
-            "candidate_sha": "a0636a6c205e751f3e64ffd9788469f83bdc0538",
-            "verification_run_id": 53218384116,
+            "candidate_branch": "rea-candidate/53245246443",
+            "candidate_sha": "6c5a10360875391cd7f51e1d34ebe18337ba72dd",
+            "verification_run_id": 53245754808,
             "execution_authorized": False,
             "patch_authorized": False,
             "hold_clear_authorized": False,
@@ -324,8 +324,8 @@ def test_owner_review_accepts_exact_rea_verified_coverage_task_only(tmp_path):
     assert reviewed["held"] is False
     assert reviewed["resume_requires_review"] is False
     assert persisted["review_state"] == "OWNER_REVIEWED"
-    assert persisted["independent_verification"]["candidate_sha"] == "a0636a6c205e751f3e64ffd9788469f83bdc0538"
-    assert persisted["same_fingerprint_attempts"] == 3
+    assert persisted["independent_verification"]["candidate_sha"] == "6c5a10360875391cd7f51e1d34ebe18337ba72dd"
+    assert persisted["same_fingerprint_attempts"] == 4
     reviewed_state = json.loads(state_path.read_text(encoding="utf-8"))
     goal_record = next(
         item for item in reviewed_state["goal_autopilot"]["tasks"]
@@ -347,14 +347,14 @@ def test_owner_review_rejects_coverage_task_with_mismatched_rea_sha(tmp_path):
     record.update(
         last_category="invalid_evidence",
         last_decision_action="HOLD",
-        same_fingerprint_attempts=3,
-        fingerprints=[fingerprint, fingerprint, fingerprint],
+        same_fingerprint_attempts=4,
+        fingerprints=[fingerprint, fingerprint, fingerprint, fingerprint],
         review_state="HUMAN_REVIEW_REQUIRED",
         independent_verification={
             "status": "VERIFIED_PENDING_REVIEW",
-            "candidate_branch": "rea-candidate/53218147290",
+            "candidate_branch": "rea-candidate/53245246443",
             "candidate_sha": "b" * 40,
-            "verification_run_id": 53218384116,
+            "verification_run_id": 53245754808,
             "execution_authorized": False,
             "patch_authorized": False,
             "hold_clear_authorized": False,
@@ -399,16 +399,16 @@ def test_owner_review_is_idempotent_and_releases_only_exact_goal_hold(tmp_path):
         resume_requires_review=False,
         last_category="invalid_evidence",
         last_decision_action="HOLD",
-        same_fingerprint_attempts=3,
-        fingerprints=[fingerprint, fingerprint, fingerprint],
+        same_fingerprint_attempts=4,
+        fingerprints=[fingerprint, fingerprint, fingerprint, fingerprint],
         resumed_at="2027-01-02T01:35:33.431183+00:00",
         resume_reviewed_at="2027-01-02T01:35:33.433756+00:00",
         review_state="OWNER_REVIEWED",
         independent_verification={
             "status": "VERIFIED_PENDING_REVIEW",
-            "candidate_branch": "rea-candidate/53218147290",
-            "candidate_sha": "a0636a6c205e751f3e64ffd9788469f83bdc0538",
-            "verification_run_id": 53218384116,
+            "candidate_branch": "rea-candidate/53245246443",
+            "candidate_sha": "6c5a10360875391cd7f51e1d34ebe18337ba72dd",
+            "verification_run_id": 53245754808,
             "execution_authorized": False,
             "patch_authorized": False,
             "hold_clear_authorized": False,
