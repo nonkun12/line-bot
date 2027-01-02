@@ -234,6 +234,23 @@ jobs:
           test -s "$root/pytest/pytest-verification.json"
           test -s "$root/rea/rea-independent-verification.json"
 
+      - name: Apply owner-confirmed Recovery AI review in isolated state worktree
+        env:
+          TASK_ID: ${{ steps.request.outputs.task_id }}
+          OWNER_LOGIN: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          # This edits only the detached worktree. Durable state is not pushed
+          # until the exact failure artifact, repair tests, and independent REA
+          # receipts have all passed verification below.
+          PYTHONPATH="$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}" python scripts/recovery_ai_manual_review.py \
+            --state /tmp/recovery-review-state/.autonomous-loop-state.json \
+            --catalog "$GITHUB_WORKSPACE/.github/autonomous-loop-task-catalog.json" \
+            --task-id "$TASK_ID" \
+            --actor "$OWNER_LOGIN" \
+            --cause-fixed true \
+            --reviewed true
+
       - name: Verify task-scoped failure, SHA-bound tests, and REA evidence
         env:
           TASK_ID: ${{ steps.request.outputs.task_id }}
