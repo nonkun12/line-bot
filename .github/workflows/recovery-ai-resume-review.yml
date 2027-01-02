@@ -30,6 +30,11 @@ on:
         required: true
         type: boolean
         default: false
+      complete_task:
+        description: "Complete the exact test-only task after owner review and verified candidate receipts"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -69,6 +74,7 @@ jobs:
           PYTEST_RUN_ID_INPUT: ${{ inputs.pytest_run_id || '' }}
           REA_RUN_ID_INPUT: ${{ inputs.rea_run_id || '' }}
           CAUSE_FIXED_INPUT: ${{ inputs.confirm_cause_fixed || 'false' }}
+          COMPLETE_TASK_INPUT: ${{ inputs.complete_task || 'false' }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -85,12 +91,12 @@ jobs:
                   r"repair_sha=([0-9a-f]{40}) "
                   r"pytest_run_id=([0-9]{1,20}) "
                   r"rea_run_id=([0-9]{1,20}) "
-                  r"confirm_cause_fixed=true"
+                  r"confirm_cause_fixed=true(?: complete_task=(true|false))?"
               )
               match = re.fullmatch(pattern, os.environ.get("COMMENT_BODY", ""))
               if not match:
                   raise SystemExit("invalid resume-review confirmation command")
-              values = match.groups()
+              values = (*match.groups()[:5], match.group(6) or "false")
           elif os.environ["EVENT_NAME"] == "workflow_dispatch":
               values = (
                   os.environ.get("TASK_ID_INPUT", ""),
@@ -98,12 +104,15 @@ jobs:
                   os.environ.get("REPAIR_SHA_INPUT", ""),
                   os.environ.get("PYTEST_RUN_ID_INPUT", ""),
                   os.environ.get("REA_RUN_ID_INPUT", ""),
+                  os.environ.get("COMPLETE_TASK_INPUT", "false").lower(),
               )
               if os.environ.get("CAUSE_FIXED_INPUT", "").lower() != "true":
                   raise SystemExit("explicit cause-fixed confirmation is required")
           else:
               raise SystemExit("unsupported event source")
-          task_id, failure_run_id, repair_sha, pytest_run_id, rea_run_id = values
+          task_id, failure_run_id, repair_sha, pytest_run_id, rea_run_id, complete_task = values
+          if complete_task not in {"true", "false"}:
+              raise SystemExit("invalid complete_task flag")
           checks = (
               (task_id, r"[A-Za-z0-9._-]{1,100}", "task ID"),
               (failure_run_id, r"[0-9]{1,20}", "failure run ID"),
@@ -118,7 +127,7 @@ jobs:
               raise SystemExit("run IDs must be distinct")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               for key, value in zip(
-                  ("task_id", "failure_run_id", "repair_sha", "pytest_run_id", "rea_run_id"),
+                  ("task_id", "failure_run_id", "repair_sha", "pytest_run_id", "rea_run_id", "complete_task"),
                   values,
               ):
                   out.write(f"{key}={value}\n")
@@ -293,6 +302,7 @@ jobs:
           FAILURE_RUN_ID: ${{ steps.request.outputs.failure_run_id }}
           PYTEST_RUN_ID: ${{ steps.request.outputs.pytest_run_id }}
           REA_RUN_ID: ${{ steps.request.outputs.rea_run_id }}
+          COMPLETE_TASK: ${{ steps.request.outputs.complete_task }}
         run: |
           set -euo pipefail
           PYTHONPATH="$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}" python scripts/confirm_recovery_resume_review.py \
@@ -302,6 +312,7 @@ jobs:
             --failure-run-id "$FAILURE_RUN_ID" \
             --pytest-run-id "$PYTEST_RUN_ID" \
             --rea-run-id "$REA_RUN_ID" \
+            --complete-task "$COMPLETE_TASK" \
             --catalog-file "$GITHUB_WORKSPACE/.github/autonomous-loop-task-catalog.json"
 
       - name: Commit verified state update
@@ -312,6 +323,7 @@ jobs:
           FAILURE_RUN_ID: ${{ steps.request.outputs.failure_run_id }}
           PYTEST_RUN_ID: ${{ steps.request.outputs.pytest_run_id }}
           REA_RUN_ID: ${{ steps.request.outputs.rea_run_id }}
+          COMPLETE_TASK: ${{ steps.request.outputs.complete_task }}
         run: |
           set -euo pipefail
           git -C /tmp/recovery-review-state config user.name "github-actions[bot]"
@@ -344,5 +356,13 @@ jobs:
                   or record.get("resume_reviewed_pytest_run_id") != int(os.environ["PYTEST_RUN_ID"])
                   or record.get("resume_reviewed_rea_run_id") != int(os.environ["REA_RUN_ID"])):
               raise SystemExit("durable review confirmation read-back failed")
+          if os.environ.get("COMPLETE_TASK") == "true":
+              goal = data.get("goal_autopilot", {})
+              goal_tasks = goal.get("tasks", []) if isinstance(goal, dict) else []
+              matches = [item for item in goal_tasks if isinstance(item, dict) and item.get("task_id") == task_id]
+              if (len(matches) != 1 or matches[0].get("status") != "COMPLETED"
+                      or matches[0].get("task_completed") is not True
+                      or task_id not in data.get("completed", [])):
+                  raise SystemExit("durable task completion read-back failed")
           print("Durable Recovery AI resume-review confirmation verified.")
           PY
