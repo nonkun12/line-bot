@@ -895,7 +895,7 @@ def test_provisional_rea_candidate_with_guarded_worker_exit_stays_pending(tmp_pa
     base_sha, produced_sha, digest = "a" * 40, "b" * 40, "c" * 64
 
     def fake_run(command, *, cwd, env, check, **kwargs):
-        kwargs["stdout"].write(b"MINIMAL_LOOP:GUARDED_RUNTIME_EXIT exit_code=84\\n")
+        kwargs["stdout"].write(b"MINIMAL_LOOP:GUARDED_RUNTIME_EXIT exit_code=84\n")
         row = {
             "task_id": "approved-test-task",
             "status": "BLOCKED",
@@ -924,7 +924,7 @@ def test_provisional_rea_candidate_with_guarded_worker_exit_stays_pending(tmp_pa
                 "gate_stage": "pre_publish", "publish_gate_passed": False,
             },
         }
-        results.write_text(json.dumps(row) + "\\n", encoding="utf-8")
+        results.write_text(json.dumps(row) + "\n", encoding="utf-8")
         return SimpleNamespace(returncode=1)
 
     monkeypatch.setattr(bridge.subprocess, "run", fake_run)
