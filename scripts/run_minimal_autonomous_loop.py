@@ -256,6 +256,66 @@ EXIT_NOT_RUN = 78
 NOT_RUN_REASON_QUEUE_EMPTY = "queue_empty"
 VALID_RUNTIME_STATUSES = frozenset({"PASS", "NO_CHANGE"})
 
+def is_verified_pending_review(
+    task_rows: object,
+    reconciliation: object,
+) -> bool:
+    """Validate the exact same-task/same-SHA verifier pass without granting completion."""
+    if not isinstance(task_rows, list) or len(task_rows) != 1:
+        return False
+    row = task_rows[0]
+    if not isinstance(row, dict) or not isinstance(reconciliation, dict):
+        return False
+    base_sha = row.get("base_sha")
+    produced_sha = row.get("produced_sha")
+    verification = row.get("independent_verification")
+    recovery = row.get("recovery_ai")
+    expected_authority = (
+        "execution_authorized", "patch_authorized", "hold_clear_authorized",
+        "recovery_ai_resume_authorized", "merge_deploy_authorized",
+    )
+    if (
+        row.get("status") != "BLOCKED"
+        or row.get("failure_reason") != "rea_artifact_hold"
+        or row.get("finalization_state") != "FINALIZED_PENDING_REVIEW"
+        or row.get("task_completed") is not False
+        or row.get("review_state") != "HUMAN_REVIEW_REQUIRED"
+        or not isinstance(row.get("task_id"), str)
+        or not row["task_id"]
+        or not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha)
+        or not isinstance(produced_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", produced_sha)
+        or base_sha == produced_sha
+        or not isinstance(verification, dict)
+        or verification.get("status") != "VERIFIED_PENDING_REVIEW"
+        or verification.get("candidate_sha") != produced_sha
+        or not isinstance(verification.get("candidate_branch"), str)
+        or not re.fullmatch(r"rea-candidate/[1-9][0-9]{0,19}", verification["candidate_branch"])
+        or type(verification.get("verification_run_id")) is not int
+        or verification["verification_run_id"] <= 0
+        or any(verification.get(key) is not False for key in expected_authority)
+        or not isinstance(recovery, dict)
+        or recovery.get("status") != "BLOCKED"
+        or recovery.get("verified") is not False
+        or recovery.get("independent_verification") != verification
+        or reconciliation.get("status") != "VERIFIED_PENDING_REVIEW"
+        or reconciliation.get("reason_code") != "independent_verification_passed_human_review_required"
+        or reconciliation.get("task_id") != row["task_id"]
+        or reconciliation.get("base_sha") != base_sha
+        or reconciliation.get("produced_sha") != produced_sha
+        or reconciliation.get("candidate_branch") != verification["candidate_branch"]
+        or reconciliation.get("verification_run_id") != verification["verification_run_id"]
+        or reconciliation.get("task_completed") is not False
+        or reconciliation.get("completion_authorized") is not False
+        or reconciliation.get("human_review_required") is not True
+        or reconciliation.get("recovery_ai_status") != "BLOCKED"
+        or reconciliation.get("recovery_ai_hold_preserved") is not True
+        or reconciliation.get("control_tower_stop_preserved") is not True
+        or any(reconciliation.get(key) is not False for key in expected_authority)
+    ):
+        return False
+    return True
+
+
 def classify_final_outcome(
     task_statuses: list[str],
     *,
@@ -271,6 +331,7 @@ def classify_final_outcome(
     queue_total: int | None = None,
     execution_approval_blocked: bool = False,
     pre_execution_blocked: bool = False,
+    verified_pending_review: bool = False,
 ) -> tuple[str, str]:
     """Fail closed when task evidence, requested work, or a post-run gate is missing."""
     if pre_execution_blocked:
@@ -325,6 +386,21 @@ def classify_final_outcome(
         if failed_gates:
             return "BLOCKED", "held_queue_post_run_gate_failed:" + ",".join(failed_gates)
         return "BLOCKED", "all_pending_tasks_held"
+
+    # A verified candidate awaiting human review is a completed automation
+    # handoff, not a completed task. Require every persistence/ledger gate and
+    # the deliberate provisional publish skip; never mark the task complete.
+    if verified_pending_review:
+        if (
+            task_statuses != ["BLOCKED"]
+            or loop_outcome != "success"
+            or publish_outcome != "skipped"
+            or state_outcome != "success"
+            or sheets_outcome != "success"
+            or recovery_outcome != "success"
+        ):
+            return "BLOCKED", "verified_pending_review_post_run_gate_mismatch"
+        return "VERIFIED_PENDING_REVIEW", "exact_sha_verification_passed_review_required"
 
     # A failed task-bound approval gate runs before the task runner. It is a
     # verified no-execution BLOCKED outcome, not missing task-result evidence.
