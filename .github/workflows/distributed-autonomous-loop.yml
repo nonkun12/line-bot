@@ -1061,9 +1061,12 @@ jobs:
             if [[ "$ISSUE_COMMENT_BODY" =~ ^/distributed-loop[[:space:]]resume_task_id=([A-Za-z0-9._-]{1,100})[[:space:]]confirm_cause_fixed=true[[:space:]]reviewed=true$ ]]; then
               admission_args+=(--candidate-task-id "${BASH_REMATCH[1]}")
             fi
-            # Verify the four previously approved task-bound issue comments.
-            # Only the repository owner, exact candidate ID, and exact approved
-            # test-file/function scope can authorize a run-local admission.
+            # Verify owner approvals, but pass only IDs present in this run's
+            # validated analyzer report. The admission CLI deliberately caps
+            # approvals at five; historical approvals outside this report must
+            # not make an otherwise valid admission fail.
+            approved_candidate_count=0
+            declare -A seen_approved_candidate_ids=()
             while IFS='|' read -r issue candidate_id test_path target_function; do
               comments="$(GH_TOKEN="$GITHUB_TOKEN" gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$issue/comments")"
               if printf '%s' "$comments" | jq -e --arg owner "$GITHUB_REPOSITORY_OWNER" \
@@ -1075,7 +1078,13 @@ jobs:
                     and (.body | contains("Target: `" + $target + "`"))
                     and (.body | contains("Approval is task-bound to the candidate ID"))
                   )' >/dev/null; then
-                admission_args+=(--approved-candidate-id "$candidate_id")
+                if [ "$approved_candidate_count" -lt 5 ] &&
+                   [ -z "${seen_approved_candidate_ids[$candidate_id]+x}" ] &&
+                   jq -e --arg candidate "$candidate_id" 'any(.candidates[]?; .id == $candidate)' "$REVIEW_REPORT" >/dev/null; then
+                  admission_args+=(--approved-candidate-id "$candidate_id")
+                  seen_approved_candidate_ids["$candidate_id"]=1
+                  approved_candidate_count=$((approved_candidate_count + 1))
+                fi
               fi
             done <<'APPROVALS'
           2208|review-coverage-gap-281166951c|tests/test_recovery_ai.py|utc_now
