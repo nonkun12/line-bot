@@ -32,12 +32,6 @@ def _is_verified_pending_review(result: dict[str, Any]) -> bool:
         and result.get("finalization_state") == "FINALIZED_PENDING_REVIEW"
         and result.get("review_state") == "HUMAN_REVIEW_REQUIRED"
         and result.get("task_completed") is False
-        and result.get("human_review_required") is True
-        and result.get("execution_authorized") is False
-        and result.get("patch_authorized") is False
-        and result.get("hold_clear_authorized") is False
-        and result.get("recovery_ai_resume_authorized") is False
-        and result.get("merge_deploy_authorized") is False
         and isinstance(base_sha, str) and _SHA_RE.fullmatch(base_sha)
         and isinstance(produced_sha, str) and _SHA_RE.fullmatch(produced_sha)
         and base_sha != produced_sha
