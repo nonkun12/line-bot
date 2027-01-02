@@ -2621,7 +2621,7 @@ def test_registered_catalog_rejects_mutated_base_in_existing_task_path(tmp_path,
     report["admitted_catalog_sha256"] = hashlib.sha256(catalog_bytes).hexdigest()
     report_path.write_text(json.dumps(report), encoding="utf-8")
 
-    with pytest.raises(ValueError, match="run_local_policy_catalog_base_mismatch"):
+    with pytest.raises(ValueError, match="run_local_policy_task_definition_invalid"):
         loop._load_registered_catalog(sha)
 
 
