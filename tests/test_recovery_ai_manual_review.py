@@ -383,3 +383,70 @@ def test_recovery_workflow_accepts_only_exact_owner_review_comment():
     command = "/recovery-ai review_task_id=review-coverage-gap-f421571328 cause_fixed=true reviewed=true"
     assert "issue_comment:" in workflow
     assert command in workflow
+
+
+def test_owner_review_is_idempotent_and_releases_only_exact_goal_hold(tmp_path):
+    task_id = "review-coverage-gap-f421571328"
+    allowed_paths = ["tests/test_universal_app_builder.py"]
+    state_path, catalog_path = _inputs(
+        tmp_path, task_id=task_id, allowed_paths=allowed_paths,
+    )
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    record = state["recovery_ai"]["tasks"][task_id]
+    fingerprint = record["last_fingerprint"]
+    record.update(
+        held=False,
+        resume_requires_review=False,
+        last_category="invalid_evidence",
+        last_decision_action="HOLD",
+        same_fingerprint_attempts=3,
+        fingerprints=[fingerprint, fingerprint, fingerprint],
+        resumed_at="2027-01-02T01:35:33.431183+00:00",
+        resume_reviewed_at="2027-01-02T01:35:33.433756+00:00",
+        review_state="OWNER_REVIEWED",
+        independent_verification={
+            "status": "VERIFIED_PENDING_REVIEW",
+            "candidate_branch": "rea-candidate/53218147290",
+            "candidate_sha": "a0636a6c205e751f3e64ffd9788469f83bdc0538",
+            "verification_run_id": 53218384116,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "recovery_ai_resume_authorized": False,
+            "merge_deploy_authorized": False,
+        },
+    )
+    unrelated = {
+        "task_id": "unrelated-held-task",
+        "status": "HELD",
+        "execution_authorized": True,
+        "instruction": "Do not change this task.",
+        "allowed_paths": ["tests/test_other.py"],
+    }
+    state["goal_autopilot"] = {
+        "safety_gate": True,
+        "kill_switch": False,
+        "tasks": [
+            unrelated,
+            {
+                "task_id": task_id,
+                "status": "HELD",
+                "execution_authorized": True,
+                "instruction": "Add one focused refill regression test.",
+                "allowed_paths": allowed_paths,
+            },
+        ],
+    }
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+
+    review_held_catalog_task(
+        state_path, catalog_path, task_id,
+        actor="nonkun12", cause_fixed=True, reviewed=True,
+    )
+
+    persisted = json.loads(state_path.read_text(encoding="utf-8"))
+    goal_tasks = persisted["goal_autopilot"]["tasks"]
+    exact = next(item for item in goal_tasks if item["task_id"] == task_id)
+    assert exact["status"] == "PENDING"
+    assert goal_tasks[0] == unrelated
+    assert len(goal_tasks) == 2
