@@ -4,8 +4,10 @@ from core.distributed_loop_state_machine import (
     Capability,
     CapabilityKind,
     ExecutionOutcome,
+    EvidenceManifest,
     FailureClass,
     LifecycleState,
+    QueueState,
     ReportingOutcome,
     RunIdentity,
     candidate_rea_match,
@@ -15,6 +17,7 @@ from core.distributed_loop_state_machine import (
     execution_and_recovery_authorities_are_separate,
     transition,
     transition_allowed,
+    resume_held_task,
 )
 
 
@@ -77,7 +80,8 @@ def test_illegal_transitions_fail_closed(current, target):
 
 def test_queue_exhaustion_is_idle_not_a_failed_task_or_repair_trigger():
     result = classify_queue(eligible_count=0, proposal_count=2)
-    assert result.execution_outcome is ExecutionOutcome.IDLE
+    assert result.queue_state is QueueState.IDLE
+    assert result.execution_outcome is None
     assert result.failure_class is FailureClass.NO_ELIGIBLE_TASK
     assert result.eligible_count == 0
     assert result.proposal_count == 2
@@ -154,6 +158,45 @@ def test_run_identity_rejects_malformed_sha_and_boolean_attempt():
 
 def test_eligible_queue_is_ready_not_blocked_or_completed():
     result = classify_queue(eligible_count=1, proposal_count=0)
-    assert result.execution_outcome is ExecutionOutcome.READY
+    assert result.queue_state is QueueState.READY
+    assert result.execution_outcome is None
     assert result.failure_class is None
     assert result.eligible_count == 1
+
+
+def test_hold_can_only_be_reopened_by_exact_verified_resume_capability():
+    expected = identity()
+    resume = capability(CapabilityKind.RESUME)
+    assert resume_held_task(
+        LifecycleState.HOLD, LifecycleState.APPROVED, resume,
+        expected_identity=expected,
+    ) is LifecycleState.APPROVED
+    with pytest.raises(ValueError, match="exact verified resume capability"):
+        resume_held_task(
+            LifecycleState.HOLD, LifecycleState.APPROVED,
+            capability(CapabilityKind.EXECUTE), expected_identity=expected,
+        )
+    with pytest.raises(ValueError, match="exact verified resume capability"):
+        resume_held_task(
+            LifecycleState.HOLD, LifecycleState.APPROVED,
+            capability(CapabilityKind.RESUME, verified=False), expected_identity=expected,
+        )
+    with pytest.raises(ValueError, match="HOLD -> APPROVED"):
+        resume_held_task(
+            LifecycleState.HOLD, LifecycleState.RUNNING, resume,
+            expected_identity=expected,
+        )
+
+
+def test_evidence_manifest_requires_unique_safe_paths_and_sha256_digests():
+    manifest = EvidenceManifest(
+        identity(),
+        (("failure/run.json", "c" * 64), ("failure/results.jsonl", "d" * 64)),
+    )
+    manifest.validate()
+    with pytest.raises(ValueError, match="unique"):
+        EvidenceManifest(identity(), (("same.json", "c" * 64), ("same.json", "d" * 64))).validate()
+    with pytest.raises(ValueError, match="safe relative path"):
+        EvidenceManifest(identity(), (("../escape.json", "c" * 64),)).validate()
+    with pytest.raises(ValueError, match="SHA-256"):
+        EvidenceManifest(identity(), (("run.json", "bad"),)).validate()
