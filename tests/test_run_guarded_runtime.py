@@ -2011,3 +2011,108 @@ def test_run_local_render_client_resume_comment_rejects_wrong_task_or_non_owner(
 
     assert result["gate"] == "BLOCKED"
     assert result["execution_authorized"] is False
+
+
+def test_catalog_execution_approval_accepts_exact_owner_issue_comment_for_test_target(monkeypatch, tmp_path):
+    task_id = "review-coverage-gap-d899162953"
+    test_path = "tests/test_self_improvement_state.py"
+    base_sha = "a" * 40
+    instruction = "Append one atomic_write_jsonl replacement-failure regression test."
+    report_path = tmp_path / "policy-report.json"
+    catalog_path = tmp_path / "policy-catalog.json"
+    event_path = tmp_path / "event.json"
+    report_path.write_text(json.dumps({
+        "status": "POLICY_ADMITTED",
+        "admitted_task_id": task_id,
+        "admitted_allowed_path": test_path,
+        "base_sha": base_sha,
+    }), encoding="utf-8")
+    catalog_path.write_text(json.dumps({"tasks": [{
+        "id": task_id,
+        "instruction": instruction,
+        "allowed_paths": [test_path],
+        "execution_approved": True,
+    }]}), encoding="utf-8")
+    event_path.write_text(json.dumps({
+        "sender": {"login": "nonkun12"},
+        "repository": {"full_name": "nonkun12/line-bot"},
+        "issue": {"number": 2738},
+        "comment": {
+            "user": {"login": "nonkun12"},
+            "body": f"/distributed-loop execute_task_id={task_id} confirm_execution=true reviewed=true",
+            "author_association": "OWNER",
+        },
+    }), encoding="utf-8")
+    _bind_policy_catalog_digest(report_path, catalog_path)
+    monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_REPORT_PATH", report_path)
+    monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_CATALOG_PATH", catalog_path)
+    monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_POLICY", "true")
+    monkeypatch.setenv("GITHUB_RUN_ID", "123456")
+    monkeypatch.delenv("AUTONOMOUS_LOOP_EXECUTION_ENABLED", raising=False)
+    monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_CATALOG", str(catalog_path))
+    monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps([test_path]))
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "issue_comment")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_path))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
+    monkeypatch.setenv("GITHUB_ACTOR", "nonkun12")
+
+    result = guarded_runtime._verify_catalog_execution_approval(base_sha, instruction)
+
+    assert result["gate"] == "PASS"
+    assert result["execution_authorized"] is True
+    assert result["scope"] == "run_local_test_policy"
+    assert result["task_id"] == task_id
+    assert result["base_sha"] == base_sha
+
+
+def test_catalog_execution_approval_rejects_non_owner_issue_comment(monkeypatch, tmp_path):
+    task_id = "review-coverage-gap-d899162953"
+    test_path = "tests/test_self_improvement_state.py"
+    base_sha = "b" * 40
+    instruction = "Append one atomic_write_jsonl replacement-failure regression test."
+    report_path = tmp_path / "policy-report.json"
+    catalog_path = tmp_path / "policy-catalog.json"
+    event_path = tmp_path / "event.json"
+    report_path.write_text(json.dumps({
+        "status": "POLICY_ADMITTED",
+        "admitted_task_id": task_id,
+        "admitted_allowed_path": test_path,
+        "base_sha": base_sha,
+    }), encoding="utf-8")
+    catalog_path.write_text(json.dumps({"tasks": [{
+        "id": task_id,
+        "instruction": instruction,
+        "allowed_paths": [test_path],
+        "execution_approved": True,
+    }]}), encoding="utf-8")
+    event_path.write_text(json.dumps({
+        "sender": {"login": "nonkun12"},
+        "repository": {"full_name": "nonkun12/line-bot"},
+        "issue": {"number": 2738},
+        "comment": {
+            "user": {"login": "nonkun12"},
+            "body": f"/distributed-loop execute_task_id={task_id} confirm_execution=true reviewed=true",
+            "author_association": "MEMBER",
+        },
+    }), encoding="utf-8")
+    _bind_policy_catalog_digest(report_path, catalog_path)
+    monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_REPORT_PATH", report_path)
+    monkeypatch.setattr(guarded_runtime, "POLICY_ADMISSION_CATALOG_PATH", catalog_path)
+    monkeypatch.setenv("AUTONOMOUS_TEST_ADMISSION_POLICY", "true")
+    monkeypatch.setenv("GITHUB_RUN_ID", "123457")
+    monkeypatch.delenv("AUTONOMOUS_LOOP_EXECUTION_ENABLED", raising=False)
+    monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_CATALOG", str(catalog_path))
+    monkeypatch.setenv("AUTONOMOUS_TASK_ID", task_id)
+    monkeypatch.setenv("AUTONOMOUS_ALLOWED_PATHS", json.dumps([test_path]))
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "issue_comment")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_path))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "nonkun12/line-bot")
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
+    monkeypatch.setenv("GITHUB_ACTOR", "nonkun12")
+
+    result = guarded_runtime._verify_catalog_execution_approval(base_sha, instruction)
+
+    assert result["gate"] == "BLOCKED"
+    assert result["execution_authorized"] is False
