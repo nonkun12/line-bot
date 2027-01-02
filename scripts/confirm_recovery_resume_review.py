@@ -22,6 +22,7 @@ def confirm_in_durable_state(
     pytest_run_id: int,
     rea_run_id: int,
     complete_task: bool = False,
+    verified_evidence_path: str | Path | None = None,
 ) -> None:
     if (not isinstance(repair_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", repair_sha)
             or any(type(value) is not int or value < 1 for value in
@@ -29,6 +30,30 @@ def confirm_in_durable_state(
             or len({failure_run_id, pytest_run_id, rea_run_id}) != 3
             or type(complete_task) is not bool):
         raise RecoveryStateError("verified resume evidence identifiers invalid")
+    if complete_task and task_id != "review-coverage-gap-f421571328":
+        raise RecoveryStateError("completion is not enabled for this task")
+    verified_evidence = None
+    if complete_task:
+        if verified_evidence_path is None:
+            raise RecoveryStateError("verified evidence receipt is required for completion")
+        try:
+            verified_evidence = json.loads(Path(verified_evidence_path).read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise RecoveryStateError("verified evidence receipt is unreadable") from exc
+        if (
+            not isinstance(verified_evidence, dict)
+            or verified_evidence.get("status") != "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW"
+            or verified_evidence.get("task_id") != task_id
+            or verified_evidence.get("repair_sha") != repair_sha
+            or verified_evidence.get("failure_run_id") != failure_run_id
+            or verified_evidence.get("pytest_run_id") != pytest_run_id
+            or verified_evidence.get("rea_run_id") != rea_run_id
+            or any(verified_evidence.get(key) is not False for key in (
+                "execution_authorized", "patch_authorized", "hold_clear_authorized",
+                "recovery_ai_resume_authorized", "merge_deploy_authorized",
+            ))
+        ):
+            raise RecoveryStateError("verified evidence receipt does not match completion request")
     path = Path(state_path)
     try:
         state = json.loads(path.read_text(encoding="utf-8"))
@@ -262,6 +287,7 @@ def main() -> int:
     parser.add_argument("--pytest-run-id", required=True, type=int)
     parser.add_argument("--rea-run-id", required=True, type=int)
     parser.add_argument("--complete-task", choices=("true", "false"), default="false")
+    parser.add_argument("--verified-evidence")
     args = parser.parse_args()
     try:
         confirm_in_durable_state(
@@ -270,6 +296,7 @@ def main() -> int:
             failure_run_id=args.failure_run_id, pytest_run_id=args.pytest_run_id,
             rea_run_id=args.rea_run_id,
             complete_task=args.complete_task == "true",
+            verified_evidence_path=args.verified_evidence,
         )
     except (RecoveryStateError, ValueError) as exc:
         print(f"Recovery AI resume review blocked: {type(exc).__name__}")
