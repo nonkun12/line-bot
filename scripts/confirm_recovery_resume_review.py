@@ -31,10 +31,13 @@ def confirm_in_durable_state(
             or len({failure_run_id, pytest_run_id, rea_run_id}) != 3
             or type(complete_task) is not bool):
         raise RecoveryStateError("verified resume evidence identifiers invalid")
+    review_only = task_id == "review-coverage-gap-d899162953"
+    if review_only and complete_task:
+        raise RecoveryStateError("review-only task cannot be completed or resumed")
     if complete_task and task_id != "review-coverage-gap-f421571328":
         raise RecoveryStateError("completion is not enabled for this task")
     verified_evidence = None
-    if complete_task:
+    if complete_task or review_only:
         if verified_evidence_path is None:
             raise RecoveryStateError("verified evidence receipt is required for completion")
         try:
@@ -54,7 +57,7 @@ def confirm_in_durable_state(
                 "recovery_ai_resume_authorized", "merge_deploy_authorized",
             ))
         ):
-            raise RecoveryStateError("verified evidence receipt does not match completion request")
+            raise RecoveryStateError("verified evidence receipt does not match review/completion request")
         if rea_receipt_path is None:
             raise RecoveryStateError("independent REA receipt is required for completion")
         try:
@@ -108,6 +111,8 @@ def confirm_in_durable_state(
                     or catalog_path is None):
                 raise RecoveryStateError("Goal Autopilot resume identity is invalid")
             goal_record = goal_matches[0]
+            if review_only:
+                raise RecoveryStateError("review-only task must not have a Goal Autopilot execution record")
             try:
                 catalog = json.loads(Path(catalog_path).read_text(encoding="utf-8"))
             except (OSError, UnicodeError, json.JSONDecodeError) as exc:
@@ -140,7 +145,14 @@ def confirm_in_durable_state(
         current_record = recovery.get("tasks", {}).get(task_id)
         if not isinstance(current_record, dict):
             raise ValueError("task must be explicitly resumed before review")
-        if current_record.get("held") is True:
+        if review_only:
+            if (current_record.get("held") is not True
+                    or current_record.get("resume_requires_review", False) is not False
+                    or current_record.get("owner_review_state") != "OWNER_REVIEWED"
+                    or current_record.get("owner_reviewed_repair_sha") != repair_sha):
+                raise RecoveryStateError("exact owner review receipt is missing while task remains held")
+            updated_recovery = json.loads(json.dumps(recovery))
+        elif current_record.get("held") is True:
             # A held task may enter the review transition only when the caller
             # supplied the complete, independently verified completion proof.
             # The workflow separately requires the owner's cause-fixed command.
@@ -168,19 +180,28 @@ def confirm_in_durable_state(
         reviewed_record = updated_recovery["tasks"].get(task_id)
         if not isinstance(reviewed_record, dict):
             raise RecoveryStateError("reviewed Recovery AI task record missing")
-        reviewed_record.update({
-            "resume_reviewed_evidence_status": "VERIFIED",
-            "resume_reviewed_repair_sha": repair_sha,
-            "resume_reviewed_failure_run_id": failure_run_id,
-            "resume_reviewed_pytest_run_id": pytest_run_id,
-            "resume_reviewed_rea_run_id": rea_run_id,
-        })
+        if review_only:
+            reviewed_record.update({
+                "owner_review_evidence_status": "VERIFIED",
+                "owner_reviewed_repair_sha": repair_sha,
+                "owner_reviewed_failure_run_id": failure_run_id,
+                "owner_reviewed_pytest_run_id": pytest_run_id,
+                "owner_reviewed_rea_run_id": rea_run_id,
+            })
+        else:
+            reviewed_record.update({
+                "resume_reviewed_evidence_status": "VERIFIED",
+                "resume_reviewed_repair_sha": repair_sha,
+                "resume_reviewed_failure_run_id": failure_run_id,
+                "resume_reviewed_pytest_run_id": pytest_run_id,
+                "resume_reviewed_rea_run_id": rea_run_id,
+            })
         Path(temp_recovery).write_text(
             json.dumps(updated_recovery, ensure_ascii=False, sort_keys=True) + "\n",
             encoding="utf-8",
         )
         state["recovery_ai"] = updated_recovery
-        if goal_record is not None:
+        if goal_record is not None and not review_only:
             if complete_task:
                 if task_id != "review-coverage-gap-f421571328":
                     raise RecoveryStateError("completion is not enabled for this task")
@@ -267,7 +288,18 @@ def confirm_in_durable_state(
         # Verify the persisted value, not merely the in-memory mutation.
         durable = json.loads(path.read_text(encoding="utf-8"))
         status = durable["recovery_ai"]["tasks"].get(task_id)
-        if (
+        if review_only:
+            if (not isinstance(status, dict)
+                    or status.get("held") is not True
+                    or status.get("resume_requires_review", False) is not False
+                    or status.get("owner_review_state") != "OWNER_REVIEWED"
+                    or status.get("owner_review_evidence_status") != "VERIFIED"
+                    or status.get("owner_reviewed_repair_sha") != repair_sha
+                    or status.get("owner_reviewed_failure_run_id") != failure_run_id
+                    or status.get("owner_reviewed_pytest_run_id") != pytest_run_id
+                    or status.get("owner_reviewed_rea_run_id") != rea_run_id):
+                raise RecoveryStateError("owner review-only read-back verification failed")
+        elif (
             not isinstance(status, dict)
             or status.get("held") is not False
             or status.get("resume_requires_review") is not False
@@ -280,7 +312,7 @@ def confirm_in_durable_state(
             or status.get("resume_reviewed_rea_run_id") != rea_run_id
         ):
             raise RecoveryStateError("resume review read-back verification failed")
-        if goal_record is not None:
+        if goal_record is not None and not review_only:
             durable_goal = durable.get("goal_autopilot")
             durable_tasks = durable_goal.get("tasks") if isinstance(durable_goal, dict) else None
             matches = [item for item in durable_tasks if isinstance(item, dict)
