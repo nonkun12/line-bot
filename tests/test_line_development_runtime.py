@@ -2259,7 +2259,7 @@ def test_self_improvement_state_review_gap_plan_uses_unique_suffix_anchor(monkey
     change = plan["changes"][0]
     assert change["file"] == chosen
     assert source.count(change["old"]) == 1
-    assert change["old"].endswith("    assert validate_durable_history(rows) == rows\\n")
+    assert change["old"].endswith("    assert validate_durable_history(rows) == rows\n")
     candidate = source.replace(change["old"], change["new"], 1)
     compile(candidate, chosen, "exec")
     assert "test_atomic_write_jsonl_preserves_original_and_cleans_temp_on_replace_failure" in candidate
