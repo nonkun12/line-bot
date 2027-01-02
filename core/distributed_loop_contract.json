@@ -114,7 +114,8 @@
     "render-client-service-readiness-deadline-timeout-20261231": "tests/test_render_client.py",
     "render-health-probe-no-redirect-regression-20261231": "tests/test_render_client.py",
     "agent-parent-task-id-max-boundary-accept-20261231": "tests/test_agent_events.py",
-    "review-coverage-gap-f421571328": "tests/test_universal_app_builder.py"
+    "review-coverage-gap-f421571328": "tests/test_universal_app_builder.py",
+    "review-coverage-gap-d899162953": "tests/test_self_improvement_state.py"
   },
   "task_sources": {
     "obsidian-search-notes-invalid-utf8-boundary-20261230-r2": [
@@ -148,6 +149,10 @@
     "review-coverage-gap-f421571328": [
       "scripts/universal_app_builder.py",
       "github_api"
+    ],
+    "review-coverage-gap-d899162953": [
+      "scripts/self_improvement_state.py",
+      "atomic_write_jsonl"
     ]
   },
   "gate_statuses": [

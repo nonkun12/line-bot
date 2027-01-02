@@ -5,6 +5,7 @@ Python runtime gates and the GitHub Actions workflow adapter.
 """
 from __future__ import annotations
 
+import copy
 import json
 import re
 from functools import lru_cache
@@ -48,6 +49,46 @@ def parse_issue_comment(body: object, author_association: object) -> dict[str, A
 def task_target(task_id: str) -> str | None:
     value = load_contract()["task_targets"].get(task_id)
     return value if isinstance(value, str) else None
+
+def apply_run_local_execution_approval(
+    catalog: object,
+    body: object,
+    author_association: object,
+) -> tuple[dict[str, Any], str | None]:
+    """Apply an exact owner approval to one in-memory catalog snapshot only.
+
+    The persistent catalog is never changed. The caller may write the returned
+    snapshot to a run-local temporary file for refill and policy verification.
+    """
+    if not isinstance(catalog, dict) or not isinstance(catalog.get("tasks"), list):
+        raise ValueError("execution approval catalog schema invalid")
+    snapshot = copy.deepcopy(catalog)
+    parsed = parse_issue_comment(body, author_association)
+    if parsed is None or parsed.get("kind") != "execution_approval":
+        return snapshot, None
+
+    task_id = parsed["task_id"]
+    target = task_target(task_id)
+    source = task_source(task_id)
+    if target is None or source is None:
+        raise ValueError("execution approval task is not fully registered")
+
+    matches = [
+        item for item in snapshot["tasks"]
+        if isinstance(item, dict) and item.get("id") == task_id
+    ]
+    if len(matches) != 1:
+        raise ValueError("execution approval task is missing or ambiguous")
+    task = matches[0]
+    if (
+        type(task.get("execution_approved")) is not bool
+        or task.get("allowed_paths") != [target]
+    ):
+        raise ValueError("execution approval task definition mismatch")
+    # This is a run-local authorization only; the version-controlled catalog
+    # remains unchanged and all downstream gates still verify the exact task.
+    task["execution_approved"] = True
+    return snapshot, task_id
 
 def task_source(task_id: str) -> tuple[str, str] | None:
     value = load_contract()["task_sources"].get(task_id)

@@ -600,6 +600,52 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
     if expected_target is not None and chosen != expected_target:
         return None, "deterministic_target_mismatch"
 
+    if task_id == "review-coverage-gap-d899162953" and chosen == "tests/test_self_improvement_state.py":
+        target = worker.ROOT / chosen
+        source = target.read_text(encoding="utf-8")
+        name = "test_atomic_write_jsonl_preserves_original_and_cleans_temp_on_replace_failure"
+        if f"def {name}(" in source:
+            return {"no_change": True, "source": "deterministic_autonomous_task"}, None
+        lines = source.splitlines(keepends=True)
+        if not lines or not lines[-1].endswith("\n"):
+            return None, "deterministic_anchor_invalid:self_improvement_state_atomic_write"
+        anchor = lines[-1]
+        if source.count(anchor) != 1:
+            return None, "deterministic_anchor_not_unique:self_improvement_state_atomic_write"
+        addition = (
+            "\n"
+            f"def {name}(tmp_path, monkeypatch):\n"
+            "    from pathlib import Path\n"
+            "    import pytest\n"
+            "    from scripts.self_improvement_state import atomic_write_jsonl\n"
+            "\n"
+            "    target = tmp_path / \"history.jsonl\"\n"
+            "    target.write_text(\"original\\n\", encoding=\"utf-8\")\n"
+            "    original_replace = Path.replace\n"
+            "    def fail_target_replace(path, destination):\n"
+            "        if path.name == \"history.jsonl.tmp\":\n"
+            "            raise OSError(\"simulated replace failure\")\n"
+            "        return original_replace(path, destination)\n"
+            "    monkeypatch.setattr(Path, \"replace\", fail_target_replace)\n"
+            "    with pytest.raises(OSError, match=\"simulated replace failure\"):\n"
+            "        atomic_write_jsonl(target, [{\"kind\": \"success\", \"task_id\": \"task-1\"}])\n"
+            "    assert target.read_text(encoding=\"utf-8\") == \"original\\n\"\n"
+            "    assert not target.with_name(\"history.jsonl.tmp\").exists()\n"
+        )
+        replacement = anchor + addition
+        if len(anchor) > 1200 or len(replacement) > 1800:
+            return None, "deterministic_plan_too_large:self_improvement_state_atomic_write"
+        candidate = source.replace(anchor, replacement, 1)
+        try:
+            compile(candidate, chosen, "exec")
+        except (SyntaxError, IndentationError) as exc:
+            return None, f"deterministic_plan_invalid:{type(exc).__name__}:{exc.msg}"
+        return {
+            "no_change": False,
+            "source": "deterministic_autonomous_task",
+            "changes": [{"file": chosen, "old": anchor, "new": replacement}],
+        }, None
+
     if task_id == "review-coverage-gap-f421571328" and chosen == "tests/test_universal_app_builder.py":
         target = worker.ROOT / chosen
         source = target.read_text(encoding="utf-8")
