@@ -3001,9 +3001,10 @@ jobs:
           import os
           import sys
           from pathlib import Path
-          from scripts.run_minimal_autonomous_loop import classify_final_outcome
+          from scripts.run_minimal_autonomous_loop import classify_final_outcome, is_verified_pending_review
 
           statuses = []
+          task_rows = []
           path = Path("/tmp/minimal-autonomous-loop.jsonl")
           if path.exists():
               for line in path.read_text(encoding="utf-8").splitlines():
@@ -3015,6 +3016,13 @@ jobs:
                       continue
                   if isinstance(row, dict):
                       statuses.append(str(row.get("status") or ""))
+                      task_rows.append(row)
+          reconciliation_path = Path("/tmp/rea-task-completion-reconciliation.json")
+          try:
+              reconciliation = json.loads(reconciliation_path.read_text(encoding="utf-8")) if reconciliation_path.is_file() else {}
+          except (OSError, UnicodeError, json.JSONDecodeError):
+              reconciliation = {}
+          pending_review_verified = is_verified_pending_review(task_rows, reconciliation)
           queue_empty = Path("/tmp/autonomous-loop-not-run").exists()
           pre_execution_blocked = Path("/tmp/autonomous-loop-pre-execution-blocked").is_file()
           held_queue = Path("/tmp/autonomous-loop-held-tasks").is_file()
@@ -3073,6 +3081,7 @@ jobs:
                       queue_total=int(os.getenv("QUEUE_TOTAL", "0")),
                       execution_approval_blocked=Path("/tmp/autonomous-loop-approval-blocked").exists(),
                       pre_execution_blocked=pre_execution_blocked,
+                      verified_pending_review=pending_review_verified,
                   )
           except Exception as exc:
               # Do not leak exception messages or environment data into the report.
@@ -3144,7 +3153,9 @@ jobs:
             echo "- Run: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
             echo
             echo "### Task別結果"
-            if [ "$result" = "NOT_RUN" ]; then
+            if [ "$result" = "VERIFIED_PENDING_REVIEW" ]; then
+              echo "(VERIFIED_PENDING_REVIEW: 同一candidate SHAの独立REA検証はPASS。taskは未完了のまま、Recovery AI HOLD・人間レビュー・merge/deploy禁止を維持します。これはtask完了やHOLD解除を意味しません。)"
+            elif [ "$result" = "NOT_RUN" ]; then
               echo "(NOT_RUN: タスクは1件も実行されていません。理由: ${result_reason}。キューは ${queue_completed}/${queue_total} で、未完了Taskがありません。タスクの補充が必要です。)"
             elif [ "$result" = "BLOCKED" ] && [ "$result_reason" = "sandbox_not_provisioned" ]; then
               echo "(BLOCKED: サンドボックス未準備のため実行キューを空にし、タスクは実行していません。)"
