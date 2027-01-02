@@ -175,7 +175,7 @@ def test_hold_can_only_be_reopened_by_exact_verified_resume_capability():
         rea_verified_sha="e" * 40,
         rea_receipt_sha256="f" * 64,
         durable_state_revision=7,
-        durable_state_commit_sha="a" * 40,
+        durable_state_receipt_sha256="a" * 40,
         readback_sha256="b" * 64,
     )
     assert resume_held_task(
@@ -221,7 +221,7 @@ def test_resume_requires_candidate_bound_capability_and_exact_readback():
         rea_verified_sha="e" * 40,
         rea_receipt_sha256="f" * 64,
         durable_state_revision=7,
-        durable_state_commit_sha="a" * 40,
+        durable_state_receipt_sha256="a" * 40,
         readback_sha256="b" * 64,
     )
     mismatched = capability(CapabilityKind.RESUME, nonce="different-nonce")
@@ -243,7 +243,7 @@ def test_resume_requires_candidate_bound_capability_and_exact_readback():
         {"rea_verified_sha": "d" * 40},
         {"rea_receipt_sha256": "bad"},
         {"durable_state_revision": 0},
-        {"durable_state_commit_sha": "bad"},
+        {"durable_state_receipt_sha256": "bad"},
         {"readback_sha256": "bad"},
     ],
 )
@@ -251,7 +251,7 @@ def test_resume_rejects_missing_or_mismatched_repair_proof(changes):
     values = {
         "identity": identity(), "repaired_candidate_sha": "e" * 40,
         "rea_verified_sha": "e" * 40, "rea_receipt_sha256": "f" * 64,
-        "durable_state_revision": 7, "durable_state_commit_sha": "a" * 40,
+        "durable_state_revision": 7, "durable_state_receipt_sha256": "a" * 40,
         "readback_sha256": "b" * 64,
     }
     values.update(changes)
