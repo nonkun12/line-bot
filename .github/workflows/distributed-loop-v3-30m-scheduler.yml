@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   dispatch-one-bounded-cycle:
-    if: ${{ false }}
+    if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
