@@ -217,7 +217,8 @@ def _verify_catalog_execution_approval(start_sha: str, instruction: str) -> dict
                 and isinstance(repository, dict)
                 and repository.get("full_name") == "nonkun12/line-bot"
                 and isinstance(issue, dict)
-                and isinstance(issue.get("pull_request"), dict)
+                and type(issue.get("number")) is int
+                and issue.get("number") > 0
                 and isinstance(comment, dict)
                 and isinstance(comment_user, dict)
                 and comment_user.get("login") == actor
