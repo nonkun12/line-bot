@@ -9,6 +9,7 @@ from core.distributed_loop_state_machine import (
     LifecycleState,
     QueueState,
     ReportingOutcome,
+    ResumeEvidence,
     RunIdentity,
     candidate_rea_match,
     capability_matches,
@@ -39,6 +40,7 @@ def capability(kind, identity_value=None, *, verified=True, capability_id=None, 
         capability_id=capability_id or f"{kind.value.lower()}-cap",
         one_shot_nonce=nonce or f"{kind.value.lower()}-nonce",
         verified=verified,
+        candidate_sha=("e" * 40 if kind is CapabilityKind.RESUME else None),
     )
 
 
@@ -167,24 +169,33 @@ def test_eligible_queue_is_ready_not_blocked_or_completed():
 def test_hold_can_only_be_reopened_by_exact_verified_resume_capability():
     expected = identity()
     resume = capability(CapabilityKind.RESUME)
+    evidence = ResumeEvidence(
+        identity=expected,
+        repaired_candidate_sha="e" * 40,
+        rea_verified_sha="e" * 40,
+        rea_receipt_sha256="f" * 64,
+        durable_state_revision=7,
+        durable_state_commit_sha="a" * 40,
+        readback_sha256="b" * 64,
+    )
     assert resume_held_task(
         LifecycleState.HOLD, LifecycleState.APPROVED, resume,
-        expected_identity=expected,
+        expected_identity=expected, evidence=evidence,
     ) is LifecycleState.APPROVED
     with pytest.raises(ValueError, match="exact verified resume capability"):
         resume_held_task(
             LifecycleState.HOLD, LifecycleState.APPROVED,
-            capability(CapabilityKind.EXECUTE), expected_identity=expected,
+            capability(CapabilityKind.EXECUTE), expected_identity=expected, evidence=evidence,
         )
     with pytest.raises(ValueError, match="exact verified resume capability"):
         resume_held_task(
             LifecycleState.HOLD, LifecycleState.APPROVED,
-            capability(CapabilityKind.RESUME, verified=False), expected_identity=expected,
+            capability(CapabilityKind.RESUME, verified=False), expected_identity=expected, evidence=evidence,
         )
     with pytest.raises(ValueError, match="HOLD -> APPROVED"):
         resume_held_task(
             LifecycleState.HOLD, LifecycleState.RUNNING, resume,
-            expected_identity=expected,
+            expected_identity=expected, evidence=evidence,
         )
 
 
@@ -200,3 +211,53 @@ def test_evidence_manifest_requires_unique_safe_paths_and_sha256_digests():
         EvidenceManifest(identity(), (("../escape.json", "c" * 64),)).validate()
     with pytest.raises(ValueError, match="SHA-256"):
         EvidenceManifest(identity(), (("run.json", "bad"),)).validate()
+
+
+def test_resume_requires_candidate_bound_capability_and_exact_readback():
+    expected = identity()
+    evidence = ResumeEvidence(
+        identity=expected,
+        repaired_candidate_sha="e" * 40,
+        rea_verified_sha="e" * 40,
+        rea_receipt_sha256="f" * 64,
+        durable_state_revision=7,
+        durable_state_commit_sha="a" * 40,
+        readback_sha256="b" * 64,
+    )
+    mismatched = capability(CapabilityKind.RESUME, nonce="different-nonce")
+    mismatched = Capability(
+        kind=mismatched.kind, identity=mismatched.identity,
+        capability_id=mismatched.capability_id, one_shot_nonce=mismatched.one_shot_nonce,
+        verified=True, candidate_sha="d" * 40,
+    )
+    with pytest.raises(ValueError, match="not bound to the repaired candidate SHA"):
+        resume_held_task(
+            LifecycleState.HOLD, LifecycleState.APPROVED, mismatched,
+            expected_identity=expected, evidence=evidence,
+        )
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"rea_verified_sha": "d" * 40},
+        {"rea_receipt_sha256": "bad"},
+        {"durable_state_revision": 0},
+        {"durable_state_commit_sha": "bad"},
+        {"readback_sha256": "bad"},
+    ],
+)
+def test_resume_rejects_missing_or_mismatched_repair_proof(changes):
+    values = {
+        "identity": identity(), "repaired_candidate_sha": "e" * 40,
+        "rea_verified_sha": "e" * 40, "rea_receipt_sha256": "f" * 64,
+        "durable_state_revision": 7, "durable_state_commit_sha": "a" * 40,
+        "readback_sha256": "b" * 64,
+    }
+    values.update(changes)
+    evidence = ResumeEvidence(**values)
+    with pytest.raises(ValueError):
+        resume_held_task(
+            LifecycleState.HOLD, LifecycleState.APPROVED,
+            capability(CapabilityKind.RESUME), expected_identity=identity(), evidence=evidence,
+        )
