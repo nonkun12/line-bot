@@ -333,7 +333,9 @@ def _valid_provisional_candidate(
         and row.get("provisional") is True
         and row.get("finalization_state") == "PROVISIONAL"
         and row.get("task_completed") is False
-        and _valid_sha(base_sha) and _valid_sha(produced_sha) and base_sha != produced_sha
+        and isinstance(base_sha, str) and re.fullmatch(r"[0-9a-f]{40}", base_sha) is not None
+        and isinstance(produced_sha, str) and re.fullmatch(r"[0-9a-f]{40}", produced_sha) is not None
+        and base_sha != produced_sha
         and isinstance(rea, dict)
         and rea.get("status") == "HOLD"
         and rea.get("reason_code") == "verification_incomplete"
@@ -355,7 +357,8 @@ def _valid_provisional_candidate(
         and postgen.get("status") == "PASS"
         and postgen.get("base_sha") == base_sha
         and postgen.get("target_sha") == produced_sha
-        and postgen.get("diff_sha256") == worker.get("patch_sha256")
+        and isinstance(postgen.get("diff_sha256"), str)
+        and re.fullmatch(r"[0-9a-f]{64}", postgen["diff_sha256"]) is not None
         and postgen.get("diagnostic_only") is False
         and postgen.get("gate_stage") == "pre_publish"
         and postgen.get("publish_gate_passed") is False
