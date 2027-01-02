@@ -892,7 +892,7 @@ def test_provisional_rea_candidate_with_guarded_worker_exit_stays_pending(tmp_pa
     queue, catalog, state, results, stop = _inputs(tmp_path)
     monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_QUEUE", str(queue))
     monkeypatch.setattr(bridge, "ROOT", tmp_path)
-    base_sha, produced_sha, digest = "a" * 40, "b" * 40, "c" * 64
+    base_sha, produced_sha, patch_digest, diff_digest = "a" * 40, "b" * 40, "c" * 64, "d" * 64
 
     def fake_run(command, *, cwd, env, check, **kwargs):
         kwargs["stdout"].write(b"MINIMAL_LOOP:GUARDED_RUNTIME_EXIT exit_code=84\n")
@@ -914,13 +914,13 @@ def test_provisional_rea_candidate_with_guarded_worker_exit_stays_pending(tmp_pa
             "goal_worker": {
                 "isolation": "PASS", "stop_supervisor": "PASS", "rea_gate": "PASS",
                 "base_sha": base_sha, "target_sha": produced_sha,
-                "patch_sha256": digest, "changed_paths": ["tests/test_example.py"],
+                "patch_sha256": patch_digest, "changed_paths": ["tests/test_example.py"],
                 "execution_authorized": False, "patch_authorized": False,
                 "merge_deploy_authorized": False,
             },
             "post_generation_rea": {
                 "status": "PASS", "base_sha": base_sha, "target_sha": produced_sha,
-                "diff_sha256": digest, "diagnostic_only": False,
+                "diff_sha256": diff_digest, "diagnostic_only": False,
                 "gate_stage": "pre_publish", "publish_gate_passed": False,
             },
         }
