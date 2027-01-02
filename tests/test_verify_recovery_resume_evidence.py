@@ -757,8 +757,13 @@ def test_catalog_preapproval_from_original_failure_catalog_is_verified_without_g
     data = _http_error_pending_review_inputs_without_global_hold_error()
     task_id = "review-coverage-gap-f421571328"
     row = data["failure_results"][0]
-    instruction = "Add one isolated regression test to the approved test file only."
+    instruction = "tests/test_universal_app_builder.py のみに新しい固有名の回帰テストを1件追加してください。scripts/universal_app_builder.py の github_api が urllib.error.HTTPError を受けたとき、HTTP status code と応答本文（最大1000文字）を含む RuntimeError に変換し、元のHTTPErrorを __cause__ として保持することをモックで検証してください。ネットワーク通信、シークレット参照、OS操作は禁止。実装ファイルや既存テストを変更せず、指定テストファイルへの追記1件だけにしてください。マージ・デプロイは禁止。"
     allowed_paths = ["tests/test_universal_app_builder.py"]
+    original_base_sha = "8f722ac8bd5f6fcf21ea57d1db46098628a166b1"
+    data["failure_run"]["head_sha"] = original_base_sha
+    row["base_sha"] = original_base_sha
+    row["goal_worker"]["base_sha"] = original_base_sha
+    row["post_generation_rea"]["base_sha"] = original_base_sha
     instruction_hash = hashlib.sha256(instruction.encode("utf-8")).hexdigest()
     paths_hash = hashlib.sha256(json.dumps(allowed_paths, separators=(",", ":")).encode("utf-8")).hexdigest()
     row["instruction_sha256"] = instruction_hash
@@ -769,15 +774,15 @@ def test_catalog_preapproval_from_original_failure_catalog_is_verified_without_g
         "reason_code": "reviewed_catalog_preapproval",
         "gate": "PASS",
         "task_id": task_id,
-        "base_sha": data["failure_run"]["head_sha"],
+        "base_sha": original_base_sha,
         "instruction_sha256": instruction_hash,
         "allowed_paths_sha256": paths_hash,
         "execution_authorized": True,
         "consumption": {
             "gate": "PASS",
             "reason_code": "approval_consumed_once",
-            "marker_ref": "refs/heads/rsi-approval-consumed/" + "a" * 64,
-            "marker_sha": data["failure_run"]["head_sha"],
+            "marker_ref": "refs/heads/rsi-approval-consumed/1ba8394460669326c778699ec2b1a164ff7f44af3dd1d12f22da3d27b04b7b07",
+            "marker_sha": original_base_sha,
         },
     }
     data["failure_catalog"] = {"tasks": [{

@@ -186,11 +186,22 @@ def _is_provisional_rea_hold_result(
         and FINGERPRINT_RE.fullmatch(instruction_digest) is not None
         and isinstance(paths_digest, str)
         and FINGERPRINT_RE.fullmatch(paths_digest) is not None
-        and _is_exact_execution_approval(
-            approval, task_id=task_id, base_sha=base_sha,
-            instruction_digest=instruction_digest, paths_digest=paths_digest,
-            failure_run_id=failure_run_id, failure_catalog=failure_catalog,
-        )
+        and isinstance(approval, dict)
+        and approval.get("gate") == "PASS"
+        and approval.get("scope") == "run_local_test_policy"
+        and approval.get("actor") == f"policy-admission-run-{failure_run_id}"
+        and approval.get("reason_code") == "run_local_test_policy_admission"
+        and approval.get("task_id") == task_id
+        and approval.get("base_sha") == base_sha
+        and approval.get("instruction_sha256") == instruction_digest
+        and approval.get("allowed_paths_sha256") == paths_digest
+        and approval.get("execution_authorized") is True
+        and isinstance(consumption, dict)
+        and consumption.get("gate") == "PASS"
+        and consumption.get("reason_code") == "approval_consumed_once"
+        and consumption.get("marker_sha") == base_sha
+        and isinstance(consumption.get("marker_ref"), str)
+        and re.fullmatch(r"refs/heads/rsi-approval-consumed/[0-9a-f]{64}", consumption["marker_ref"]) is not None
         and isinstance(worker, dict)
         and worker.get("base_sha") == base_sha
         and worker.get("target_sha") == result.get("produced_sha")
@@ -330,22 +341,11 @@ def _is_provisional_http_error_rea_hold_result(
         and FINGERPRINT_RE.fullmatch(instruction_digest) is not None
         and isinstance(paths_digest, str)
         and FINGERPRINT_RE.fullmatch(paths_digest) is not None
-        and isinstance(approval, dict)
-        and approval.get("gate") == "PASS"
-        and approval.get("scope") == "run_local_test_policy"
-        and approval.get("actor") == f"policy-admission-run-{failure_run_id}"
-        and approval.get("reason_code") == "run_local_test_policy_admission"
-        and approval.get("task_id") == task_id
-        and approval.get("base_sha") == base_sha
-        and approval.get("instruction_sha256") == instruction_digest
-        and approval.get("allowed_paths_sha256") == paths_digest
-        and approval.get("execution_authorized") is True
-        and isinstance(consumption, dict)
-        and consumption.get("gate") == "PASS"
-        and consumption.get("reason_code") == "approval_consumed_once"
-        and consumption.get("marker_sha") == base_sha
-        and isinstance(consumption.get("marker_ref"), str)
-        and re.fullmatch(r"refs/heads/rsi-approval-consumed/[0-9a-f]{64}", consumption["marker_ref"]) is not None
+        and _is_exact_execution_approval(
+            approval, task_id=task_id, base_sha=base_sha,
+            instruction_digest=instruction_digest, paths_digest=paths_digest,
+            failure_run_id=failure_run_id, failure_catalog=failure_catalog,
+        )
         and isinstance(worker, dict)
         and worker.get("base_sha") == base_sha
         and worker.get("target_sha") == produced_sha
