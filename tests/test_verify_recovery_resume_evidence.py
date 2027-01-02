@@ -862,3 +862,28 @@ def test_catalog_preapproval_rejects_unapproved_catalog_entry_or_digest_mismatch
 
     with pytest.raises(ValueError, match="failure artifact does not bind task"):
         validate_resume_evidence(**data)
+
+
+def test_exact_anchor_owner_review_evidence_is_verified_without_clearing_hold():
+    data = _valid_inputs()
+    task_id = "review-coverage-gap-d899162953"
+    data["task_id"] = task_id
+    data["durable_state"]["recovery_ai"]["tasks"] = {
+        task_id: {
+            "held": True,
+            "resume_requires_review": False,
+            "owner_review_state": "OWNER_REVIEWED",
+            "owner_reviewed_repair_sha": REPAIR_SHA,
+            "last_fingerprint": FINGERPRINT,
+        }
+    }
+    data["failure_log"] = (
+        f"MINIMAL_LOOP:HALT task={task_id} fingerprint={FINGERPRINT} "
+        "reason=recovery_ai_requires_hold"
+    )
+    result = validate_resume_evidence(**data)
+    assert result["status"] == "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW"
+    assert result["task_id"] == task_id
+    assert result["execution_authorized"] is False
+    assert result["hold_clear_authorized"] is False
+    assert result["recovery_ai_resume_authorized"] is False

@@ -527,3 +527,69 @@ def test_confirm_review_rejects_mismatched_verified_receipt_without_mutation(tmp
         )
 
     assert state_path.read_bytes() == before
+
+
+def test_review_only_anchor_persists_verified_owner_evidence_without_resuming(tmp_path):
+    state_path = tmp_path / ".autonomous-loop-state.json"
+    task_id = "review-coverage-gap-d899162953"
+    _state_with_held_task(state_path, task_id)
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    record = state["recovery_ai"]["tasks"][task_id]
+    record.update({
+        "last_category": "invalid_task",
+        "last_failure_code": "deterministic_anchor_not_unique",
+        "last_decision_action": "HOLD",
+        "resume_requires_review": False,
+        "owner_review_state": "OWNER_REVIEWED",
+        "owner_reviewed_repair_sha": REVIEW_EVIDENCE["repair_sha"],
+        "owner_reviewed_at": "2027-01-02T12:00:00+00:00",
+    })
+    state["goal_autopilot"] = {"safety_gate": True, "kill_switch": False, "tasks": []}
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    rea_path = tmp_path / "rea-receipt.json"
+    rea_path.write_text(json.dumps({
+        "schema_version": 2,
+        "run_id": REVIEW_EVIDENCE["rea_run_id"],
+        "verified_sha": REVIEW_EVIDENCE["repair_sha"],
+        "test_outcome": "SUCCESS",
+        "identity_outcome": "SUCCESS",
+        "rea_finding_count": 0,
+        "risk": "LOW",
+        "rea_diff_sha256": "a" * 64,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }), encoding="utf-8")
+    verified_path = tmp_path / "verified-evidence.json"
+    verified_path.write_text(json.dumps({
+        "status": "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW",
+        "task_id": task_id,
+        "failure_fingerprint": record["last_fingerprint"],
+        **REVIEW_EVIDENCE,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }), encoding="utf-8")
+
+    confirm_in_durable_state(
+        state_path, task_id,
+        verified_evidence_path=verified_path,
+        rea_receipt_path=rea_path,
+        **REVIEW_EVIDENCE,
+    )
+
+    durable = json.loads(state_path.read_text(encoding="utf-8"))
+    reviewed = durable["recovery_ai"]["tasks"][task_id]
+    assert reviewed["held"] is True
+    assert reviewed["owner_review_state"] == "OWNER_REVIEWED"
+    assert reviewed["owner_review_evidence_status"] == "VERIFIED"
+    assert reviewed["owner_reviewed_repair_sha"] == REVIEW_EVIDENCE["repair_sha"]
+    assert reviewed["owner_reviewed_failure_run_id"] == REVIEW_EVIDENCE["failure_run_id"]
+    assert reviewed["owner_reviewed_pytest_run_id"] == REVIEW_EVIDENCE["pytest_run_id"]
+    assert reviewed["owner_reviewed_rea_run_id"] == REVIEW_EVIDENCE["rea_run_id"]
+    assert "resume_reviewed_at" not in reviewed
+    assert durable["goal_autopilot"]["tasks"] == []

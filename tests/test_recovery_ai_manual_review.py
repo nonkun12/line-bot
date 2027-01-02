@@ -35,7 +35,7 @@ def _inputs(tmp_path, task_id=TASK_ID, allowed_paths=None):
             "id": task_id,
             "instruction": "Add one focused refill regression test.",
             "allowed_paths": allowed_paths,
-            "execution_approved": True,
+            "execution_approved": task_id != "review-coverage-gap-d899162953",
         }],
     }
     state_path = tmp_path / ".autonomous-loop-state.json"
@@ -482,12 +482,33 @@ def test_owner_review_accepts_exact_anchor_failure_after_external_repair_proof(t
         repair_sha="839bfe77b81772887b1db9bcbf7f26277312ab69",
     )
 
-    assert reviewed["held"] is False
+    assert reviewed["held"] is True
     assert reviewed["resume_requires_review"] is False
+    assert reviewed["owner_review_state"] == "OWNER_REVIEWED"
+    assert reviewed["owner_reviewed_repair_sha"] == "839bfe77b81772887b1db9bcbf7f26277312ab69"
     persisted = json.loads(state_path.read_text(encoding="utf-8"))
     assert persisted["recovery_ai"]["tasks"][task_id]["last_failure_code"] == "deterministic_anchor_not_unique"
-    assert persisted["goal_autopilot"]["tasks"][0]["task_id"] == task_id
-    assert persisted["goal_autopilot"]["tasks"][0]["status"] == "PENDING"
+    assert persisted["goal_autopilot"]["tasks"] == []
+    assert "resume_reviewed_at" not in persisted["recovery_ai"]["tasks"][task_id]
+
+
+def test_review_only_anchor_task_rejects_catalog_execution_approval(tmp_path):
+    task_id = "review-coverage-gap-d899162953"
+    state_path, catalog_path = _inputs(
+        tmp_path, task_id=task_id,
+        allowed_paths=["tests/test_self_improvement_state.py"],
+    )
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    catalog["tasks"][0]["execution_approved"] = True
+    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    before = state_path.read_bytes()
+    with pytest.raises(ValueError, match="must remain execution-unapproved"):
+        review_held_catalog_task(
+            state_path, catalog_path, task_id,
+            actor="nonkun12", cause_fixed=True, reviewed=True,
+            repair_sha="839bfe77b81772887b1db9bcbf7f26277312ab69",
+        )
+    assert state_path.read_bytes() == before
 
 
 @pytest.mark.parametrize(
