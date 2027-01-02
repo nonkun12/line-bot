@@ -7,6 +7,7 @@ or deploy authority.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -107,9 +108,9 @@ def _is_exact_execution_approval(
         or len(set(allowed_paths)) != len(allowed_paths)
     ):
         return False
-    instruction_hash = __import__("hashlib").sha256(instruction.encode("utf-8")).hexdigest()
-    paths_hash = __import__("hashlib").sha256(
-        json.dumps(allowed_paths, separators=(",", ":")).encode("utf-8")
+    instruction_hash = hashlib.sha256(instruction.encode('utf-8')).hexdigest()
+    paths_hash = hashlib.sha256(
+        json.dumps(allowed_paths, separators=(',', ':')).encode('utf-8')
     ).hexdigest()
     return instruction_digest == instruction_hash and paths_digest == paths_hash
 
@@ -510,7 +511,6 @@ def validate_resume_evidence(
                 base_sha=failure_run.get("head_sha", ""),
                 fingerprint=fingerprint,
                 failure_log=failure_log,
-            ,
                 failure_catalog=failure_catalog,
             )
         )
