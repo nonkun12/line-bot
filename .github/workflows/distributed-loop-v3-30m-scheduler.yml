@@ -387,7 +387,7 @@ jobs:
             echo "- Decision: $(python -c 'import json; print(json.load(open("scheduler-decision.json"))["decision"])')"
             echo "- Kill switch: ${CONTROL_TOWER_KILL_SWITCH}"
             echo "- Global HOLD: issue #${GLOBAL_HOLD_CONTROL_ISSUE}; decision=${GLOBAL_HOLD_STATE:-UNKNOWN_BLOCKED}"
-            echo "- Billing gate: owner-confirmed account-level hard budget; standard ubuntu-latest runner"
+            echo "- Billing gate: owner-confirmed free-only guard plus repository-local minute ceiling; no account-wide billing meter is read"
             echo "- Scheduler status: PAUSED; planned cadence after re-enable is UTC minutes 17 and 47, with a 25-minute dispatch cooldown"
             echo "- Target task limit: 1 (single-worker bootstrap; three-worker trial disabled)"
             echo "- Execution approval: DENY"
