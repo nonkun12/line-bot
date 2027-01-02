@@ -6,7 +6,6 @@ on:
   # Scheduled and manually requested starts only; merging a config change
   # must never bootstrap an unrequested development run.
   # Automatic schedule intentionally paused until strict single-worker proof.
-  workflow_dispatch:
 
 permissions:
   actions: write
