@@ -81,11 +81,15 @@ jobs:
             sleep 10
           done
           if [ -z "$child_conclusion" ]; then
-            echo "::error::Timed out waiting for exact post-repair LOOP run $child_run_id."
-            exit 1
+            # A watchdog timeout is not proof that the child failed. Start the
+            # exact-run Recovery AI watcher; it waits for the source conclusion
+            # and remains read-only unless the source ends in an eligible failure.
+            child_json="$(gh api "repos/$REPOSITORY/actions/runs/$child_run_id")"
+            child_conclusion="watchdog_timeout"
+            echo "::warning::Watchdog elapsed; handing exact child run to Recovery AI watcher."
           fi
           recovery_run_id=""
-          if [[ "$child_conclusion" == "failure" || "$child_conclusion" == "timed_out" || "$child_conclusion" == "cancelled" ]]; then
+          if [[ "$child_conclusion" == "failure" || "$child_conclusion" == "timed_out" || "$child_conclusion" == "cancelled" || "$child_conclusion" == "watchdog_timeout" ]]; then
             child_sha="$(jq -r '.head_sha' <<< "$child_json")"
             child_attempt="$(jq -r '.run_attempt' <<< "$child_json")"
             existing="$(gh api --paginate "repos/$REPOSITORY/actions/workflows/distributed-loop-auto-recovery.yml/runs?event=workflow_dispatch&per_page=100" |
