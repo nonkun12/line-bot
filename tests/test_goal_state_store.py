@@ -117,3 +117,59 @@ def test_failure_evidence_rejects_unknown_failure_code(tmp_path):
             },
         )
     assert store.read("g1")[1]["tasks"][0]["status"] == "IN_PROGRESS"
+
+
+def test_verify_readback_returns_matching_durable_receipt(tmp_path):
+    import hashlib
+    import json
+
+    store = GoalStateStore(tmp_path / "goal.db")
+    state = goal()
+    store.create(state)
+    canonical = json.dumps(state, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    receipt = store.verify_readback("g1", expected_revision=0, expected_document_sha256=digest)
+
+    assert receipt["status"] == "PASS"
+    assert receipt["reason_code"] == "durable_state_readback_verified"
+    assert receipt["revision"] == 0
+    assert receipt["document_sha256"] == digest
+    assert len(receipt["receipt_sha256"]) == 64
+
+
+def test_verify_readback_fails_closed_on_revision_or_document_mismatch(tmp_path):
+    import hashlib
+    import json
+
+    store = GoalStateStore(tmp_path / "goal.db")
+    state = goal()
+    store.create(state)
+    canonical = json.dumps(state, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    revision_mismatch = store.verify_readback(
+        "g1", expected_revision=1, expected_document_sha256=digest
+    )
+    document_mismatch = store.verify_readback(
+        "g1", expected_revision=0, expected_document_sha256="f" * 64
+    )
+
+    assert revision_mismatch["status"] == "BLOCKED"
+    assert document_mismatch["status"] == "BLOCKED"
+    assert revision_mismatch["reason_code"] == "durable_state_readback_mismatch"
+    assert store.read("g1")[0] == 0
+
+
+def test_verify_readback_reports_missing_state_without_mutation(tmp_path):
+    store = GoalStateStore(tmp_path / "goal.db")
+    receipt = store.verify_readback(
+        "missing", expected_revision=0, expected_document_sha256="a" * 64
+    )
+    assert receipt == {"status": "BLOCKED", "reason_code": "durable_state_missing"}
+
+
+def test_verify_readback_rejects_invalid_expected_digest(tmp_path):
+    store = GoalStateStore(tmp_path / "goal.db")
+    with pytest.raises(ValueError, match="SHA-256"):
+        store.verify_readback("g1", expected_revision=0, expected_document_sha256="bad")
