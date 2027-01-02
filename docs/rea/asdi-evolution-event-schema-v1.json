@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ASDI Evolution Event v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "event_id",
+    "cycle_id",
+    "event_type",
+    "actor",
+    "evidence_refs",
+    "occurred_at"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "cycle_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "hypothesis_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "experiment_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "event_type": {
+      "enum": [
+        "CAPABILITY_BASELINE_CAPTURED",
+        "IMPROVEMENT_OPPORTUNITY_DISCOVERED",
+        "HYPOTHESIS_PROPOSED",
+        "EXPERIMENT_PLANNED",
+        "EXPERIMENT_AUTHORIZED",
+        "CANDIDATE_BUILT",
+        "CANDIDATE_TESTED",
+        "CAPABILITY_EVALUATION_STARTED",
+        "CAPABILITY_EVALUATION_VERDICT",
+        "PROMOTION_AUTHORIZED",
+        "CANDIDATE_PROMOTED",
+        "CANDIDATE_REJECTED",
+        "EXPERIMENT_HELD",
+        "LEARNING_RECORDED",
+        "NEXT_CYCLE_PROPOSED"
+      ]
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "role",
+        "identity"
+      ],
+      "properties": {
+        "role": {
+          "enum": [
+            "research",
+            "design",
+            "builder",
+            "evaluator",
+            "recovery",
+            "orchestrator",
+            "owner"
+          ]
+        },
+        "identity": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "authority_ref": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "candidate_digest": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "baseline_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "benchmark_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}
