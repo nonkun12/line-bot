@@ -14,12 +14,12 @@ REVIEW_EVIDENCE = {
 }
 
 
-def _state_with_pending_review(path):
+def _state_with_pending_review(path, task_id="task-a"):
     recovery_path = path.parent / "recovery-source.json"
     store = RecoveryStore(recovery_path)
     for _ in range(3):
-        store.record_failure("task-a", "timeout")
-    store.resume_held_task("task-a", cause_fixed=True)
+        store.record_failure(task_id, "timeout")
+    store.resume_held_task(task_id, cause_fixed=True)
     state = {
         "version": 1,
         "completed": [],
@@ -116,6 +116,7 @@ def test_main_blocks_corrupt_durable_state_without_mutating_file(
         failure_run_id=REVIEW_EVIDENCE["failure_run_id"],
         pytest_run_id=REVIEW_EVIDENCE["pytest_run_id"],
         rea_run_id=REVIEW_EVIDENCE["rea_run_id"],
+        complete_task="false",
     )
     monkeypatch.setattr(
         module_globals["argparse"].ArgumentParser,
@@ -147,6 +148,7 @@ def test_main_blocks_unknown_task_with_value_error_without_mutating_file(
         failure_run_id=REVIEW_EVIDENCE["failure_run_id"],
         pytest_run_id=REVIEW_EVIDENCE["pytest_run_id"],
         rea_run_id=REVIEW_EVIDENCE["rea_run_id"],
+        complete_task="false",
     )
     monkeypatch.setattr(
         module_globals["argparse"].ArgumentParser,
@@ -190,6 +192,7 @@ def test_main_passes_cli_paths_and_task_id_to_confirmation(
             "--failure-run-id", str(REVIEW_EVIDENCE["failure_run_id"]),
             "--pytest-run-id", str(REVIEW_EVIDENCE["pytest_run_id"]),
             "--rea-run-id", str(REVIEW_EVIDENCE["rea_run_id"]),
+            "--complete-task", "false",
         ],
     )
     monkeypatch.setattr(
@@ -201,7 +204,7 @@ def test_main_passes_cli_paths_and_task_id_to_confirmation(
     assert confirm_recovery_resume_review.main() == 0
     assert called["state_path"] == str(state_file)
     assert called["task_id"] == task_id
-    assert called["evidence"] == REVIEW_EVIDENCE
+    assert called["evidence"] == {**REVIEW_EVIDENCE, "complete_task": False}
 
 
 def test_confirm_review_releases_only_exact_approved_goal_task_to_pending(tmp_path):
@@ -294,3 +297,93 @@ def test_confirm_review_backfills_evidence_for_already_reviewed_record(tmp_path)
     assert reviewed["resume_reviewed_failure_run_id"] == REVIEW_EVIDENCE["failure_run_id"]
     assert reviewed["resume_reviewed_pytest_run_id"] == REVIEW_EVIDENCE["pytest_run_id"]
     assert reviewed["resume_reviewed_rea_run_id"] == REVIEW_EVIDENCE["rea_run_id"]
+
+
+
+def test_confirm_review_completes_only_exact_reviewed_candidate_after_verified_evidence(tmp_path):
+    state_path = tmp_path / ".autonomous-loop-state.json"
+    task_id = "review-coverage-gap-f421571328"
+    _state_with_pending_review(state_path, task_id)
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    recovery_record = state["recovery_ai"]["tasks"][task_id]
+    recovery_record["independent_verification"] = {
+        "status": "VERIFIED_PENDING_REVIEW",
+        "candidate_branch": f"rea-candidate/{REVIEW_EVIDENCE['failure_run_id']}",
+        "candidate_sha": REVIEW_EVIDENCE["repair_sha"],
+        "verification_run_id": 12345678901,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+    state["goal_autopilot"] = {
+        "goal_id": "distributed-loop-main-goal-v1",
+        "tasks": [
+            {
+                "task_id": task_id,
+                "status": "PENDING",
+                "execution_authorized": True,
+                "instruction": "approved instruction",
+                "allowed_paths": ["tests/test_universal_app_builder.py"],
+            },
+            {"task_id": "other-task", "status": "HELD", "execution_authorized": True},
+        ],
+    }
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps({"tasks": [{
+        "id": task_id,
+        "execution_approved": True,
+        "instruction": "approved instruction",
+        "allowed_paths": ["tests/test_universal_app_builder.py"],
+    }]}), encoding="utf-8")
+
+    confirm_in_durable_state(
+        state_path, task_id, catalog_path=catalog_path,
+        complete_task=True, **REVIEW_EVIDENCE,
+    )
+
+    durable = json.loads(state_path.read_text(encoding="utf-8"))
+    record = durable["recovery_ai"]["tasks"][task_id]
+    goal_record = durable["goal_autopilot"]["tasks"][0]
+    assert record["held"] is False
+    assert record["resume_reviewed_evidence_status"] == "VERIFIED"
+    assert record["independent_verification"]["verification_run_id"] == REVIEW_EVIDENCE["rea_run_id"]
+    assert goal_record["status"] == "COMPLETED"
+    assert goal_record["task_completed"] is True
+    assert goal_record["completion_evidence"]["candidate_sha"] == REVIEW_EVIDENCE["repair_sha"]
+    assert goal_record["completion_evidence"]["merge_deploy_authorized"] is False
+    assert durable["completed"] == [task_id]
+    assert durable["goal_autopilot"]["tasks"][1]["status"] == "HELD"
+
+
+def test_confirm_review_rejects_completion_for_unrelated_task_without_mutation(tmp_path):
+    state_path = tmp_path / ".autonomous-loop-state.json"
+    _state_with_pending_review(state_path)
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state["goal_autopilot"] = {
+        "goal_id": "distributed-loop-main-goal-v1",
+        "tasks": [{
+            "task_id": "task-a",
+            "status": "PENDING",
+            "execution_authorized": True,
+            "instruction": "approved instruction",
+            "allowed_paths": ["tests/test_example.py"],
+        }],
+    }
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps({"tasks": [{
+        "id": "task-a", "execution_approved": True,
+        "instruction": "approved instruction", "allowed_paths": ["tests/test_example.py"],
+    }]}), encoding="utf-8")
+    before = state_path.read_bytes()
+
+    with pytest.raises(RecoveryStateError, match="not enabled for this task"):
+        confirm_in_durable_state(
+            state_path, "task-a", catalog_path=catalog_path,
+            complete_task=True, **REVIEW_EVIDENCE,
+        )
+
+    assert state_path.read_bytes() == before
