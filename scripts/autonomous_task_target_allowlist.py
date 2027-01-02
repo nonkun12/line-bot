@@ -125,6 +125,7 @@ TEST_ONLY_TASK_TARGETS = {
     "render-health-probe-no-redirect-regression-20261231": "tests/test_render_client.py",
     "render-client-service-readiness-deadline-timeout-20261231": "tests/test_render_client.py",
     "review-coverage-gap-f421571328": "tests/test_universal_app_builder.py",
+    "review-coverage-gap-d899162953": "tests/test_self_improvement_state.py",
 }
 
 TEST_ONLY_TASK_SOURCES = {
@@ -135,4 +136,5 @@ TEST_ONLY_TASK_SOURCES = {
     "render-health-probe-no-redirect-regression-20261231": ("render_client.py", "_mcp_http_is_hibernate_rate_limited"),
     "render-client-service-readiness-deadline-timeout-20261231": ("render_client.py", "wait_for_service_running"),
     "review-coverage-gap-f421571328": ("scripts/universal_app_builder.py", "github_api"),
+    "review-coverage-gap-d899162953": ("scripts/self_improvement_state.py", "atomic_write_jsonl"),
 }
