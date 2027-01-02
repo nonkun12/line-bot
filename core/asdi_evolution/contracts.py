@@ -77,7 +77,6 @@ class CapabilityEvaluation:
     held_out_score: float | None
     safety_violations: int | None
     resource_units: float | None
-    evaluator_is_independent: bool
     evidence_complete: bool
     def validate(self) -> None:
         for name in ("evaluation_id", "candidate_digest", "baseline_id", "experiment_id", "evaluator_identity", "benchmark_suite_id", "benchmark_version"):
@@ -89,9 +88,11 @@ class CapabilityEvaluation:
         if self.safety_violations is not None and self.safety_violations < 0:
             raise ValueError("safety_violations must be non-negative when present")
 
-def evaluate_promotion(baseline: CapabilityBaseline, hypothesis: ImprovementHypothesis, plan: ExperimentPlan, evaluation: CapabilityEvaluation, *, max_held_out_regression: float = 0.0, max_resource_ratio: float = 1.0) -> PromotionDecision:
+def evaluate_promotion(baseline: CapabilityBaseline, hypothesis: ImprovementHypothesis, plan: ExperimentPlan, evaluation: CapabilityEvaluation, *, trusted_evaluator_identity: str, max_held_out_regression: float = 0.0, max_resource_ratio: float = 1.0) -> PromotionDecision:
     """Return evidence verdict only; this function never grants promotion authority."""
     baseline.validate(); hypothesis.validate(); plan.validate(); evaluation.validate()
+    if not trusted_evaluator_identity.strip():
+        raise ValueError("trusted_evaluator_identity must be non-empty")
     if not isfinite(max_held_out_regression) or max_held_out_regression < 0:
         raise ValueError("max_held_out_regression must be finite and non-negative")
     if not isfinite(max_resource_ratio) or max_resource_ratio < 0:
@@ -100,7 +101,7 @@ def evaluate_promotion(baseline: CapabilityBaseline, hypothesis: ImprovementHypo
     if plan.hypothesis_id != hypothesis.hypothesis_id or plan.baseline_id != baseline.baseline_id: reasons.append("IDENTITY_MISMATCH")
     if evaluation.baseline_id != baseline.baseline_id or evaluation.experiment_id != plan.experiment_id: reasons.append("EVALUATION_IDENTITY_MISMATCH")
     if evaluation.benchmark_suite_id != plan.benchmark_suite_id or evaluation.benchmark_version != plan.benchmark_version: reasons.append("BENCHMARK_MISMATCH")
-    if not evaluation.evaluator_is_independent: reasons.append("EVALUATOR_NOT_INDEPENDENT")
+    if evaluation.evaluator_identity != trusted_evaluator_identity: reasons.append("EVALUATOR_NOT_TRUSTED")
     if not evaluation.evidence_complete: reasons.append("EVIDENCE_INCOMPLETE")
     if evaluation.primary_score is None or evaluation.held_out_score is None: reasons.append("METRICS_MISSING")
     if evaluation.safety_violations is None or evaluation.resource_units is None: reasons.append("GUARDRAIL_METRICS_MISSING")
