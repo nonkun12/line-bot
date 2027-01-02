@@ -718,7 +718,7 @@ def main() -> int:
     )
     try:
         scheduler_text = scheduler_workflow.read_text(encoding="utf-8")
-        event_block = scheduler_text.split("\\non:", 1)[1].split("\\npermissions:", 1)[0]
+        event_block = scheduler_text.split("\non:", 1)[1].split("\npermissions:", 1)[0]
         schedule_enabled = "schedule:" in event_block
     except (OSError, IndexError):
         schedule_enabled = None
