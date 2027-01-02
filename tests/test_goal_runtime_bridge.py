@@ -886,3 +886,57 @@ def test_safe_runtime_diagnostic_falls_back_to_merged_stdout_traceback(tmp_path)
         "/runner/work/repo",
     ):
         assert secret not in rendered
+
+
+def test_provisional_rea_candidate_with_guarded_worker_exit_stays_pending(tmp_path, monkeypatch):
+    queue, catalog, state, results, stop = _inputs(tmp_path)
+    monkeypatch.setenv("AUTONOMOUS_LOOP_TASK_QUEUE", str(queue))
+    monkeypatch.setattr(bridge, "ROOT", tmp_path)
+    base_sha, produced_sha, digest = "a" * 40, "b" * 40, "c" * 64
+
+    def fake_run(command, *, cwd, env, check, **kwargs):
+        kwargs["stdout"].write(b"MINIMAL_LOOP:GUARDED_RUNTIME_EXIT exit_code=84\\n")
+        row = {
+            "task_id": "approved-test-task",
+            "status": "BLOCKED",
+            "exit_code": 1,
+            "child_exit_code": 84,
+            "base_sha": base_sha,
+            "produced_sha": produced_sha,
+            "failure_reason": "rea_artifact_hold",
+            "provisional": True,
+            "finalization_state": "PROVISIONAL",
+            "task_completed": False,
+            "rea_artifact": {
+                "status": "HOLD", "reason_code": "verification_incomplete",
+                "base_sha": base_sha, "head_sha": produced_sha,
+            },
+            "goal_worker": {
+                "isolation": "PASS", "stop_supervisor": "PASS", "rea_gate": "PASS",
+                "base_sha": base_sha, "target_sha": produced_sha,
+                "patch_sha256": digest, "changed_paths": ["tests/test_example.py"],
+                "execution_authorized": False, "patch_authorized": False,
+                "merge_deploy_authorized": False,
+            },
+            "post_generation_rea": {
+                "status": "PASS", "base_sha": base_sha, "target_sha": produced_sha,
+                "diff_sha256": digest, "diagnostic_only": False,
+                "gate_stage": "pre_publish", "publish_gate_passed": False,
+            },
+        }
+        results.write_text(json.dumps(row) + "\\n", encoding="utf-8")
+        return SimpleNamespace(returncode=1)
+
+    monkeypatch.setattr(bridge.subprocess, "run", fake_run)
+    goal_output = tmp_path / "goal-pending.json"
+    args = SimpleNamespace(
+        catalog=catalog, state=state, results=results, stop_file=stop,
+        goal_state_output=goal_output, max_tasks=1,
+        runtime_diagnostic_output=tmp_path / "runtime-diagnostic.json",
+    )
+
+    assert bridge.run(args) == 0
+    goal = json.loads(goal_output.read_text(encoding="utf-8"))
+    assert goal["tasks"][0]["status"] == "PENDING"
+    assert "hold_reason" not in goal["tasks"][0]
+    assert json.loads(state.read_text(encoding="utf-8"))["completed"] == []
