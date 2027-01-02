@@ -82,10 +82,20 @@ class CapabilityEvaluation:
     def validate(self) -> None:
         for name in ("evaluation_id", "candidate_digest", "baseline_id", "experiment_id", "evaluator_identity", "benchmark_suite_id", "benchmark_version"):
             if not getattr(self, name).strip(): raise ValueError(f"{name} must be non-empty")
+        for name in ("primary_score", "held_out_score", "resource_units"):
+            value = getattr(self, name)
+            if value is not None and (not isfinite(value) or value < 0):
+                raise ValueError(f"{name} must be finite and non-negative when present")
+        if self.safety_violations is not None and self.safety_violations < 0:
+            raise ValueError("safety_violations must be non-negative when present")
 
 def evaluate_promotion(baseline: CapabilityBaseline, hypothesis: ImprovementHypothesis, plan: ExperimentPlan, evaluation: CapabilityEvaluation, *, max_held_out_regression: float = 0.0, max_resource_ratio: float = 1.0) -> PromotionDecision:
     """Return evidence verdict only; this function never grants promotion authority."""
     baseline.validate(); hypothesis.validate(); plan.validate(); evaluation.validate()
+    if not isfinite(max_held_out_regression) or max_held_out_regression < 0:
+        raise ValueError("max_held_out_regression must be finite and non-negative")
+    if not isfinite(max_resource_ratio) or max_resource_ratio < 0:
+        raise ValueError("max_resource_ratio must be finite and non-negative")
     reasons: list[str] = []
     if plan.hypothesis_id != hypothesis.hypothesis_id or plan.baseline_id != baseline.baseline_id: reasons.append("IDENTITY_MISMATCH")
     if evaluation.baseline_id != baseline.baseline_id or evaluation.experiment_id != plan.experiment_id: reasons.append("EVALUATION_IDENTITY_MISMATCH")
