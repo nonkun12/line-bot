@@ -113,7 +113,7 @@ class ResumeEvidence:
     rea_verified_sha: str
     rea_receipt_sha256: str
     durable_state_revision: int
-    durable_state_commit_sha: str
+    durable_state_receipt_sha256: str
     readback_sha256: str
 
     def validate(self) -> None:
@@ -124,8 +124,8 @@ class ResumeEvidence:
             raise ValueError("resume evidence REA receipt digest must be lowercase SHA-256")
         if type(self.durable_state_revision) is not int or self.durable_state_revision < 1:
             raise ValueError("resume evidence durable state revision must be positive")
-        if not isinstance(self.durable_state_commit_sha, str) or not _SHA1_RE.fullmatch(self.durable_state_commit_sha):
-            raise ValueError("resume evidence durable state commit must be lowercase Git SHA-1")
+        if not isinstance(self.durable_state_receipt_sha256, str) or not _SHA256_RE.fullmatch(self.durable_state_receipt_sha256):
+            raise ValueError("resume evidence durable state receipt must be lowercase SHA-256")
         if not isinstance(self.readback_sha256, str) or not _SHA256_RE.fullmatch(self.readback_sha256):
             raise ValueError("resume evidence readback digest must be lowercase SHA-256")
 

@@ -46,6 +46,50 @@ class GoalStateStore:
             if cur.rowcount != 1: conn.rollback(); raise RuntimeError("goal revision conflict")
             conn.commit()
         return expected_revision + 1
+    def verify_readback(
+        self, goal_id: str, *, expected_revision: int, expected_document_sha256: str
+    ) -> dict[str, Any]:
+        """Verify committed state through a fresh SQLite connection.
+
+        This is a read-only receipt check: it never repairs, retries, or mutates
+        state. Callers must retain the returned receipt with the task evidence.
+        """
+        import hashlib
+        import re
+        if type(expected_revision) is not int or expected_revision < 0:
+            raise ValueError("expected revision must be a non-negative integer")
+        if not isinstance(expected_document_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_document_sha256):
+            raise ValueError("expected document digest must be lowercase SHA-256")
+        # read() opens and closes its own connection; canonicalize the returned
+        # document so the digest is independent of SQLite row formatting.
+        observed = self.read(goal_id)
+        if observed is None:
+            return {"status": "BLOCKED", "reason_code": "durable_state_missing"}
+        revision, document = observed
+        canonical = json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        document_sha256 = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        receipt_payload = {
+            "goal_id": goal_id,
+            "revision": revision,
+            "document_sha256": document_sha256,
+        }
+        receipt_sha256 = hashlib.sha256(
+            json.dumps(receipt_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        if revision != expected_revision or document_sha256 != expected_document_sha256:
+            return {
+                "status": "BLOCKED",
+                "reason_code": "durable_state_readback_mismatch",
+                **receipt_payload,
+                "receipt_sha256": receipt_sha256,
+            }
+        return {
+            "status": "PASS",
+            "reason_code": "durable_state_readback_verified",
+            **receipt_payload,
+            "receipt_sha256": receipt_sha256,
+        }
+
     def claim_next(self, goal_id: str) -> dict[str, Any]:
         """Atomically persist IN_PROGRESS before any external executor can run."""
         with self._connect() as conn:
