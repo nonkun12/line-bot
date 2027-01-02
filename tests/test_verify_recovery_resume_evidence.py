@@ -45,7 +45,7 @@ def _valid_inputs():
             "run_attempt": 1,
             "path": ".github/workflows/pytest.yml",
             "conclusion": "success",
-            "repository": {"full_name": "nonkun12/line-bot"},
+            "repository": {"id": 1287811740, "name": "line-bot"},
             "head_sha": REPAIR_SHA,
         },
         "pytest_receipt": {
@@ -71,7 +71,7 @@ def _valid_inputs():
             "run_attempt": 1,
             "path": ".github/workflows/rea-independent-verification.yml",
             "conclusion": "success",
-            "repository": {"full_name": "nonkun12/line-bot"},
+            "repository": {"id": 1287811740, "name": "line-bot"},
             "head_sha": "c" * 40,
             "event": "workflow_run",
             "head_branch": "main",
@@ -109,8 +109,8 @@ def test_rea_pull_request_accepts_exact_same_repository_main_head():
         "event": "pull_request",
         "head_sha": REPAIR_SHA,
         "pull_requests": [{
-            "head": {"sha": REPAIR_SHA, "repo": {"full_name": "nonkun12/line-bot"}},
-            "base": {"ref": "main", "repo": {"full_name": "nonkun12/line-bot"}},
+            "head": {"sha": REPAIR_SHA, "repo": {"id": 1287811740, "name": "line-bot"}},
+            "base": {"ref": "main", "repo": {"id": 1287811740, "name": "line-bot"}},
         }],
     })
     result = validate_resume_evidence(**data)
@@ -129,8 +129,8 @@ def test_rea_pull_request_rejects_untrusted_pr_identity(mutation):
         "event": "pull_request",
         "head_sha": REPAIR_SHA,
         "pull_requests": [{
-            "head": {"sha": REPAIR_SHA, "repo": {"full_name": "nonkun12/line-bot"}},
-            "base": {"ref": "main", "repo": {"full_name": "nonkun12/line-bot"}},
+            "head": {"sha": REPAIR_SHA, "repo": {"id": 1287811740, "name": "line-bot"}},
+            "base": {"ref": "main", "repo": {"id": 1287811740, "name": "line-bot"}},
         }],
     })
     mutation(data["rea_run"]["pull_requests"][0])
