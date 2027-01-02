@@ -134,17 +134,37 @@ jobs:
           import json, sys
           from pathlib import Path
           state = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          task_id = sys.argv[2]
           recovery = state.get("recovery_ai")
-          record = recovery.get("tasks", {}).get(sys.argv[2]) if isinstance(recovery, dict) else None
+          record = recovery.get("tasks", {}).get(task_id) if isinstance(recovery, dict) else None
           if (
               not isinstance(record, dict)
               or record.get("held") is not False
               or record.get("resume_requires_review") is not False
+              or record.get("review_state") != "OWNER_REVIEWED"
               or not isinstance(record.get("resumed_at"), str)
               or not isinstance(record.get("resume_reviewed_at"), str)
           ):
               raise SystemExit("durable Recovery AI review readback mismatch")
-          print("RECOVERY_AI_REVIEW_READBACK=PASS")
+          catalog = json.loads(Path(".github/autonomous-loop-task-catalog.json").read_text(encoding="utf-8"))
+          tasks = catalog.get("tasks") if isinstance(catalog, dict) else None
+          matches = [item for item in tasks if isinstance(item, dict) and item.get("id") == task_id] if isinstance(tasks, list) else []
+          goal = state.get("goal_autopilot")
+          goal_tasks = goal.get("tasks") if isinstance(goal, dict) else None
+          goal_matches = [item for item in goal_tasks if isinstance(item, dict) and item.get("task_id") == task_id] if isinstance(goal_tasks, list) else []
+          if len(matches) != 1 or len(goal_matches) != 1:
+              raise SystemExit("exact GoalAutopilot task readback is missing or duplicated")
+          task = matches[0]
+          expected_goal = {
+              "task_id": task_id,
+              "status": "PENDING",
+              "execution_authorized": True,
+              "instruction": task.get("instruction"),
+              "allowed_paths": task.get("allowed_paths"),
+          }
+          if goal_matches[0] != expected_goal:
+              raise SystemExit("durable GoalAutopilot task review readback mismatch")
+          print("RECOVERY_AI_AND_GOAL_AUTOPILOT_REVIEW_READBACK=PASS")
           PY
           {
             echo "### Recovery AI explicit review"
@@ -863,21 +883,36 @@ jobs:
               try:
                   candidate = json.loads(refill_raw.decode("utf-8"))
               except (UnicodeError, json.JSONDecodeError) as exc:
-                  raise SystemExit("task refill diagnostic is unreadable") from exc
-              frames = candidate.get("exception_frames") if isinstance(candidate, dict) else None
-              expected_functions = ["main", "build_queue"]
-              if (
-                  candidate.get("status") != "BLOCKED"
-                  or candidate.get("exception_class") not in {"ValueError", "TypeError", "OSError", "KeyError", "RuntimeError"}
-                  or candidate.get("raw_error_included") is not False
-                  or not isinstance(frames, list)
-                  or len(frames) != 2
-                  or [frame.get("file") for frame in frames if isinstance(frame, dict)] != ["autonomous_task_refill.py", "autonomous_task_refill.py"]
-                  or [frame.get("function") for frame in frames if isinstance(frame, dict)] != expected_functions
-                  or any(type(frame.get("line")) is not int or frame["line"] < 1 for frame in frames if isinstance(frame, dict))
+                  raise SystemExit("task refill report is unreadable") from exc
+              if not isinstance(candidate, dict):
+                  raise SystemExit("task refill report must be a JSON object")
+              # The ordinary refill report describes queue state; it is not an
+              # exception diagnostic and must not be validated as one.
+              is_exception_diagnostic = any(
+                  key in candidate for key in ("exception_class", "exception_frames", "raw_error_included")
+              )
+              if is_exception_diagnostic:
+                  frames = candidate.get("exception_frames")
+                  expected_functions = ["main", "build_queue"]
+                  if (
+                      candidate.get("status") != "BLOCKED"
+                      or candidate.get("exception_class") not in {"ValueError", "TypeError", "OSError", "KeyError", "RuntimeError"}
+                      or candidate.get("raw_error_included") is not False
+                      or not isinstance(frames, list)
+                      or len(frames) != 2
+                      or [frame.get("file") for frame in frames if isinstance(frame, dict)] != ["autonomous_task_refill.py", "autonomous_task_refill.py"]
+                      or [frame.get("function") for frame in frames if isinstance(frame, dict)] != expected_functions
+                      or any(type(frame.get("line")) is not int or frame["line"] < 1 for frame in frames if isinstance(frame, dict))
+                  ):
+                      raise SystemExit("task refill exception diagnostic failed strict read-only validation")
+                  refill_diagnostic = candidate
+              elif (
+                  candidate.get("queue_state") not in {"READY", "EXHAUSTED"}
+                  or type(candidate.get("eligible_catalog_count")) is not int
+                  or candidate.get("eligible_catalog_count") < 0
+                  or not isinstance(candidate.get("exhaustion_reason"), str)
               ):
-                  raise SystemExit("task refill diagnostic failed strict read-only validation")
-              refill_diagnostic = candidate
+                  raise SystemExit("ordinary task refill report failed strict schema validation")
               evidence_digests["autonomous-loop-refill-report.json"] = hashlib.sha256(refill_raw).hexdigest()
           if policy_path.is_file():
               raw = policy_path.read_bytes()

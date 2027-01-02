@@ -1000,7 +1000,7 @@ jobs:
           # has produced the expected response. Never require or fall back to a paid API.
           elif [ "${LOCAL_MODEL_INFERENCE_VERIFIED:-false}" != "true" ] || [ "${LOCAL_MODEL_PROVIDER:-}" != "litert-lm" ]; then
             reason=local_model_inference_unverified
-            printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_SKIPPED","reason":"%s","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' "$reason" > "$POLICY_REPORT"
+            printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_SKIPPED","reason":"%s","execution_queue_cleared":false,"persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' "$reason" > "$POLICY_REPORT"
           # Admission remains run-local, sandbox-gated, and STOP-gated.
           elif [ -n "$EXACT_TASK_ID" ] && python -c 'from core.emergency_stop import get_status; import os; raise SystemExit(1 if get_status(os.environ.get("AI_REPORT_GITHUB_REPO", "nonkun12/line-bot"), os.environ["GITHUB_TOKEN"]) else 0)'; then
             # Exact approved task path: validate the single runtime row against the catalog.
@@ -1051,7 +1051,7 @@ jobs:
           except (TypeError, ValueError, KeyError) as exc:
               queue["tasks"] = []
               queue_path.write_text(json.dumps(queue, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-              report = {"version": 1, "policy_version": "test-only-append-v1", "status": "POLICY_BLOCKED", "reason": "exact_task_admission_mismatch:" + str(exc), "persistent_catalog_modified": False, "durable_state_modified": False, "held_tasks_resumed": False}
+              report = {"version": 1, "policy_version": "test-only-append-v1", "status": "POLICY_BLOCKED", "reason": "exact_task_admission_mismatch:" + str(exc), "execution_queue_cleared": False, "persistent_catalog_modified": False, "durable_state_modified": False, "held_tasks_resumed": False}
           else:
               report = {"version": 1, "policy_version": "test-only-append-v1", "status": "POLICY_ADMITTED", "reason": "exact_owner_approved_catalog_task_identity_verified", "admitted_task_id": selected_id, "admitted_allowed_path": expected_allowed_paths[0], "admitted_source_path": expected_source[0], "admitted_source_function": expected_source[1], "exact_task_dispatch": True, "execution_approved": True, "max_tasks": 1, "execution_scope": "one_test_file_append_only", "persistent_catalog_modified": False, "durable_state_modified": False, "held_tasks_resumed": False}
           report_path.write_text(json.dumps(report, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
@@ -1099,13 +1099,13 @@ jobs:
               cp /tmp/autonomous-loop-runtime-queue.json "$POLICY_QUEUE"
               cp .github/autonomous-loop-task-catalog.json "$POLICY_CATALOG"
               cp /tmp/catalog-exhaustion-report.json "$REVIEW_REPORT"
-              printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_BLOCKED","reason":"admission_validation_failed","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' > "$POLICY_REPORT"
+              printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_BLOCKED","reason":"admission_validation_failed","execution_queue_cleared":false,"persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' > "$POLICY_REPORT"
             fi
           elif [ -n "$EXACT_TASK_ID" ]; then
             # An exact owner-approved task with no analyzer report is not an
             # analyzer skip. If the earlier STOP gate did not admit it, preserve
             # the queue and report a hard safety block instead of POLICY_SKIPPED.
-            printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_BLOCKED","reason":"exact_task_stop_gate_active_or_unverifiable","persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' > "$POLICY_REPORT"
+            printf '{"version":1,"policy_version":"test-only-append-v1","status":"POLICY_BLOCKED","reason":"exact_task_stop_gate_active_or_unverifiable","execution_queue_cleared":false,"persistent_catalog_modified":false,"durable_state_modified":false,"held_tasks_resumed":false}\n' > "$POLICY_REPORT"
           else
             if [ -s /tmp/catalog-exhaustion-report.json ]; then
               cp /tmp/catalog-exhaustion-report.json "$REVIEW_REPORT"
