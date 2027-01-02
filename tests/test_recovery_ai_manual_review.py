@@ -453,3 +453,69 @@ def test_owner_review_is_idempotent_and_releases_only_exact_goal_hold(tmp_path):
     assert exact["status"] == "PENDING"
     assert goal_tasks[0] == unrelated
     assert len(goal_tasks) == 2
+
+
+def test_owner_review_accepts_exact_anchor_failure_after_external_repair_proof(tmp_path):
+    task_id = "review-coverage-gap-d899162953"
+    allowed_paths = ["tests/test_self_improvement_state.py"]
+    state_path, catalog_path = _inputs(
+        tmp_path, task_id=task_id, allowed_paths=allowed_paths,
+    )
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    record = state["recovery_ai"]["tasks"][task_id]
+    record.update(
+        last_category="invalid_task",
+        last_failure_code="deterministic_anchor_not_unique",
+        last_decision_action="HOLD",
+        held=True,
+    )
+    state["goal_autopilot"] = {
+        "safety_gate": True,
+        "kill_switch": False,
+        "tasks": [],
+    }
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+
+    reviewed = review_held_catalog_task(
+        state_path, catalog_path, task_id,
+        actor="nonkun12", cause_fixed=True, reviewed=True,
+        repair_sha="839bfe77b81772887b1db9bcbf7f26277312ab69",
+    )
+
+    assert reviewed["held"] is False
+    assert reviewed["resume_requires_review"] is False
+    persisted = json.loads(state_path.read_text(encoding="utf-8"))
+    assert persisted["recovery_ai"]["tasks"][task_id]["last_failure_code"] == "deterministic_anchor_not_unique"
+    assert persisted["goal_autopilot"]["tasks"][0]["task_id"] == task_id
+    assert persisted["goal_autopilot"]["tasks"][0]["status"] == "PENDING"
+
+
+@pytest.mark.parametrize(
+    "category,failure_code",
+    [
+        ("unknown", "deterministic_anchor_not_unique"),
+        ("invalid_task", "different_failure"),
+    ],
+)
+def test_owner_review_rejects_anchor_task_failure_identity_mismatch(tmp_path, category, failure_code):
+    task_id = "review-coverage-gap-d899162953"
+    state_path, catalog_path = _inputs(
+        tmp_path, task_id=task_id,
+        allowed_paths=["tests/test_self_improvement_state.py"],
+    )
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    record = state["recovery_ai"]["tasks"][task_id]
+    record.update(
+        last_category=category,
+        last_failure_code=failure_code,
+        last_decision_action="HOLD",
+        held=True,
+    )
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="durable Recovery AI HOLD"):
+        review_held_catalog_task(
+            state_path, catalog_path, task_id,
+            actor="nonkun12", cause_fixed=True, reviewed=True,
+            repair_sha="839bfe77b81772887b1db9bcbf7f26277312ab69",
+        )

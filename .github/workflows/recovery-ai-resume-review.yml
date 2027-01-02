@@ -51,7 +51,9 @@ jobs:
   confirm-resume-review:
     if: >-
       (
-        github.event_name == 'workflow_dispatch'
+        github.event_name == 'workflow_dispatch' &&
+        github.ref == 'refs/heads/main' &&
+        github.actor == 'nonkun12'
       ) ||
       (
         github.event_name == 'issue_comment' &&
@@ -248,7 +250,7 @@ jobs:
         env:
           TASK_ID: ${{ steps.request.outputs.task_id }}
           REPAIR_SHA: ${{ steps.request.outputs.repair_sha }}
-          OWNER_LOGIN: ${{ github.repository_owner }}
+          OWNER_LOGIN: ${{ github.actor }}
         run: |
           set -euo pipefail
           # This edits only the detached worktree. Durable state is not pushed
