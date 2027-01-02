@@ -8,6 +8,8 @@ def test_v3_scheduler_is_explicitly_paused_and_documents_future_cadence():
     summary = re.search(r"Scheduler status: PAUSED; planned cadence after re-enable is UTC minutes 17 and 47", workflow)
     assert "schedule:" not in event_block
     assert "workflow_dispatch:" in event_block
+    job = workflow.split("  dispatch-one-bounded-cycle:", 1)[1].split("    steps:", 1)[0]
+    assert "if: github.event_name == 'schedule'" in job
     assert summary is not None
     assert "Enforce 25-minute scheduler dispatch cooldown" in workflow
     assert "25 minutes ago" in workflow
