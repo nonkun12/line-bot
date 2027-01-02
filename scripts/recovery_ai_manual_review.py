@@ -83,7 +83,7 @@ def review_held_catalog_task(
         failure_history_matches = (
             record.get("last_category") == "invalid_evidence"
             and record.get("same_fingerprint_attempts") == 3
-            and record.get("review_state") == "HUMAN_REVIEW_REQUIRED"
+            and record.get("review_state") in {"HUMAN_REVIEW_REQUIRED", "OWNER_REVIEWED"}
         ) if isinstance(record, dict) else False
         independent_evidence_matches = (
             isinstance(independent, dict)
