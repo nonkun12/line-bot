@@ -272,3 +272,96 @@ def test_manual_review_rejects_conflicting_goal_autopilot_record(tmp_path):
             state_path, catalog_path, task_id,
             actor="nonkun12", cause_fixed=True, reviewed=True,
         )
+
+
+def test_owner_review_accepts_exact_rea_verified_coverage_task_only(tmp_path):
+    task_id = "review-coverage-gap-f421571328"
+    allowed_paths = ["tests/test_universal_app_builder.py"]
+    state_path, catalog_path = _inputs(
+        tmp_path, task_id=task_id, allowed_paths=allowed_paths,
+    )
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    record = state["recovery_ai"]["tasks"][task_id]
+    fingerprint = record["last_fingerprint"]
+    record.update(
+        last_category="invalid_evidence",
+        last_decision_action="HOLD",
+        same_fingerprint_attempts=3,
+        fingerprints=[fingerprint, fingerprint, fingerprint],
+        resumed_at="2027-01-01T23:31:44.178896+00:00",
+        review_state="HUMAN_REVIEW_REQUIRED",
+        independent_verification={
+            "status": "VERIFIED_PENDING_REVIEW",
+            "candidate_branch": "rea-candidate/53218147290",
+            "candidate_sha": "a0636a6c205e751f3e64ffd9788469f83bdc0538",
+            "verification_run_id": 53218384116,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "recovery_ai_resume_authorized": False,
+            "merge_deploy_authorized": False,
+        },
+    )
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+
+    reviewed = review_held_catalog_task(
+        state_path, catalog_path, task_id,
+        actor="nonkun12", cause_fixed=True, reviewed=True,
+    )
+
+    persisted = json.loads(state_path.read_text(encoding="utf-8"))["recovery_ai"]["tasks"][task_id]
+    assert reviewed["held"] is False
+    assert reviewed["resume_requires_review"] is False
+    assert persisted["review_state"] == "OWNER_REVIEWED"
+    assert persisted["independent_verification"]["candidate_sha"] == "a0636a6c205e751f3e64ffd9788469f83bdc0538"
+    assert persisted["same_fingerprint_attempts"] == 3
+
+
+def test_owner_review_rejects_coverage_task_with_mismatched_rea_sha(tmp_path):
+    task_id = "review-coverage-gap-f421571328"
+    state_path, catalog_path = _inputs(
+        tmp_path, task_id=task_id,
+        allowed_paths=["tests/test_universal_app_builder.py"],
+    )
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    record = state["recovery_ai"]["tasks"][task_id]
+    fingerprint = record["last_fingerprint"]
+    record.update(
+        last_category="invalid_evidence",
+        last_decision_action="HOLD",
+        same_fingerprint_attempts=3,
+        fingerprints=[fingerprint, fingerprint, fingerprint],
+        review_state="HUMAN_REVIEW_REQUIRED",
+        independent_verification={
+            "status": "VERIFIED_PENDING_REVIEW",
+            "candidate_branch": "rea-candidate/53218147290",
+            "candidate_sha": "b" * 40,
+            "verification_run_id": 53218384116,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "recovery_ai_resume_authorized": False,
+            "merge_deploy_authorized": False,
+        },
+    )
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="durable Recovery AI HOLD"):
+        review_held_catalog_task(
+            state_path, catalog_path, task_id,
+            actor="nonkun12", cause_fixed=True, reviewed=True,
+        )
+
+
+def test_recovery_workflow_accepts_only_exact_owner_review_comment():
+    from pathlib import Path
+
+    workflow = (
+        Path(__file__).resolve().parents[1]
+        / ".github"
+        / "workflows"
+        / "distributed-loop-auto-recovery.yml"
+    ).read_text(encoding="utf-8")
+    command = "/recovery-ai review_task_id=review-coverage-gap-f421571328 cause_fixed=true reviewed=true"
+    assert "issue_comment:" in workflow
+    assert command in workflow
