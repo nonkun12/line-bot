@@ -7,6 +7,7 @@ from core.distributed_loop_contract import (
     load_contract,
     parse_command,
     parse_issue_comment,
+    apply_run_local_execution_approval,
     task_target,
     decision_transition_allowed,
     matches_task_id,
@@ -83,3 +84,71 @@ def test_control_tower_decision_consumes_canonical_gate_state_sets():
     assert "VALID_GATE_STATUSES" in source
     assert "VALID_NEXT_ACTIONS" in source
     assert "decision_transition_allowed" in source
+
+
+def _execution_approval_catalog(*, allowed_paths=None, approved=False):
+    return {
+        "version": 1,
+        "tasks": [{
+            "id": "review-coverage-gap-d899162953",
+            "instruction": "Add one bounded regression test.",
+            "allowed_paths": allowed_paths or ["tests/test_self_improvement_state.py"],
+            "execution_approved": approved,
+        }],
+    }
+
+
+def test_owner_execution_approval_is_run_local_and_task_bound():
+    catalog = _execution_approval_catalog()
+    approved, task_id = apply_run_local_execution_approval(
+        catalog,
+        "/distributed-loop execute_task_id=review-coverage-gap-d899162953 confirm_execution=true reviewed=true",
+        "OWNER",
+    )
+
+    assert task_id == "review-coverage-gap-d899162953"
+    assert approved["tasks"][0]["execution_approved"] is True
+    assert catalog["tasks"][0]["execution_approved"] is False
+    assert approved is not catalog
+    assert task_target(task_id) == "tests/test_self_improvement_state.py"
+    assert load_contract()["task_sources"][task_id] == [
+        "scripts/self_improvement_state.py", "atomic_write_jsonl"
+    ]
+
+
+def test_non_owner_cannot_create_run_local_execution_approval():
+    catalog = _execution_approval_catalog()
+    unchanged, task_id = apply_run_local_execution_approval(
+        catalog,
+        "/distributed-loop execute_task_id=review-coverage-gap-d899162953 confirm_execution=true reviewed=true",
+        "MEMBER",
+    )
+
+    assert task_id is None
+    assert unchanged["tasks"][0]["execution_approved"] is False
+    assert catalog["tasks"][0]["execution_approved"] is False
+
+
+def test_run_local_execution_approval_rejects_scope_mismatch():
+    catalog = _execution_approval_catalog(allowed_paths=["tests/test_other.py"])
+
+    import pytest
+    with pytest.raises(ValueError, match="task definition mismatch"):
+        apply_run_local_execution_approval(
+            catalog,
+            "/distributed-loop execute_task_id=review-coverage-gap-d899162953 confirm_execution=true reviewed=true",
+            "OWNER",
+        )
+
+
+def test_run_local_execution_approval_rejects_duplicate_task_ids():
+    catalog = _execution_approval_catalog()
+    catalog["tasks"].append(dict(catalog["tasks"][0]))
+
+    import pytest
+    with pytest.raises(ValueError, match="missing or ambiguous"):
+        apply_run_local_execution_approval(
+            catalog,
+            "/distributed-loop execute_task_id=review-coverage-gap-d899162953 confirm_execution=true reviewed=true",
+            "OWNER",
+        )
