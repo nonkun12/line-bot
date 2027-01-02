@@ -20,6 +20,9 @@ concurrency:
 
 jobs:
   dispatch-one-bounded-cycle:
+    # Manual workflow_dispatch is inspection-only; only the scheduled event
+    # may dispatch a child Loop after the cron is deliberately re-enabled.
+    if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
