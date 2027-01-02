@@ -162,7 +162,7 @@ def review_held_catalog_task(
             ]
             expected_goal_record = {
                 "task_id": task_id,
-                "status": "HELD",
+                "status": "PENDING",
                 "execution_authorized": True,
                 "instruction": task["instruction"],
                 "allowed_paths": expected_allowed_paths,
@@ -171,11 +171,14 @@ def review_held_catalog_task(
                 raise ValueError("duplicate GoalAutopilot task records")
             if goal_matches:
                 existing = goal_matches[0]
-                if any(existing.get(key) != value for key, value in expected_goal_record.items()):
+                expected_held_record = {**expected_goal_record, "status": "HELD"}
+                if existing != expected_goal_record and existing != expected_held_record:
                     raise ValueError("existing GoalAutopilot task record does not match exact catalog approval")
+                # This owner-confirmed review releases only this exact task's
+                # GoalAutopilot HOLD; all other task records remain untouched.
+                existing["status"] = "PENDING"
             else:
-                # Materialize only the exact, explicitly approved catalog task
-                # as HELD; the normal refill gate still decides whether it runs.
+                # Only the exact owner-reviewed catalog task becomes runnable.
                 goal_tasks.append(expected_goal_record)
 
         fd, state_temp_name = tempfile.mkstemp(prefix=".autonomous-loop-state-", dir=str(state_file.parent))
