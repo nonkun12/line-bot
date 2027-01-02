@@ -1,6 +1,6 @@
 # ASDI Evolution Engine — Phase 0–3 Implementation Plan
 
-Date: 2027-01-02  
+Date: 2027-01-02
 Status: implementation proposal; runtime remains disconnected.
 
 ## Objective
