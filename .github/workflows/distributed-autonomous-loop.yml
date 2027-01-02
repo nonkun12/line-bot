@@ -588,7 +588,7 @@ jobs:
               catalog, body, association
           )
           Path(output_path).write_text(
-              json.dumps(run_catalog, ensure_ascii=False, sort_keys=True, indent=2) + "\\n",
+              json.dumps(run_catalog, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
               encoding="utf-8",
           )
           if approved_task_id:
