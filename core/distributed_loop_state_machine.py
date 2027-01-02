@@ -45,10 +45,14 @@ class FailureClass(str, Enum):
 
 class ExecutionOutcome(str, Enum):
     COMPLETED = "COMPLETED"
-    READY = "READY"
     IDLE = "IDLE"
     BLOCKED = "BLOCKED"
     HOLD = "HOLD"
+
+
+class QueueState(str, Enum):
+    READY = "READY"
+    IDLE = "IDLE"
 
 
 class ReportingOutcome(str, Enum):
@@ -77,8 +81,8 @@ class RunIdentity:
             raise ValueError("run_id must be a positive integer")
         if type(self.run_attempt) is not int or self.run_attempt <= 0:
             raise ValueError("run_attempt must be a positive integer")
-        if not isinstance(self.task_id, str) or not self.task_id.strip():
-            raise ValueError("task_id is required")
+        if not isinstance(self.task_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", self.task_id):
+            raise ValueError("task_id must be a safe 1-100 character identifier")
         if not isinstance(self.approval_id, str) or not self.approval_id.strip():
             raise ValueError("approval_id is required")
         if not isinstance(self.task_spec_sha256, str) or not _SHA256_RE.fullmatch(self.task_spec_sha256):
@@ -100,10 +104,40 @@ class Capability:
 
 @dataclass(frozen=True)
 class QueueDisposition:
-    execution_outcome: ExecutionOutcome
+    queue_state: QueueState
+    execution_outcome: ExecutionOutcome | None
     failure_class: FailureClass | None
     eligible_count: int
     proposal_count: int
+
+
+@dataclass(frozen=True)
+class EvidenceManifest:
+    identity: RunIdentity
+    artifact_digests: tuple[tuple[str, str], ...]
+
+    def validate(self) -> None:
+        self.identity.validate()
+        if not isinstance(self.artifact_digests, tuple) or not self.artifact_digests:
+            raise ValueError("at least one artifact digest is required")
+        names = []
+        for item in self.artifact_digests:
+            if not isinstance(item, tuple) or len(item) != 2:
+                raise ValueError("artifact digest entries must be (name, sha256) pairs")
+            name, digest = item
+            if (
+                not isinstance(name, str)
+                or not name
+                or name.startswith("/")
+                or "\\" in name
+                or any(part in {"", ".", ".."} for part in name.split("/"))
+            ):
+                raise ValueError("artifact name must be a safe relative path")
+            if not isinstance(digest, str) or not _SHA256_RE.fullmatch(digest):
+                raise ValueError("artifact digest must be lowercase SHA-256")
+            names.append(name)
+        if len(names) != len(set(names)):
+            raise ValueError("artifact names must be unique")
 
 
 _ALLOWED_TRANSITIONS = {
@@ -140,14 +174,10 @@ def classify_queue(*, eligible_count: int, proposal_count: int) -> QueueDisposit
             raise ValueError(f"{name} must be a non-negative integer")
     if eligible_count:
         return QueueDisposition(
-            ExecutionOutcome.READY, None, eligible_count, proposal_count
-        )
-    if proposal_count:
-        return QueueDisposition(
-            ExecutionOutcome.IDLE, FailureClass.NO_ELIGIBLE_TASK, 0, proposal_count
+            QueueState.READY, None, None, eligible_count, proposal_count
         )
     return QueueDisposition(
-        ExecutionOutcome.IDLE, FailureClass.NO_ELIGIBLE_TASK, 0, 0
+        QueueState.IDLE, None, FailureClass.NO_ELIGIBLE_TASK, 0, proposal_count
     )
 
 
@@ -167,14 +197,15 @@ def capability_matches(
     expected_identity: RunIdentity,
 ) -> bool:
     """Check envelope scope only; caller must obtain it from a trusted verifier."""
+    if not isinstance(capability, Capability) or not isinstance(expected_identity, RunIdentity):
+        return False
     try:
         expected_identity.validate()
         capability.identity.validate()
     except (AttributeError, ValueError):
         return False
     return (
-        isinstance(capability, Capability)
-        and capability.verified is True
+        capability.verified is True
         and capability.kind is required_kind
         and capability.identity == expected_identity
         and isinstance(capability.capability_id, str)
@@ -199,6 +230,29 @@ def execution_and_recovery_authorities_are_separate(
         and len({execution.one_shot_nonce, repair.one_shot_nonce, resume.one_shot_nonce}) == 3
     )
 
+
+
+def resume_held_task(
+    current: LifecycleState,
+    target: LifecycleState,
+    resume_capability: Capability,
+    *,
+    expected_identity: RunIdentity,
+) -> LifecycleState:
+    """Permit HOLD -> APPROVED only with a separately verified RESUME capability.
+
+    The trusted adapter must also consume the one-shot nonce atomically; this
+    pure contract checks exact scope and does not claim nonce consumption.
+    """
+    if current is not LifecycleState.HOLD or target is not LifecycleState.APPROVED:
+        raise ValueError("resume capability only permits HOLD -> APPROVED")
+    if not capability_matches(
+        resume_capability,
+        required_kind=CapabilityKind.RESUME,
+        expected_identity=expected_identity,
+    ):
+        raise ValueError("exact verified resume capability required")
+    return LifecycleState.APPROVED
 
 def execution_and_reporting_outcomes(
     execution: ExecutionOutcome,
