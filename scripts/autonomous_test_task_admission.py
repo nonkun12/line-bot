@@ -96,6 +96,69 @@ def _is_reviewed_reentry(task_id: str, record: object) -> bool:
     )
 
 
+OWNER_REVIEWED_REENTRY_TASK_ID = "review-coverage-gap-f421571328"
+OWNER_REVIEWED_REENTRY_CANDIDATE_BRANCH = "rea-candidate/53218147290"
+OWNER_REVIEWED_REENTRY_CANDIDATE_SHA = "a0636a6c205e751f3e64ffd9788469f83bdc0538"
+OWNER_REVIEWED_REENTRY_VERIFICATION_RUN_ID = 53218384116
+
+
+def _is_owner_reviewed_verified_reentry(task_id: str, record: object) -> bool:
+    """Allow only the exact owner-reviewed task with its preserved independent REA receipt."""
+    if task_id != OWNER_REVIEWED_REENTRY_TASK_ID or not isinstance(record, dict):
+        return False
+    verification = record.get("independent_verification")
+    if (
+        record.get("held") is not False
+        or record.get("resume_requires_review") is not False
+        or record.get("review_state") != "OWNER_REVIEWED"
+        or record.get("last_category") != "invalid_evidence"
+        or record.get("hold_category") != "invalid_evidence"
+        or record.get("hold_reason") != "non_repairable_failure"
+        or record.get("last_decision_action") != "HOLD"
+        or record.get("last_decision_reason") != "non_repairable_failure"
+        or type(record.get("consecutive_failures")) is not int
+        or record.get("consecutive_failures") != 0
+        or type(record.get("same_fingerprint_attempts")) is not int
+        or record.get("same_fingerprint_attempts") != 3
+        or not isinstance(verification, dict)
+        or verification.get("status") != "VERIFIED_PENDING_REVIEW"
+        or verification.get("candidate_branch") != OWNER_REVIEWED_REENTRY_CANDIDATE_BRANCH
+        or verification.get("candidate_sha") != OWNER_REVIEWED_REENTRY_CANDIDATE_SHA
+        or type(verification.get("verification_run_id")) is not int
+        or verification.get("verification_run_id") != OWNER_REVIEWED_REENTRY_VERIFICATION_RUN_ID
+        or any(verification.get(key) is not False for key in (
+            "execution_authorized", "patch_authorized", "hold_clear_authorized",
+            "recovery_ai_resume_authorized", "merge_deploy_authorized",
+        ))
+    ):
+        return False
+    fingerprint = record.get("last_fingerprint")
+    fingerprints = record.get("fingerprints")
+    if (
+        not isinstance(fingerprint, str)
+        or not FINGERPRINT.fullmatch(fingerprint)
+        or not isinstance(fingerprints, list)
+        or len(fingerprints) != 3
+        or fingerprints != [fingerprint, fingerprint, fingerprint]
+    ):
+        return False
+
+    def timestamp(name: str) -> dt.datetime | None:
+        value = record.get(name)
+        if not isinstance(value, str) or not value:
+            return None
+        try:
+            parsed = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo is not None else None
+
+    resumed = timestamp("resumed_at")
+    reviewed = timestamp("resume_reviewed_at")
+    updated = timestamp("updated_at")
+    return bool(resumed and reviewed and updated and reviewed >= resumed and reviewed >= updated)
+
+
 def _safe_repo_file(root: Path, relative: str) -> Path:
     candidate = root / relative
     current = root
@@ -433,6 +496,10 @@ def build_policy_admission(
         task_id for task_id, record in recovery_tasks.items()
         if _is_reviewed_reentry(task_id, record)
     }
+    reviewed_reentry_ids.update(
+        task_id for task_id, record in recovery_tasks.items()
+        if _is_owner_reviewed_verified_reentry(task_id, record)
+    )
     if candidate_task_id is not None and (
         not isinstance(candidate_task_id, str)
         or not TASK_ID.fullmatch(candidate_task_id)
@@ -440,6 +507,47 @@ def build_policy_admission(
     ):
         result["reason"] = "requested_reentry_not_reviewed"
         return {"queue": base_queue, "catalog": base_catalog, "review_report": base_report, "report": result}
+    if candidate_task_id == OWNER_REVIEWED_REENTRY_TASK_ID:
+        matches = [
+            item for item in raw_catalog_tasks
+            if isinstance(item, dict) and item.get("id") == candidate_task_id
+        ]
+        if len(matches) != 1:
+            result["reason"] = "reviewed_reentry_catalog_identity_invalid"
+            return {"queue": base_queue, "catalog": base_catalog, "review_report": base_report, "report": result}
+        task = _validate_task(matches[0])
+        from core.distributed_loop_contract import task_source, task_target
+        expected_target = task_target(candidate_task_id)
+        expected_source = task_source(candidate_task_id)
+        if (
+            task.get("execution_approved") is not True
+            or expected_target != "tests/test_universal_app_builder.py"
+            or task.get("allowed_paths") != [expected_target]
+            or expected_source != ("scripts/universal_app_builder.py", "github_api")
+        ):
+            result["reason"] = "reviewed_reentry_catalog_scope_invalid"
+            return {"queue": base_queue, "catalog": base_catalog, "review_report": base_report, "report": result}
+        base_queue["tasks"] = [{
+            "id": task["id"],
+            "instruction": task["instruction"],
+            "allowed_paths": task["allowed_paths"],
+        }]
+        base_queue["max_tasks_per_run"] = 1
+        result.update({
+            "status": "POLICY_ADMITTED",
+            "reason": "exact_owner_reviewed_independent_rea_task_reentry",
+            "admitted_task_id": task["id"],
+            "admitted_allowed_path": expected_target,
+            "admitted_source_path": expected_source[0],
+            "admitted_source_function": expected_source[1],
+            "persistent_catalog_modified": False,
+            "durable_state_modified": False,
+            "held_tasks_resumed": False,
+            "execution_queue_cleared": False,
+            "execution_scope": "one_test_file_append_only",
+        })
+        return {"queue": base_queue, "catalog": base_catalog, "review_report": base_report, "report": result}
+
     excluded = (
         registered | set(queued_ids) | completed
         | (set(recovery_tasks) - reviewed_reentry_ids)
