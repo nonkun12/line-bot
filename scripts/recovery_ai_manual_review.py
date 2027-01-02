@@ -13,6 +13,7 @@ from scripts.recovery_ai import RecoveryStore, utc_now
 TASK_ID = "loop-refill-empty-catalog-next-safe-test-20261023"
 REVIEW_TARGETS = {
     TASK_ID: ["tests/test_autonomous_task_refill.py"],
+    "review-coverage-gap-d899162953": ["tests/test_self_improvement_state.py"],
     "render-client-service-readiness-deadline-timeout-20261231": ["tests/test_render_client.py"],
     "review-coverage-gap-f421571328": ["tests/test_universal_app_builder.py"],
 }
@@ -25,6 +26,12 @@ REVIEW_EVIDENCE = {
         "recovery_ai_resume_authorized": False,
         "merge_deploy_authorized": False,
     },
+}
+REVIEW_FAILURE_CATEGORIES = {
+    "review-coverage-gap-d899162953": "invalid_task",
+}
+REVIEW_FAILURE_CODES = {
+    "review-coverage-gap-d899162953": "deterministic_anchor_not_unique",
 }
 OWNER = "nonkun12"
 
@@ -72,9 +79,15 @@ def review_held_catalog_task(
     expected_review_evidence = REVIEW_EVIDENCE.get(task_id)
     independent = record.get("independent_verification") if isinstance(record, dict) else None
     if expected_review_evidence is None:
+        expected_category = REVIEW_FAILURE_CATEGORIES.get(task_id, "unknown")
+        expected_failure_code = REVIEW_FAILURE_CODES.get(task_id)
         failure_history_matches = (
-            record.get("last_category") == "unknown"
+            record.get("last_category") == expected_category
             and record.get("same_fingerprint_attempts") == 1
+            and (
+                expected_failure_code is None
+                or record.get("last_failure_code") == expected_failure_code
+            )
         ) if isinstance(record, dict) else False
         independent_evidence_matches = True
     else:

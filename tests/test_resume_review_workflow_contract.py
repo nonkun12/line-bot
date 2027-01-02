@@ -90,3 +90,13 @@ def test_resume_review_catalog_argument_uses_single_shell_continuation():
     assert "--verified-evidence" in lines[index + 2]
     assert "--rea-receipt" in lines[index + 3]
     assert "--catalog-file" in lines[index + 4]
+
+
+
+def test_manual_resume_workflow_dispatch_is_repository_owner_only():
+    source = (ROOT / ".github" / "workflows" / "recovery-ai-resume-review.yml").read_text(encoding="utf-8")
+    job = source.split("jobs:\n", 1)[1].split("    runs-on:", 1)[0]
+    assert "github.event_name == 'workflow_dispatch' &&" in job
+    assert "github.ref == 'refs/heads/main'" in job
+    assert "github.actor == 'nonkun12'" in job
+    assert "OWNER_LOGIN: ${{ github.actor }}" in source
