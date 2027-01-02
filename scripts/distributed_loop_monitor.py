@@ -90,8 +90,28 @@ def evaluate_schedule_slots(
     started_at: str,
     grace_minutes: int = 4,
     scheduler_decisions: Any = None,
+    schedule_enabled: bool | None = True,
 ) -> dict[str, Any]:
-    """Check expected slots using immutable, run-ID-bound scheduler decision artifacts."""
+    """Check expected slots, or report an intentional schedule pause."""
+    if schedule_enabled is False:
+        return {
+            "status": "PAUSED",
+            "checked_slots": 0,
+            "confirmed_slots": [],
+            "safe_skips": [],
+            "held_slots": [],
+            "missing_slots": [],
+            "pending_slots": [],
+            "grace_minutes": grace_minutes,
+            "detail": "30-minute scheduler intentionally paused pending strict single-worker completion, patch, same-run independent REA PASS, and durable read-back",
+        }
+    if schedule_enabled is not True:
+        return {
+            "status": "BLOCKED",
+            "checked_slots": 0,
+            "missing_slots": [],
+            "detail": "scheduler configuration could not be verified",
+        }
     from datetime import timedelta
 
     now = parse_utc(started_at)
@@ -407,6 +427,7 @@ def evaluate(
     state_response: Any = None,
     schedule_evidence: bool = False,
     scheduler_decisions: Any = None,
+    schedule_enabled: bool | None = True,
 ) -> dict[str, Any]:
     checks: dict[str, dict[str, Any]] = {}
     reasons: list[str] = []
@@ -591,6 +612,7 @@ def evaluate(
             runs_payload["workflow_runs"] if runs_ok else [],
             started_at,
             scheduler_decisions=scheduler_decisions,
+            schedule_enabled=schedule_enabled,
         )
         checks["schedule_slot_coverage"] = slot_report
         if slot_report["status"] == "BLOCKED":
@@ -653,7 +675,11 @@ def evaluate(
         "recovery_state_updated_at": recovery.get("state_updated_at") if isinstance(recovery, dict) else None,
         "recovery_state_age_seconds": recovery_age_seconds,
         "scheduled_at": None,
-        "schedule_expression": "17,47 * * * * (UTC)",
+        "schedule_expression": (
+            "17,47 * * * * (UTC)" if schedule_enabled is True
+            else "PAUSED_PENDING_STRICT_SINGLE_WORKER_PROOF" if schedule_enabled is False
+            else "UNKNOWN_BLOCKED"
+        ),
         "started_at": started_at,
         "completed_at": utc_now(),
         "status": status,
@@ -686,6 +712,16 @@ def main() -> int:
     state_meta = load_json(args.state_meta_json)
     scheduler_decisions = load_json(args.scheduler_decisions_json) if args.scheduler_decisions_json else None
     state = decode_github_contents(state_response)
+    scheduler_workflow = (
+        Path(__file__).resolve().parents[1]
+        / ".github" / "workflows" / "distributed-loop-v3-30m-scheduler.yml"
+    )
+    try:
+        scheduler_text = scheduler_workflow.read_text(encoding="utf-8")
+        event_block = scheduler_text.split("\\non:", 1)[1].split("\\npermissions:", 1)[0]
+        schedule_enabled = "schedule:" in event_block
+    except (OSError, IndexError):
+        schedule_enabled = None
     report = evaluate(
         runs, state,
         run_id=os.environ.get("GITHUB_RUN_ID", "unknown"),
@@ -695,6 +731,7 @@ def main() -> int:
         state_response=state_response,
         schedule_evidence=True,
         scheduler_decisions=scheduler_decisions,
+        schedule_enabled=schedule_enabled,
     )
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
