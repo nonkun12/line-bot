@@ -383,3 +383,26 @@ jobs:
                   raise SystemExit("durable task completion read-back failed")
           print("Durable Recovery AI resume-review confirmation verified.")
           PY
+          # Bind the JSON readback to the exact commit now visible on the remote
+          # durable-state branch. The receipt is evidence only; it grants no authority.
+          git -C /tmp/recovery-review-state fetch --quiet origin autonomous-loop-state
+          local_state_sha="$(git -C /tmp/recovery-review-state rev-parse HEAD)"
+          remote_state_sha="$(git -C /tmp/recovery-review-state rev-parse FETCH_HEAD)"
+          test "$local_state_sha" = "$remote_state_sha"
+          PYTHONPATH="$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}" python scripts/recovery_state_readback_receipt.py \
+            --state-file /tmp/recovery-review-readback.json \
+            --task-id "$TASK_ID" \
+            --repair-sha "$REPAIR_SHA" \
+            --failure-run-id "$FAILURE_RUN_ID" \
+            --pytest-run-id "$PYTEST_RUN_ID" \
+            --rea-run-id "$REA_RUN_ID" \
+            --state-commit-sha "$remote_state_sha" \
+            --output /tmp/recovery-state-readback-receipt.json
+
+      - name: Upload SHA-bound durable state readback receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: recovery-state-readback-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /tmp/recovery-state-readback-receipt.json
+          if-no-files-found: error
+          retention-days: 30
