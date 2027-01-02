@@ -51,6 +51,21 @@ def test_blocker_from_another_chunk_is_retained_as_nonblocking_finding():
 
 
 @pytest.mark.parametrize(
+    ("finding", "reason"),
+    [
+        (None, "finding_not_string"),
+        ({"text": "not a string"}, "finding_not_string"),
+        ("   ", "finding_empty"),
+        ("x" * 4001, "finding_too_long"),
+    ],
+)
+def test_invalid_finding_reports_specific_fail_closed_reason(finding, reason):
+    review = {"approved": True, "findings": [finding], "blockers": []}
+    with pytest.raises(GemmaReviewValidationError, match=reason):
+        normalize_gemma_review(review, LINES)
+
+
+@pytest.mark.parametrize(
     "review",
     [
         None,

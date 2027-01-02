@@ -30,8 +30,12 @@ def normalize_gemma_review(
         raise GemmaReviewValidationError("too_many_items")
     findings: list[str] = []
     for item in review["findings"]:
-        if not isinstance(item, str) or not item.strip() or len(item.strip()) > 4000:
-            raise GemmaReviewValidationError("finding_invalid")
+        if not isinstance(item, str):
+            raise GemmaReviewValidationError("finding_not_string")
+        if not item.strip():
+            raise GemmaReviewValidationError("finding_empty")
+        if len(item.strip()) > 4000:
+            raise GemmaReviewValidationError("finding_too_long")
         findings.append(item.strip())
 
     verified = {
