@@ -301,6 +301,67 @@ def _child_halt_marker(returncode: int) -> str | None:
     return "MINIMAL_LOOP:HALT reason=child_runner_nonzero_exit exit_code=" + str(returncode)
 
 
+
+def _valid_provisional_candidate(
+    row: dict[str, Any] | None,
+    task_id: str,
+    allowed_paths: list[str],
+    child_returncode: int,
+    runtime_diagnostic: dict[str, Any] | None,
+) -> bool:
+    """Keep a receipt-bound candidate pending while independent REA handoff runs.
+
+    The worker's guarded exit 84 is recorded in the row even when the outer
+    runner exits nonzero after writing the provisional REA HOLD. This path
+    never marks completion or grants publish/merge authority.
+    """
+    if child_returncode not in {0, 1} or not isinstance(row, dict):
+        return False
+    guarded_codes = runtime_diagnostic.get("guarded_runtime_exit_codes") if isinstance(runtime_diagnostic, dict) else None
+    if not isinstance(guarded_codes, list) or 84 not in guarded_codes or row.get("child_exit_code") != 84:
+        return False
+    base_sha, produced_sha = row.get("base_sha"), row.get("produced_sha")
+    rea = row.get("rea_artifact")
+    worker = row.get("goal_worker")
+    postgen = row.get("post_generation_rea")
+    changed = worker.get("changed_paths") if isinstance(worker, dict) else None
+    return bool(
+        row.get("task_id") == task_id
+        and row.get("status") == "BLOCKED"
+        and row.get("exit_code") == 1
+        and row.get("failure_reason") == "rea_artifact_hold"
+        and row.get("provisional") is True
+        and row.get("finalization_state") == "PROVISIONAL"
+        and row.get("task_completed") is False
+        and _valid_sha(base_sha) and _valid_sha(produced_sha) and base_sha != produced_sha
+        and isinstance(rea, dict)
+        and rea.get("status") == "HOLD"
+        and rea.get("reason_code") == "verification_incomplete"
+        and rea.get("head_sha") == produced_sha
+        and rea.get("base_sha") == base_sha
+        and isinstance(worker, dict)
+        and worker.get("isolation") == "PASS"
+        and worker.get("stop_supervisor") == "PASS"
+        and worker.get("rea_gate") == "PASS"
+        and worker.get("base_sha") == base_sha
+        and worker.get("target_sha") == produced_sha
+        and isinstance(worker.get("patch_sha256"), str)
+        and re.fullmatch(r"[0-9a-f]{64}", worker["patch_sha256"]) is not None
+        and isinstance(changed, list) and bool(changed)
+        and len(changed) == len(set(changed))
+        and all(isinstance(path, str) and path in allowed_paths for path in changed)
+        and all(worker.get(key) is False for key in ("execution_authorized", "patch_authorized", "merge_deploy_authorized"))
+        and isinstance(postgen, dict)
+        and postgen.get("status") == "PASS"
+        and postgen.get("base_sha") == base_sha
+        and postgen.get("target_sha") == produced_sha
+        and postgen.get("diff_sha256") == worker.get("patch_sha256")
+        and postgen.get("diagnostic_only") is False
+        and postgen.get("gate_stage") == "pre_publish"
+        and postgen.get("publish_gate_passed") is False
+    )
+
+
 def _select_task_result(rows: list[dict[str, Any]], task_id: str) -> dict[str, Any] | None:
     """Accept exactly one well-formed row, bound to the claimed task identity."""
     if len(rows) != 1:
@@ -805,16 +866,16 @@ def run(args: argparse.Namespace) -> int:
                     break
                 rows.append(value)
             row = _select_task_result(rows, selected["task_id"]) if result_lines_valid else None
-            if (
-                row is not None
-                and child.returncode == 0
-                and row.get("finalization_state") == "PROVISIONAL"
-                and row.get("status") == "BLOCKED"
-                and row.get("task_id") == selected["task_id"]
+            if _valid_provisional_candidate(
+                row,
+                selected["task_id"],
+                selected["allowed_paths"],
+                child.returncode,
+                runtime_diagnostic,
             ):
-                # A provisional REA candidate is not a completed Goal task.
-                # Return the run-local claim to PENDING while the workflow
-                # performs the exact verifier handoff and guarded finalization.
+                # A receipt-bound candidate with the worker's guarded exit 84
+                # is provisional, not a failed task. Keep it PENDING while the
+                # workflow performs exact-SHA independent REA verification.
                 _reconcile_claimed_tasks(store, claimed_this_run, goal_output)
                 return 0
             if (
