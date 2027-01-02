@@ -86,4 +86,7 @@ def test_resume_review_catalog_argument_uses_single_shell_continuation():
     index = next(i for i, line in enumerate(lines) if '--rea-run-id "$REA_RUN_ID"' in line)
     assert lines[index].endswith("\\")
     assert not lines[index].endswith("\\\\")
-    assert "--catalog-file" in lines[index + 1]
+    assert '--complete-task "$COMPLETE_TASK"' in lines[index + 1]
+    assert "--verified-evidence" in lines[index + 2]
+    assert "--rea-receipt" in lines[index + 3]
+    assert "--catalog-file" in lines[index + 4]
