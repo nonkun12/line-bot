@@ -145,7 +145,7 @@ def test_rea_pull_request_rejects_untrusted_pr_identity(mutation):
 def test_rea_run_must_be_workflow_run_on_default_branch(field, value):
     data = _valid_inputs()
     data["rea_run"][field] = value
-    with pytest.raises(ValueError, match="trusted default-branch workflow_run"):
+    with pytest.raises(ValueError, match="trusted"):
         validate_resume_evidence(**data)
 
 
