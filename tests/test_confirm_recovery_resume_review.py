@@ -117,6 +117,7 @@ def test_main_blocks_corrupt_durable_state_without_mutating_file(
         pytest_run_id=REVIEW_EVIDENCE["pytest_run_id"],
         rea_run_id=REVIEW_EVIDENCE["rea_run_id"],
         complete_task="false",
+        verified_evidence=None,
     )
     monkeypatch.setattr(
         module_globals["argparse"].ArgumentParser,
@@ -149,6 +150,7 @@ def test_main_blocks_unknown_task_with_value_error_without_mutating_file(
         pytest_run_id=REVIEW_EVIDENCE["pytest_run_id"],
         rea_run_id=REVIEW_EVIDENCE["rea_run_id"],
         complete_task="false",
+        verified_evidence=None,
     )
     monkeypatch.setattr(
         module_globals["argparse"].ArgumentParser,
@@ -204,7 +206,11 @@ def test_main_passes_cli_paths_and_task_id_to_confirmation(
     assert confirm_recovery_resume_review.main() == 0
     assert called["state_path"] == str(state_file)
     assert called["task_id"] == task_id
-    assert called["evidence"] == {**REVIEW_EVIDENCE, "complete_task": False}
+    assert called["evidence"] == {
+        **REVIEW_EVIDENCE,
+        "complete_task": False,
+        "verified_evidence_path": None,
+    }
 
 
 def test_confirm_review_releases_only_exact_approved_goal_task_to_pending(tmp_path):
