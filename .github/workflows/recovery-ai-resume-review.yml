@@ -313,6 +313,7 @@ jobs:
             --pytest-run-id "$PYTEST_RUN_ID" \
             --rea-run-id "$REA_RUN_ID" \
             --complete-task "$COMPLETE_TASK" \
+            --verified-evidence /tmp/recovery-resume-evidence/verified-resume-evidence.json \
             --catalog-file "$GITHUB_WORKSPACE/.github/autonomous-loop-task-catalog.json"
 
       - name: Commit verified state update
@@ -360,9 +361,19 @@ jobs:
               goal = data.get("goal_autopilot", {})
               goal_tasks = goal.get("tasks", []) if isinstance(goal, dict) else []
               matches = [item for item in goal_tasks if isinstance(item, dict) and item.get("task_id") == task_id]
+              evidence = matches[0].get("completion_evidence") if len(matches) == 1 else None
               if (len(matches) != 1 or matches[0].get("status") != "COMPLETED"
                       or matches[0].get("task_completed") is not True
-                      or task_id not in data.get("completed", [])):
+                      or task_id not in data.get("completed", [])
+                      or not isinstance(evidence, dict)
+                      or evidence.get("candidate_sha") != os.environ["REPAIR_SHA"]
+                      or evidence.get("source_run_id") != int(os.environ["FAILURE_RUN_ID"])
+                      or evidence.get("pytest_run_id") != int(os.environ["PYTEST_RUN_ID"])
+                      or evidence.get("rea_run_id") != int(os.environ["REA_RUN_ID"])
+                      or evidence.get("rea_status") != "PASS"
+                      or evidence.get("rea_finding_count") != 0
+                      or evidence.get("human_reviewed") is not True
+                      or evidence.get("merge_deploy_authorized") is not False):
                   raise SystemExit("durable task completion read-back failed")
           print("Durable Recovery AI resume-review confirmation verified.")
           PY
