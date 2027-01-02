@@ -692,3 +692,96 @@ def test_more_than_five_task_bound_approvals_are_rejected(tmp_path):
             report, queue, catalog, state, tmp_path,
             approved_candidate_ids=approved_ids,
         )
+
+
+
+def _owner_reviewed_reentry_state(task_id):
+    fingerprint = "4c1712bab1de8f229ec0fccb0b519af43f055a62359d0e0321f1b643fb59b0a1"
+    return {
+        "completed": [],
+        "recovery_ai": {
+            "schema_version": 1,
+            "checkpoint": {},
+            "tasks": {
+                task_id: {
+                    "consecutive_failures": 0,
+                    "fingerprints": [fingerprint, fingerprint, fingerprint],
+                    "held": False,
+                    "hold_category": "invalid_evidence",
+                    "hold_reason": "non_repairable_failure",
+                    "last_category": "invalid_evidence",
+                    "last_decision_action": "HOLD",
+                    "last_decision_reason": "non_repairable_failure",
+                    "last_fingerprint": fingerprint,
+                    "resume_requires_review": False,
+                    "review_state": "OWNER_REVIEWED",
+                    "same_fingerprint_attempts": 3,
+                    "resumed_at": "2027-01-02T01:35:33.431183+00:00",
+                    "resume_reviewed_at": "2027-01-02T01:35:33.433756+00:00",
+                    "updated_at": "2027-01-01T23:49:21.629789+00:00",
+                    "independent_verification": {
+                        "status": "VERIFIED_PENDING_REVIEW",
+                        "candidate_branch": "rea-candidate/53218147290",
+                        "candidate_sha": "a0636a6c205e751f3e64ffd9788469f83bdc0538",
+                        "verification_run_id": 53218384116,
+                        "execution_authorized": False,
+                        "patch_authorized": False,
+                        "hold_clear_authorized": False,
+                        "recovery_ai_resume_authorized": False,
+                        "merge_deploy_authorized": False,
+                    },
+                }
+            },
+        },
+    }
+
+
+def test_exact_owner_reviewed_rea_receipt_reenters_only_registered_task(tmp_path):
+    report, queue, catalog, _, task_id, test_path = _inputs(tmp_path)
+    instruction = "Append exactly one approved regression test."
+    catalog["tasks"] = [{
+        "id": task_id,
+        "instruction": instruction,
+        "allowed_paths": [test_path],
+        "execution_approved": True,
+    }]
+    state = _owner_reviewed_reentry_state(task_id)
+
+    result = build_policy_admission(
+        report, queue, catalog, state, tmp_path, candidate_task_id=task_id,
+    )
+
+    assert result["report"]["status"] == "POLICY_ADMITTED"
+    assert result["report"]["reason"] == "exact_owner_reviewed_independent_rea_task_reentry"
+    assert result["queue"]["tasks"] == [{
+        "id": task_id,
+        "instruction": instruction,
+        "allowed_paths": [test_path],
+    }]
+    assert result["queue"]["max_tasks_per_run"] == 1
+    assert result["catalog"] == catalog
+    assert result["report"]["execution_queue_cleared"] is False
+    assert result["report"]["held_tasks_resumed"] is False
+    assert result["report"]["durable_state_modified"] is False
+    assert result["report"]["persistent_catalog_modified"] is False
+
+
+def test_owner_reviewed_reentry_rejects_mismatched_independent_rea_sha(tmp_path):
+    report, queue, catalog, _, task_id, test_path = _inputs(tmp_path)
+    catalog["tasks"] = [{
+        "id": task_id,
+        "instruction": "Append exactly one approved regression test.",
+        "allowed_paths": [test_path],
+        "execution_approved": True,
+    }]
+    state = _owner_reviewed_reentry_state(task_id)
+    state["recovery_ai"]["tasks"][task_id]["independent_verification"]["candidate_sha"] = "0" * 40
+
+    result = build_policy_admission(
+        report, queue, catalog, state, tmp_path, candidate_task_id=task_id,
+    )
+
+    assert result["report"]["status"] == "POLICY_SKIPPED"
+    assert result["report"]["reason"] == "requested_reentry_not_reviewed"
+    assert result["queue"]["tasks"] == []
+    assert result["catalog"] == catalog
