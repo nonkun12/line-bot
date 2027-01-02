@@ -81,7 +81,7 @@ def apply_run_local_execution_approval(
         raise ValueError("execution approval task is missing or ambiguous")
     task = matches[0]
     if (
-        task.get("execution_approved") not in (False, True)
+        type(task.get("execution_approved")) is not bool
         or task.get("allowed_paths") != [target]
     ):
         raise ValueError("execution approval task definition mismatch")
