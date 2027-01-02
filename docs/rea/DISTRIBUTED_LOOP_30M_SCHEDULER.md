@@ -1,7 +1,9 @@
 # Distributed LOOP 30-minute scheduler
 
-The root scheduler checks twice per hour at UTC minutes 17 and 47. Each
-successful admission dispatches one bounded **single-worker bootstrap** run of
+The planned root scheduler cadence is twice per hour at UTC minutes 17 and 47.
+**The schedule is currently paused** while the end-to-end failure inventory and
+repairs are completed. When re-enabled, each successful admission will dispatch
+one bounded **single-worker bootstrap** run of
 `distributed-autonomous-loop.yml` with `max_tasks=1` and
 `enable_three_worker_trial=false`.
 
@@ -43,10 +45,10 @@ balance.
 
 ## Activation and verification
 
-The configured GitHub UTC cron is `17,47 * * * *`. GitHub may delay scheduled
-events under load. A cron declaration proves configuration, not that a
-scheduled cycle actually ran. Verify the child run's exact task receipt,
-patch artifact, and independent REA PASS before claiming single-worker LOOP
-success. Only after that evidence is reviewed should a separate change enable
-the signed three-worker batch path. The scheduler itself never merges or
-deploys.
+The planned GitHub UTC cron is `17,47 * * * *`, but the schedule declaration
+has been removed while the system is under preflight repair. Do not restore it
+until one exact single-worker run proves task completion, patch generation,
+same-run/same-SHA independent REA PASS, and durable receipt read-back. A cron
+declaration alone never proves a successful cycle. Only after that evidence is
+reviewed should a separate change enable the signed three-worker batch path.
+The scheduler itself never merges or deploys.
