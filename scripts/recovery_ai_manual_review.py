@@ -72,10 +72,10 @@ def review_held_catalog_task(
     task = matches[0]
     review_only = task_id == "review-coverage-gap-d899162953"
     if task.get("allowed_paths") != expected_allowed_paths:
-        raise ValueError("exact test path does not match")
+        raise ValueError("catalog approval: exact test path does not match")
     if review_only:
         if task.get("execution_approved") is not False:
-            raise ValueError("review-only task must remain execution-unapproved")
+            raise ValueError("catalog approval: review-only task must remain execution-unapproved")
     elif task.get("execution_approved") is not True:
         raise ValueError("catalog execution approval is required")
 
@@ -172,6 +172,7 @@ def review_held_catalog_task(
             raise ValueError("review-only task must not have a GoalAutopilot execution record")
         if not isinstance(repair_sha, str) or re.fullmatch(r"[0-9a-f]{40}", repair_sha) is None:
             raise ValueError("review-only repair SHA is invalid")
+        record["resume_requires_review"] = False
         record["owner_review_state"] = "OWNER_REVIEWED"
         record["owner_reviewed_repair_sha"] = repair_sha
         record["owner_reviewed_at"] = utc_now()
