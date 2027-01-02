@@ -61,11 +61,13 @@ def test_scheduler_skips_tasks_waiting_for_auto_repair_review():
     assert "RECOVERY_REVIEW_DECISION" in scheduler
 
 
-def test_loop_v3_scheduler_is_the_only_active_30_minute_dispatcher():
+def test_loop_v3_scheduler_is_paused_until_strict_single_worker_proof():
     scheduler = ROOT / ".github" / "workflows" / "distributed-loop-v3-30m-scheduler.yml"
     text = scheduler.read_text(encoding="utf-8")
     event_block = text.split("on:", 1)[1].split("permissions:", 1)[0]
-    assert '    - cron: "17,47 * * * *"' in event_block
+    assert "schedule:" not in event_block
+    assert "workflow_dispatch:" in event_block
+    assert "strict single-worker" in text
     assert "25-minute dispatch cooldown" in text
     assert "Enforce 25-minute scheduler dispatch cooldown" in text
     assert "SKIPPED_RECENT_SCHEDULER_RUN" in text
@@ -76,6 +78,8 @@ def test_loop_v3_scheduler_is_the_only_active_30_minute_dispatcher():
     monitor = (ROOT / "scripts" / "distributed_loop_monitor.py").read_text(encoding="utf-8")
     assert "scheduled_minutes = (17, 47)" in monitor
     assert '"17,47 * * * * (UTC)"' in monitor
+    assert 'schedule_enabled = "schedule:" in event_block' in monitor
+    assert "PAUSED_PENDING_STRICT_SINGLE_WORKER_PROOF" in monitor
     assert "steps.cooldown.outputs.dispatch == 'true'" in text
     assert "workflow_dispatch:" in event_block
     assert "if: github.run_id == '0'" not in text
@@ -134,3 +138,10 @@ def test_recovery_policy_skipped_without_candidate_is_a_safe_skip():
     assert '"repair_authorized": False' in recovery
     assert '"execution_authorized": False' in recovery
     assert '"merge_deploy_authorized": False' in recovery
+
+
+def test_post_merge_loop_rerun_requires_explicit_automation_label():
+    rerun = (ROOT / ".github" / "workflows" / "post-repair-loop-rerun.yml").read_text(encoding="utf-8")
+    job = rerun.split("  dispatch-single-worker-loop:", 1)[1].split("    runs-on:", 1)[0]
+    assert "contains(github.event.pull_request.labels.*.name, 'automation')" in job
+    assert "github.event.action == 'closed' ||" not in job

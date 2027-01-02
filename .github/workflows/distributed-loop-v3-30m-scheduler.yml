@@ -3,12 +3,9 @@ run-name: Distributed Loop v3 Scheduler (scheduler_run_id=${{ github.run_id }})
 
 # Loop v3 scheduler: sole 30-minute root owner; Chain Job AI only continues verified roots.
 on:
-  # Scheduled and manually requested starts only; merging a config change
-  # must never bootstrap an unrequested development run.
-  schedule:
-    # Run one bounded single-worker bootstrap per slot before enabling three-worker automation.
-    # The cooldown below remains the authoritative duplicate-dispatch guard.
-    - cron: "17,47 * * * *"
+  # Scheduled starts are intentionally paused until strict single-worker
+  # completion + patch + same-run independent REA PASS + durable read-back pass.
+  # Manual dispatch remains available only for explicitly approved diagnostics.
   workflow_dispatch:
 
 permissions:
@@ -18,11 +15,14 @@ permissions:
 
 # Never accumulate a backlog of scheduled dispatchers.
 concurrency:
-  group: distributed-loop-dispatch-control-recovery-20261221
+  group: distributed-loop-dispatch-control
   cancel-in-progress: false
 
 jobs:
   dispatch-one-bounded-cycle:
+    # Manual workflow_dispatch is inspection-only; only the scheduled event
+    # may dispatch a child Loop after the cron is deliberately re-enabled.
+    if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
@@ -390,8 +390,8 @@ jobs:
             echo "- Decision: $(python -c 'import json; print(json.load(open("scheduler-decision.json"))["decision"])')"
             echo "- Kill switch: ${CONTROL_TOWER_KILL_SWITCH}"
             echo "- Global HOLD: issue #${GLOBAL_HOLD_CONTROL_ISSUE}; decision=${GLOBAL_HOLD_STATE:-UNKNOWN_BLOCKED}"
-            echo "- Billing gate: owner-confirmed account-level hard budget; standard ubuntu-latest runner"
-            echo "- Scheduler triggers: every 30 minutes (UTC minutes 17 and 47), with a 25-minute dispatch cooldown"
+            echo "- Billing gate: owner-confirmed free-only guard plus repository-local minute ceiling; no account-wide billing meter is read"
+            echo "- Scheduler status: PAUSED; planned cadence after re-enable is UTC minutes 17 and 47, with a 25-minute dispatch cooldown"
             echo "- Target task limit: 1 (single-worker bootstrap; three-worker trial disabled)"
             echo "- Execution approval: DENY"
             echo "- Merge/deploy: not performed by scheduler"
