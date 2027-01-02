@@ -256,9 +256,9 @@ def _provisional_task_files(tmp_path):
         "recovery_ai_resume_authorized": False,
         "merge_deploy_authorized": False,
     }
-    provisional_path.write_text(json.dumps(row) + "\\n", encoding="utf-8")
-    marker_path.write_text(json.dumps(marker) + "\\n", encoding="utf-8")
-    verification_path.write_text(json.dumps(verification) + "\\n", encoding="utf-8")
+    provisional_path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    marker_path.write_text(json.dumps(marker) + "\n", encoding="utf-8")
+    verification_path.write_text(json.dumps(verification) + "\n", encoding="utf-8")
     return {
         "task_id": task_id,
         "base_sha": base_sha,
