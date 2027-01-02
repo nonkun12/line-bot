@@ -729,6 +729,7 @@ jobs:
           echo "Recovery AI diagnosis plans were validated against all three exact source receipts. This handoff is read-only; signed admission, repair, regression verification, rerun, and independent REA remain separate mandatory gates." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Admit exact single-task REPAIR_ONCE or hold multi-lease retry
+        if: steps.diagnosis_handoff.outputs.status != 'POLICY_DIAGNOSTIC_READY'
         id: retry_admission
         env:
           RECOVERY_EVIDENCE_DIR: ${{ runner.temp }}/recovery-evidence
