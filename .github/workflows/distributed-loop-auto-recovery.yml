@@ -185,7 +185,7 @@ jobs:
       inputs.source_sha != '' &&
       inputs.source_run_attempt != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     permissions:
       actions: write
       contents: write
@@ -272,8 +272,8 @@ jobs:
             if [ "$status" = "completed" ]; then
               conclusion="$(jq -r '.conclusion // empty' <<< "$run_json")"
               if [[ "$conclusion" != "failure" && "$conclusion" != "timed_out" && "$conclusion" != "cancelled" ]]; then
-                echo "Source Loop conclusion is not an eligible failure outcome; recovery is not applicable."
-                exit 1
+                echo "Source Loop completed without an eligible failure; no recovery action is required."
+                exit 0
               fi
               observed_sha="$(jq -r '.head_sha // empty' <<< "$run_json")"
               observed_attempt="$(jq -r '.run_attempt // empty' <<< "$run_json")"
@@ -284,9 +284,9 @@ jobs:
               echo "SOURCE_LOOP_COMPLETED=$conclusion"
               exit 0
             fi
-            sleep 5
+            sleep 30
           done
-          echo "::error::Timed out waiting for exact source Loop run to complete."
+          echo "::error::Timed out waiting for exact source Loop run to complete; fail-closed without repair."
           exit 1
 
       - name: Checkout the trusted Recovery AI control-plane revision
