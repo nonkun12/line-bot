@@ -233,7 +233,7 @@ def test_manual_review_reconciles_exact_already_resumed_task_into_goal_autopilot
     assert len(matches) == 1
     assert matches[0] == {
         "task_id": task_id,
-        "status": "HELD",
+        "status": "PENDING",
         "execution_authorized": True,
         "instruction": "Add one focused refill regression test.",
         "allowed_paths": allowed_paths,
@@ -315,6 +315,13 @@ def test_owner_review_accepts_exact_rea_verified_coverage_task_only(tmp_path):
     assert persisted["review_state"] == "OWNER_REVIEWED"
     assert persisted["independent_verification"]["candidate_sha"] == "a0636a6c205e751f3e64ffd9788469f83bdc0538"
     assert persisted["same_fingerprint_attempts"] == 3
+    reviewed_state = json.loads(state_path.read_text(encoding="utf-8"))
+    goal_record = next(
+        item for item in reviewed_state["goal_autopilot"]["tasks"]
+        if item["task_id"] == task_id
+    )
+    assert goal_record["status"] == "PENDING"
+    assert goal_record["allowed_paths"] == allowed_paths
 
 
 def test_owner_review_rejects_coverage_task_with_mismatched_rea_sha(tmp_path):
