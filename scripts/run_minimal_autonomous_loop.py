@@ -823,6 +823,41 @@ def _load_registered_catalog(evidence_sha: str) -> list[dict[str, object]]:
                 or definitions[task_id].get("execution_approved") is not True
             ):
                 raise ValueError("run_local_policy_task_definition_invalid")
+        elif len(policy_tasks) == len(base_catalog_tasks):
+            # Owner approval changes only execution_approved on one existing
+            # catalog entry in the ephemeral run-local snapshot. All other
+            # entries and every other field must remain byte-semantically equal.
+            changed = [
+                index for index, (base_entry, policy_entry)
+                in enumerate(zip(base_catalog_tasks, policy_tasks))
+                if base_entry != policy_entry
+            ]
+            if len(changed) != 1:
+                raise ValueError("run_local_policy_catalog_base_mismatch")
+            index = changed[0]
+            base_entry = base_catalog_tasks[index]
+            approved_entry = policy_tasks[index]
+            if (
+                not isinstance(base_entry, dict)
+                or not isinstance(approved_entry, dict)
+                or base_entry.get("id") != task_id
+                or base_entry.get("execution_approved") is not False
+                or approved_entry != {**base_entry, "execution_approved": True}
+                or len(base_matches) != 1
+                or base_matches[0] is not base_entry
+                or approved_entry.get("allowed_paths") != allowed_paths
+                or approved_entry.get("instruction") != queued_instruction
+                or not isinstance(queued_instruction, str)
+                or not queued_instruction.strip()
+            ):
+                raise ValueError("run_local_policy_task_definition_invalid")
+            definitions[task_id] = {
+                "id": task_id,
+                "instruction": queued_instruction,
+                "allowed_paths": list(allowed_paths),
+                "execution_approved": True,
+                "repair_approved": base_entry.get("repair_approved", False),
+            }
         else:
             # The separate run-local admission path may append exactly one
             # newly approved task. Every pre-existing definition must remain
