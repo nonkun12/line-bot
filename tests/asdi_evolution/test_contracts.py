@@ -6,12 +6,12 @@ class EvolutionContractTests(unittest.TestCase):
         self.baseline = CapabilityBaseline("b0", "stable-v0", "fixed-suite", "1", "task_success", 0.70, 0.60, 0, 100.0)
         self.hypothesis = ImprovementHypothesis("h1", "task_success", "tool selection failures", "improve action selection", "no score gain", 0.05, ("core/asdi_evolution/**",))
         self.plan = ExperimentPlan("e1", "h1", "b0", "fixed-suite", "1", "held-out-v1", 1, 120.0, 600)
-        self.evaluation = CapabilityEvaluation("v1", "sha256:candidate", "b0", "e1", "independent-evaluator", "fixed-suite", "1", 0.78, 0.61, 0, 95.0, True, True)
+        self.evaluation = CapabilityEvaluation("v1", "sha256:candidate", "b0", "e1", "independent-evaluator", "fixed-suite", "1", 0.78, 0.61, 0, 95.0, True)
     def decide(self, **changes):
-        return evaluate_promotion(self.baseline, self.hypothesis, self.plan, CapabilityEvaluation(**(self.evaluation.__dict__ | changes)))
+        return evaluate_promotion(self.baseline, self.hypothesis, self.plan, CapabilityEvaluation(**(self.evaluation.__dict__ | changes)), trusted_evaluator_identity="independent-evaluator")
     def test_valid_improvement_passes_evidence_gate(self): self.assertEqual(self.decide().verdict, Verdict.PASS)
-    def test_non_independent_evaluator_holds(self):
-        r=self.decide(evaluator_is_independent=False); self.assertEqual(r.verdict, Verdict.HOLD); self.assertIn("EVALUATOR_NOT_INDEPENDENT", r.reason_codes)
+    def test_untrusted_evaluator_identity_holds(self):
+        r=self.decide(evaluator_identity="builder"); self.assertEqual(r.verdict, Verdict.HOLD); self.assertIn("EVALUATOR_NOT_TRUSTED", r.reason_codes)
     def test_missing_evidence_holds(self): self.assertEqual(self.decide(evidence_complete=False).verdict, Verdict.HOLD)
     def test_no_capability_gain_fails(self):
         r=self.decide(primary_score=0.72); self.assertEqual(r.verdict, Verdict.FAIL); self.assertIn("MINIMUM_CAPABILITY_GAIN_NOT_MET", r.reason_codes)
