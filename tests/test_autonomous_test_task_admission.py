@@ -737,7 +737,9 @@ def _owner_reviewed_reentry_state(task_id):
 
 
 def test_exact_owner_reviewed_rea_receipt_reenters_only_registered_task(tmp_path):
-    report, queue, catalog, _, task_id, test_path = _inputs(tmp_path)
+    report, queue, catalog, _, _, _ = _inputs(tmp_path)
+    task_id = "review-coverage-gap-f421571328"
+    test_path = "tests/test_universal_app_builder.py"
     instruction = "Append exactly one approved regression test."
     catalog["tasks"] = [{
         "id": task_id,
@@ -767,7 +769,9 @@ def test_exact_owner_reviewed_rea_receipt_reenters_only_registered_task(tmp_path
 
 
 def test_owner_reviewed_reentry_rejects_mismatched_independent_rea_sha(tmp_path):
-    report, queue, catalog, _, task_id, test_path = _inputs(tmp_path)
+    report, queue, catalog, _, _, _ = _inputs(tmp_path)
+    task_id = "review-coverage-gap-f421571328"
+    test_path = "tests/test_universal_app_builder.py"
     catalog["tasks"] = [{
         "id": task_id,
         "instruction": "Append exactly one approved regression test.",
