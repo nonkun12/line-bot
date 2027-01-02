@@ -339,9 +339,21 @@ def test_confirm_review_completes_only_exact_reviewed_candidate_after_verified_e
         "allowed_paths": ["tests/test_universal_app_builder.py"],
     }]}), encoding="utf-8")
 
+    verified_evidence_path = tmp_path / "verified-resume-evidence.json"
+    verified_evidence_path.write_text(json.dumps({
+        "status": "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW",
+        "task_id": task_id,
+        **REVIEW_EVIDENCE,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }), encoding="utf-8")
     confirm_in_durable_state(
         state_path, task_id, catalog_path=catalog_path,
-        complete_task=True, **REVIEW_EVIDENCE,
+        complete_task=True, verified_evidence_path=verified_evidence_path,
+        **REVIEW_EVIDENCE,
     )
 
     durable = json.loads(state_path.read_text(encoding="utf-8"))
@@ -384,6 +396,63 @@ def test_confirm_review_rejects_completion_for_unrelated_task_without_mutation(t
         confirm_in_durable_state(
             state_path, "task-a", catalog_path=catalog_path,
             complete_task=True, **REVIEW_EVIDENCE,
+        )
+
+    assert state_path.read_bytes() == before
+
+
+
+def test_confirm_review_rejects_mismatched_verified_receipt_without_mutation(tmp_path):
+    state_path = tmp_path / ".autonomous-loop-state.json"
+    task_id = "review-coverage-gap-f421571328"
+    _state_with_pending_review(state_path, task_id)
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state["recovery_ai"]["tasks"][task_id]["independent_verification"] = {
+        "status": "VERIFIED_PENDING_REVIEW",
+        "candidate_branch": f"rea-candidate/{REVIEW_EVIDENCE['failure_run_id']}",
+        "candidate_sha": REVIEW_EVIDENCE["repair_sha"],
+        "verification_run_id": 12345678901,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+    state["goal_autopilot"] = {
+        "goal_id": "distributed-loop-main-goal-v1",
+        "tasks": [{
+            "task_id": task_id,
+            "status": "PENDING",
+            "execution_authorized": True,
+            "instruction": "approved instruction",
+            "allowed_paths": ["tests/test_universal_app_builder.py"],
+        }],
+    }
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps({"tasks": [{
+        "id": task_id, "execution_approved": True,
+        "instruction": "approved instruction",
+        "allowed_paths": ["tests/test_universal_app_builder.py"],
+    }]}), encoding="utf-8")
+    evidence_path = tmp_path / "verified-resume-evidence.json"
+    evidence_path.write_text(json.dumps({
+        "status": "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW",
+        "task_id": task_id,
+        **{**REVIEW_EVIDENCE, "repair_sha": "0" * 40},
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }), encoding="utf-8")
+    before = state_path.read_bytes()
+
+    with pytest.raises(RecoveryStateError, match="receipt does not match"):
+        confirm_in_durable_state(
+            state_path, task_id, catalog_path=catalog_path,
+            complete_task=True, verified_evidence_path=evidence_path,
+            **REVIEW_EVIDENCE,
         )
 
     assert state_path.read_bytes() == before
