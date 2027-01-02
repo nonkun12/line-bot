@@ -302,6 +302,17 @@ def test_owner_review_accepts_exact_rea_verified_coverage_task_only(tmp_path):
             "merge_deploy_authorized": False,
         },
     )
+    state["goal_autopilot"] = {
+        "safety_gate": True,
+        "kill_switch": False,
+        "tasks": [{
+            "task_id": task_id,
+            "status": "HELD",
+            "execution_authorized": True,
+            "instruction": "Add one focused refill regression test.",
+            "allowed_paths": allowed_paths,
+        }],
+    }
     state_path.write_text(json.dumps(state), encoding="utf-8")
 
     reviewed = review_held_catalog_task(
