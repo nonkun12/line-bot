@@ -368,6 +368,7 @@ def test_confirm_review_completes_only_exact_reviewed_candidate_after_verified_e
     verified_evidence_path.write_text(json.dumps({
         "status": "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW",
         "task_id": task_id,
+        "failure_fingerprint": recovery_record["last_fingerprint"],
         **REVIEW_EVIDENCE,
         "execution_authorized": False,
         "patch_authorized": False,
@@ -481,6 +482,7 @@ def test_confirm_review_rejects_mismatched_verified_receipt_without_mutation(tmp
     evidence_path.write_text(json.dumps({
         "status": "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW",
         "task_id": task_id,
+        "failure_fingerprint": state["recovery_ai"]["tasks"][task_id]["last_fingerprint"],
         **{**REVIEW_EVIDENCE, "repair_sha": "0" * 40},
         "execution_authorized": False,
         "patch_authorized": False,
