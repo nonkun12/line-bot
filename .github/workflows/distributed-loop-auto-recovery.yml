@@ -37,6 +37,8 @@ on:
         options:
           - "false"
           - "true"
+  issue_comment:
+    types: [created]
   push:
     branches: [main]
     paths:
@@ -62,6 +64,12 @@ jobs:
         github.event_name == 'workflow_dispatch' &&
         github.ref == 'refs/heads/main' &&
         inputs.review_task_id != ''
+      ) ||
+      (
+        github.event_name == 'issue_comment' &&
+        github.event.issue.number == 2757 &&
+        github.actor == 'nonkun12' &&
+        github.event.comment.body == '/recovery-ai review_task_id=review-coverage-gap-f421571328 cause_fixed=true reviewed=true'
       ) ||
       (
         github.event_name == 'push' &&
@@ -97,9 +105,9 @@ jobs:
       - name: Apply exact owner-approved Recovery AI review
         env:
           REVIEW_ACTOR: ${{ github.actor }}
-          REVIEW_TASK_ID: ${{ github.event_name == 'push' && 'render-client-service-readiness-deadline-timeout-20261231' || inputs.review_task_id }}
-          CAUSE_FIXED: ${{ github.event_name == 'push' && 'true' || inputs.cause_fixed }}
-          REVIEWED: ${{ github.event_name == 'push' && 'true' || inputs.reviewed }}
+          REVIEW_TASK_ID: ${{ github.event_name == 'push' && 'render-client-service-readiness-deadline-timeout-20261231' || (github.event_name == 'issue_comment' && 'review-coverage-gap-f421571328') || inputs.review_task_id }}
+          CAUSE_FIXED: ${{ github.event_name == 'push' && 'true' || (github.event_name == 'issue_comment' && 'true') || inputs.cause_fixed }}
+          REVIEWED: ${{ github.event_name == 'push' && 'true' || (github.event_name == 'issue_comment' && 'true') || inputs.reviewed }}
         run: |
           set -euo pipefail
           git fetch --quiet origin autonomous-loop-state
