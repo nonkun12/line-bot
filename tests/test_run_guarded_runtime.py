@@ -227,7 +227,7 @@ def test_run_local_policy_catalog_accepts_owner_one_task_issue_comment(monkeypat
     event_path.write_text(json.dumps({
         "sender": {"login": "nonkun12"},
         "repository": {"full_name": "nonkun12/line-bot"},
-        "issue": {"pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2000"}},
+        "issue": {"number": 2000, "pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2000"}},
         "comment": {
             "user": {"login": "nonkun12"},
             "body": f"/distributed-loop execute_task_id={task_id} confirm_execution=true reviewed=true",
@@ -295,7 +295,7 @@ def test_run_local_policy_catalog_rejects_non_owner_or_unbounded_issue_comment(
     event_path.write_text(json.dumps({
         "sender": {"login": "nonkun12"},
         "repository": {"full_name": repository_name},
-        "issue": {"pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2000"}},
+        "issue": {"number": 2000, "pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2000"}},
         "comment": {
             "user": {"login": comment_user},
             "body": comment_body,
@@ -1664,7 +1664,7 @@ def test_orca_signed_approval_accepts_owner_three_worker_issue_comment(tmp_path,
     event_path.write_text(json.dumps({
         "sender": {"login": "nonkun12"},
         "repository": {"full_name": "nonkun12/line-bot"},
-        "issue": {"pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2445"}},
+        "issue": {"number": 2445, "pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2445"}},
         "comment": {
             "body": "/orca-three-worker-goal-runtime",
             "author_association": "OWNER",
@@ -1732,7 +1732,7 @@ def test_orca_signed_approval_rejects_untrusted_three_worker_comment(
     event_path.write_text(json.dumps({
         "sender": {"login": "nonkun12"},
         "repository": {"full_name": "nonkun12/line-bot"},
-        "issue": {"pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2445"}},
+        "issue": {"number": 2445, "pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2445"}},
         "comment": {"body": body, "author_association": association,
                     "user": {"login": "nonkun12"}},
     }), encoding="utf-8")
@@ -1954,7 +1954,7 @@ def _render_client_resume_policy_fixture(monkeypatch, tmp_path, comment_body, as
     _bind_policy_catalog_digest(report_path, catalog_path)
     event_path.write_text(json.dumps({
         "repository": {"full_name": "nonkun12/line-bot"},
-        "issue": {"pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2651"}},
+        "issue": {"number": 2651, "pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2651"}},
         "comment": {
             "body": comment_body,
             "author_association": association,
