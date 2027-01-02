@@ -337,3 +337,17 @@ def test_policy_admission_filters_owner_approvals_to_current_candidates_and_cli_
     assert 'any(.candidates[]?; .id == $candidate)' in policy
     assert "seen_approved_candidate_ids" in policy
     assert 'admission_args+=(--approved-candidate-id "$candidate_id")' in policy
+
+
+def test_owner_execution_approval_is_run_local_before_refill_and_reused_by_policy():
+    source = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    refill = source.split("      - name: Prepare bounded runtime task refill", 1)[1].split("      - name:", 1)[0]
+    policy = source.split("      - name: Policy-admit one verified test-only task (run-local only)", 1)[1].split("      - name:", 1)[0]
+
+    assert "apply_run_local_execution_approval" in refill
+    assert "ISSUE_COMMENT_AUTHOR_ASSOCIATION" in refill
+    assert "RUN_LOCAL_CATALOG=/tmp/autonomous-loop-run-catalog.json" in refill
+    assert '--catalog "$RUN_LOCAL_CATALOG"' in refill
+    assert 'cp /tmp/autonomous-loop-run-catalog.json "$POLICY_CATALOG"' in policy
+    assert "persistent catalog" in refill.lower()
+    assert "execution_approved" not in refill.split("apply_run_local_execution_approval", 1)[1]
