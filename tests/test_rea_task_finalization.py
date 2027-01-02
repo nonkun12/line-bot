@@ -5,6 +5,8 @@ import io
 import json
 import zipfile
 
+import pytest
+
 from core import rea_independent_verification_client as client
 from core.rea_independent_verification import WORKFLOW_PATH
 
