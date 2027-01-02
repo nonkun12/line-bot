@@ -609,8 +609,17 @@ def _deterministic_autonomous_test_plan(chosen: str, task_id: str | None = None)
         lines = source.splitlines(keepends=True)
         if not lines or not lines[-1].endswith("\n"):
             return None, "deterministic_anchor_invalid:self_improvement_state_atomic_write"
-        anchor = lines[-1]
-        if source.count(anchor) != 1:
+        # Select the shortest unique suffix, rather than assuming the final
+        # source line is unique. Repeated final assertions are common in tests.
+        anchor = ""
+        for start in range(len(lines) - 1, -1, -1):
+            suffix = "".join(lines[start:])
+            if len(suffix) > 1200:
+                break
+            if source.count(suffix) == 1:
+                anchor = suffix
+                break
+        if not anchor:
             return None, "deterministic_anchor_not_unique:self_improvement_state_atomic_write"
         addition = (
             "\n"

@@ -2239,3 +2239,28 @@ def test_catalog_scoped_deterministic_test_task_uses_isolated_single_file_pytest
         "unregistered-task", target, '["tests/test_autonomous_task_refill.py"]'
     )
     assert not runtime._uses_isolated_test_admission(task_id, target, "not-json")
+
+
+def test_self_improvement_state_review_gap_plan_uses_unique_suffix_anchor(monkeypatch, tmp_path):
+    chosen = "tests/test_self_improvement_state.py"
+    target = tmp_path / chosen
+    target.parent.mkdir(parents=True, exist_ok=True)
+    source = (worker.ROOT / chosen).read_text(encoding="utf-8")
+    target.write_text(source, encoding="utf-8")
+    monkeypatch.setattr(worker, "ROOT", tmp_path)
+
+    plan, error = runtime._deterministic_autonomous_test_plan(
+        chosen, "review-coverage-gap-d899162953"
+    )
+
+    assert error is None
+    assert plan is not None
+    assert plan["no_change"] is False
+    change = plan["changes"][0]
+    assert change["file"] == chosen
+    assert source.count(change["old"]) == 1
+    assert change["old"].endswith("    assert validate_durable_history(rows) == rows\n")
+    candidate = source.replace(change["old"], change["new"], 1)
+    compile(candidate, chosen, "exec")
+    assert "test_atomic_write_jsonl_preserves_original_and_cleans_temp_on_replace_failure" in candidate
+    assert worker.validate_plan(plan, chosen) == (True, chosen)

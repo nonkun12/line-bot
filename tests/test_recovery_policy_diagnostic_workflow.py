@@ -204,3 +204,15 @@ def test_policy_diagnostic_handoff_writes_real_newlines():
     assert 'json.dumps(result, indent=2, sort_keys=True) + "\\\\n"' not in handoff
     assert 'out.write("status=POLICY_DIAGNOSTIC_READY\\\\n")' not in handoff
     assert 'out.write("reason=task_admission_" + reason + "\\\\n")' not in handoff
+
+
+def test_refill_report_schema_accepts_ready_without_exhaustion_reason_and_requires_reason_when_exhausted():
+    workflow = RECOVERY.read_text(encoding="utf-8")
+    start = workflow.index("elif (", workflow.index("is_exception_diagnostic"))
+    end = workflow.index('raise SystemExit("ordinary task refill report failed strict schema validation")', start)
+    validation = workflow[start:end]
+    assert 'candidate.get("queue_state") == "READY"' in validation
+    assert 'candidate.get("exhaustion_reason") is not None' in validation
+    assert 'candidate.get("queue_state") == "EXHAUSTED"' in validation
+    assert 'not isinstance(candidate.get("exhaustion_reason"), str)' in validation
+    assert 'not candidate.get("exhaustion_reason")' in validation
