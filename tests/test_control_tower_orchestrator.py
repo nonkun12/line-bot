@@ -128,6 +128,64 @@ def test_bool_exit_code_is_not_accepted_as_integer_zero():
     assert decision["reason_code"] == "success_exit_code_invalid"
 
 
+def test_verified_candidate_pending_review_is_not_misclassified_as_external_prerequisite():
+    result = {
+        "task_id": "task-a",
+        "status": "BLOCKED",
+        "failure_reason": "rea_artifact_hold",
+        "finalization_state": "FINALIZED_PENDING_REVIEW",
+        "review_state": "HUMAN_REVIEW_REQUIRED",
+        "task_completed": False,
+        "base_sha": "a" * 40,
+        "produced_sha": "b" * 40,
+        "independent_verification": {
+            "status": "VERIFIED_PENDING_REVIEW",
+            "candidate_sha": "b" * 40,
+            "candidate_branch": "rea-candidate/987",
+            "verification_run_id": 987,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "recovery_ai_resume_authorized": False,
+            "merge_deploy_authorized": False,
+        },
+    }
+    decision = coordinate_outcome(result)
+    assert decision["phase"] == "HOLD"
+    assert decision["next_action"] == "HOLD_FOR_REVIEW"
+    assert decision["reason_code"] == "independent_verification_passed_human_review_required"
+    assert decision["allow_continue"] is False
+    assert decision["repair_executed"] is False
+
+
+def test_pending_review_with_candidate_sha_mismatch_remains_blocked():
+    result = {
+        "task_id": "task-a",
+        "status": "BLOCKED",
+        "failure_reason": "rea_artifact_hold",
+        "finalization_state": "FINALIZED_PENDING_REVIEW",
+        "review_state": "HUMAN_REVIEW_REQUIRED",
+        "task_completed": False,
+        "base_sha": "a" * 40,
+        "produced_sha": "b" * 40,
+        "independent_verification": {
+            "status": "VERIFIED_PENDING_REVIEW",
+            "candidate_sha": "c" * 40,
+            "candidate_branch": "rea-candidate/987",
+            "verification_run_id": 987,
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "recovery_ai_resume_authorized": False,
+            "merge_deploy_authorized": False,
+        },
+    }
+    decision = coordinate_outcome(result)
+    assert decision["phase"] == "BLOCKED"
+    assert decision["reason_code"] == "external_prerequisite_missing"
+    assert decision["allow_continue"] is False
+
+
 def test_blocked_is_not_promoted_to_stop_or_sent_to_recovery():
     decision = coordinate_outcome({
         "task_id": "task-a", "status": "BLOCKED", "exit_code": 80,
