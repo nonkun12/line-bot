@@ -229,6 +229,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$failure_artifact_id/zip" > "$root/failure-artifact.zip"
           unzip -q "$root/failure-artifact.zip" -d "$root/failure"
           test -s "$root/failure/minimal-autonomous-loop.jsonl"
+          test -s "$root/failure/autonomous-loop-policy-runtime-catalog.json"
           gh run download "$PYTEST_RUN_ID" --name "pytest-verification-$PYTEST_RUN_ID" --dir "$root/pytest"
           gh run download "$REA_RUN_ID" --name "rea-independent-verification-$REA_RUN_ID" --dir "$root/rea"
           test -s "$root/pytest/pytest-verification.json"
@@ -275,6 +276,7 @@ jobs:
             --failure-run-file /tmp/recovery-resume-evidence/failure-run.json \
             --failure-log-file /tmp/recovery-resume-evidence/failure-run.log \
             --failure-results-jsonl /tmp/recovery-resume-evidence/failure/minimal-autonomous-loop.jsonl \
+            --failure-catalog-file /tmp/recovery-resume-evidence/failure/autonomous-loop-policy-runtime-catalog.json \
             --pytest-run-file /tmp/recovery-resume-evidence/pytest-run.json \
             --pytest-receipt-file /tmp/recovery-resume-evidence/pytest/pytest-verification.json \
             --rea-run-file /tmp/recovery-resume-evidence/rea-run.json \

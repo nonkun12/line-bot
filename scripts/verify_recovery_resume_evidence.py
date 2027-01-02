@@ -7,6 +7,7 @@ or deploy authority.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -49,6 +50,70 @@ def _check_run(
         raise ValueError("workflow repository mismatch")
     if expected_sha is not None and run.get("head_sha") != expected_sha:
         raise ValueError("workflow commit SHA mismatch")
+
+
+
+def _is_exact_execution_approval(
+    approval: Any, *, task_id: str, base_sha: str, instruction_digest: str,
+    paths_digest: str, failure_run_id: int,
+    failure_catalog: dict[str, Any] | None,
+) -> bool:
+    """Bind supported approval formats to the exact run and original catalog."""
+    if not isinstance(approval, dict):
+        return False
+    consumption = approval.get("consumption")
+    common = (
+        approval.get("gate") == "PASS"
+        and approval.get("task_id") == task_id
+        and approval.get("base_sha") == base_sha
+        and approval.get("instruction_sha256") == instruction_digest
+        and approval.get("allowed_paths_sha256") == paths_digest
+        and approval.get("execution_authorized") is True
+        and isinstance(consumption, dict)
+        and consumption.get("gate") == "PASS"
+        and consumption.get("reason_code") == "approval_consumed_once"
+        and consumption.get("marker_sha") == base_sha
+        and isinstance(consumption.get("marker_ref"), str)
+        and re.fullmatch(r"refs/heads/rsi-approval-consumed/[0-9a-f]{64}", consumption["marker_ref"]) is not None
+    )
+    if not common:
+        return False
+    if (
+        approval.get("scope") == "run_local_test_policy"
+        and approval.get("actor") == f"policy-admission-run-{failure_run_id}"
+        and approval.get("reason_code") == "run_local_test_policy_admission"
+    ):
+        return True
+    if not (
+        approval.get("scope") == "catalog_preapproved_execution"
+        and approval.get("actor") == "catalog-preapproved"
+        and approval.get("reason_code") == "reviewed_catalog_preapproval"
+        and isinstance(failure_catalog, dict)
+    ):
+        return False
+    tasks = failure_catalog.get("tasks")
+    if not isinstance(tasks, list):
+        return False
+    matches = [item for item in tasks if isinstance(item, dict) and item.get("id") == task_id]
+    if len(matches) != 1:
+        return False
+    task = matches[0]
+    instruction, allowed_paths = task.get("instruction"), task.get("allowed_paths")
+    if (
+        task.get("execution_approved") is not True
+        or not isinstance(instruction, str)
+        or not isinstance(allowed_paths, list)
+        or not allowed_paths
+        or any(not isinstance(path, str) or not path for path in allowed_paths)
+        or len(set(allowed_paths)) != len(allowed_paths)
+    ):
+        return False
+    instruction_hash = hashlib.sha256(instruction.encode('utf-8')).hexdigest()
+    paths_hash = hashlib.sha256(
+        json.dumps(allowed_paths, separators=(',', ':')).encode('utf-8')
+    ).hexdigest()
+    return instruction_digest == instruction_hash and paths_digest == paths_hash
+
 
 
 def _is_provisional_rea_hold_result(
@@ -231,6 +296,7 @@ def _is_provisional_http_error_rea_hold_result(
     base_sha: str,
     fingerprint: str,
     failure_log: str,
+    failure_catalog: dict[str, Any] | None = None,
 ) -> bool:
     """Validate the exact HTTPError task blocked only at provisional REA review."""
     approval = result.get("execution_approval")
@@ -275,22 +341,11 @@ def _is_provisional_http_error_rea_hold_result(
         and FINGERPRINT_RE.fullmatch(instruction_digest) is not None
         and isinstance(paths_digest, str)
         and FINGERPRINT_RE.fullmatch(paths_digest) is not None
-        and isinstance(approval, dict)
-        and approval.get("gate") == "PASS"
-        and approval.get("scope") == "run_local_test_policy"
-        and approval.get("actor") == f"policy-admission-run-{failure_run_id}"
-        and approval.get("reason_code") == "run_local_test_policy_admission"
-        and approval.get("task_id") == task_id
-        and approval.get("base_sha") == base_sha
-        and approval.get("instruction_sha256") == instruction_digest
-        and approval.get("allowed_paths_sha256") == paths_digest
-        and approval.get("execution_authorized") is True
-        and isinstance(consumption, dict)
-        and consumption.get("gate") == "PASS"
-        and consumption.get("reason_code") == "approval_consumed_once"
-        and consumption.get("marker_sha") == base_sha
-        and isinstance(consumption.get("marker_ref"), str)
-        and re.fullmatch(r"refs/heads/rsi-approval-consumed/[0-9a-f]{64}", consumption["marker_ref"]) is not None
+        and _is_exact_execution_approval(
+            approval, task_id=task_id, base_sha=base_sha,
+            instruction_digest=instruction_digest, paths_digest=paths_digest,
+            failure_run_id=failure_run_id, failure_catalog=failure_catalog,
+        )
         and isinstance(worker, dict)
         and worker.get("base_sha") == base_sha
         and worker.get("target_sha") == produced_sha
@@ -384,6 +439,7 @@ def validate_resume_evidence(
     rea_run: dict[str, Any],
     rea_receipt: dict[str, Any],
     failure_results: list[dict[str, Any]] | None = None,
+    failure_catalog: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Validate one task's failure, exact-SHA test and REA evidence."""
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", task_id):
@@ -455,6 +511,7 @@ def validate_resume_evidence(
                 base_sha=failure_run.get("head_sha", ""),
                 fingerprint=fingerprint,
                 failure_log=failure_log,
+                failure_catalog=failure_catalog,
             )
         )
         if not provisional_rea_hold and (
@@ -586,6 +643,7 @@ def main() -> int:
     parser.add_argument("--failure-run-file", required=True)
     parser.add_argument("--failure-log-file", required=True)
     parser.add_argument("--failure-results-jsonl", required=True)
+    parser.add_argument("--failure-catalog-file")
     parser.add_argument("--pytest-run-file", required=True)
     parser.add_argument("--pytest-receipt-file", required=True)
     parser.add_argument("--rea-run-file", required=True)
@@ -605,6 +663,7 @@ def main() -> int:
             failure_run=_read_json(args.failure_run_file),
             failure_log=Path(args.failure_log_file).read_text(encoding="utf-8"),
             failure_results=_read_jsonl(args.failure_results_jsonl),
+            failure_catalog=_read_json(args.failure_catalog_file) if args.failure_catalog_file else None,
             pytest_run=_read_json(args.pytest_run_file),
             pytest_receipt=_read_json(args.pytest_receipt_file),
             rea_run=_read_json(args.rea_run_file),
