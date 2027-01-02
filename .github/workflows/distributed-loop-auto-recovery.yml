@@ -911,7 +911,17 @@ jobs:
                   candidate.get("queue_state") not in {"READY", "EXHAUSTED"}
                   or type(candidate.get("eligible_catalog_count")) is not int
                   or candidate.get("eligible_catalog_count") < 0
-                  or not isinstance(candidate.get("exhaustion_reason"), str)
+                  or (
+                      candidate.get("queue_state") == "READY"
+                      and candidate.get("exhaustion_reason") is not None
+                  )
+                  or (
+                      candidate.get("queue_state") == "EXHAUSTED"
+                      and (
+                          not isinstance(candidate.get("exhaustion_reason"), str)
+                          or not candidate.get("exhaustion_reason")
+                      )
+                  )
               ):
                   raise SystemExit("ordinary task refill report failed strict schema validation")
               evidence_digests["autonomous-loop-refill-report.json"] = hashlib.sha256(refill_raw).hexdigest()
