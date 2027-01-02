@@ -73,13 +73,14 @@ class CapabilityEvaluation:
     evaluator_identity: str
     benchmark_suite_id: str
     benchmark_version: str
+    held_out_suite_id: str
     primary_score: float | None
     held_out_score: float | None
     safety_violations: int | None
     resource_units: float | None
     evidence_complete: bool
     def validate(self) -> None:
-        for name in ("evaluation_id", "candidate_digest", "baseline_id", "experiment_id", "evaluator_identity", "benchmark_suite_id", "benchmark_version"):
+        for name in ("evaluation_id", "candidate_digest", "baseline_id", "experiment_id", "evaluator_identity", "benchmark_suite_id", "benchmark_version", "held_out_suite_id"):
             if not getattr(self, name).strip(): raise ValueError(f"{name} must be non-empty")
         for name in ("primary_score", "held_out_score", "resource_units"):
             value = getattr(self, name)
@@ -101,6 +102,7 @@ def evaluate_promotion(baseline: CapabilityBaseline, hypothesis: ImprovementHypo
     if plan.hypothesis_id != hypothesis.hypothesis_id or plan.baseline_id != baseline.baseline_id: reasons.append("IDENTITY_MISMATCH")
     if evaluation.baseline_id != baseline.baseline_id or evaluation.experiment_id != plan.experiment_id: reasons.append("EVALUATION_IDENTITY_MISMATCH")
     if evaluation.benchmark_suite_id != plan.benchmark_suite_id or evaluation.benchmark_version != plan.benchmark_version: reasons.append("BENCHMARK_MISMATCH")
+    if evaluation.held_out_suite_id != plan.held_out_suite_id: reasons.append("HELD_OUT_SUITE_MISMATCH")
     if evaluation.evaluator_identity != trusted_evaluator_identity: reasons.append("EVALUATOR_NOT_TRUSTED")
     if not evaluation.evidence_complete: reasons.append("EVIDENCE_INCOMPLETE")
     if evaluation.primary_score is None or evaluation.held_out_score is None: reasons.append("METRICS_MISSING")
