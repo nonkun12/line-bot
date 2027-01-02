@@ -46,7 +46,7 @@ def review_held_catalog_task(
     reviewed: bool,
     repair_sha: str | None = None,
 ) -> dict:
-    """Clear one exact held task only after explicit owner cause-fixed/review confirmation."""
+    """Record exact owner review; execution/resume authority remains separate."""
     if actor != OWNER:
         raise ValueError("manual Recovery AI review is owner-only")
     if task_id not in REVIEW_TARGETS:
@@ -70,8 +70,14 @@ def review_held_catalog_task(
     if len(matches) != 1:
         raise ValueError("exact catalog task is missing or duplicated")
     task = matches[0]
-    if task.get("execution_approved") is not True or task.get("allowed_paths") != expected_allowed_paths:
-        raise ValueError("catalog approval or exact test path does not match")
+    review_only = task_id == "review-coverage-gap-d899162953"
+    if task.get("allowed_paths") != expected_allowed_paths:
+        raise ValueError("exact test path does not match")
+    if review_only:
+        if task.get("execution_approved") is not False:
+            raise ValueError("review-only task must remain execution-unapproved")
+    elif task.get("execution_approved") is not True:
+        raise ValueError("catalog execution approval is required")
 
     recovery = state.get("recovery_ai")
     records = recovery.get("tasks") if isinstance(recovery, dict) else None
@@ -154,6 +160,35 @@ def review_held_catalog_task(
         )
     ):
         raise ValueError("durable Recovery AI HOLD/review record does not match the reviewed case")
+
+    if review_only:
+        if record.get("held") is not True or record.get("resume_requires_review", False) is not False:
+            raise ValueError("review-only task must remain in its original Recovery AI HOLD")
+        goal = state.get("goal_autopilot")
+        goal_tasks = goal.get("tasks") if isinstance(goal, dict) else []
+        if not isinstance(goal_tasks, list):
+            raise ValueError("GoalAutopilot task ledger is invalid")
+        if any(isinstance(item, dict) and item.get("task_id") == task_id for item in goal_tasks):
+            raise ValueError("review-only task must not have a GoalAutopilot execution record")
+        if not isinstance(repair_sha, str) or re.fullmatch(r"[0-9a-f]{40}", repair_sha) is None:
+            raise ValueError("review-only repair SHA is invalid")
+        record["owner_review_state"] = "OWNER_REVIEWED"
+        record["owner_reviewed_repair_sha"] = repair_sha
+        record["owner_reviewed_at"] = utc_now()
+        state["recovery_ai"]["state_updated_at"] = utc_now()
+        fd, state_temp_name = tempfile.mkstemp(prefix=".autonomous-loop-state-", dir=str(state_file.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as output:
+                json.dump(state, output, ensure_ascii=False, indent=2)
+                output.write("\\n")
+            os.replace(state_temp_name, state_file)
+        except Exception:
+            try:
+                os.unlink(state_temp_name)
+            except OSError:
+                pass
+            raise
+        return dict(record)
 
     fd, temporary_name = tempfile.mkstemp(prefix="recovery-review-", suffix=".json", dir=str(state_file.parent))
     os.close(fd)
