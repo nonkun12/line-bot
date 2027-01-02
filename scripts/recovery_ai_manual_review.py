@@ -19,9 +19,6 @@ REVIEW_TARGETS = {
 REVIEW_EVIDENCE = {
     "review-coverage-gap-f421571328": {
         "status": "VERIFIED_PENDING_REVIEW",
-        "candidate_branch": "rea-candidate/53245246443",
-        "candidate_sha": "6c5a10360875391cd7f51e1d34ebe18337ba72dd",
-        "verification_run_id": 53245754808,
         "execution_authorized": False,
         "patch_authorized": False,
         "hold_clear_authorized": False,
@@ -40,6 +37,7 @@ def review_held_catalog_task(
     actor: str,
     cause_fixed: bool,
     reviewed: bool,
+    repair_sha: str | None = None,
 ) -> dict:
     """Clear one exact held task only after explicit owner cause-fixed/review confirmation."""
     if actor != OWNER:
@@ -80,14 +78,39 @@ def review_held_catalog_task(
         ) if isinstance(record, dict) else False
         independent_evidence_matches = True
     else:
+        attempts = record.get("same_fingerprint_attempts") if isinstance(record, dict) else None
+        fingerprints = record.get("fingerprints") if isinstance(record, dict) else None
+        last_fingerprint = record.get("last_fingerprint") if isinstance(record, dict) else None
         failure_history_matches = (
             record.get("last_category") == "invalid_evidence"
-            and record.get("same_fingerprint_attempts") == 4
+            and type(attempts) is int
+            and attempts >= 4
+            and isinstance(fingerprints, list)
+            and attempts <= len(fingerprints)
+            and isinstance(last_fingerprint, str)
+            and all(item == last_fingerprint for item in fingerprints[-attempts:])
             and record.get("review_state") in {"HUMAN_REVIEW_REQUIRED", "OWNER_REVIEWED"}
         ) if isinstance(record, dict) else False
         independent_evidence_matches = (
             isinstance(independent, dict)
-            and all(independent.get(key) == value for key, value in expected_review_evidence.items())
+            and isinstance(repair_sha, str)
+            and re.fullmatch(r"[0-9a-f]{40}", repair_sha) is not None
+            and independent.get("status") == expected_review_evidence["status"]
+            and isinstance(independent.get("candidate_branch"), str)
+            and re.fullmatch(r"rea-candidate/[0-9]{1,20}", independent["candidate_branch"]) is not None
+            and independent.get("candidate_sha") == repair_sha
+            and type(independent.get("verification_run_id")) is int
+            and independent["verification_run_id"] > 0
+            and all(
+                independent.get(key) is False
+                for key in (
+                    "execution_authorized",
+                    "patch_authorized",
+                    "hold_clear_authorized",
+                    "recovery_ai_resume_authorized",
+                    "merge_deploy_authorized",
+                )
+            )
         )
     if (
         not isinstance(recovery, dict)
@@ -209,6 +232,7 @@ def main() -> int:
     parser.add_argument("--actor", required=True)
     parser.add_argument("--cause-fixed", required=True, choices=("true", "false"))
     parser.add_argument("--reviewed", required=True, choices=("true", "false"))
+    parser.add_argument("--repair-sha")
     args = parser.parse_args()
     record = review_held_catalog_task(
         args.state,
@@ -217,6 +241,7 @@ def main() -> int:
         actor=args.actor,
         cause_fixed=args.cause_fixed == "true",
         reviewed=args.reviewed == "true",
+        repair_sha=args.repair_sha,
     )
     print(
         "RECOVERY_AI_MANUAL_REVIEW=PASS "

@@ -238,6 +238,7 @@ jobs:
       - name: Apply owner-confirmed Recovery AI review in isolated state worktree
         env:
           TASK_ID: ${{ steps.request.outputs.task_id }}
+          REPAIR_SHA: ${{ steps.request.outputs.repair_sha }}
           OWNER_LOGIN: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
@@ -250,7 +251,8 @@ jobs:
             --task-id "$TASK_ID" \
             --actor "$OWNER_LOGIN" \
             --cause-fixed true \
-            --reviewed true
+            --reviewed true \
+            --repair-sha "$REPAIR_SHA"
 
       - name: Verify task-scoped failure, SHA-bound tests, and REA evidence
         env:
