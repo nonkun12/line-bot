@@ -294,7 +294,7 @@ def main() -> int:
     print(
         "RECOVERY_AI_MANUAL_REVIEW=PASS "
         f"task_id={args.task_id} held={str(record['held']).lower()} "
-        f"resume_requires_review={str(record['resume_requires_review']).lower()}"
+        f"resume_requires_review={str(record.get('resume_requires_review', False)).lower()}"
     )
     return 0
 
