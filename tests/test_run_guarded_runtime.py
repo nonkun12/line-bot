@@ -1954,7 +1954,7 @@ def _render_client_resume_policy_fixture(monkeypatch, tmp_path, comment_body, as
     _bind_policy_catalog_digest(report_path, catalog_path)
     event_path.write_text(json.dumps({
         "repository": {"full_name": "nonkun12/line-bot"},
-        "issue": {"pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2651"}},
+        "issue": {"number": 2651, "pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2651"}},
         "comment": {
             "body": comment_body,
             "author_association": association,
