@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: post-repair-loop-rerun
+  group: distributed-loop-dispatch-control
   cancel-in-progress: false
 
 jobs:
