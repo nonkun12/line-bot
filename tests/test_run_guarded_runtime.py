@@ -227,7 +227,7 @@ def test_run_local_policy_catalog_accepts_owner_one_task_issue_comment(monkeypat
     event_path.write_text(json.dumps({
         "sender": {"login": "nonkun12"},
         "repository": {"full_name": "nonkun12/line-bot"},
-        "issue": {"pull_request": {"url": "https://api.github.com/repos/nonkun12/line-bot/pulls/2000"}},
+        "issue": {"number": 2738},
         "comment": {
             "user": {"login": "nonkun12"},
             "body": f"/distributed-loop execute_task_id={task_id} confirm_execution=true reviewed=true",
