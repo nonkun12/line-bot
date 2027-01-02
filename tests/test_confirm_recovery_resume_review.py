@@ -118,6 +118,7 @@ def test_main_blocks_corrupt_durable_state_without_mutating_file(
         rea_run_id=REVIEW_EVIDENCE["rea_run_id"],
         complete_task="false",
         verified_evidence=None,
+        rea_receipt=None,
     )
     monkeypatch.setattr(
         module_globals["argparse"].ArgumentParser,
@@ -151,6 +152,7 @@ def test_main_blocks_unknown_task_with_value_error_without_mutating_file(
         rea_run_id=REVIEW_EVIDENCE["rea_run_id"],
         complete_task="false",
         verified_evidence=None,
+        rea_receipt=None,
     )
     monkeypatch.setattr(
         module_globals["argparse"].ArgumentParser,
@@ -210,6 +212,7 @@ def test_main_passes_cli_paths_and_task_id_to_confirmation(
         **REVIEW_EVIDENCE,
         "complete_task": False,
         "verified_evidence_path": None,
+        "rea_receipt_path": None,
     }
 
 
@@ -346,6 +349,22 @@ def test_confirm_review_completes_only_exact_reviewed_candidate_after_verified_e
     }]}), encoding="utf-8")
 
     verified_evidence_path = tmp_path / "verified-resume-evidence.json"
+    rea_receipt_path = tmp_path / "rea-independent-verification.json"
+    rea_receipt_path.write_text(json.dumps({
+        "schema_version": 2,
+        "run_id": REVIEW_EVIDENCE["rea_run_id"],
+        "verified_sha": REVIEW_EVIDENCE["repair_sha"],
+        "test_outcome": "SUCCESS",
+        "identity_outcome": "SUCCESS",
+        "rea_finding_count": 0,
+        "risk": "LOW",
+        "rea_diff_sha256": "a" * 64,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }), encoding="utf-8")
     verified_evidence_path.write_text(json.dumps({
         "status": "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW",
         "task_id": task_id,
@@ -359,6 +378,7 @@ def test_confirm_review_completes_only_exact_reviewed_candidate_after_verified_e
     confirm_in_durable_state(
         state_path, task_id, catalog_path=catalog_path,
         complete_task=True, verified_evidence_path=verified_evidence_path,
+        rea_receipt_path=rea_receipt_path,
         **REVIEW_EVIDENCE,
     )
 
@@ -441,6 +461,22 @@ def test_confirm_review_rejects_mismatched_verified_receipt_without_mutation(tmp
         "instruction": "approved instruction",
         "allowed_paths": ["tests/test_universal_app_builder.py"],
     }]}), encoding="utf-8")
+    rea_receipt_path = tmp_path / "rea-independent-verification.json"
+    rea_receipt_path.write_text(json.dumps({
+        "schema_version": 2,
+        "run_id": REVIEW_EVIDENCE["rea_run_id"],
+        "verified_sha": REVIEW_EVIDENCE["repair_sha"],
+        "test_outcome": "SUCCESS",
+        "identity_outcome": "SUCCESS",
+        "rea_finding_count": 0,
+        "risk": "LOW",
+        "rea_diff_sha256": "b" * 64,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }), encoding="utf-8")
     evidence_path = tmp_path / "verified-resume-evidence.json"
     evidence_path.write_text(json.dumps({
         "status": "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW",
@@ -458,6 +494,7 @@ def test_confirm_review_rejects_mismatched_verified_receipt_without_mutation(tmp
         confirm_in_durable_state(
             state_path, task_id, catalog_path=catalog_path,
             complete_task=True, verified_evidence_path=evidence_path,
+            rea_receipt_path=rea_receipt_path,
             **REVIEW_EVIDENCE,
         )
 
