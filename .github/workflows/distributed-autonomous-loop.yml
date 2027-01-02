@@ -575,6 +575,7 @@ jobs:
           RSI_LOCAL_MODEL_TIMEOUT: "240"
         run: |
           set -euo pipefail
+          # Owner approval is applied only to this temporary snapshot; the tracked catalog stays unchanged.
           RUN_LOCAL_CATALOG=/tmp/autonomous-loop-run-catalog.json
           python - "$ISSUE_COMMENT_BODY" "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" .github/autonomous-loop-task-catalog.json "$RUN_LOCAL_CATALOG" <<'PY'
           import json
