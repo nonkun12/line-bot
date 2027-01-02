@@ -1,4 +1,6 @@
 import copy
+import hashlib
+import json
 
 import pytest
 
@@ -746,6 +748,77 @@ def test_http_error_pending_review_without_human_review_finalization_marker_is_r
         "REA_TASK_FINALIZATION_REASON=independent_verification_passed_human_review_required",
         "REA_TASK_FINALIZATION_REASON=unexpected",
     )
+
+    with pytest.raises(ValueError, match="failure artifact does not bind task"):
+        validate_resume_evidence(**data)
+
+
+def test_catalog_preapproval_from_original_failure_catalog_is_verified_without_granting_authority():
+    data = _http_error_pending_review_inputs_without_global_hold_error()
+    task_id = "review-coverage-gap-f421571328"
+    row = data["failure_results"][0]
+    instruction = "Add one isolated regression test to the approved test file only."
+    allowed_paths = ["tests/test_universal_app_builder.py"]
+    instruction_hash = hashlib.sha256(instruction.encode("utf-8")).hexdigest()
+    paths_hash = hashlib.sha256(json.dumps(allowed_paths, separators=(",", ":")).encode("utf-8")).hexdigest()
+    row["instruction_sha256"] = instruction_hash
+    row["allowed_paths_sha256"] = paths_hash
+    row["execution_approval"] = {
+        "actor": "catalog-preapproved",
+        "scope": "catalog_preapproved_execution",
+        "reason_code": "reviewed_catalog_preapproval",
+        "gate": "PASS",
+        "task_id": task_id,
+        "base_sha": data["failure_run"]["head_sha"],
+        "instruction_sha256": instruction_hash,
+        "allowed_paths_sha256": paths_hash,
+        "execution_authorized": True,
+        "consumption": {
+            "gate": "PASS",
+            "reason_code": "approval_consumed_once",
+            "marker_ref": "refs/heads/rsi-approval-consumed/" + "a" * 64,
+            "marker_sha": data["failure_run"]["head_sha"],
+        },
+    }
+    data["failure_catalog"] = {"tasks": [{
+        "id": task_id, "execution_approved": True,
+        "instruction": instruction, "allowed_paths": allowed_paths,
+    }]}
+
+    result = validate_resume_evidence(**data)
+
+    assert result["status"] == "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW"
+    assert result["execution_authorized"] is False
+    assert result["hold_clear_authorized"] is False
+    assert result["recovery_ai_resume_authorized"] is False
+
+
+def test_catalog_preapproval_rejects_unapproved_catalog_entry_or_digest_mismatch():
+    data = _http_error_pending_review_inputs_without_global_hold_error()
+    task_id = "review-coverage-gap-f421571328"
+    row = data["failure_results"][0]
+    instruction = "Add one isolated regression test to the approved test file only."
+    allowed_paths = ["tests/test_universal_app_builder.py"]
+    instruction_hash = hashlib.sha256(instruction.encode("utf-8")).hexdigest()
+    paths_hash = hashlib.sha256(json.dumps(allowed_paths, separators=(",", ":")).encode("utf-8")).hexdigest()
+    row["instruction_sha256"] = instruction_hash
+    row["allowed_paths_sha256"] = paths_hash
+    row["execution_approval"] = {
+        "actor": "catalog-preapproved", "scope": "catalog_preapproved_execution",
+        "reason_code": "reviewed_catalog_preapproval", "gate": "PASS",
+        "task_id": task_id, "base_sha": data["failure_run"]["head_sha"],
+        "instruction_sha256": instruction_hash, "allowed_paths_sha256": paths_hash,
+        "execution_authorized": True,
+        "consumption": {
+            "gate": "PASS", "reason_code": "approval_consumed_once",
+            "marker_ref": "refs/heads/rsi-approval-consumed/" + "a" * 64,
+            "marker_sha": data["failure_run"]["head_sha"],
+        },
+    }
+    data["failure_catalog"] = {"tasks": [{
+        "id": task_id, "execution_approved": False,
+        "instruction": instruction, "allowed_paths": allowed_paths,
+    }]}
 
     with pytest.raises(ValueError, match="failure artifact does not bind task"):
         validate_resume_evidence(**data)
