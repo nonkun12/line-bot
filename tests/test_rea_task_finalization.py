@@ -303,7 +303,6 @@ def test_verified_pending_review_creates_hold_without_incrementing_failure_count
     assert status["consecutive_failures"] == expected_failures
     assert status["last_decision_reason"] == "human_review_required"
     decision = result["recovery_ai_evidence"]["decision"]
-    assert decision["reason"] == (
-        "existing_hold_preserved" if seed_failure
-        else "independent_verification_pending_review"
-    )
+    # One prior failure is not an active HOLD; verified pending review
+    # must retain its own decision reason without incrementing that counter.
+    assert decision["reason"] == "independent_verification_pending_review"
