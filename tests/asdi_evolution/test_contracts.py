@@ -22,5 +22,9 @@ class EvolutionContractTests(unittest.TestCase):
     def test_wrong_candidate_identity_holds(self): self.assertEqual(self.decide(experiment_id="other").verdict, Verdict.HOLD)
     def test_multiple_attempts_rejected(self):
         with self.assertRaises(ValueError): ExperimentPlan("e1","h1","b0","fixed-suite","1","held-out-v1",2,120.0,600).validate()
+    def test_nan_metric_rejected(self):
+        with self.assertRaises(ValueError): self.decide(primary_score=float("nan"))
+    def test_negative_resource_metric_rejected(self):
+        with self.assertRaises(ValueError): self.decide(resource_units=-1.0)
 
 if __name__ == "__main__": unittest.main()
