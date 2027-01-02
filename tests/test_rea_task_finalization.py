@@ -5,6 +5,8 @@ import io
 import json
 import zipfile
 
+import pytest
+
 from core import rea_independent_verification_client as client
 from core.rea_independent_verification import WORKFLOW_PATH
 
@@ -206,3 +208,101 @@ def test_client_rejects_missing_or_expired_verifier_artifact(monkeypatch):
         )
         assert receipt is None
         assert metadata["id"] == RUN_ID
+
+
+def _provisional_task_files(tmp_path):
+    task_id = "task-a"
+    base_sha = "a" * 40
+    produced_sha = "b" * 40
+    provisional_path = tmp_path / "minimal-autonomous-loop.jsonl"
+    marker_path = tmp_path / "rea-provisional-finalization.json"
+    verification_path = tmp_path / "rea-verification-reconciliation.json"
+    recovery_path = tmp_path / "recovery-ai-state.json"
+    observation_path = tmp_path / "control-tower-history.jsonl"
+    row = {
+        "task_id": task_id,
+        "status": "BLOCKED",
+        "exit_code": 1,
+        "failure_reason": "rea_artifact_hold",
+        "finalization_state": "PROVISIONAL",
+        "task_completed": False,
+        "base_sha": base_sha,
+        "produced_sha": produced_sha,
+        "rea_artifact": {
+            "status": "HOLD",
+            "reason_code": "verification_incomplete",
+            "execution_authorized": False,
+            "patch_authorized": False,
+            "hold_clear_authorized": False,
+            "merge_deploy_authorized": False,
+        },
+        "recovery_ai": {"recorded": False},
+        "control_tower": {"recorded": False},
+    }
+    marker = {
+        "finalization_state": "PROVISIONAL",
+        "task_id": task_id,
+        "base_sha": base_sha,
+        "produced_sha": produced_sha,
+    }
+    verification = {
+        "status": "VERIFIED_PENDING_REVIEW",
+        "candidate_sha": produced_sha,
+        "candidate_branch": "rea-candidate/987",
+        "verification_run_id": 987,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+    provisional_path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    marker_path.write_text(json.dumps(marker) + "\n", encoding="utf-8")
+    verification_path.write_text(json.dumps(verification) + "\n", encoding="utf-8")
+    return {
+        "task_id": task_id,
+        "base_sha": base_sha,
+        "produced_sha": produced_sha,
+        "provisional_path": provisional_path,
+        "marker_path": marker_path,
+        "verification_path": verification_path,
+        "recovery_path": recovery_path,
+        "observation_path": observation_path,
+    }
+
+
+@pytest.mark.parametrize("seed_failure,expected_failures", [(False, 0), (True, 1)])
+def test_verified_pending_review_creates_hold_without_incrementing_failure_count(
+    tmp_path, seed_failure, expected_failures
+):
+    from scripts.rea_task_finalization import finalize_provisional_task
+    from scripts.recovery_ai import RecoveryStore
+
+    paths = _provisional_task_files(tmp_path)
+    store = RecoveryStore(paths["recovery_path"])
+    store.ensure_initialized()
+    if seed_failure:
+        store.record_failure(paths["task_id"], "timeout")
+
+    result = finalize_provisional_task(
+        paths["provisional_path"],
+        paths["verification_path"],
+        paths["recovery_path"],
+        paths["observation_path"],
+        wait_outcome="success",
+        guard_outcome="success",
+        marker_path=paths["marker_path"],
+    )
+
+    status = RecoveryStore(paths["recovery_path"]).task_status(paths["task_id"])
+    assert result["status"] == "VERIFIED_PENDING_REVIEW"
+    assert result["task_completed"] is False
+    assert result["recovery_ai_hold_preserved"] is True
+    assert status["held"] is True
+    assert status["hold_reason"] == "independent_verification_pending_review"
+    assert status["consecutive_failures"] == expected_failures
+    assert status["last_decision_reason"] == "human_review_required"
+    decision = result["recovery_ai_evidence"]["decision"]
+    # One prior failure is not an active HOLD; verified pending review
+    # must retain its own decision reason without incrementing that counter.
+    assert decision["reason"] == "independent_verification_pending_review"

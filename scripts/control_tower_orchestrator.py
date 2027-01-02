@@ -21,6 +21,34 @@ _RECOVERY_ACTIONS = frozenset({
 })
 
 
+def _is_verified_pending_review(result: dict[str, Any]) -> bool:
+    """Recognize an exact-identity REA pass that is still held for human review."""
+    base_sha = result.get("base_sha")
+    produced_sha = result.get("produced_sha")
+    verification = result.get("independent_verification")
+    return bool(
+        result.get("status") == "BLOCKED"
+        and result.get("failure_reason") == "rea_artifact_hold"
+        and result.get("finalization_state") == "FINALIZED_PENDING_REVIEW"
+        and result.get("review_state") == "HUMAN_REVIEW_REQUIRED"
+        and result.get("task_completed") is False
+        and isinstance(base_sha, str) and _SHA_RE.fullmatch(base_sha)
+        and isinstance(produced_sha, str) and _SHA_RE.fullmatch(produced_sha)
+        and base_sha != produced_sha
+        and isinstance(verification, dict)
+        and verification.get("status") == "VERIFIED_PENDING_REVIEW"
+        and verification.get("candidate_sha") == produced_sha
+        and isinstance(verification.get("candidate_branch"), str)
+        and re.fullmatch(r"rea-candidate/[1-9][0-9]{0,19}", verification["candidate_branch"])
+        and type(verification.get("verification_run_id")) is int
+        and verification["verification_run_id"] > 0
+        and all(verification.get(key) is False for key in (
+            "execution_authorized", "patch_authorized", "hold_clear_authorized",
+            "recovery_ai_resume_authorized", "merge_deploy_authorized",
+        ))
+    )
+
+
 def coordinate_outcome(result: object) -> dict[str, Any]:
     """Return one authoritative next-step decision from sanitized run evidence.
 
@@ -44,6 +72,14 @@ def coordinate_outcome(result: object) -> dict[str, Any]:
         return _decision("STOP", "STOP_AND_REPORT", "invalid_task_identity", False)
     if not isinstance(status, str) or status not in _ALLOWED_STATUSES:
         return _decision("STOP", "STOP_AND_REPORT", "invalid_status", False)
+
+    # A verifier pass awaiting human review is not an external prerequisite
+    # failure. Keep the task held and non-executable, but report the precise state.
+    if status == "BLOCKED" and _is_verified_pending_review(result):
+        return _decision(
+            "HOLD", "HOLD_FOR_REVIEW",
+            "independent_verification_passed_human_review_required", False, task_id,
+        )
 
     # External prerequisites are recoverable BLOCKED states; they are not
     # safety STOPs and must never enter Recovery AI repair.
