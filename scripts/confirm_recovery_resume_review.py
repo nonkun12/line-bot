@@ -140,7 +140,18 @@ def confirm_in_durable_state(
         current_record = recovery.get("tasks", {}).get(task_id)
         if not isinstance(current_record, dict):
             raise ValueError("task must be explicitly resumed before review")
-        if current_record.get("resume_requires_review") is True:
+        if current_record.get("held") is True:
+            # A held task may enter the review transition only when the caller
+            # supplied the complete, independently verified completion proof.
+            # The workflow separately requires the owner's cause-fixed command.
+            if not complete_task or verified_evidence is None:
+                raise RecoveryStateError("held task requires verified owner-reviewed completion evidence")
+            store.resume_held_task(task_id, cause_fixed=True)
+            store.confirm_resume_review(task_id, reviewed=True)
+            updated_recovery = json.loads(
+                Path(temp_recovery).read_text(encoding="utf-8")
+            )
+        elif current_record.get("resume_requires_review") is True:
             store.confirm_resume_review(task_id, reviewed=True)
             updated_recovery = json.loads(
                 Path(temp_recovery).read_text(encoding="utf-8")

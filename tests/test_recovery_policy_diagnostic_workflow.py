@@ -175,6 +175,8 @@ def test_terminal_loop_failures_all_dispatch_bounded_recovery_without_expanding_
 
 
 def test_policy_skipped_parent_handoff_is_not_misreported_as_missing_task_failure():
+    # Policy-only source runs did not execute a task; do not enter failure retry admission.
+    assert "if: steps.diagnosis_handoff.outputs.status != 'POLICY_DIAGNOSTIC_READY'" in RECOVERY.read_text(encoding="utf-8")
     workflow = RECOVERY.read_text(encoding="utf-8")
     start = workflow.index("- name: Validate single-worker or multi-lease Recovery AI diagnosis handoff (read-only)")
     end = workflow.index("- name: Admit exact single-task REPAIR_ONCE", start)

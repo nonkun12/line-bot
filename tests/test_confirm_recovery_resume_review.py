@@ -309,10 +309,24 @@ def test_confirm_review_backfills_evidence_for_already_reviewed_record(tmp_path)
 
 
 
+def _state_with_held_task(path, task_id):
+    recovery_path = path.parent / "recovery-source.json"
+    store = RecoveryStore(recovery_path)
+    for _ in range(3):
+        store.record_failure(task_id, "invalid_evidence")
+    state = {
+        "version": 1,
+        "completed": [],
+        "recovery_ai": json.loads(recovery_path.read_text(encoding="utf-8")),
+        "recovery_rag": [],
+    }
+    path.write_text(json.dumps(state), encoding="utf-8")
+
+
 def test_confirm_review_completes_only_exact_reviewed_candidate_after_verified_evidence(tmp_path):
     state_path = tmp_path / ".autonomous-loop-state.json"
     task_id = "review-coverage-gap-f421571328"
-    _state_with_pending_review(state_path, task_id)
+    _state_with_held_task(state_path, task_id)
     state = json.loads(state_path.read_text(encoding="utf-8"))
     recovery_record = state["recovery_ai"]["tasks"][task_id]
     recovery_record["independent_verification"] = {
@@ -395,6 +409,18 @@ def test_confirm_review_completes_only_exact_reviewed_candidate_after_verified_e
     assert goal_record["completion_evidence"]["merge_deploy_authorized"] is False
     assert durable["completed"] == [task_id]
     assert durable["goal_autopilot"]["tasks"][1]["status"] == "HELD"
+
+
+
+def test_held_task_requires_verified_completion_evidence_before_resume(tmp_path):
+    state_path = tmp_path / ".autonomous-loop-state.json"
+    _state_with_held_task(state_path, "task-a")
+    before = state_path.read_bytes()
+
+    with pytest.raises(RecoveryStateError, match="held task requires verified owner-reviewed"):
+        confirm_in_durable_state(state_path, "task-a", **REVIEW_EVIDENCE)
+
+    assert state_path.read_bytes() == before
 
 
 def test_confirm_review_rejects_completion_for_unrelated_task_without_mutation(tmp_path):
