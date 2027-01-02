@@ -1854,6 +1854,7 @@ def _run_local_policy_catalog_fixture(
     task_id="review-coverage-gap-0123456789",
     test_path=None,
     task_already_registered=False,
+    run_local_owner_approval=False,
 ):
     from scripts.autonomous_task_target_allowlist import TARGETS
 
@@ -1873,12 +1874,16 @@ def _run_local_policy_catalog_fixture(
         "execution_approved": True,
     }
     if task_already_registered:
-        base_tasks.append(target_task)
+        base_tasks.append(
+            {**target_task, "execution_approved": False}
+            if run_local_owner_approval else target_task
+        )
     catalog_path = tmp_path / "policy-catalog.json"
     report_path = tmp_path / "policy-report.json"
-    catalog = {"version": 1, "tasks": (
-        list(base_tasks) if task_already_registered else [*base_tasks, target_task]
-    )}
+    policy_tasks = list(base_tasks) if task_already_registered else [*base_tasks, target_task]
+    if run_local_owner_approval:
+        policy_tasks[-1] = {**policy_tasks[-1], "execution_approved": True}
+    catalog = {"version": 1, "tasks": policy_tasks}
     catalog_bytes = (json.dumps(catalog, ensure_ascii=False, sort_keys=True, indent=2)).encode()
     catalog_path.write_bytes(catalog_bytes)
     report_path.write_text(json.dumps({
@@ -1951,6 +1956,23 @@ def test_registered_catalog_accepts_exact_owner_approved_obsidian_task_id(tmp_pa
     assert registered[-1]["allowed_paths"] == [test_path]
     assert registered[-1]["execution_approved"] is True
     assert registered[-1]["repair_approved"] is False
+
+
+def test_registered_catalog_accepts_exact_run_local_owner_approval_of_existing_task(tmp_path, monkeypatch):
+    task_id = "review-coverage-gap-d899162953"
+    test_path = "tests/test_self_improvement_state.py"
+    sha = "c" * 40
+    _run_local_policy_catalog_fixture(
+        tmp_path, monkeypatch, sha, task_id=task_id, test_path=test_path,
+        task_already_registered=True, run_local_owner_approval=True,
+    )
+
+    registered = loop._load_registered_catalog(sha)
+
+    target = next(task for task in registered if task["id"] == task_id)
+    assert target["allowed_paths"] == [test_path]
+    assert target["execution_approved"] is True
+    assert target["repair_approved"] is False
 
 
 def test_registered_catalog_accepts_exact_render_client_test_only_task(tmp_path, monkeypatch):
