@@ -47,7 +47,17 @@ def _check_run(
     if type(attempt) is not int or attempt < 1:
         raise ValueError("workflow run attempt missing or invalid")
     repository = run.get("repository")
-    if not isinstance(repository, dict) or repository.get("full_name") != REPOSITORY:
+    repository_is_trusted = (
+        isinstance(repository, dict)
+        and (
+            (
+                repository.get("id") == REPOSITORY_ID
+                and repository.get("name") == "line-bot"
+            )
+            or repository.get("full_name") == REPOSITORY
+        )
+    )
+    if not repository_is_trusted:
         raise ValueError("workflow repository mismatch")
     if expected_sha is not None and run.get("head_sha") != expected_sha:
         raise ValueError("workflow commit SHA mismatch")
