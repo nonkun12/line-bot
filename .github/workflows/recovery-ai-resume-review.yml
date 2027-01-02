@@ -314,6 +314,7 @@ jobs:
             --rea-run-id "$REA_RUN_ID" \
             --complete-task "$COMPLETE_TASK" \
             --verified-evidence /tmp/recovery-resume-evidence/verified-resume-evidence.json \
+            --rea-receipt /tmp/recovery-resume-evidence/rea/rea-independent-verification.json \
             --catalog-file "$GITHUB_WORKSPACE/.github/autonomous-loop-task-catalog.json"
 
       - name: Commit verified state update
@@ -372,6 +373,9 @@ jobs:
                       or evidence.get("rea_run_id") != int(os.environ["REA_RUN_ID"])
                       or evidence.get("rea_status") != "PASS"
                       or evidence.get("rea_finding_count") != 0
+                      or evidence.get("rea_risk") != "LOW"
+                      or not isinstance(evidence.get("rea_diff_sha256"), str)
+                      or len(evidence["rea_diff_sha256"]) != 64
                       or evidence.get("human_reviewed") is not True
                       or evidence.get("merge_deploy_authorized") is not False):
                   raise SystemExit("durable task completion read-back failed")
