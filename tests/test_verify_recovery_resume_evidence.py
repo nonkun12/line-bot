@@ -36,7 +36,7 @@ def _valid_inputs():
             "run_attempt": 1,
             "path": ".github/workflows/distributed-autonomous-loop.yml",
             "conclusion": "failure",
-            "repository": {"full_name": "nonkun12/line-bot"},
+            "repository": {"id": 1287811740, "name": "line-bot"},
             "head_sha": "c" * 40,
         },
         "failure_log": f"MINIMAL_LOOP:HALT task={TASK_ID} fingerprint={FINGERPRINT} reason=recovery_ai_requires_hold",
@@ -119,9 +119,9 @@ def test_rea_pull_request_accepts_exact_same_repository_main_head():
 
 @pytest.mark.parametrize("mutation", [
     lambda pr: pr["head"].update(sha="e" * 40),
-    lambda pr: pr["head"].update(repo={"full_name": "attacker/fork"}),
+    lambda pr: pr["head"].update(repo={"id": 999999, "name": "line-bot"}),
     lambda pr: pr["base"].update(ref="untrusted"),
-    lambda pr: pr["base"].update(repo={"full_name": "attacker/fork"}),
+    lambda pr: pr["base"].update(repo={"id": 999999, "name": "line-bot"}),
 ])
 def test_rea_pull_request_rejects_untrusted_pr_identity(mutation):
     data = _valid_inputs()
