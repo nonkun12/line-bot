@@ -100,6 +100,34 @@ class Capability:
     capability_id: str
     one_shot_nonce: str
     verified: bool = False
+    # RESUME capabilities are additionally scoped to the exact repaired candidate.
+    candidate_sha: str | None = None
+
+
+@dataclass(frozen=True)
+class ResumeEvidence:
+    """Independent proof required before a held task can be re-approved."""
+
+    identity: RunIdentity
+    repaired_candidate_sha: str
+    rea_verified_sha: str
+    rea_receipt_sha256: str
+    durable_state_revision: int
+    durable_state_commit_sha: str
+    readback_sha256: str
+
+    def validate(self) -> None:
+        self.identity.validate()
+        if not candidate_rea_match(self.repaired_candidate_sha, self.rea_verified_sha):
+            raise ValueError("resume evidence REA must verify the exact repaired candidate SHA")
+        if not isinstance(self.rea_receipt_sha256, str) or not _SHA256_RE.fullmatch(self.rea_receipt_sha256):
+            raise ValueError("resume evidence REA receipt digest must be lowercase SHA-256")
+        if type(self.durable_state_revision) is not int or self.durable_state_revision < 1:
+            raise ValueError("resume evidence durable state revision must be positive")
+        if not isinstance(self.durable_state_commit_sha, str) or not _SHA1_RE.fullmatch(self.durable_state_commit_sha):
+            raise ValueError("resume evidence durable state commit must be lowercase Git SHA-1")
+        if not isinstance(self.readback_sha256, str) or not _SHA256_RE.fullmatch(self.readback_sha256):
+            raise ValueError("resume evidence readback digest must be lowercase SHA-256")
 
 
 @dataclass(frozen=True)
@@ -238,20 +266,28 @@ def resume_held_task(
     resume_capability: Capability,
     *,
     expected_identity: RunIdentity,
+    evidence: ResumeEvidence,
 ) -> LifecycleState:
-    """Permit HOLD -> APPROVED only with a separately verified RESUME capability.
+    """Permit HOLD -> APPROVED only with separate approval and verified repair evidence.
 
     The trusted adapter must also consume the one-shot nonce atomically; this
     pure contract checks exact scope and does not claim nonce consumption.
     """
     if current is not LifecycleState.HOLD or target is not LifecycleState.APPROVED:
         raise ValueError("resume capability only permits HOLD -> APPROVED")
+    if not isinstance(evidence, ResumeEvidence):
+        raise ValueError("independent REA and durable readback evidence required")
+    evidence.validate()
+    if evidence.identity != expected_identity:
+        raise ValueError("resume evidence task identity mismatch")
     if not capability_matches(
         resume_capability,
         required_kind=CapabilityKind.RESUME,
         expected_identity=expected_identity,
     ):
         raise ValueError("exact verified resume capability required")
+    if resume_capability.candidate_sha != evidence.repaired_candidate_sha:
+        raise ValueError("resume capability is not bound to the repaired candidate SHA")
     return LifecycleState.APPROVED
 
 def execution_and_reporting_outcomes(
