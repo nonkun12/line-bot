@@ -142,7 +142,25 @@ def finalize_provisional_task(
 
     store = RecoveryStore(recovery_state_path)
     existing = store.task_status(task_id)
-    if existing and existing.get("held") is True:
+    if verified:
+        # Independent verification pending human review is not a task failure.
+        # Let RecoveryStore create/preserve its dedicated review HOLD below,
+        # without incrementing failure counters or fabricating invalid evidence.
+        decision_evidence = {
+            "action": "HOLD",
+            "reason": (
+                "existing_hold_preserved"
+                if isinstance(existing, dict) and existing.get("held") is True
+                else "independent_verification_pending_review"
+            ),
+            "task_id": task_id,
+            "consecutive_failures": (
+                existing.get("consecutive_failures", 0)
+                if isinstance(existing, dict) else 0
+            ),
+            "requires_human": True,
+        }
+    elif existing and existing.get("held") is True:
         decision_evidence = {
             "action": "HOLD",
             "reason": "existing_hold_preserved",
