@@ -2628,3 +2628,89 @@ def test_registered_catalog_rejects_duplicate_existing_task_id(tmp_path, monkeyp
 
     with pytest.raises(ValueError, match="run_local_policy_task_definition_invalid"):
         loop._load_registered_catalog(sha)
+
+
+def _verified_pending_review_fixture():
+    base_sha = "a" * 40
+    candidate_sha = "b" * 40
+    verification = {
+        "status": "VERIFIED_PENDING_REVIEW",
+        "candidate_sha": candidate_sha,
+        "candidate_branch": "rea-candidate/987",
+        "verification_run_id": 987,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+    row = {
+        "task_id": "task-a",
+        "status": "BLOCKED",
+        "failure_reason": "rea_artifact_hold",
+        "finalization_state": "FINALIZED_PENDING_REVIEW",
+        "review_state": "HUMAN_REVIEW_REQUIRED",
+        "task_completed": False,
+        "base_sha": base_sha,
+        "produced_sha": candidate_sha,
+        "independent_verification": verification,
+        "recovery_ai": {
+            "status": "BLOCKED",
+            "verified": False,
+            "independent_verification": verification,
+        },
+    }
+    reconciliation = {
+        "status": "VERIFIED_PENDING_REVIEW",
+        "reason_code": "independent_verification_passed_human_review_required",
+        "task_id": "task-a",
+        "base_sha": base_sha,
+        "produced_sha": candidate_sha,
+        "candidate_branch": "rea-candidate/987",
+        "verification_run_id": 987,
+        "task_completed": False,
+        "completion_authorized": False,
+        "human_review_required": True,
+        "recovery_ai_status": "BLOCKED",
+        "recovery_ai_hold_preserved": True,
+        "control_tower_stop_preserved": True,
+        "execution_authorized": False,
+        "patch_authorized": False,
+        "hold_clear_authorized": False,
+        "recovery_ai_resume_authorized": False,
+        "merge_deploy_authorized": False,
+    }
+    return row, reconciliation
+
+
+def test_verified_pending_review_requires_exact_task_and_candidate_evidence():
+    row, reconciliation = _verified_pending_review_fixture()
+    assert loop.is_verified_pending_review([row], reconciliation) is True
+
+    bad = dict(reconciliation, produced_sha="c" * 40)
+    assert loop.is_verified_pending_review([row], bad) is False
+    assert loop.is_verified_pending_review([row, row], reconciliation) is False
+
+
+def test_final_outcome_reports_verified_pending_review_without_task_completion():
+    assert loop.classify_final_outcome(
+        ["BLOCKED"],
+        loop_outcome="success",
+        publish_outcome="skipped",
+        state_outcome="success",
+        sheets_outcome="success",
+        recovery_outcome="success",
+        verified_pending_review=True,
+    ) == ("VERIFIED_PENDING_REVIEW", "exact_sha_verification_passed_review_required")
+
+
+def test_verified_pending_review_does_not_mask_failed_persistence_or_ledger():
+    assert loop.classify_final_outcome(
+        ["BLOCKED"],
+        loop_outcome="success",
+        publish_outcome="skipped",
+        state_outcome="failure",
+        sheets_outcome="success",
+        recovery_outcome="success",
+        verified_pending_review=True,
+    ) == ("BLOCKED", "verified_pending_review_post_run_gate_mismatch")
