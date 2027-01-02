@@ -193,6 +193,7 @@ def confirm_in_durable_state(
                     or reviewed_record.get("resume_reviewed_failure_run_id") != failure_run_id
                     or reviewed_record.get("resume_reviewed_pytest_run_id") != pytest_run_id
                     or reviewed_record.get("resume_reviewed_rea_run_id") != rea_run_id
+                    or verified_evidence.get("failure_fingerprint") != reviewed_record.get("last_fingerprint")
                 ):
                     raise RecoveryStateError("exact reviewed candidate evidence is required for completion")
                 completed = state.get("completed")
