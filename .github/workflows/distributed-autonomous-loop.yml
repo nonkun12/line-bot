@@ -575,6 +575,27 @@ jobs:
           RSI_LOCAL_MODEL_TIMEOUT: "240"
         run: |
           set -euo pipefail
+          RUN_LOCAL_CATALOG=/tmp/autonomous-loop-run-catalog.json
+          python - "$ISSUE_COMMENT_BODY" "$ISSUE_COMMENT_AUTHOR_ASSOCIATION" .github/autonomous-loop-task-catalog.json "$RUN_LOCAL_CATALOG" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          from core.distributed_loop_contract import apply_run_local_execution_approval
+
+          body, association, source_path, output_path = sys.argv[1:]
+          catalog = json.loads(Path(source_path).read_text(encoding="utf-8"))
+          run_catalog, approved_task_id = apply_run_local_execution_approval(
+              catalog, body, association
+          )
+          Path(output_path).write_text(
+              json.dumps(run_catalog, ensure_ascii=False, sort_keys=True, indent=2) + "\\n",
+              encoding="utf-8",
+          )
+          if approved_task_id:
+              print("RUN_LOCAL_EXECUTION_APPROVAL=VERIFIED task_id=" + approved_task_id)
+          else:
+              print("RUN_LOCAL_EXECUTION_APPROVAL=NONE")
+          PY
           parsed_command="$(python - "$ISSUE_COMMENT_BODY" <<'PY'
           import sys
           from core.distributed_loop_contract import parse_command
@@ -601,7 +622,7 @@ jobs:
           fi
           python -m scripts.autonomous_task_refill \
             --queue .github/autonomous-loop-tasks.json \
-            --catalog .github/autonomous-loop-task-catalog.json \
+            --catalog "$RUN_LOCAL_CATALOG" \
             --completed-state /tmp/autonomous-loop-state.json \
             --output /tmp/autonomous-loop-runtime-queue.json \
             --history /tmp/line-bot-self-improvement.jsonl \
@@ -919,7 +940,7 @@ jobs:
           REVIEW_REPORT=/tmp/catalog-exhaustion-review-report.json
           POLICY_REPORT=/tmp/autonomous-loop-policy-admission.json
           cp /tmp/autonomous-loop-runtime-queue.json "$POLICY_QUEUE"
-          cp .github/autonomous-loop-task-catalog.json "$POLICY_CATALOG"
+          cp /tmp/autonomous-loop-run-catalog.json "$POLICY_CATALOG"
           # Normalize both run-local snapshots as exactly one JSON document before
           # any admission reader consumes them. Invalid input remains fail-closed.
           python - "$POLICY_QUEUE" "$POLICY_CATALOG" <<'PY'
