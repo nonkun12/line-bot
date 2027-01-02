@@ -23,6 +23,7 @@ def confirm_in_durable_state(
     rea_run_id: int,
     complete_task: bool = False,
     verified_evidence_path: str | Path | None = None,
+    rea_receipt_path: str | Path | None = None,
 ) -> None:
     if (not isinstance(repair_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", repair_sha)
             or any(type(value) is not int or value < 1 for value in
@@ -54,6 +55,30 @@ def confirm_in_durable_state(
             ))
         ):
             raise RecoveryStateError("verified evidence receipt does not match completion request")
+        if rea_receipt_path is None:
+            raise RecoveryStateError("independent REA receipt is required for completion")
+        try:
+            rea_receipt = json.loads(Path(rea_receipt_path).read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise RecoveryStateError("independent REA receipt is unreadable") from exc
+        diff_sha = rea_receipt.get("rea_diff_sha256") if isinstance(rea_receipt, dict) else None
+        if (
+            not isinstance(rea_receipt, dict)
+            or rea_receipt.get("schema_version") != 2
+            or rea_receipt.get("run_id") != rea_run_id
+            or rea_receipt.get("verified_sha") != repair_sha
+            or rea_receipt.get("test_outcome") != "SUCCESS"
+            or rea_receipt.get("identity_outcome") != "SUCCESS"
+            or rea_receipt.get("rea_finding_count") != 0
+            or rea_receipt.get("risk") != "LOW"
+            or not isinstance(diff_sha, str)
+            or re.fullmatch(r"[0-9a-f]{64}", diff_sha) is None
+            or any(rea_receipt.get(key) is not False for key in (
+                "execution_authorized", "patch_authorized", "hold_clear_authorized",
+                "recovery_ai_resume_authorized", "merge_deploy_authorized",
+            ))
+        ):
+            raise RecoveryStateError("independent REA receipt is not clean and SHA-bound")
     path = Path(state_path)
     try:
         state = json.loads(path.read_text(encoding="utf-8"))
@@ -183,7 +208,9 @@ def confirm_in_durable_state(
                     "pytest_run_id": pytest_run_id,
                     "rea_run_id": rea_run_id,
                     "rea_status": "PASS",
-                    "rea_finding_count": 0,
+                    "rea_finding_count": rea_receipt["rea_finding_count"],
+                    "rea_risk": rea_receipt["risk"],
+                    "rea_diff_sha256": diff_sha,
                     "human_reviewed": True,
                     "merge_deploy_authorized": False,
                 }
@@ -261,6 +288,9 @@ def confirm_in_durable_state(
                     or evidence.get("rea_run_id") != rea_run_id
                     or evidence.get("rea_status") != "PASS"
                     or evidence.get("rea_finding_count") != 0
+                    or evidence.get("rea_risk") != "LOW"
+                    or not isinstance(evidence.get("rea_diff_sha256"), str)
+                    or re.fullmatch(r"[0-9a-f]{64}", evidence["rea_diff_sha256"]) is None
                     or evidence.get("human_reviewed") is not True
                     or evidence.get("merge_deploy_authorized") is not False
                 ):
@@ -288,6 +318,7 @@ def main() -> int:
     parser.add_argument("--rea-run-id", required=True, type=int)
     parser.add_argument("--complete-task", choices=("true", "false"), default="false")
     parser.add_argument("--verified-evidence")
+    parser.add_argument("--rea-receipt")
     args = parser.parse_args()
     try:
         confirm_in_durable_state(
@@ -297,6 +328,7 @@ def main() -> int:
             rea_run_id=args.rea_run_id,
             complete_task=args.complete_task == "true",
             verified_evidence_path=args.verified_evidence,
+            rea_receipt_path=args.rea_receipt,
         )
     except (RecoveryStateError, ValueError) as exc:
         print(f"Recovery AI resume review blocked: {type(exc).__name__}")
