@@ -103,6 +103,41 @@ def test_rea_workflow_run_accepts_default_branch_sha_when_receipt_binds_candidat
     assert result["repair_sha"] == REPAIR_SHA
 
 
+def test_rea_pull_request_accepts_exact_same_repository_main_head():
+    data = _valid_inputs()
+    data["rea_run"].update({
+        "event": "pull_request",
+        "head_sha": REPAIR_SHA,
+        "pull_requests": [{
+            "head": {"sha": REPAIR_SHA, "repo": {"full_name": "nonkun12/line-bot"}},
+            "base": {"ref": "main", "repo": {"full_name": "nonkun12/line-bot"}},
+        }],
+    })
+    result = validate_resume_evidence(**data)
+    assert result["status"] == "EVIDENCE_VERIFIED_PENDING_HUMAN_REVIEW"
+
+
+@pytest.mark.parametrize("mutation", [
+    lambda pr: pr["head"].update(sha="e" * 40),
+    lambda pr: pr["head"].update(repo={"full_name": "attacker/fork"}),
+    lambda pr: pr["base"].update(ref="untrusted"),
+    lambda pr: pr["base"].update(repo={"full_name": "attacker/fork"}),
+])
+def test_rea_pull_request_rejects_untrusted_pr_identity(mutation):
+    data = _valid_inputs()
+    data["rea_run"].update({
+        "event": "pull_request",
+        "head_sha": REPAIR_SHA,
+        "pull_requests": [{
+            "head": {"sha": REPAIR_SHA, "repo": {"full_name": "nonkun12/line-bot"}},
+            "base": {"ref": "main", "repo": {"full_name": "nonkun12/line-bot"}},
+        }],
+    })
+    mutation(data["rea_run"]["pull_requests"][0])
+    with pytest.raises(ValueError, match="REA pull_request"):
+        validate_resume_evidence(**data)
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [("event", "push"), ("head_branch", "feature/untrusted")],
@@ -110,7 +145,7 @@ def test_rea_workflow_run_accepts_default_branch_sha_when_receipt_binds_candidat
 def test_rea_run_must_be_workflow_run_on_default_branch(field, value):
     data = _valid_inputs()
     data["rea_run"][field] = value
-    with pytest.raises(ValueError, match="trusted default-branch workflow_run"):
+    with pytest.raises(ValueError, match="trusted"):
         validate_resume_evidence(**data)
 
 

@@ -567,8 +567,38 @@ def validate_resume_evidence(
         rea_run, run_id=rea_run_id, workflow_path=REA_WORKFLOW,
         conclusion="success",
     )
-    if rea_run.get("event") != "workflow_run" or rea_run.get("head_branch") != "main":
-        raise ValueError("REA run is not a trusted default-branch workflow_run")
+    rea_event = rea_run.get("event")
+    if rea_event == "workflow_run":
+        if rea_run.get("head_branch") != "main":
+            raise ValueError("REA workflow_run is not from the trusted default branch")
+    elif rea_event == "pull_request":
+        # Accept only an exact same-repository PR head targeting main. The
+        # receipt below independently binds the deterministic scan to repair_sha.
+        pull_requests = rea_run.get("pull_requests")
+        if (
+            rea_run.get("head_sha") != repair_sha
+            or not isinstance(pull_requests, list)
+            or len(pull_requests) != 1
+        ):
+            raise ValueError("REA pull_request run identity is invalid")
+        pr = pull_requests[0]
+        head = pr.get("head") if isinstance(pr, dict) else None
+        base = pr.get("base") if isinstance(pr, dict) else None
+        head_repo = head.get("repo") if isinstance(head, dict) else None
+        base_repo = base.get("repo") if isinstance(base, dict) else None
+        if (
+            not isinstance(head, dict)
+            or head.get("sha") != repair_sha
+            or not isinstance(head_repo, dict)
+            or head_repo.get("full_name") != REPOSITORY
+            or not isinstance(base, dict)
+            or base.get("ref") != "main"
+            or not isinstance(base_repo, dict)
+            or base_repo.get("full_name") != REPOSITORY
+        ):
+            raise ValueError("REA pull_request is not an exact same-repository main-targeted PR")
+    else:
+        raise ValueError("REA run is not a trusted workflow_run or exact same-repository pull_request")
     finding_count = rea_receipt.get("rea_finding_count")
     diff_digest = rea_receipt.get("rea_diff_sha256")
     if (
