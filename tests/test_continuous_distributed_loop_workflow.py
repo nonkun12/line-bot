@@ -327,3 +327,13 @@ def test_exact_owner_approved_task_does_not_depend_on_work_finder_report():
     assert 'POLICY_BLOCKED' in policy[exact:analyzer_missing]
     assert 'POLICY_SKIPPED' in policy[analyzer_missing:]
     assert 'EXACT_TASK_ID' in policy[analyzer_missing - 1000:analyzer_missing + 1000]
+
+
+def test_policy_admission_filters_owner_approvals_to_current_candidates_and_cli_bound():
+    source = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "distributed-autonomous-loop.yml").read_text(encoding="utf-8")
+    policy = source.split("      - name: Policy-admit one verified test-only task (run-local only)", 1)[1].split("      - name: Create bounded review-only task issues", 1)[0]
+    assert "approved_candidate_count=0" in policy
+    assert '[ "$approved_candidate_count" -lt 5 ]' in policy
+    assert 'any(.candidates[]?; .id == $candidate)' in policy
+    assert "seen_approved_candidate_ids" in policy
+    assert 'admission_args+=(--approved-candidate-id "$candidate_id")' in policy

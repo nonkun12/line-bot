@@ -260,7 +260,7 @@ def test_orca_preexecution_safety_blocks_are_recorded_without_fake_task_failures
 
 def test_task_bound_approval_heredoc_uses_column_zero_shell_delimiter():
     text = WORKFLOW.read_text(encoding="utf-8")
-    start = text.index("# Verify the four previously approved task-bound issue comments.")
+    start = text.index("# Verify owner approvals, but pass only IDs present in this run's")
     end = text.index("if ! python -m scripts.autonomous_test_task_admission", start)
     approval = text[start:end]
 
