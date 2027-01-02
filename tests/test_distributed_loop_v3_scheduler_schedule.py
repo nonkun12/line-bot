@@ -2,15 +2,15 @@ from pathlib import Path
 import re
 
 
-def test_v3_scheduler_summary_matches_actual_cron_minutes():
+def test_v3_scheduler_is_explicitly_paused_and_documents_future_cadence():
     workflow = Path(".github/workflows/distributed-loop-v3-30m-scheduler.yml").read_text(encoding="utf-8")
-    cron = re.search(r'^\s*- cron:\s*["\']([^"\']+)["\']', workflow, re.MULTILINE)
-    summary = re.search(r"Scheduler triggers: every 30 minutes \(UTC minutes 17 and 47\)", workflow)
-    assert cron is not None
+    event_block = workflow.split("on:", 1)[1].split("permissions:", 1)[0]
+    summary = re.search(r"Scheduler status: PAUSED; planned cadence after re-enable is UTC minutes 17 and 47", workflow)
+    assert "schedule:" not in event_block
+    assert "workflow_dispatch:" in event_block
     assert summary is not None
     assert "Enforce 25-minute scheduler dispatch cooldown" in workflow
     assert "25 minutes ago" in workflow
-    assert cron.group(1) == "17,47 * * * *"
 
 
 def test_v3_scheduler_dispatch_uses_only_declared_loop_inputs():
@@ -71,7 +71,9 @@ def test_scheduler_documentation_matches_single_worker_bootstrap_contract():
     workflow = Path(".github/workflows/distributed-loop-v3-30m-scheduler.yml").read_text(encoding="utf-8")
     docs = Path("docs/rea/DISTRIBUTED_LOOP_30M_SCHEDULER.md").read_text(encoding="utf-8")
 
-    assert 'cron: "17,47 * * * *"' in workflow
+    event_block = workflow.split("on:", 1)[1].split("permissions:", 1)[0]
+    assert "schedule:" not in event_block
+    assert "PAUSED" in workflow
     assert "max_tasks=1" in workflow
     assert "enable_three_worker_trial=false" in workflow
     assert "17,47 * * * *" in docs
