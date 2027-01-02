@@ -15,6 +15,7 @@ from typing import Any
 
 
 REPOSITORY = "nonkun12/line-bot"
+REPOSITORY_ID = 1287811740
 FAILURE_WORKFLOW = ".github/workflows/distributed-autonomous-loop.yml"
 PYTEST_WORKFLOW = ".github/workflows/pytest.yml"
 REA_WORKFLOW = ".github/workflows/rea-independent-verification.yml"
@@ -590,11 +591,13 @@ def validate_resume_evidence(
             not isinstance(head, dict)
             or head.get("sha") != repair_sha
             or not isinstance(head_repo, dict)
-            or head_repo.get("full_name") != REPOSITORY
+            or head_repo.get("id") != REPOSITORY_ID
+            or head_repo.get("name") != "line-bot"
             or not isinstance(base, dict)
             or base.get("ref") != "main"
             or not isinstance(base_repo, dict)
-            or base_repo.get("full_name") != REPOSITORY
+            or base_repo.get("id") != REPOSITORY_ID
+            or base_repo.get("name") != "line-bot"
         ):
             raise ValueError("REA pull_request is not an exact same-repository main-targeted PR")
     else:
