@@ -62,9 +62,13 @@ def test_v3_remains_the_root_scheduler_when_bounded_chaining_is_opted_in():
     assert 'if [[ "$CHAINED_LOOP_ENABLED" != "true" ]]' in continuation
     assert "cron:" not in continuation
 
-    # Both owners serialize dispatch decisions through the same lock.
-    assert "group: distributed-loop-dispatch-control" in scheduler
-    assert "group: distributed-loop-dispatch-control" in continuation
+    # Every automatic Loop starter must serialize through the exact same lock.
+    post_repair = Path(".github/workflows/post-repair-loop-rerun.yml").read_text(encoding="utf-8")
+    scheduler_group = re.search(r"^  group: (.+)$", scheduler, re.MULTILINE)
+    continuation_group = re.search(r"^  group: (.+)$", continuation, re.MULTILINE)
+    post_repair_group = re.search(r"^  group: (.+)$", post_repair, re.MULTILINE)
+    assert scheduler_group and continuation_group and post_repair_group
+    assert scheduler_group.group(1) == continuation_group.group(1) == post_repair_group.group(1) == "distributed-loop-dispatch-control"
 
 
 def test_scheduler_documentation_matches_single_worker_bootstrap_contract():
